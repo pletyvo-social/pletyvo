@@ -1,0 +1,153 @@
+{
+  "app": {
+    "name": "Плетиво",
+    "home": "Плетиво, на головну"
+  },
+  "nav": {
+    "main": "Головне меню",
+    "bottom": "Нижнє меню",
+    "myPage": "Моя сторінка",
+    "feed": "Стрічка",
+    "friends": "Друзі",
+    "groups": "Групи",
+    "messages": "Повідомлення",
+    "settings": "Налаштування",
+    "me": "Я",
+    "unread_one": "{{count}} непрочитане",
+    "unread_few": "{{count}} непрочитані",
+    "unread_many": "{{count}} непрочитаних",
+    "unread_other": "{{count}} непрочитаних"
+  },
+  "header": {
+    "search": "Пошук",
+    "searchPlaceholder": "Пошук людей, груп, серверів",
+    "server": "сервер: {{host}}",
+    "account": "Ваш профіль"
+  },
+  "colors": {
+    "sand": "Пісок",
+    "oak": "Дуб",
+    "greyWood": "Сіре дерево",
+    "beige": "Беж",
+    "walnut": "Горіх"
+  },
+  "visibility": {
+    "label": "Бачать:",
+    "friends": "Друзі",
+    "all": "Усі",
+    "onlyMe": "Лише я"
+  },
+  "profile": {
+    "customize": "Оформлення",
+    "edit": "Редагувати",
+    "friends_one": "друг",
+    "friends_few": "друзі",
+    "friends_many": "друзів",
+    "friends_other": "друзів",
+    "groups_one": "група",
+    "groups_few": "групи",
+    "groups_many": "груп",
+    "groups_other": "груп",
+    "photos_one": "фото",
+    "photos_few": "фото",
+    "photos_many": "фото",
+    "photos_other": "фото",
+    "city": "Місто: {{city}}",
+    "visibleTo": "Профіль бачать: <b>{{who}}</b>",
+    "visibleFriends": "лише друзі",
+    "customizeTitle": "Оформлення профілю",
+    "coverColor": "Колір обкладинки:",
+    "pattern": "Візерунок",
+    "patterns": {
+      "weave": "плетиво",
+      "stripes": "смуги",
+      "none": "без візерунка"
+    },
+    "wall": "Стіна",
+    "wallCount_one": "{{count}} запис",
+    "wallCount_few": "{{count}} записи",
+    "wallCount_many": "{{count}} записів",
+    "wallCount_other": "{{count}} записів",
+    "wallPlaceholder": "Що нового?",
+    "writeOnWall": "Написати на стіні",
+    "add": "Додати",
+    "photo": "Фото",
+    "poll": "Опитування",
+    "notFound": "Такої сторінки не знайдено."
+  },
+  "post": {
+    "publish": "Опублікувати",
+    "wroteOnWall_male": "написав на стіні",
+    "wroteOnWall_female": "написала на стіні",
+    "wroteOnWall": "написав(ла) на стіні",
+    "group": "група",
+    "like": "Подобається",
+    "likes": "{{count}} вподобань",
+    "comments": "Коментарі {{count}}",
+    "share": "Поділитися",
+    "picture": "Фото: {{description}}"
+  },
+  "feed": {
+    "title": "Стрічка",
+    "filter": "Що показувати",
+    "tabs": {
+      "all": "Усе",
+      "friends": "Друзі",
+      "groups": "Групи"
+    },
+    "chrono": "Лише за часом. Жодних алгоритмів і реклами.",
+    "newPost": "Новий запис",
+    "newPostPlaceholder": "Написати запис…",
+    "myGroups": "Мої групи",
+    "allGroups_one": "Уся {{count}} група",
+    "allGroups_few": "Усі {{count}} групи",
+    "allGroups_many": "Усі {{count}} груп",
+    "allGroups_other": "Усі {{count}} груп",
+    "yourServer": "Ваш сервер",
+    "yourServerText": "Ви на <b>{{host}}</b>. Друзі з {{count}} інших серверів бачать вас так само, як і ви їх.",
+    "moveProfile": "Перенести профіль на інший сервер",
+    "empty": "Тут поки порожньо."
+  },
+  "group": {
+    "open": "відкрита група",
+    "members_one": "{{count}} учасник",
+    "members_few": "{{count}} учасники",
+    "members_many": "{{count}} учасників",
+    "members_other": "{{count}} учасників",
+    "joined": "Ви в групі",
+    "writingAs": "Ви пишете як:",
+    "futureIdea": "ідея на майбутнє",
+    "personaNote": "Персона діє лише в цій групі: своє ім’я, аватар і опис. Основний профіль: <b>прихований</b> від учасників.",
+    "change": "Змінити",
+    "placeholderPersona": "Що скаже {{name}}?",
+    "placeholderMain": "Написати в групу…",
+    "newPost": "Запис у групі",
+    "membersTitle": "Учасники",
+    "about": "Про групу",
+    "groupServer": "Сервер групи: <b>{{host}}</b>. Учасники з будь-якого сервера.",
+    "moderators": "Модератори: {{names}}",
+    "rules": "Правила групи",
+    "roles": {
+      "admin": "адміністратор",
+      "persona": "персона"
+    },
+    "listTitle": "Мої групи",
+    "notFound": "Такої групи не знайдено."
+  },
+  "settings": {
+    "title": "Налаштування",
+    "language": "Мова",
+    "theme": "Палітра",
+    "themeHint": "Згодом тут можна буде зібрати власну палітру."
+  },
+  "theme": {
+    "zatyshok": "Затишок"
+  },
+  "placeholder": {
+    "soon": "Цей розділ ще в роботі."
+  },
+  "languages": {
+    "uk": "Українська",
+    "en": "English"
+  }
+}

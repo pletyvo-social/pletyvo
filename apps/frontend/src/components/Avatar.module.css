@@ -1,0 +1,23 @@
+.avatar {
+  flex: none;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  background: var(--avatar-bg);
+  color: var(--color-text);
+  font-size: calc(var(--avatar-size) * 0.38);
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.square {
+  border-radius: calc(var(--avatar-size) * 0.22);
+}
+
+.ring {
+  border: 4px solid var(--color-surface);
+}

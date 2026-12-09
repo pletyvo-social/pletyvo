@@ -1,0 +1,27 @@
+.title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.row {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.name {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+@media (max-width: 599px) {
+  .title {
+    padding: 0 var(--space-4);
+  }
+}

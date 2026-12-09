@@ -1,0 +1,139 @@
+{
+  "app": {
+    "name": "Pletyvo",
+    "home": "Pletyvo, home"
+  },
+  "nav": {
+    "main": "Main menu",
+    "bottom": "Bottom menu",
+    "myPage": "My page",
+    "feed": "Feed",
+    "friends": "Friends",
+    "groups": "Groups",
+    "messages": "Messages",
+    "settings": "Settings",
+    "me": "Me",
+    "unread_one": "{{count}} unread",
+    "unread_other": "{{count}} unread"
+  },
+  "header": {
+    "search": "Search",
+    "searchPlaceholder": "Search people, groups, servers",
+    "server": "server: {{host}}",
+    "account": "Your profile"
+  },
+  "colors": {
+    "sand": "Sand",
+    "oak": "Oak",
+    "greyWood": "Grey wood",
+    "beige": "Beige",
+    "walnut": "Walnut"
+  },
+  "visibility": {
+    "label": "Visible to:",
+    "friends": "Friends",
+    "all": "Everyone",
+    "onlyMe": "Only me"
+  },
+  "profile": {
+    "customize": "Customize",
+    "edit": "Edit",
+    "friends_one": "friend",
+    "friends_other": "friends",
+    "groups_one": "group",
+    "groups_other": "groups",
+    "photos_one": "photo",
+    "photos_other": "photos",
+    "city": "City: {{city}}",
+    "visibleTo": "Profile visible to: <b>{{who}}</b>",
+    "visibleFriends": "friends only",
+    "customizeTitle": "Profile appearance",
+    "coverColor": "Cover colour:",
+    "pattern": "Pattern",
+    "patterns": {
+      "weave": "weave",
+      "stripes": "stripes",
+      "none": "none"
+    },
+    "wall": "Wall",
+    "wallCount_one": "{{count}} post",
+    "wallCount_other": "{{count}} posts",
+    "wallPlaceholder": "What's new?",
+    "writeOnWall": "Write on the wall",
+    "add": "Post",
+    "photo": "Photo",
+    "poll": "Poll",
+    "notFound": "This page was not found."
+  },
+  "post": {
+    "publish": "Publish",
+    "wroteOnWall_male": "wrote on the wall",
+    "wroteOnWall_female": "wrote on the wall",
+    "wroteOnWall": "wrote on the wall",
+    "group": "group",
+    "like": "Like",
+    "likes": "{{count}} likes",
+    "comments": "Comments {{count}}",
+    "share": "Share",
+    "picture": "Photo: {{description}}"
+  },
+  "feed": {
+    "title": "Feed",
+    "filter": "What to show",
+    "tabs": {
+      "all": "All",
+      "friends": "Friends",
+      "groups": "Groups"
+    },
+    "chrono": "Newest first. No algorithms, no ads.",
+    "newPost": "New post",
+    "newPostPlaceholder": "Write a post…",
+    "myGroups": "My groups",
+    "allGroups_one": "All {{count}} group",
+    "allGroups_other": "All {{count}} groups",
+    "yourServer": "Your server",
+    "yourServerText": "You're on <b>{{host}}</b>. Friends from {{count}} other servers see you just as you see them.",
+    "moveProfile": "Move your profile to another server",
+    "empty": "Nothing here yet."
+  },
+  "group": {
+    "open": "open group",
+    "members_one": "{{count}} member",
+    "members_other": "{{count}} members",
+    "joined": "You're a member",
+    "writingAs": "Posting as:",
+    "futureIdea": "future idea",
+    "personaNote": "A persona exists only in this group, with its own name, avatar and bio. Your main profile is <b>hidden</b> from members.",
+    "change": "Change",
+    "placeholderPersona": "What will {{name}} say?",
+    "placeholderMain": "Write to the group…",
+    "newPost": "Group post",
+    "membersTitle": "Members",
+    "about": "About",
+    "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
+    "moderators": "Moderators: {{names}}",
+    "rules": "Group rules",
+    "roles": {
+      "admin": "admin",
+      "persona": "persona"
+    },
+    "listTitle": "My groups",
+    "notFound": "This group was not found."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "theme": "Palette",
+    "themeHint": "Later you'll be able to build your own palette here."
+  },
+  "theme": {
+    "zatyshok": "Zatyshok (Cosy)"
+  },
+  "placeholder": {
+    "soon": "This section is still in the works."
+  },
+  "languages": {
+    "uk": "Українська",
+    "en": "English"
+  }
+}

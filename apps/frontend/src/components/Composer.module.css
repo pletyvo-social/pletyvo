@@ -1,0 +1,32 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.input {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px var(--space-3);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 15px;
+  resize: vertical;
+  min-height: 44px;
+}
+
+.input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.submit {
+  margin-left: auto;
+}
