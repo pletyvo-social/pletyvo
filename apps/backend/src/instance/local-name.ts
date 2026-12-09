@@ -32,8 +32,19 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'null', 'undefined', 'anonymous', 'deleted',
 ]);
 
+/** The shape alone, for code that builds addresses from a stored name. */
+export const localNameFormatSchema = z
+  .string()
+  .regex(LOCAL_NAME_PATTERN, i18nIssueMessage('validation.localName.format'));
+
+/** A name a new person or group may take: the shape, and not reserved. */
+const availableLocalNameSchema = localNameFormatSchema.refine(
+  (name) => !RESERVED_NAMES.has(name),
+  i18nIssueMessage('validation.localName.reserved'),
+);
+
 export function isValidLocalName(name: string): boolean {
-  return LOCAL_NAME_PATTERN.test(name) && !RESERVED_NAMES.has(name);
+  return availableLocalNameSchema.safeParse(name).success;
 }
 
 /**
@@ -44,8 +55,4 @@ export const localNameSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(LOCAL_NAME_PATTERN, i18nIssueMessage('validation.localName.format'))
-  .refine(
-    (name) => !RESERVED_NAMES.has(name),
-    i18nIssueMessage('validation.localName.reserved'),
-  );
+  .pipe(availableLocalNameSchema);

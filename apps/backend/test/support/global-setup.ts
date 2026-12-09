@@ -1,17 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { TestProject } from 'vitest/node';
-import {
-  databaseUrl,
-  execute,
-  loadEnv,
-  migrationDataSource,
-  migrations,
-} from './database.js';
+import { adminDbEnv, execute, migrationDataSource } from './database.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
-    /** A database the tests may connect to, to create and drop others. */
-    adminDatabaseUrl: string;
     /** Migrated once per run; each test file gets a copy (`setup-database.ts`). */
     templateDatabase: string;
   }
@@ -41,25 +33,19 @@ const LEFTOVERS = `
  * every migration can be reverted: run all, revert all, run all again.
  */
 export default async function setup(project: TestProject) {
-  loadEnv();
-  const adminUrl = process.env.DATABASE_URL;
-  if (!adminUrl)
-    throw new Error(
-      'DATABASE_URL is not set: copy .env.example to .env and run `pnpm db:up`',
-    );
-
-  if (!migrations.length)
-    throw new Error('No migrations found in src/migrations');
-
+  const admin = adminDbEnv();
   const template = `pletyvo_test_template_${randomBytes(4).toString('hex')}`;
-  await execute(adminUrl, `CREATE DATABASE "${template}"`);
+  await execute(admin, `CREATE DATABASE "${template}"`);
 
   const drop = () =>
-    execute(adminUrl, `DROP DATABASE IF EXISTS "${template}" WITH (FORCE)`);
-  const dataSource = migrationDataSource(databaseUrl(adminUrl, template));
+    execute(admin, `DROP DATABASE IF EXISTS "${template}" WITH (FORCE)`);
+  const dataSource = migrationDataSource(admin, template);
   try {
     await dataSource.initialize();
     const applied = await dataSource.runMigrations({ transaction: 'each' });
+    if (!applied.length) {
+      throw new Error('No migrations found in src/database/migrations');
+    }
     for (let i = 0; i < applied.length; i++) {
       await dataSource.undoLastMigration({ transaction: 'each' });
     }
@@ -77,7 +63,6 @@ export default async function setup(project: TestProject) {
   }
   await dataSource.destroy();
 
-  project.provide('adminDatabaseUrl', adminUrl);
   project.provide('templateDatabase', template);
 
   return drop;

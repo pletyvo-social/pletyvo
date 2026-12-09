@@ -2,5 +2,23 @@
   "localName": {
     "format": "Use 3 to 30 characters: Latin letters, digits and underscores.",
     "reserved": "This name is reserved. Choose another one."
-  }
+  },
+  "invalid_type": "This field is missing or has the wrong type.",
+  "invalid_format": {
+    "email": "Enter a valid email address."
+  },
+  "invalid_value": "Choose one of the allowed values.",
+  "too_small": {
+    "string": {
+      "one": "Use at least {count} character.",
+      "other": "Use at least {count} characters."
+    }
+  },
+  "too_big": {
+    "string": {
+      "one": "Use at most {count} character.",
+      "other": "Use at most {count} characters."
+    }
+  },
+  "unrecognized_keys": "This field isn't expected here."
 }

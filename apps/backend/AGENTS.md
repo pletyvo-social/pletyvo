@@ -33,7 +33,7 @@ In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by de
 - `pnpm test:e2e`: HTTP tests in `test/` (`*.e2e-spec.ts`) and database tests beside the code (`*.db-spec.ts`). They need Postgres (`pnpm db:up`). Each run migrates a template database (and checks that every migration reverts cleanly), and each test file gets its own copy, so `AppModule` in a test talks to an empty, migrated database.
 - `pnpm typecheck`: the build skips spec files, this checks them too.
 
-Migrations are written by hand in `src/migrations/` (SQL with explicit constraint names), and the entities must match them: after `pnpm build`, `pnpm typeorm migration:generate src/migrations/x --dr` must report no changes. Ids are generated in the app with `newId()` (`src/common/ids.ts`).
+The database connection (`DB_*` variables) is set up in one place, `dataSourceOptions()` in `src/database/data-source-options.ts`, shared by `DatabaseModule`, the TypeORM CLI (`src/database/data-source.ts`) and the test setup. Migrations are written by hand in `src/database/migrations/` (SQL with explicit constraint names), and the entities must match them: after `pnpm build`, `pnpm typeorm migration:generate src/database/migrations/x --dr` must report no changes. Ids are generated in the app with `newId()` (`src/common/ids.ts`).
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
@@ -43,8 +43,9 @@ These override the generic NestJS guidance above and in the skills.
 
 - Work only in `apps/backend` (and `packages/*` when a task says so). Don't touch the frontend.
 - Check Nest's first-party packages before third-party ones.
-- Validation: Zod with `StandardSchemaValidationPipe` / `@Body({ schema })`.
-- The repo is public: no secrets in code or commits. Every new environment variable goes into `.env.example` at once, with a safe dev value and a comment.
+- Validation is Zod, everywhere: request bodies and params (`@Body({ schema })`, `@Param(..., { schema })`; the global pipe answers 400 `VALIDATION_FAILED` with translated `issues`), environment variables at every entry point (`parseEnv()` in `src/config/env.ts`: the app, the TypeORM CLI, the test setup), token claims, ids, and later federation payloads. No hand-written checks (`typeof`, `.test()`, ad-hoc `if`s) for input.
+- Activity logs: every action people take (registered, signed in, created a post, liked, joined a group, ...) is logged with `ActivityLog.record()` (`src/common/activity-log.ts`), carrying ids only (`userId`, `actorId`, `postId`, ...). Never emails, names, handles, IPs, user agents or post text. Add a name to `ActivityEvent` for each new action.
+- The repo is public: no secrets in code or commits. Every new environment variable goes into `src/config/env.schema.ts` (Zod, with a comment), `.env.example` (a safe dev value and a comment) and the table in `README.md`, at once. Code reads configuration through `ConfigService<Env, true>`, never `process.env`.
 - No third-party telemetry, analytics, trackers, CDNs or Google Fonts. Don't install `@nestjs/observe` or `@nestjs/mau`, and skip the Observe and Mau steps the skills suggest: Pletyvo is self-hosted.
 - The schema changes only through migrations (`synchronize` stays `false`). Every task that adds entities adds a migration that passes `migration:run` and `migration:revert` on an empty database.
 - Ids are UUIDv7 (time-ordered). Times are `timestamptz`.

@@ -4,7 +4,7 @@ import {
   type I18nModuleAsyncOptions,
   JsonI18nLoader,
 } from '@nestjs/i18n';
-import type { Env } from '../config/env.js';
+import type { Env } from '../config/env.schema.js';
 import { LOCALES } from './locales.js';
 
 /**

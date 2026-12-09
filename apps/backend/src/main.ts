@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
-import type { Env } from './config/env.js';
+import type { Env } from './config/env.schema.js';
 
 async function bootstrap() {
   // Buffered until configureApp() installs the logger.

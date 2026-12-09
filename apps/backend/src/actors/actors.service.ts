@@ -75,7 +75,10 @@ export class ActorsService {
         ? await create(manager)
         : await this.dataSource.transaction(create);
     } catch (error) {
-      if (isUniqueViolation(error, 'actors_username_domain_key')) {
+      // The uri is built from the name, so a taken name can trip either one.
+      if (
+        isUniqueViolation(error, 'actors_username_domain_key', 'actors_uri_key')
+      ) {
         throw new AppException(
           HttpStatus.CONFLICT,
           'NAME_TAKEN',

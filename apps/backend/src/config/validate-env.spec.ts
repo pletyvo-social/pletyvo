@@ -1,7 +1,11 @@
-import { validateEnv } from './env.js';
+import { dbEnvSchema } from './env.schema.js';
+import { parseEnv, validateEnv } from './validate-env.js';
 
 const valid = {
-  DATABASE_URL: 'postgresql://pletyvo:pletyvo@localhost:5432/pletyvo',
+  DB_HOST: 'localhost',
+  DB_USER: 'pletyvo',
+  DB_PASSWORD: 'pletyvo',
+  DB_NAME: 'pletyvo',
   INSTANCE_DOMAIN: 'localhost:3000',
   INSTANCE_URL: 'http://localhost:3000',
   INSTANCE_NAME: 'Плетиво (dev)',
@@ -10,11 +14,38 @@ const valid = {
 };
 
 describe('validateEnv', () => {
+  it('treats empty values as unset, so defaults apply', () => {
+    expect(validateEnv({ ...valid, PORT: '', DB_SSL: '' })).toMatchObject({
+      PORT: 3000,
+      DB_SSL: false,
+    });
+  });
+
+  it('migrates without the app secrets: dbEnvSchema needs only DB_*', () => {
+    const db = parseEnv(dbEnvSchema, {
+      DB_HOST: 'db',
+      DB_USER: 'u',
+      DB_PASSWORD: 'p',
+      DB_NAME: 'n',
+    });
+    expect(db).toEqual({
+      NODE_ENV: 'development',
+      DB_HOST: 'db',
+      DB_PORT: 5432,
+      DB_USER: 'u',
+      DB_PASSWORD: 'p',
+      DB_NAME: 'n',
+      DB_SSL: false,
+    });
+  });
+
   it('accepts a valid set and applies the defaults', () => {
     expect(validateEnv({ ...valid, PORT: '4000' })).toEqual({
       ...valid,
       NODE_ENV: 'development',
       PORT: 4000,
+      DB_PORT: 5432,
+      DB_SSL: false,
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
@@ -23,9 +54,9 @@ describe('validateEnv', () => {
     });
   });
 
-  it('fails without DATABASE_URL', () => {
-    const { DATABASE_URL: _, ...env } = valid;
-    expect(() => validateEnv(env)).toThrow(/DATABASE_URL: is required/);
+  it('fails without DB_PASSWORD', () => {
+    const { DB_PASSWORD: _, ...env } = valid;
+    expect(() => validateEnv(env)).toThrow(/DB_PASSWORD: is required/);
   });
 
   it('treats an empty value as missing', () => {
@@ -36,7 +67,7 @@ describe('validateEnv', () => {
 
   it('lists every problem at once', () => {
     expect(() => validateEnv({})).toThrow(
-      /DATABASE_URL[\s\S]*INSTANCE_DOMAIN[\s\S]*JWT_ACCESS_KEY[\s\S]*FRONTEND_ORIGIN/,
+      /DB_HOST[\s\S]*INSTANCE_DOMAIN[\s\S]*JWT_ACCESS_KEY[\s\S]*FRONTEND_ORIGIN/,
     );
   });
 
@@ -46,10 +77,19 @@ describe('validateEnv', () => {
     );
   });
 
-  it('rejects a database URL that is not Postgres', () => {
-    expect(() =>
-      validateEnv({ ...valid, DATABASE_URL: 'mysql://localhost/x' }),
-    ).toThrow(/DATABASE_URL/);
+  it('rejects a DB_PORT that is not a port number', () => {
+    expect(() => validateEnv({ ...valid, DB_PORT: 'postgres' })).toThrow(
+      /DB_PORT/,
+    );
+    expect(() => validateEnv({ ...valid, DB_PORT: '70000' })).toThrow(
+      /DB_PORT/,
+    );
+  });
+
+  it('reads DB_SSL as a boolean, off unless set', () => {
+    expect(validateEnv(valid)).toMatchObject({ DB_PORT: 5432, DB_SSL: false });
+    expect(validateEnv({ ...valid, DB_SSL: 'true' }).DB_SSL).toBe(true);
+    expect(() => validateEnv({ ...valid, DB_SSL: 'maybe' })).toThrow(/DB_SSL/);
   });
 
   it('rejects an INSTANCE_URL whose host differs from INSTANCE_DOMAIN', () => {

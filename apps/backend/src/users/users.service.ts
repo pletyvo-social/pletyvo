@@ -65,8 +65,12 @@ export class UsersService {
   }
 
   /** The account, unless it is disabled: what authentication loads on every request. */
+  /** With its actor: what authentication puts on the request. */
   findActiveById(id: string): Promise<User | null> {
-    return this.users.findOneBy({ id, disabledAt: IsNull() });
+    return this.users.findOne({
+      where: { id, disabledAt: IsNull() },
+      relations: { actor: true },
+    });
   }
 
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {

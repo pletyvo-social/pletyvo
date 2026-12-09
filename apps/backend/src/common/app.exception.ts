@@ -1,6 +1,12 @@
 import { HttpException, type HttpStatus } from '@nestjs/common';
 import type { I18nKey } from '@nestjs/i18n';
 
+/** One invalid field: `path` is dotted (`address.city`, `tags.0`), empty for the whole body. */
+export interface FieldIssue {
+  path: string;
+  message: string;
+}
+
 /**
  * An error meant for the client: a stable `errorCode` for programs and an
  * i18n key for people. `HttpErrorFilter` translates the key into the
@@ -14,6 +20,8 @@ export class AppException extends HttpException {
     readonly errorCode: string,
     readonly messageKey: I18nKey,
     readonly messageArgs?: Record<string, unknown>,
+    /** Per-field problems, already translated (validation). */
+    readonly issues?: FieldIssue[],
   ) {
     super(errorCode, status);
   }

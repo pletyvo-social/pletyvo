@@ -20,7 +20,7 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "typeorm": "node --env-file-if-exists=.env node_modules/typeorm/cli.js -d dist/data-source.js",
+    "typeorm": "node --env-file-if-exists=.env node_modules/typeorm/cli.js -d dist/database/data-source.js",
     "migration:create": "typeorm migration:create",
     "migration:generate": "nest build && pnpm run typeorm migration:generate",
     "migration:run": "nest build && pnpm run typeorm migration:run",

@@ -1,0 +1,107 @@
+import { z } from 'zod';
+import { LOCALES } from '../i18n/locales.js';
+import { durationSchema } from './duration.js';
+
+// ConfigModule checks the environment against this schema when the app
+// starts, and stops it on any error. A variable set to nothing (`KEY=`, as
+// in .env.example) is treated as missing, so its default applies.
+const unsetIfEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema);
+
+const port = z.coerce.number().int().min(1).max(65_535);
+
+/** An absolute URL with no path, query or trailing slash: `https://example.org`. */
+const origin = z
+  .url({ protocol: /^https?$/ })
+  .refine((value) => new URL(value).origin === value, {
+    message:
+      'expected an origin such as https://example.org (no path or trailing slash)',
+  });
+
+const baseSchema = z.object({
+  NODE_ENV: unsetIfEmpty(
+    z.enum(['development', 'production', 'test']).default('development'),
+  ),
+  PORT: unsetIfEmpty(port.default(3000)),
+
+  // Postgres. The dev values in .env.example match compose-dev.yaml.
+  DB_HOST: unsetIfEmpty(z.string().trim().min(1)),
+  DB_PORT: unsetIfEmpty(port.default(5432)),
+  DB_USER: unsetIfEmpty(z.string().min(1)),
+  DB_PASSWORD: unsetIfEmpty(z.string().min(1)),
+  DB_NAME: unsetIfEmpty(z.string().min(1)),
+  // TLS to the database: true when it is reached over a network you don't control.
+  DB_SSL: unsetIfEmpty(z.stringbool().default(false)),
+
+  // The host federation addresses are built on (`@name@INSTANCE_DOMAIN`). Never
+  // change it once other servers know the instance: every address would break.
+  INSTANCE_DOMAIN: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[a-z0-9.-]+(:\d{1,5})?$/,
+        'expected a lowercase host, optionally with a port: example.org',
+      ),
+  ),
+  // The instance's public origin; its host must be INSTANCE_DOMAIN, https in production.
+  // Also decides the refresh cookie: `__Secure-rt` with Secure over https, `rt` over http.
+  INSTANCE_URL: unsetIfEmpty(origin),
+  // Shown to people and to other servers (NodeInfo).
+  INSTANCE_NAME: unsetIfEmpty(z.string().trim().min(1).max(100)),
+
+  // HS256 key that signs access tokens, used as given (never hashed or padded).
+  // At least 32 bytes: `openssl rand -base64 32`. Rotating it signs everyone out
+  // at their next request; refresh tokens keep working.
+  JWT_ACCESS_KEY: unsetIfEmpty(
+    z.string().refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
+      message:
+        'must be at least 32 bytes: generate one with `openssl rand -base64 32`',
+    }),
+  ),
+  // Lifetimes: `250ms`, `30s`, `15m`, `2h`, `7d`.
+  ACCESS_TOKEN_TTL: unsetIfEmpty(durationSchema.default('15m')),
+  // One refresh token; each refresh replaces it.
+  REFRESH_TOKEN_TTL: unsetIfEmpty(durationSchema.default('7d')),
+  // One sign-in, however often it refreshes: then the user signs in again.
+  REFRESH_FAMILY_TTL: unsetIfEmpty(durationSchema.default('30d')),
+
+  // The web app's origin: allowed by CORS, with credentials, and the only
+  // origin (besides INSTANCE_URL) that may use the refresh cookie.
+  FRONTEND_ORIGIN: unsetIfEmpty(origin),
+  // Where uploaded media is stored.
+  MEDIA_DIR: unsetIfEmpty(z.string().min(1).default('./var/media')),
+  // The language for requests that don't ask for a supported one.
+  DEFAULT_LOCALE: unsetIfEmpty(z.enum(LOCALES).default('uk')),
+});
+
+export type Env = z.infer<typeof baseSchema>;
+
+// Just what the TypeORM CLI and the test DB setup need: migrations must run
+// without the app's secrets (JWT_ACCESS_KEY).
+export const dbEnvSchema = baseSchema.pick({
+  NODE_ENV: true,
+  DB_HOST: true,
+  DB_PORT: true,
+  DB_USER: true,
+  DB_PASSWORD: true,
+  DB_NAME: true,
+  DB_SSL: true,
+});
+
+export const envSchema = baseSchema.superRefine((env, ctx) => {
+  const url = new URL(env.INSTANCE_URL);
+  if (url.host !== env.INSTANCE_DOMAIN) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['INSTANCE_URL'],
+      message: `host "${url.host}" must match INSTANCE_DOMAIN "${env.INSTANCE_DOMAIN}"`,
+    });
+  }
+  if (env.NODE_ENV === 'production' && url.protocol !== 'https:') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['INSTANCE_URL'],
+      message: 'must use https in production',
+    });
+  }
+});

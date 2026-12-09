@@ -1,6 +1,6 @@
 import { ConsoleLogger, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Env } from './config/env.js';
+import type { Env } from './config/env.schema.js';
 
 /** The client REST API lives under this prefix. */
 export const API_PREFIX = 'api/v1';
@@ -45,6 +45,12 @@ export function configureApp<T extends INestApplication>(app: T): T {
     }),
   );
   app.setGlobalPrefix(API_PREFIX, { exclude: UNPREFIXED_PATHS });
+  // The web app, with cookies (the refresh token). Federation routes will
+  // need their own, open CORS when they arrive.
+  app.enableCors({
+    origin: config.get('FRONTEND_ORIGIN', { infer: true }),
+    credentials: true,
+  });
   app.enableShutdownHooks();
   return app;
 }

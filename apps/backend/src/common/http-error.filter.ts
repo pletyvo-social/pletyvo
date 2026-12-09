@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   type ArgumentsHost,
   Catch,
@@ -8,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { AcceptLanguageLocaleResolver, I18nService } from '@nestjs/i18n';
 import type { Request, Response } from 'express';
-import { AppException } from './app.exception.js';
+import { AppException, type FieldIssue } from './app.exception.js';
 
 /** The body of every error response. */
 export interface ErrorBody {
@@ -17,6 +18,8 @@ export interface ErrorBody {
   errorCode: string;
   /** Translated into the request's locale, for people. */
   message: string;
+  /** VALIDATION_FAILED only: what is wrong with each field. */
+  issues?: FieldIssue[];
 }
 
 /**
@@ -71,6 +74,7 @@ export class HttpErrorFilter implements ExceptionFilter {
           locale,
           exception.messageArgs,
         ),
+        ...(exception.issues && { issues: exception.issues }),
       };
     }
     const statusCode = statusOf(exception);
@@ -139,17 +143,16 @@ export class HttpErrorFilter implements ExceptionFilter {
  */
 function statusOf(exception: unknown): number {
   if (exception instanceof HttpException) return exception.getStatus();
-  const error = exception as { status?: unknown; expose?: unknown } | null;
-  if (
-    typeof error?.status === 'number' &&
-    error.expose === true &&
-    error.status >= 400 &&
-    error.status < 500
-  ) {
-    return error.status;
-  }
-  return HttpStatus.INTERNAL_SERVER_ERROR;
+  const exposed = exposedClientError.safeParse(exception);
+  return exposed.success
+    ? exposed.data.status
+    : HttpStatus.INTERNAL_SERVER_ERROR;
 }
+
+const exposedClientError = z.object({
+  status: z.number().int().min(400).max(499),
+  expose: z.literal(true),
+});
 
 /** `TOO_MANY_REQUESTS` → `tooManyRequests` */
 function camelCase(name: string): string {

@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ActorType } from '../actors/actor-type.js';
-import type { Env } from '../config/env.js';
+import type { Env } from '../config/env.schema.js';
 import { LOCAL_NAME_PATTERN } from './local-name.js';
+import { z } from 'zod';
 
 /** The path segment of each actor type: `/users/{name}`, `/groups/{name}`. */
 const ACTOR_SEGMENTS = {
@@ -10,8 +11,15 @@ const ACTOR_SEGMENTS = {
   group: 'groups',
 } as const satisfies Record<ActorType, string>;
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Post ids as `newId()` makes them; lower case, so each post has one address. */
+const postIdSchema = z
+  .uuid('Not a lower-case UUID')
+  .refine((id) => id === id.toLowerCase(), 'Not a lower-case UUID');
+
+/** Programmer errors, not client ones: names reach here already validated. */
+const nameSchema = z
+  .string()
+  .regex(LOCAL_NAME_PATTERN, 'Not a valid local name');
 
 /**
  * Builds every canonical address of this server (docs/urls.md). Other servers
@@ -61,9 +69,7 @@ export class InstanceUrls {
 
   /** `{base}/posts/{id}`, whoever wrote the post and on whatever wall. */
   post(id: string): string {
-    if (!UUID_PATTERN.test(id))
-      throw new Error(`Not a lower-case UUID: ${JSON.stringify(id)}`);
-    return `${this.base}/posts/${id}`;
+    return `${this.base}/posts/${postIdSchema.parse(id)}`;
   }
 
   /** `@name@domain`, as people write it. */
@@ -90,8 +96,5 @@ export class InstanceUrls {
 }
 
 function checkName(name: string): string {
-  if (!LOCAL_NAME_PATTERN.test(name)) {
-    throw new Error(`Not a valid local name: ${JSON.stringify(name)}`);
-  }
-  return name;
+  return nameSchema.parse(name);
 }

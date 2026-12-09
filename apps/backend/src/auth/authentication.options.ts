@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import type { AuthenticationModuleAsyncOptions } from '@nestjs/authentication';
 import { Clock, ClockModule } from '../common/clock.js';
-import type { Env } from '../config/env.js';
+import type { Env } from '../config/env.schema.js';
 
 /**
  * Access tokens: HS256 JWTs signed with JWT_ACCESS_KEY (used as given: never

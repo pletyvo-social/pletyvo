@@ -1,0 +1,65 @@
+import { Global, Injectable, Logger, Module } from '@nestjs/common';
+
+/**
+ * What people do on the instance, one log entry each. Add a name here for
+ * every new action (`post.created`, `post.liked`, ...).
+ */
+export type ActivityEvent =
+  | 'user.registered'
+  | 'user.signed_in'
+  | 'user.sign_in_failed'
+  | 'user.signed_out'
+  | 'user.signed_out_everywhere'
+  | 'session.ended'
+  | 'session.reuse_detected';
+
+/**
+ * The only fields an entry can carry: ids. No emails, names, handles, IPs,
+ * user agents or text people wrote, so the logs hold no personal data.
+ */
+export interface ActivityIds {
+  userId?: string;
+  actorId?: string;
+  groupId?: string;
+  postId?: string;
+  mediaId?: string;
+  /** A sign-in (refresh token family). */
+  sessionId?: string;
+}
+
+const WARNINGS: ReadonlySet<ActivityEvent> = new Set([
+  'session.reuse_detected',
+]);
+
+/**
+ * `activity.record('user.registered', { userId, actorId })` logs
+ * `{ event: 'user.registered', userId, actorId }` (context `Activity`).
+ */
+@Injectable()
+export class ActivityLog {
+  private readonly logger = new Logger('Activity');
+
+  record(event: ActivityEvent, ids: ActivityIds = {}): void {
+    const entry: Record<string, string> = { event };
+    // Copied key by key: whatever else an object carries never reaches the log.
+    for (const key of ACTIVITY_ID_KEYS) {
+      const value = ids[key];
+      if (value) entry[key] = value;
+    }
+    if (WARNINGS.has(event)) this.logger.warn(entry);
+    else this.logger.log(entry);
+  }
+}
+
+const ACTIVITY_ID_KEYS = [
+  'userId',
+  'actorId',
+  'groupId',
+  'postId',
+  'mediaId',
+  'sessionId',
+] as const satisfies readonly (keyof ActivityIds)[];
+
+@Global()
+@Module({ providers: [ActivityLog], exports: [ActivityLog] })
+export class ActivityLogModule {}
