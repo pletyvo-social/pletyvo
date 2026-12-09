@@ -1,0 +1,91 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { AppException } from '../common/app.exception.js';
+import { isUniqueViolation } from '../common/database-errors.js';
+import { newId } from '../common/ids.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { ActorKey } from './actor-key.entity.js';
+import { generateActorKeys } from './actor-keys.js';
+import type { ActorType } from './actor-type.js';
+import { Actor } from './actor.entity.js';
+
+export interface NewLocalActor {
+  type: ActorType;
+  /** A valid local name (`localNameSchema`): the username or group slug. */
+  name: string;
+  displayName?: string | null;
+}
+
+@Injectable()
+export class ActorsService {
+  constructor(
+    @InjectRepository(Actor) private readonly actors: Repository<Actor>,
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly urls: InstanceUrls,
+  ) {}
+
+  /**
+   * Creates a local person or group with its key pairs. Pass `manager` to run
+   * inside the caller's transaction (registration creates the user in the
+   * same one). A name taken by any local actor, in any case, is a 409.
+   */
+  async createLocal(
+    input: NewLocalActor,
+    manager?: EntityManager,
+  ): Promise<Actor> {
+    // CPU-heavy: before the transaction, so it doesn't hold a connection.
+    const keys = await generateActorKeys();
+    const { type, name } = input;
+
+    const create = async (m: EntityManager): Promise<Actor> => {
+      const actor = m.create(Actor, {
+        id: newId(),
+        type,
+        username: name,
+        domain: null,
+        uri: this.urls.actor(type, name),
+        inboxUrl: this.urls.inbox(type, name),
+        sharedInboxUrl: this.urls.sharedInbox(),
+        displayName: input.displayName ?? null,
+        summary: null,
+        avatarMediaId: null,
+        coverMediaId: null,
+        publicKeyPem: keys.find((key) => key.algorithm === 'rsa')!.publicKeyPem,
+      });
+      await m.insert(Actor, actor);
+      await m.insert(
+        ActorKey,
+        keys.map((key) => ({ actorId: actor.id, ...key })),
+      );
+      return actor;
+    };
+
+    try {
+      return manager
+        ? await create(manager)
+        : await this.dataSource.transaction(create);
+    } catch (error) {
+      if (isUniqueViolation(error, 'actors_username_domain_key')) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'NAME_TAKEN',
+          'errors.actors.nameTaken',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** The local person or group with this name, case ignored. */
+  findLocal(name: string): Promise<Actor | null> {
+    return (
+      this.actors
+        .createQueryBuilder('actor')
+        // Written like actors_username_domain_key, so the index serves it.
+        .where('lower(actor.username) = lower(:name)', { name })
+        .andWhere(`coalesce(actor.domain, '') = ''`)
+        .getOne()
+    );
+  }
+}

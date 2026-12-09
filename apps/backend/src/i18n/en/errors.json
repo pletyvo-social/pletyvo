@@ -12,5 +12,8 @@
     "serviceUnavailable": "The service is temporarily unavailable. Try again later.",
     "clientError": "The request couldn't be processed.",
     "serverError": "Something went wrong on our side. Try again later."
+  },
+  "actors": {
+    "nameTaken": "This name is already taken."
   }
 }

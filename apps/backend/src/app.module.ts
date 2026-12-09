@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { I18nModule } from '@nestjs/i18n';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ActorsModule } from './actors/actors.module.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
 import { type Env, validateEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
@@ -28,6 +29,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module.js';
     // it above this, so limits can count per user.
     RateLimitModule,
     HealthModule,
+    ActorsModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: HttpErrorFilter }],
 })
