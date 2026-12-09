@@ -1,0 +1,103 @@
+import { useTranslation } from 'react-i18next'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { Avatar } from '../components/Avatar'
+import { Icon, type IconName } from '../components/Icon'
+import { LanguageSelect } from '../components/LanguageSelect'
+import { Logo } from '../components/Logo'
+import { HOME_SERVER, ME_ID, unreadMessages, users } from '../mocks/data'
+import styles from './AppShell.module.css'
+
+const me = users[ME_ID]
+
+/** Group pages (/g/…) belong to the "Groups" section. */
+const SECTION_ALIASES: Record<string, string> = { '/groups': '/g/' }
+
+export function AppShell() {
+  const { t } = useTranslation()
+  const { pathname } = useLocation()
+  const inSection = (to: string, isActive: boolean) =>
+    isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
+  const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
+    inSection(to, isActive) ? `${styles.navLink} ${styles.active}` : styles.navLink
+  const cxBottom = (to: string) => ({ isActive }: { isActive: boolean }) =>
+    inSection(to, isActive) ? `${styles.bottomLink} ${styles.bottomActive}` : styles.bottomLink
+
+  const side = [
+    { to: '/me', label: t('nav.myPage') },
+    { to: '/feed', label: t('nav.feed') },
+    { to: '/friends', label: t('nav.friends') },
+    { to: '/groups', label: t('nav.groups') },
+    { to: '/messages', label: t('nav.messages'), badge: unreadMessages },
+    { to: '/settings', label: t('nav.settings') },
+  ]
+
+  const bottom: { to: string; label: string; icon: IconName; badge?: number }[] = [
+    { to: '/feed', label: t('nav.feed'), icon: 'feed' },
+    { to: '/groups', label: t('nav.groups'), icon: 'groups' },
+    { to: '/messages', label: t('nav.messages'), icon: 'messages', badge: unreadMessages },
+    { to: '/me', label: t('nav.me'), icon: 'me' },
+  ]
+
+  return (
+    <div className={styles.shell}>
+      <header className={styles.header}>
+        <div className={styles.headerInner}>
+          <Logo />
+          <form className={styles.search} role="search" onSubmit={(e) => e.preventDefault()}>
+            <label htmlFor="global-search" className="visually-hidden">
+              {t('header.search')}
+            </label>
+            <input id="global-search" type="search" placeholder={t('header.searchPlaceholder')} />
+          </form>
+          <div className={styles.headerEnd}>
+            <span className={styles.server}>{t('header.server', { host: HOME_SERVER })}</span>
+            <LanguageSelect className={styles.lang} />
+            <Link to="/me" className={styles.account} aria-label={t('header.account')}>
+              <Avatar initial={me.initial} color={me.avatarColor} size={32} />
+            </Link>
+            <Link to="/search" className={styles.searchButton} aria-label={t('header.search')}>
+              <Icon name="search" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <div className={styles.body}>
+        <nav aria-label={t('nav.main')} className={styles.sideNav}>
+          {side.map((item) => (
+            <NavLink key={item.to} to={item.to} className={cx(item.to)}>
+              {item.label}
+              {item.badge ? (
+                <span className={styles.badge}>
+                  <span aria-hidden="true">{item.badge}</span>
+                  <span className="visually-hidden">{t('nav.unread', { count: item.badge })}</span>
+                </span>
+              ) : null}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className={styles.content}>
+          <Outlet />
+        </div>
+      </div>
+
+      <nav aria-label={t('nav.bottom')} className={styles.bottomNav}>
+        {bottom.map((item) => (
+          <NavLink key={item.to} to={item.to} className={cxBottom(item.to)}>
+            <span className={styles.bottomIcon}>
+              <Icon name={item.icon} />
+              {item.badge ? (
+                <span className={styles.dot}>
+                  <span aria-hidden="true">{item.badge}</span>
+                  <span className="visually-hidden">{t('nav.unread', { count: item.badge })}</span>
+                </span>
+              ) : null}
+            </span>
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  )
+}

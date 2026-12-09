@@ -1,0 +1,40 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.chrono {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.composer {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.composerAvatar {
+  margin-top: 2px;
+}
+
+.composerBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.small {
+  font-size: 13px;
+}
+
+@media (max-width: 599px) {
+  .toolbar {
+    padding: 0 var(--space-3);
+  }
+
+  .chrono {
+    margin-left: 0;
+  }
+}
