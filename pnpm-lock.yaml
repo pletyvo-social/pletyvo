@@ -181,6 +181,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  undici@<6.29.1: ^6.29.1
+  tmp@<0.2.6: ^0.2.6
+  minimatch@>=11.0.6 <11.0.10: ^11.0.10
+
 importers:
 
   .: {}
@@ -2068,8 +2073,8 @@ packages:
     resolution: {integrity: sha512-VP79XUPxV2CigYP3jWwAUFSku2aKqBH7uTAapFWCBqutsbmDo96KY5o8uh6U+/YSIn5OxJnXp73beVkpqMIGhA==}
     engines: {node: '>=18'}
 
-  minimatch@11.0.9:
-    resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
+  minimatch@11.0.11:
+    resolution: {integrity: sha512-GGZfWn3zoRfFgA8C/jQuw2NYC9NRF8T9NpQARab2t1QDZg5zTnfOMtq/1RzIVv0/L5AAdtEZOguGVfQYCws6bQ==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -2156,10 +2161,6 @@ packages:
   ora@9.4.1:
     resolution: {integrity: sha512-6VlU9MLXbjVQD04AZCMX28hVtA5bUoadvUqO76MUCVA0ilwJbMiHsITRPfyVm6p/BC0Av/BXMujx39WCe1LEqw==}
     engines: {node: '>=20'}
-
-  os-tmpdir@1.0.2:
-    resolution: {integrity: sha512-D2FR03Vir7FIu45XBY20mTb+/ZSWB00sjU9jdQXt83gDrI4Ztz5Fs7/yy74g2N5SVQY4xY1qDr4rNddwYRVX0g==}
-    engines: {node: '>=0.10.0'}
 
   oxlint-tsgolint@7.0.2009:
     resolution: {integrity: sha512-KlIxq6cR8+O71Q9iUyFbkFat98FPfKwXMUIYXl91sdD2Cb4vBCDzviB9Yafk9OyUmYMGpqiDegn+aaGwHYCiog==}
@@ -2519,9 +2520,9 @@ packages:
     resolution: {integrity: sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==}
     engines: {node: '>=14.0.0'}
 
-  tmp@0.0.33:
-    resolution: {integrity: sha512-jRCJlojKnZ3addtTOjdIqoRuPEKBvNXcGYqzO6zWZX8KfKEpnGY5jfggJQ3EjKuu8D4bJRr0y+cYJFmYbImXGw==}
-    engines: {node: '>=0.6.0'}
+  tmp@0.2.7:
+    resolution: {integrity: sha512-e0votIpp4Uo2AJYSzVHV6xCcawuiez3DzqDAbrTc3YxBkplN6e+dM13ZeIcZnDg/QpSuU2zfZ3rzwY8ukEnaXw==}
+    engines: {node: '>=14.14'}
 
   toidentifier@1.0.1:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
@@ -2629,8 +2630,8 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@6.20.1:
-    resolution: {integrity: sha512-AjQF1QsmqfJys+LXfGTNum+qw4S88CojRInG/6t31W/1fk6G59s92bnAvGz5Cmur+kQv2SURXEvvudLmbrE8QA==}
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
     engines: {node: '>=18.17'}
 
   unicode-emoji-modifier-base@1.0.0:
@@ -3185,7 +3186,7 @@ snapshots:
       cli-table3: 0.6.5
       commander: 15.1.0
       jsonc-parser: 3.3.1
-      minimatch: 11.0.9
+      minimatch: 11.0.11
       node-emoji: 2.2.0
       ora: 9.4.1
       tsconfig-paths: 4.2.0
@@ -3237,7 +3238,7 @@ snapshots:
       inquirer: 8.2.6
       node-emoji: 2.1.3
       ora: 5.4.1
-      undici: 6.20.1
+      undici: 6.29.2
 
   '@nestjs/platform-express@12.6.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.6.3)(rxjs@7.8.2)(supports-color@7.2.0)':
     dependencies:
@@ -4178,7 +4179,7 @@ snapshots:
     dependencies:
       chardet: 0.7.0
       iconv-lite: 0.4.24
-      tmp: 0.0.33
+      tmp: 0.2.7
 
   fast-deep-equal@3.1.3: {}
 
@@ -4486,7 +4487,7 @@ snapshots:
 
   mimic-function@5.0.1: {}
 
-  minimatch@11.0.9:
+  minimatch@11.0.11:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.4
@@ -4583,8 +4584,6 @@ snapshots:
       log-symbols: 7.0.1
       stdin-discarder: 0.3.2
       string-width: 8.3.0
-
-  os-tmpdir@1.0.2: {}
 
   oxlint-tsgolint@7.0.2009:
     optionalDependencies:
@@ -4973,9 +4972,7 @@ snapshots:
 
   tinyrainbow@3.2.1: {}
 
-  tmp@0.0.33:
-    dependencies:
-      os-tmpdir: 1.0.2
+  tmp@0.2.7: {}
 
   toidentifier@1.0.1: {}
 
@@ -5061,7 +5058,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@6.20.1: {}
+  undici@6.29.2: {}
 
   unicode-emoji-modifier-base@1.0.0: {}
 

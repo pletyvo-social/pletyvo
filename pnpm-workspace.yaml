@@ -1,3 +1,10 @@
 packages:
   - apps/*
   - packages/*
+
+# Security fixes for transitive dev deps (Dependabot). Remove once
+# @nestjs/cli / @nestjs/mau ship versions with patched dependencies.
+overrides:
+  "undici@<6.29.1": ^6.29.1
+  "tmp@<0.2.6": ^0.2.6
+  "minimatch@>=11.0.6 <11.0.10": ^11.0.10
