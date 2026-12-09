@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClockModule } from '../common/clock.js';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ProfilesModule } from '../profiles/profiles.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
 import { AuthActivity } from './auth-activity.js';
@@ -21,6 +22,7 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
     TypeOrmModule.forFeature([RefreshToken, RefreshTokenFamilyRevocation]),
     UsersModule,
     ActorsModule,
+    ProfilesModule,
     ClockModule,
   ],
   controllers: [AuthController],

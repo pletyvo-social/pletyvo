@@ -60,13 +60,6 @@ export class Actor {
   @Column('text', { nullable: true })
   summary: string | null;
 
-  /** References `media` once it exists (stage 6). */
-  @Column('uuid', { name: 'avatar_media_id', nullable: true })
-  avatarMediaId: string | null;
-
-  @Column('uuid', { name: 'cover_media_id', nullable: true })
-  coverMediaId: string | null;
-
   /** RSA public key (SPKI PEM) for HTTP Signatures. */
   @Column('text', { name: 'public_key_pem', nullable: true })
   publicKeyPem: string | null;

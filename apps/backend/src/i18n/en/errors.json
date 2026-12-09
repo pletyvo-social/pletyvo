@@ -26,5 +26,8 @@
   },
   "validation": {
     "failed": "Some fields are filled in incorrectly."
+  },
+  "profiles": {
+    "notFound": "This profile doesn't exist."
   }
 }

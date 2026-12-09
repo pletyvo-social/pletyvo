@@ -1,0 +1,98 @@
+import type { INestApplication } from '@nestjs/common';
+import { PasswordHasher } from '@nestjs/authentication';
+import { Test } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { AppModule } from '../../src/app.module.js';
+import { configureApp } from '../../src/app.setup.js';
+import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
+import { Clock } from '../../src/common/clock.js';
+
+/** Real time plus an offset that tests move forward. */
+export class FakeClock extends Clock {
+  private offset = 0;
+  override now(): number {
+    return Date.now() + this.offset;
+  }
+  advance(ms: number): void {
+    this.offset += ms;
+  }
+}
+
+export interface TestApp {
+  app: INestApplication<App>;
+  clock: FakeClock;
+  http: () => ReturnType<typeof request>;
+}
+
+/**
+ * The whole app on this file's database, with a movable clock and cheap
+ * password hashing. Rate limits are off unless a test is about them.
+ */
+export async function createTestApp({
+  throttle = false,
+} = {}): Promise<TestApp> {
+  const clock = new FakeClock();
+  let builder = Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(Clock)
+    .useValue(clock)
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 }));
+  if (!throttle) {
+    builder = builder
+      .overrideProvider(ThrottlerGuard)
+      .useValue({ canActivate: () => true });
+  }
+  const moduleRef = await builder.compile();
+  const app: INestApplication<App> = configureApp(
+    moduleRef.createNestApplication({ logger: false }),
+  );
+  await app.init();
+  return { app, clock, http: () => request(app.getHttpServer()) };
+}
+
+export const TEST_PASSWORD = 'correct horse battery';
+
+let accounts = 0;
+
+/** Fresh registration details, unique within the run. */
+export function newAccount(prefix = 'person') {
+  accounts += 1;
+  const name = `${prefix}_${process.pid}_${accounts}`.slice(0, 30);
+  return {
+    email: `${name}@example.com`,
+    password: TEST_PASSWORD,
+    username: name,
+  };
+}
+
+/** The refresh token a response sets, '' when it clears the cookie. */
+export function refreshCookieFrom(
+  app: INestApplication,
+  res: request.Response,
+) {
+  const name = app.get(RefreshCookie).name;
+  const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+  return cookies
+    .find((c) => c.startsWith(`${name}=`))
+    ?.slice(name.length + 1)
+    .split(';')[0];
+}
+
+/** Registers a new person and returns its credentials and tokens. */
+export async function registerUser(
+  { app, http }: TestApp,
+  account = newAccount(),
+) {
+  const res = await http()
+    .post('/api/v1/auth/register')
+    .send(account)
+    .expect(201);
+  return {
+    account,
+    access: res.body.accessToken as string,
+    refresh: refreshCookieFrom(app, res)!,
+    auth: { Authorization: `Bearer ${res.body.accessToken as string}` },
+  };
+}

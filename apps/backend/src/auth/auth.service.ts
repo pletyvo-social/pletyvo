@@ -14,6 +14,7 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import type { Locale } from '../i18n/locales.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 import {
@@ -50,6 +51,7 @@ export class AuthService {
     private readonly clock: Clock,
     private readonly activity: ActivityLog,
     private readonly i18n: I18nContext,
+    private readonly profiles: ProfilesService,
   ) {}
 
   /** Creates the person, its keys and the account in one transaction, and signs in. */
@@ -74,6 +76,7 @@ export class AuthService {
         },
         manager,
       );
+      await this.profiles.createDefaults(actor.id, manager);
       return { user, actor };
     });
     this.activity.record('user.registered', {

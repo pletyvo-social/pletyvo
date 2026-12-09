@@ -33,6 +33,8 @@ In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by de
 - `pnpm test:e2e`: HTTP tests in `test/` (`*.e2e-spec.ts`) and database tests beside the code (`*.db-spec.ts`). They need Postgres (`pnpm db:up`). Each run migrates a template database (and checks that every migration reverts cleanly), and each test file gets its own copy, so `AppModule` in a test talks to an empty, migrated database.
 - `pnpm typecheck`: the build skips spec files, this checks them too.
 
+E2e tests start the app with `createTestApp()` from `test/support/app.ts` (a movable `FakeClock`, cheap password hashing, rate limits off unless asked for) and sign people up with `registerUser()`.
+
 The database connection (`DB_*` variables) is set up in one place, `dataSourceOptions()` in `src/database/data-source-options.ts`, shared by `DatabaseModule`, the TypeORM CLI (`src/database/data-source.ts`) and the test setup. Migrations are written by hand in `src/database/migrations/` (SQL with explicit constraint names), and the entities must match them: after `pnpm build`, `pnpm typeorm migration:generate src/database/migrations/x --dr` must report no changes. Ids are generated in the app with `newId()` (`src/common/ids.ts`).
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.

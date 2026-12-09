@@ -2,52 +2,17 @@ import { createHash } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import { ConfigService } from '@nestjs/config';
-import { Test } from '@nestjs/testing';
-import { ThrottlerGuard } from '@nestjs/throttler';
 import request, { type Response } from 'supertest';
 import type { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import { ActivityLog } from '../src/common/activity-log.js';
-import { Clock } from '../src/common/clock.js';
+import { createTestApp, type FakeClock, TEST_PASSWORD } from './support/app.js';
 import type { Env } from '../src/config/env.schema.js';
 import { durationMs } from '../src/config/duration.js';
 
-/** Real time plus an offset the tests move forward. */
-class FakeClock extends Clock {
-  private offset = 0;
-  override now(): number {
-    return Date.now() + this.offset;
-  }
-  advance(ms: number): void {
-    this.offset += ms;
-  }
-}
-
 const MINUTE = 60_000;
-const PASSWORD = 'correct horse battery';
-
-async function createApp(options: { throttle: boolean }) {
-  const clock = new FakeClock();
-  let builder = Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(Clock)
-    .useValue(clock)
-    .overrideProvider(PasswordHasher)
-    .useValue(new PasswordHasher({ logN: 10 }));
-  if (!options.throttle) {
-    builder = builder
-      .overrideProvider(ThrottlerGuard)
-      .useValue({ canActivate: () => true });
-  }
-  const moduleRef = await builder.compile();
-  const app: INestApplication<App> = configureApp(
-    moduleRef.createNestApplication({ logger: false }),
-  );
-  await app.init();
-  return { app, clock };
-}
+const PASSWORD = TEST_PASSWORD;
 
 describe('Authentication (e2e)', () => {
   let app: INestApplication<App>;
@@ -58,7 +23,7 @@ describe('Authentication (e2e)', () => {
   let accounts = 0;
 
   beforeAll(async () => {
-    ({ app, clock } = await createApp({ throttle: false }));
+    ({ app, clock } = await createTestApp());
     config = app.get(ConfigService);
     cookieName = app.get(RefreshCookie).name;
     origin = config.get('FRONTEND_ORIGIN', { infer: true });
@@ -399,7 +364,7 @@ describe('Authentication rate limits (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeAll(async () => {
-    ({ app } = await createApp({ throttle: true }));
+    ({ app } = await createTestApp({ throttle: true }));
   });
 
   afterAll(async () => {

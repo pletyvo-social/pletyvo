@@ -58,8 +58,6 @@ export class ActorsService {
         sharedInboxUrl: this.urls.sharedInbox(),
         displayName: input.displayName ?? null,
         summary: null,
-        avatarMediaId: null,
-        coverMediaId: null,
         publicKeyPem: keys.find((key) => key.algorithm === 'rsa')!.publicKeyPem,
       });
       await m.insert(Actor, actor);

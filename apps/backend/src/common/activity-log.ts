@@ -11,7 +11,9 @@ export type ActivityEvent =
   | 'user.signed_out'
   | 'user.signed_out_everywhere'
   | 'session.ended'
-  | 'session.reuse_detected';
+  | 'session.reuse_detected'
+  | 'profile.updated'
+  | 'profile.settings_updated';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,
