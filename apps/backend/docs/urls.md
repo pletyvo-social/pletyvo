@@ -29,8 +29,8 @@ is `INSTANCE_DOMAIN` (`example.org`).
 | NodeInfo discovery | `{base}/.well-known/nodeinfo` |
 | NodeInfo document | `{base}/nodeinfo/2.1` |
 
-These paths are served at the root, outside the client API's `/api/v1`
-prefix (`UNPREFIXED_PATHS` in `src/app.setup.ts`).
+These paths are served at the root, outside the client API's `/api/v1`:
+their controllers declare `version: VERSION_NEUTRAL` (see `src/app.setup.ts`).
 
 A post's address doesn't depend on its author or wall, so it stays the same
 wherever the post is shown.

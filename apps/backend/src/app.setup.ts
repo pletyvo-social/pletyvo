@@ -1,22 +1,21 @@
-import { ConsoleLogger, type INestApplication } from '@nestjs/common';
+import {
+  ConsoleLogger,
+  type INestApplication,
+  VersioningType,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from './config/env.schema.js';
 
-/** The client REST API lives under this prefix. */
-export const API_PREFIX = 'api/v1';
-
 /**
- * Federation paths stay at the root: their URLs are ActivityPub ids and
- * WebFinger/NodeInfo addresses other servers expect (see docs/urls.md).
+ * The client REST API is version 1 of a URI-versioned API: every controller
+ * gets `/api/v1` unless it says otherwise. Federation controllers declare
+ * `version: VERSION_NEUTRAL` and stay at the root, where their URLs are
+ * ActivityPub ids and the WebFinger/NodeInfo addresses other servers expect
+ * (docs/urls.md). A global prefix couldn't do this: the API's `posts/:id`
+ * and federation's `posts/:id` are the same path before the prefix.
  */
-export const UNPREFIXED_PATHS = [
-  '.well-known/{*path}',
-  'nodeinfo/{*path}',
-  'users/{*path}',
-  'groups/{*path}',
-  'posts/{*path}',
-  'inbox',
-];
+export const API_VERSION = '1';
+export const API_PREFIX = `api/v${API_VERSION}`;
 
 /**
  * Keys masked in logged objects. String messages are printed as they are, so
@@ -44,7 +43,11 @@ export function configureApp<T extends INestApplication>(app: T): T {
       redact: REDACTED_KEYS,
     }),
   );
-  app.setGlobalPrefix(API_PREFIX, { exclude: UNPREFIXED_PATHS });
+  app.enableVersioning({
+    type: VersioningType.URI,
+    prefix: 'api/v',
+    defaultVersion: API_VERSION,
+  });
   // The web app, with cookies (the refresh token). Federation routes will
   // need their own, open CORS when they arrive.
   app.enableCors({
