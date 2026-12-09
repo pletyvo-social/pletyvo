@@ -6,7 +6,7 @@ import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ActorKey } from './actor-key.entity.js';
-import { generateActorKeys } from './actor-keys.js';
+import { generateActorKeys, type KeyPairPem } from './actor-keys.js';
 import type { ActorType } from './actor-type.js';
 import { Actor } from './actor.entity.js';
 
@@ -15,6 +15,16 @@ export interface NewLocalActor {
   /** A valid local name (`localNameSchema`): the username or group slug. */
   name: string;
   displayName?: string | null;
+}
+
+export interface CreateLocalOptions {
+  /** Run inside the caller's transaction (registration creates the user in it). */
+  manager?: EntityManager;
+  /**
+   * Keys from `generateActorKeys()`, made before the caller opened its
+   * transaction: generating them takes a while, and would hold the connection.
+   */
+  keys?: KeyPairPem[];
 }
 
 @Injectable()
@@ -26,16 +36,15 @@ export class ActorsService {
   ) {}
 
   /**
-   * Creates a local person or group with its key pairs. Pass `manager` to run
-   * inside the caller's transaction (registration creates the user in the
-   * same one). A name taken by any local actor, in any case, is a 409.
+   * Creates a local person or group with its key pairs. A name taken by any
+   * local actor, in any case, is a 409.
    */
   async createLocal(
     input: NewLocalActor,
-    manager?: EntityManager,
+    { manager, keys: given }: CreateLocalOptions = {},
   ): Promise<Actor> {
     // CPU-heavy: before the transaction, so it doesn't hold a connection.
-    const keys = await generateActorKeys();
+    const keys = given ?? (await generateActorKeys());
     const { type, name } = input;
 
     const create = async (m: EntityManager): Promise<Actor> => {

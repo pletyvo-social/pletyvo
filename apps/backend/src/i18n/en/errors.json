@@ -15,5 +15,15 @@
   },
   "actors": {
     "nameTaken": "This name is already taken."
+  },
+  "auth": {
+    "invalidCredentials": "Wrong email or password.",
+    "emailTaken": "An account with this email already exists.",
+    "accountDisabled": "This account is disabled.",
+    "sessionEnded": "Your session has ended. Sign in again.",
+    "originNotAllowed": "This request isn't allowed from this site."
+  },
+  "validation": {
+    "failed": "Some fields are filled in incorrectly."
   }
 }
