@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { FeedPage } from './pages/FeedPage'
 import { GroupPage } from './pages/GroupPage'
@@ -19,9 +19,9 @@ export default function App() {
             <Route index element={<Navigate to="/feed" replace />} />
             <Route path="feed" element={<FeedPage />} />
             <Route path="me" element={<ProfilePage key="me" />} />
-            <Route path="u/:userId" element={<ProfilePage />} />
+            <Route path="u/:userId" element={<KeyedProfile />} />
             <Route path="groups" element={<GroupsPage />} />
-            <Route path="g/:slug" element={<GroupPage />} />
+            <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
             <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
@@ -32,4 +32,15 @@ export default function App() {
       </BrowserRouter>
     </ThemeProvider>
   )
+}
+
+/** Remount per user/group so local state (wall, posts, identity) never leaks between pages. */
+function KeyedProfile() {
+  const { userId } = useParams()
+  return <ProfilePage key={userId} />
+}
+
+function KeyedGroup() {
+  const { slug } = useParams()
+  return <GroupPage key={slug} />
 }

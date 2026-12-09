@@ -79,24 +79,23 @@ export function GroupPage() {
 
         <Card>
           <div className={styles.identities}>
-            <span id="writing-as" className={styles.writingAs}>
-              {t('group.writingAs')}
-            </span>
-            <div role="radiogroup" aria-labelledby="writing-as" className={styles.identityList}>
+            <fieldset className={styles.identityList}>
+              <legend className={styles.writingAs}>{t('group.writingAs')}</legend>
               {identities.map((i) => (
-                <button
-                  key={i.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={as === i.id}
-                  className={styles.identityOption}
-                  onClick={() => setAs(i.id)}
-                >
+                <label key={i.id} className={styles.identityOption}>
+                  <input
+                    type="radio"
+                    name="post-as"
+                    value={i.id}
+                    className="visually-hidden"
+                    checked={as === i.id}
+                    onChange={() => setAs(i.id)}
+                  />
                   <Avatar initial={i.initial} color={i.color} size={28} />
                   {i.name}
-                </button>
+                </label>
               ))}
-            </div>
+            </fieldset>
             {persona && <span className={styles.future}>{t('group.futureIdea')}</span>}
           </div>
           {asPersona && (

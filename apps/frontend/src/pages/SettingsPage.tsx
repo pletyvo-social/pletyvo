@@ -17,25 +17,27 @@ export function SettingsPage() {
       </Card>
       <Card>
         <CardTitle>{t('settings.theme')}</CardTitle>
-        <div className={styles.themes} role="radiogroup" aria-label={t('settings.theme')}>
+        <fieldset className={styles.themes}>
+          <legend className="visually-hidden">{t('settings.theme')}</legend>
           {themes.map((th) => (
-            <button
-              key={th.id}
-              type="button"
-              role="radio"
-              aria-checked={th.id === theme.id}
-              className={styles.theme}
-              onClick={() => setTheme(th)}
-            >
+            <label key={th.id} className={styles.theme}>
+              <input
+                type="radio"
+                name="theme"
+                value={th.id}
+                className="visually-hidden"
+                checked={th.id === theme.id}
+                onChange={() => setTheme(th)}
+              />
               <span className={styles.swatches} aria-hidden="true">
                 {(['header', 'header-control', 'active', 'bg', 'surface', 'text'] as const).map((k) => (
                   <span key={k} style={{ background: th.colors[k] }} />
                 ))}
               </span>
               {t(`theme.${th.nameKey}` as 'theme.zatyshok')}
-            </button>
+            </label>
           ))}
-        </div>
+        </fieldset>
         <p className={page.mutedText}>{t('settings.themeHint')}</p>
       </Card>
     </main>
