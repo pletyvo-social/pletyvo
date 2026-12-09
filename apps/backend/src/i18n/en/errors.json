@@ -1,0 +1,16 @@
+{
+  "http": {
+    "badRequest": "The request is invalid.",
+    "unauthorized": "Sign in to continue.",
+    "forbidden": "You aren't allowed to do this.",
+    "notFound": "Not found.",
+    "conflict": "This conflicts with existing data.",
+    "payloadTooLarge": "The request is too large.",
+    "unsupportedMediaType": "This media type isn't supported.",
+    "tooManyRequests": "Too many requests. Try again later.",
+    "internalServerError": "Something went wrong on our side. Try again later.",
+    "serviceUnavailable": "The service is temporarily unavailable. Try again later.",
+    "clientError": "The request couldn't be processed.",
+    "serverError": "Something went wrong on our side. Try again later."
+  }
+}

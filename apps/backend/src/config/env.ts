@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOCALES } from '../i18n/locales.js';
 
 const duration = z
   .string()
@@ -35,7 +36,7 @@ export const envSchema = z
 
     FRONTEND_ORIGIN: origin,
     MEDIA_DIR: z.string().min(1).default('./var/media'),
-    DEFAULT_LOCALE: z.enum(['en', 'uk']).default('uk'),
+    DEFAULT_LOCALE: z.enum(LOCALES).default('uk'),
   })
   .superRefine((env, ctx) => {
     const url = new URL(env.INSTANCE_URL);
