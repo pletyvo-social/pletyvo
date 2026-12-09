@@ -31,11 +31,16 @@ In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by de
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
-## Production data: NestJS Observe
+## Pletyvo project rules
 
-This app's production telemetry - traces, errors, logs and metrics - goes to [NestJS Observe](https://observe.nestjs.com). Until `ObserveModule` is registered in `src/app.module.ts`, nothing is sent: `npx @nestjs/observe link` sets it up in one step - it installs `@nestjs/observe`, wires it into the app, and writes the key pair (`OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET`) to `.env`.
+These override the generic NestJS guidance above and in the skills.
 
-When a task depends on how the app behaves in production - an error users hit, a slow endpoint, a failing job, whether a release made things worse - work from that data, not from the code alone:
-
-- The Observe MCP server answers those questions directly: errors with their traces and logs, slow operations, jobs, and what a release changed (`find_regressions`, `diff_release`). It is included on the Pro plan and above. In Claude Code: `claude mcp add observe --transport http https://observe-api.nestjs.com/mcp`, and the client opens a browser to approve. Other clients: https://www.observe.nestjs.com/documentation/mcp
-- Without it, the user can open the request or error in the Observe dashboard and click **Copy agent prompt**, which hands over that page's trace, stack and logs as text.
+- Work only in `apps/backend` (and `packages/*` when a task says so). Don't touch the frontend.
+- Check Nest's first-party packages before third-party ones.
+- Validation: Zod with `StandardSchemaValidationPipe` / `@Body({ schema })`.
+- The repo is public: no secrets in code or commits. Every new environment variable goes into `.env.example` at once, with a safe dev value and a comment.
+- No third-party telemetry, analytics, trackers, CDNs or Google Fonts. Don't install `@nestjs/observe` or `@nestjs/mau`, and skip the Observe and Mau steps the skills suggest: Pletyvo is self-hosted.
+- The schema changes only through migrations (`synchronize` stays `false`). Every task that adds entities adds a migration that passes `migration:run` and `migration:revert` on an empty database.
+- Ids are UUIDv7 (time-ordered). Times are `timestamptz`.
+- Every error and email text goes through i18n keys (`en` + `uk`); no hard-coded strings in responses.
+- Cover changed behaviour with tests: unit tests beside the code, e2e tests in `test/` for the HTTP contract.
