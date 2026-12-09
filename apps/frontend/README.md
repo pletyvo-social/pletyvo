@@ -1,32 +1,49 @@
-# React + TypeScript + Vite
+# Pletyvo frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + TypeScript + Vite. Run with `pnpm dev`, build with `pnpm build`.
 
-Currently, two official plugins are available:
+## Structure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `src/app/` — app shell: header, side menu (desktop), bottom menu (below 900px).
+- `src/pages/` — feed, profile with wall, group (with persona switch), groups, settings.
+- `src/components/` — shared UI: `Card`, `Button`, `Avatar`, `PostCard`, `Composer`, …
+- `src/mocks/data.ts` — mock data until the backend exists.
+- `src/theme/` — colour themes.
+- `src/i18n/` — translations (`uk`, `en`).
 
-## React Compiler
+## Themes
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+All colours are CSS custom properties (`--color-*`, see `src/theme/tokens.css`).
+Components never use raw hex values. A theme is a set of values for those
+properties (`src/theme/themes.ts`); `applyTheme()` sets them on `<html>`.
+The default palette is «Затишок». A user-defined palette later only needs a
+new `Theme` object.
 
-## Expanding the Oxlint configuration
+## i18n
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+`i18next` + `react-i18next`. Strings live in `src/i18n/locales/{uk,en}.json`;
+keys are typed from `uk.json`. Plurals use i18next suffixes (`_one`, `_few`,
+`_many`, `_other` for Ukrainian). The language is detected from the browser
+and saved in `localStorage` (`pletyvo.lang`). Dates use `Intl`.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+User content (names, posts) is never translated.
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Installable web app (PWA)
+
+`vite-plugin-pwa` generates the web app manifest and a Workbox service worker
+at build time (`vite.config.ts`). The app opens standalone from the home
+screen, and the app shell (JS, CSS, fonts, icons) is precached so it starts
+offline. Future `/api`, `/.well-known`, `/nodeinfo` and `/inbox` requests
+always go to the network. The service worker is only active in production
+builds: test with `pnpm build && pnpm preview`.
+
+Icons in `public/`: `pwa-192.png`, `pwa-512.png` (rounded), `maskable-512.png`
+(full-bleed, symbol inside the safe zone), `apple-touch-icon.png` (180px, iOS),
+`favicon.svg`. They are rendered from `src/assets/brand/icon.svg`.
+
+## Fonts and privacy
+
+Fonts are bundled from npm (`@fontsource-variable/inter`, `@fontsource/comfortaa`),
+not loaded from Google Fonts. No analytics or third-party requests.
+The Cyrillic wordmark is a vector (`src/assets/brand/wordmark.svg`); for other
+languages the Latin name is set in Comfortaa.

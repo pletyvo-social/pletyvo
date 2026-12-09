@@ -1,0 +1,40 @@
+/*
+ * Design tokens. Colours default to the «Затишок» palette so the page is
+ * styled before JS runs; `applyTheme()` overrides them at runtime.
+ * Components must use these variables, never raw hex values.
+ */
+:root {
+  --color-bg: #efe9e1;
+  --color-surface: #faf7f2;
+  --color-surface-muted: #f3ede5;
+  --color-header: #d9c9b3;
+  --color-header-control: #cdb592;
+  --color-active: #eadfd0;
+  --color-neutral: #c9c3b6;
+  --color-badge: #e4cdae;
+  --color-border: #e2d9cc;
+  --color-text: #4a3f35;
+  --color-text-muted: #73665a;
+  --color-link: #7e5a3a;
+  --color-link-hover: #654630;
+  --color-like: #8a5a3c;
+  --color-focus: #7e5a3a;
+
+  --font-ui: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-logo: Comfortaa, var(--font-ui);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --content-max: 1100px;
+  --header-h: 54px;
+  --bottom-nav-h: 64px;
+}
