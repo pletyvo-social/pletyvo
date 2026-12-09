@@ -1,3 +1,4 @@
+import { Public } from '@nestjs/authentication';
 import { Controller, Get } from '@nestjs/common';
 import {
   HealthCheck,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
 
+@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {

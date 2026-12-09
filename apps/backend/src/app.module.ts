@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import { I18nModule } from '@nestjs/i18n';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from './actors/actors.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { authenticationOptions } from './auth/authentication.options.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
 import { type Env, validateEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
@@ -26,12 +31,16 @@ import { UsersModule } from './users/users.module.js';
         migrationsRun: true,
       }),
     }),
-    // Global guards run in import order: when authentication arrives, import
-    // it above this, so limits can count per user.
+    ScheduleModule.forRoot(),
+    // Global guards run in import order: authentication sets the user,
+    // authorization reads it, and the rate limiter counts per user.
+    AuthenticationModule.forRootAsync(authenticationOptions),
+    AuthorizationModule.forRoot(),
     RateLimitModule,
     HealthModule,
     ActorsModule,
     UsersModule,
+    AuthModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: HttpErrorFilter }],
 })
