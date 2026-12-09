@@ -47,13 +47,15 @@ describe('validateEnv', () => {
   });
 
   it('rejects a database URL that is not Postgres', () => {
-    expect(() => validateEnv({ ...valid, DATABASE_URL: 'mysql://localhost/x' })).toThrow(
-      /DATABASE_URL/,
-    );
+    expect(() =>
+      validateEnv({ ...valid, DATABASE_URL: 'mysql://localhost/x' }),
+    ).toThrow(/DATABASE_URL/);
   });
 
   it('rejects an INSTANCE_URL whose host differs from INSTANCE_DOMAIN', () => {
-    expect(() => validateEnv({ ...valid, INSTANCE_URL: 'http://example.org' })).toThrow(
+    expect(() =>
+      validateEnv({ ...valid, INSTANCE_URL: 'http://example.org' }),
+    ).toThrow(
       /INSTANCE_URL: host "example.org" must match INSTANCE_DOMAIN "localhost:3000"/,
     );
   });
@@ -79,9 +81,11 @@ describe('validateEnv', () => {
   });
 
   it('rejects malformed durations and unknown locales', () => {
-    expect(() => validateEnv({ ...valid, ACCESS_TOKEN_TTL: '15 minutes' })).toThrow(
-      /ACCESS_TOKEN_TTL: expected a duration/,
+    expect(() =>
+      validateEnv({ ...valid, ACCESS_TOKEN_TTL: '15 minutes' }),
+    ).toThrow(/ACCESS_TOKEN_TTL: expected a duration/);
+    expect(() => validateEnv({ ...valid, DEFAULT_LOCALE: 'de' })).toThrow(
+      /DEFAULT_LOCALE/,
     );
-    expect(() => validateEnv({ ...valid, DEFAULT_LOCALE: 'de' })).toThrow(/DEFAULT_LOCALE/);
   });
 });

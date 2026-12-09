@@ -19,6 +19,9 @@ export const i18nOptions: I18nModuleAsyncOptions = {
     defaultLocale: config.get('DEFAULT_LOCALE', { infer: true }),
     supportedLocales: [...LOCALES],
     resolvers: [new AcceptLanguageLocaleResolver()],
-    missingKey: config.get('NODE_ENV', { infer: true }) === 'production' ? 'fallback' : 'throw',
+    missingKey:
+      config.get('NODE_ENV', { infer: true }) === 'production'
+        ? 'fallback'
+        : 'throw',
   }),
 };

@@ -9,26 +9,33 @@ const duration = z
 const origin = z
   .url({ protocol: /^https?$/ })
   .refine((value) => new URL(value).origin === value, {
-    message: 'expected an origin such as https://example.org (no path or trailing slash)',
+    message:
+      'expected an origin such as https://example.org (no path or trailing slash)',
   });
 
 export const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    NODE_ENV: z
+      .enum(['development', 'production', 'test'])
+      .default('development'),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
     INSTANCE_DOMAIN: z
       .string()
-      .regex(/^[a-z0-9.-]+(:\d{1,5})?$/, 'expected a lowercase host, optionally with a port: example.org'),
+      .regex(
+        /^[a-z0-9.-]+(:\d{1,5})?$/,
+        'expected a lowercase host, optionally with a port: example.org',
+      ),
     INSTANCE_URL: origin,
     INSTANCE_NAME: z.string().trim().min(1).max(100),
 
     JWT_ACCESS_KEY: z
       .string()
       .refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
-        message: 'must be at least 32 bytes: generate one with `openssl rand -base64 32`',
+        message:
+          'must be at least 32 bytes: generate one with `openssl rand -base64 32`',
       }),
     ACCESS_TOKEN_TTL: duration.default('15m'),
     REFRESH_TOKEN_TTL: duration.default('7d'),

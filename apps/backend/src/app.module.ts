@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 import { I18nModule } from '@nestjs/i18n';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { HttpErrorFilter } from './common/http-error.filter.js';
 import { type Env, validateEnv } from './config/env.js';
+import { HealthModule } from './health/health.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 
 @Module({
   imports: [
@@ -22,8 +24,11 @@ import { i18nOptions } from './i18n/i18n.options.js';
         migrationsRun: true,
       }),
     }),
+    // Global guards run in import order: when authentication arrives, import
+    // it above this, so limits can count per user.
+    RateLimitModule,
+    HealthModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  providers: [{ provide: APP_FILTER, useClass: HttpErrorFilter }],
 })
 export class AppModule {}
