@@ -39,6 +39,10 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 
 The TypeORM CLI (`pnpm migration:run`, ...) and the test setup read only `NODE_ENV` and `DB_*` (`dbEnvSchema`), so migrations run without the app's secrets.
 
+## API
+
+The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0), generated from the controllers and their Zod schemas. After changing a route or what it answers, run `pnpm openapi` and commit the file: `pnpm test:e2e` fails while it is out of date.
+
 ## Tests and lint
 
 ```bash

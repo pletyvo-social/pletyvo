@@ -1,0 +1,110 @@
+import { applyDecorators, HttpCode, HttpStatus } from '@nestjs/common';
+import { Authenticate, Public } from '@nestjs/authentication';
+import { ApiOperation, ApiResponse } from '@nestjs/swagger';
+import type { z } from 'zod';
+import { errorBodySchema } from '../common/error-body.js';
+
+/** The security scheme name for access tokens in the OpenAPI document. */
+export const BEARER_AUTH = 'bearer';
+
+/**
+ * - `signed-in` (the default): an access token is required.
+ * - `optional`: works without one; with one, the answer is for that user.
+ * - `public`: no token is read.
+ */
+export type RouteAccess = 'signed-in' | 'optional' | 'public';
+
+/** Error codes a route answers with for one status, each with when it happens. */
+type ErrorCodes = Record<string, string>;
+
+export interface ApiRouteOptions {
+  summary: string;
+  description?: string;
+  access?: RouteAccess;
+  /** The success response. `status` defaults to 200. */
+  response: {
+    status?: HttpStatus;
+    description: string;
+    schema?: z.ZodType;
+    headers?: Record<string, { description: string }>;
+  };
+  /**
+   * By status. Added for every route: 401 from `access`, and 429. Routes
+   * with a body or parameters get 400 when the document is built.
+   */
+  errors?: Partial<Record<HttpStatus, ErrorCodes>>;
+}
+
+const tokenErrors: ErrorCodes = {
+  UNAUTHORIZED: 'The access token is missing, expired or invalid.',
+};
+const rateLimited: ErrorCodes = {
+  TOO_MANY_REQUESTS:
+    'Too many requests from this user (or address, when signed out). Wait and try again.',
+};
+
+/**
+ * Declares a route's access, success status and OpenAPI description in one
+ * place, so the document can't drift from what the route does: it applies
+ * `@Public()` or `@Authenticate({ optional: true })` and `@HttpCode()` too.
+ * Who may do what is still decided by `@Can()`.
+ */
+export function ApiRoute({
+  summary,
+  description,
+  access = 'signed-in',
+  response,
+  errors = {},
+}: ApiRouteOptions): MethodDecorator {
+  const status = response.status ?? HttpStatus.OK;
+  const allErrors: Partial<Record<HttpStatus, ErrorCodes>> = {
+    ...errors,
+    ...(access !== 'public' && {
+      [HttpStatus.UNAUTHORIZED]: {
+        ...tokenErrors,
+        ...errors[HttpStatus.UNAUTHORIZED],
+      },
+    }),
+    [HttpStatus.TOO_MANY_REQUESTS]: rateLimited,
+  };
+  const security: Record<string, string[]>[] = {
+    'signed-in': [{ [BEARER_AUTH]: [] }],
+    optional: [{}, { [BEARER_AUTH]: [] }],
+    public: [],
+  }[access];
+
+  return applyDecorators(
+    ...(access === 'public' ? [Public()] : []),
+    ...(access === 'optional' ? [Authenticate({ optional: true })] : []),
+    HttpCode(status),
+    ApiOperation({ summary, description, security }),
+    ApiResponse({
+      status,
+      description: response.description,
+      standardSchema: response.schema,
+      headers: response.headers && mapHeaders(response.headers),
+    }),
+    ...Object.entries(allErrors).map(([errorStatus, codes]) =>
+      ApiResponse({
+        status: Number(errorStatus),
+        description: describeCodes(codes ?? {}),
+        standardSchema: errorBodySchema,
+      }),
+    ),
+  );
+}
+
+function describeCodes(codes: ErrorCodes): string {
+  return Object.entries(codes)
+    .map(([code, when]) => `- \`${code}\`: ${when}`)
+    .join('\n');
+}
+
+function mapHeaders(headers: Record<string, { description: string }>) {
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, { description }]) => [
+      name,
+      { description, schema: { type: 'string' as const } },
+    ]),
+  );
+}

@@ -3,11 +3,18 @@ import { plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import { MAX_POST_LENGTH, POST_VISIBILITIES } from './post-options.js';
 
-const contentSchema = plainText(MAX_POST_LENGTH, { multiline: true });
+const contentSchema = plainText(MAX_POST_LENGTH, { multiline: true }).describe(
+  'Plain text; line breaks are kept and http(s) addresses become links.',
+);
 
 export const createPostSchema = strictObject({
   content: contentSchema,
-  visibility: z.enum(POST_VISIBILITIES).default('public'),
+  visibility: z
+    .enum(POST_VISIBILITIES)
+    .default('public')
+    .describe(
+      'public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds, not sent to other servers). followers: for now the author and the wall owner only.',
+    ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 
@@ -20,12 +27,27 @@ export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
 /** `?cursor=<id of the last post seen>&limit=20`, newest first. Unknown parameters are ignored. */
 export const pageQuerySchema = z.object({
-  cursor: z.uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z
+    .uuid()
+    .optional()
+    .describe('`nextCursor` from the previous page; leave out for the newest.'),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(20)
+    .describe('Posts per page.'),
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
 
-export const postIdParamSchema = z.uuid();
+export const postIdParamSchema = z.uuid().describe('The post id.');
 
 /** A person's handle or name as typed into a URL; `me` for the viewer. */
-export const wallParamSchema = z.string().min(1).max(320);
+export const wallParamSchema = z
+  .string()
+  .min(1)
+  .max(320)
+  .describe(
+    'Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`.',
+  );

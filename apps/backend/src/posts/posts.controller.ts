@@ -3,14 +3,13 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
-import { Authenticate, CurrentUser } from '@nestjs/authentication';
+import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { User } from '../users/user.entity.js';
 import {
@@ -23,14 +22,38 @@ import {
   updatePostSchema,
   wallParamSchema,
 } from './post.schemas.js';
-import { type PostPage, PostsService, type PostView } from './posts.service.js';
+import { ApiRoute } from '../openapi/api-route.js';
+import {
+  type PostPage,
+  postPageSchema,
+  type PostView,
+  postViewSchema,
+} from './post.views.js';
+
+const WALL_NOT_FOUND = {
+  [HttpStatus.NOT_FOUND]: {
+    PROFILE_NOT_FOUND:
+      'No local person by that name, or their wall is for signed-in people only.',
+  },
+};
+const POST_NOT_FOUND = {
+  POST_NOT_FOUND: 'No such post, it was deleted, or the viewer may not see it.',
+};
+import { PostsService } from './posts.service.js';
 
 /** People's walls: `:wall` is a name or handle (`olena`, `@olena@domain`), or `me`. */
 @Controller('walls')
 export class WallsController {
   constructor(private readonly posts: PostsService) {}
 
-  @Authenticate({ optional: true })
+  @ApiRoute({
+    summary: "A wall's posts",
+    description:
+      'Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive.',
+    access: 'optional',
+    response: { description: 'A page of posts.', schema: postPageSchema },
+    errors: WALL_NOT_FOUND,
+  })
   @Can.Anyone()
   @Get(':wall/posts')
   list(
@@ -41,7 +64,22 @@ export class WallsController {
     return this.posts.wall(wall, viewer ?? null, page);
   }
 
-  /** The wall's owner decides who may (PostPolicy.writeOnWall); refused is 403 WALL_CLOSED. */
+  @ApiRoute({
+    summary: 'Post on a wall',
+    description:
+      "Plain text; links are made clickable. Who may post is up to the wall's owner (`wallPolicy` in their settings).",
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new post.',
+      schema: postViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        WALL_CLOSED: "The wall's owner doesn't let the user post there.",
+      },
+      ...WALL_NOT_FOUND,
+    },
+  })
   @Can.Anyone()
   @Post(':wall/posts')
   create(
@@ -57,7 +95,12 @@ export class WallsController {
 export class PostsController {
   constructor(private readonly posts: PostsService) {}
 
-  @Authenticate({ optional: true })
+  @ApiRoute({
+    summary: 'A post',
+    access: 'optional',
+    response: { description: 'The post.', schema: postViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
   @Can.Anyone()
   @Get(':id')
   get(
@@ -67,7 +110,15 @@ export class PostsController {
     return this.posts.get(id, viewer ?? null);
   }
 
-  /** The author only (PostPolicy.edit). */
+  @ApiRoute({
+    summary: 'Edit a post',
+    description: 'The author only. Changes the text; the visibility stays.',
+    response: { description: 'The post now.', schema: postViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
   @Can.Anyone()
   @Patch(':id')
   update(
@@ -78,10 +129,20 @@ export class PostsController {
     return this.posts.update(user, id, input);
   }
 
-  /** The author or the wall's owner (PostPolicy.delete). */
+  @ApiRoute({
+    summary: 'Delete a post',
+    description:
+      'The author, or the owner of the wall it is on. Its text is erased and its media detached; it is gone for everyone.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The user is neither the author nor the wall's owner.",
+      },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
   @Can.Anyone()
   @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
   remove(
     @Param('id', { schema: postIdParamSchema }) id: string,
     @CurrentUser() user: User,
@@ -94,10 +155,15 @@ export class PostsController {
 export class FeedController {
   constructor(private readonly posts: PostsService) {}
 
-  /** Chronological, newest first: no ranking. */
+  @ApiRoute({
+    summary: "The signed-in user's feed",
+    description:
+      "Newest first, no ranking. For now the user's own wall; groups they belong to join later. Pages like a wall.",
+    response: { description: 'A page of posts.', schema: postPageSchema },
+  })
   @Can.Anyone()
   @Get()
-  feed(
+  list(
     @Query({ schema: pageQuerySchema }) page: PageQuery,
     @CurrentUser() user: User,
   ): Promise<PostPage> {

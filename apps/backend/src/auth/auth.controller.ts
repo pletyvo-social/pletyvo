@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   Param,
   Post,
@@ -11,12 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import {
-  type AccessTokenResult,
-  CurrentUser,
-  Public,
-  type TokenPair,
-} from '@nestjs/authentication';
+import { CurrentUser, type TokenPair } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -30,24 +24,32 @@ import {
   type RegisterInput,
   registerSchema,
 } from './auth.schemas.js';
-import { AuthService, type Session } from './auth.service.js';
+import { AuthService } from './auth.service.js';
+import {
+  type AccessToken,
+  accessTokenSchema,
+  type Me,
+  meSchema,
+  type Session,
+  sessionListSchema,
+} from './auth.views.js';
+import { ApiRoute } from '../openapi/api-route.js';
 import { RefreshCookie } from './refresh-cookie.js';
-
-/** The signed-in user's own account. The email is shown to them only. */
-export interface Me {
-  id: string;
-  actorId: string;
-  username: string;
-  email: string;
-  emailVerified: boolean;
-  locale: string;
-  createdAt: Date;
-}
 
 /**
  * Access tokens go in the body (the client keeps them in memory), refresh
  * tokens only in the HttpOnly cookie.
  */
+const REFRESH_COOKIE = {
+  'Set-Cookie': {
+    description:
+      'The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth.',
+  },
+};
+const ORIGIN_CHECK = {
+  ORIGIN_NOT_ALLOWED: "The request's Origin isn't the instance's web app.",
+};
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -55,36 +57,84 @@ export class AuthController {
     private readonly cookie: RefreshCookie,
   ) {}
 
-  @Public()
+  @ApiRoute({
+    summary: 'Create an account and sign in',
+    description:
+      'Creates the person with an empty profile and signs them in. `locale` defaults to the language of the request.',
+    access: 'public',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'Signed in.',
+      schema: accessTokenSchema,
+      headers: REFRESH_COOKIE,
+    },
+    errors: {
+      [HttpStatus.CONFLICT]: {
+        EMAIL_TAKEN: 'An account already uses this email.',
+        NAME_TAKEN: 'The username is taken (or reserved).',
+      },
+    },
+  })
   @Throttle(AUTH_THROTTLE)
   @Post('register')
   async register(
     @Body({ schema: registerSchema }) input: RegisterInput,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AccessTokenResult> {
+  ): Promise<AccessToken> {
     return this.signedIn(res, await this.auth.register(input));
   }
 
-  @Public()
+  @ApiRoute({
+    summary: 'Sign in with email and password',
+    access: 'public',
+    response: {
+      description: 'Signed in.',
+      schema: accessTokenSchema,
+      headers: REFRESH_COOKIE,
+    },
+    errors: {
+      [HttpStatus.UNAUTHORIZED]: {
+        INVALID_CREDENTIALS: 'No account has this email and password.',
+      },
+      [HttpStatus.FORBIDDEN]: {
+        ACCOUNT_DISABLED: 'The account is disabled.',
+      },
+    },
+  })
   @Throttle(AUTH_THROTTLE)
   @Post('login')
-  @HttpCode(HttpStatus.OK)
   async login(
     @Body({ schema: loginSchema }) input: LoginInput,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AccessTokenResult> {
+  ): Promise<AccessToken> {
     return this.signedIn(res, await this.auth.login(input));
   }
 
-  @Public()
+  @ApiRoute({
+    summary: 'Get a new access token',
+    description:
+      'Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A failed refresh clears the cookie.',
+    access: 'public',
+    response: {
+      description: 'A new access token.',
+      schema: accessTokenSchema,
+      headers: REFRESH_COOKIE,
+    },
+    errors: {
+      [HttpStatus.UNAUTHORIZED]: {
+        SESSION_ENDED:
+          'No cookie, or the sign-in has ended (signed out, expired, or its token was reused).',
+      },
+      [HttpStatus.FORBIDDEN]: ORIGIN_CHECK,
+    },
+  })
   @Throttle(AUTH_THROTTLE)
   @UseGuards(AllowedOriginGuard)
   @Post('refresh')
-  @HttpCode(HttpStatus.OK)
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AccessTokenResult> {
+  ): Promise<AccessToken> {
     try {
       return this.signedIn(res, await this.auth.refresh(this.cookie.read(req)));
     } catch (error) {
@@ -94,11 +144,16 @@ export class AuthController {
     }
   }
 
-  /** Works with an expired access token: it acts on the refresh cookie. */
-  @Public()
+  @ApiRoute({
+    summary: 'Sign out on this device',
+    description:
+      'Ends the sign-in of the refresh cookie and clears it. Needs no access token, so it works after one expires.',
+    access: 'public',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Signed out.' },
+    errors: { [HttpStatus.FORBIDDEN]: ORIGIN_CHECK },
+  })
   @UseGuards(AllowedOriginGuard)
   @Post('logout')
-  @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -107,9 +162,14 @@ export class AuthController {
     this.cookie.clear(res);
   }
 
+  @ApiRoute({
+    summary: 'Sign out everywhere',
+    description:
+      'Ends every sign-in of the user. Access tokens already given out keep working until they expire.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Signed out.' },
+  })
   @Can.Anyone()
   @Post('logout-all')
-  @HttpCode(HttpStatus.NO_CONTENT)
   async logoutAll(
     @CurrentUser() user: User,
     @Res({ passthrough: true }) res: Response,
@@ -118,6 +178,10 @@ export class AuthController {
     this.cookie.clear(res);
   }
 
+  @ApiRoute({
+    summary: "The signed-in user's account",
+    response: { description: 'The account.', schema: meSchema },
+  })
   @Can.Anyone()
   @Get('me')
   me(@CurrentUser() user: User): Me {
@@ -132,15 +196,30 @@ export class AuthController {
     };
   }
 
+  @ApiRoute({
+    summary: "The user's sign-ins",
+    description: 'One per device or browser, most recently used first.',
+    response: { description: 'The sign-ins.', schema: sessionListSchema },
+  })
   @Can.Anyone()
   @Get('sessions')
   sessions(@CurrentUser() user: User, @Req() req: Request): Promise<Session[]> {
     return this.auth.sessions(user.id, this.cookie.read(req));
   }
 
+  @ApiRoute({
+    summary: 'End one sign-in',
+    description:
+      'Its refresh token stops working; its access tokens work until they expire.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Ended.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        SESSION_NOT_FOUND: 'The user has no active sign-in with this id.',
+      },
+    },
+  })
   @Can.Anyone()
   @Delete('sessions/:familyId')
-  @HttpCode(HttpStatus.NO_CONTENT)
   endSession(
     @CurrentUser() user: User,
     @Param('familyId', { schema: familyIdSchema }) familyId: string,
@@ -151,7 +230,7 @@ export class AuthController {
   private signedIn(
     res: Response,
     { refreshToken, ...access }: TokenPair,
-  ): AccessTokenResult {
+  ): AccessToken {
     this.cookie.set(res, refreshToken);
     return access;
   }

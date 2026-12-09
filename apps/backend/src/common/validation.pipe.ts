@@ -4,7 +4,8 @@ import {
 } from '@nestjs/common';
 import { I18nStandardSchemaValidationPipe } from '@nestjs/i18n';
 import { z } from 'zod';
-import { AppException, type FieldIssue } from './app.exception.js';
+import { AppException } from './app.exception.js';
+import type { FieldIssue } from './error-body.js';
 
 type Issue = Parameters<
   NonNullable<StandardSchemaValidationPipeOptions['exceptionFactory']>

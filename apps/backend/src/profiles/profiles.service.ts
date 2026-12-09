@@ -12,73 +12,23 @@ import { whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
-import type {
-  Accent,
-  BirthDateVisibility,
-  CoverPattern,
-  ProfileLayout,
-  ProfileLink,
-  ProfileVisibility,
-  WallPolicy,
-} from './profile-options.js';
 import { ProfileSettings } from './profile-settings.entity.js';
 import { Profile } from './profile.entity.js';
 import { ProfilePolicy } from './profile.policy.js';
+import type {
+  ActorSummary,
+  ProfileSettingsView,
+  ProfileView,
+} from './profile.views.js';
 import type {
   UpdateProfileInput,
   UpdateSettingsInput,
 } from './profile.schemas.js';
 
-/** A person's profile as one viewer may see it. */
-export interface ProfileView {
-  username: string;
-  /** `@username@domain`. */
-  handle: string;
-  /** The actor's federated address. */
-  url: string;
-  displayName: string | null;
-  summary: string | null;
-  links: ProfileLink[];
-  location: string | null;
-  /** Present when the viewer may see it. */
-  birthDate?: string | null;
-  /** The owner's choice; shown to the owner only. */
-  birthDateVisibility?: BirthDateVisibility;
-  appearance: {
-    accent: Accent;
-    coverPattern: CoverPattern;
-    layout: ProfileLayout;
-    avatarMediaId: string | null;
-    coverMediaId: string | null;
-  };
-  /** Counted as the viewer sees them. */
-  counts: { posts: number };
-  isOwner: boolean;
-  createdAt: Date;
-}
-
-/** An actor as posts, members and the like show it. */
-export interface ActorSummary {
-  id: string;
-  type: string;
-  username: string | null;
-  /** `@username@domain`. */
-  handle: string | null;
-  displayName: string | null;
-  url: string;
-  avatarMediaId: string | null;
-}
-
 /** A person's wall the viewer may see, with what decides who writes on it. */
 export interface VisibleWall {
   actor: Actor;
   settings: ProfileSettings;
-}
-
-export interface ProfileSettingsView {
-  profileVisibility: ProfileVisibility;
-  wallPolicy: WallPolicy;
-  locale: Locale;
 }
 
 const notFound = () =>

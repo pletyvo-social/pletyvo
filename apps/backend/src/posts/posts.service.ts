@@ -12,12 +12,8 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
-import {
-  type ActorSummary,
-  ProfilesService,
-} from '../profiles/profiles.service.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
-import type { PostVisibility } from './post-options.js';
 import { PostMedia } from './post-media.entity.js';
 import type {
   CreatePostInput,
@@ -27,31 +23,8 @@ import type {
 import { whereVisible } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
+import type { PostPage, PostView } from './post.views.js';
 import { renderPlainText } from './render-post.js';
-
-/** A post as one viewer sees it: "author → on wall" plus what they may do with it. */
-export interface PostView {
-  id: string;
-  /** The ActivityPub id. */
-  url: string;
-  author: ActorSummary;
-  wall: ActorSummary;
-  /** Safe HTML: escaped text, paragraphs, links. */
-  content: string;
-  /** The text as written, for editing. */
-  text: string | null;
-  visibility: PostVisibility;
-  mediaIds: string[];
-  createdAt: Date;
-  editedAt: Date | null;
-  permissions: { edit: boolean; delete: boolean };
-}
-
-export interface PostPage {
-  items: PostView[];
-  /** Pass as `cursor` for the next, older page; null on the last one. */
-  nextCursor: string | null;
-}
 
 const postNotFound = () =>
   new AppException(

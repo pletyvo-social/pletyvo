@@ -70,4 +70,7 @@ export const updateSettingsSchema = strictObject({
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 
 /** A username in a URL; any other string simply isn't found. */
-export const usernameParamSchema = z.string().max(64);
+export const usernameParamSchema = z
+  .string()
+  .max(64)
+  .describe('A username, or `me` for the signed-in user.');

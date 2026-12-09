@@ -17,20 +17,11 @@ import type { Locale } from '../i18n/locales.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
+import type { Session } from './auth.views.js';
 import {
   hashRefreshToken,
   PostgresRefreshTokenStore,
 } from './refresh-token.store.js';
-
-/** A sign-in (refresh token family) as the sessions list shows it. */
-export interface Session {
-  id: string;
-  createdAt: Date;
-  lastUsedAt: Date;
-  expiresAt: Date;
-  /** The sign-in this request's refresh cookie belongs to. */
-  current: boolean;
-}
 
 const sessionEnded = () =>
   new AppException(

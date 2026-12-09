@@ -3,10 +3,11 @@ import {
   Controller,
   type ExecutionContext,
   Get,
+  HttpStatus,
   Param,
   Patch,
 } from '@nestjs/common';
-import { Authenticate, CurrentUser } from '@nestjs/authentication';
+import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { Request } from 'express';
 import type { User } from '../users/user.entity.js';
@@ -20,9 +21,12 @@ import {
 } from './profile.schemas.js';
 import {
   type ProfileSettingsView,
+  profileSettingsViewSchema,
   type ProfileView,
-  ProfilesService,
-} from './profiles.service.js';
+  profileViewSchema,
+} from './profile.views.js';
+import { ApiRoute } from '../openapi/api-route.js';
+import { ProfilesService } from './profiles.service.js';
 
 /** The raw `:username` (the guard runs before pipes); anything else becomes '' and is refused. */
 const usernameOf = (context: ExecutionContext): string =>
@@ -35,18 +39,38 @@ const usernameOf = (context: ExecutionContext): string =>
 export class ProfilesController {
   constructor(private readonly profiles: ProfilesService) {}
 
+  @ApiRoute({
+    summary: "The signed-in user's own profile",
+    description: 'Every field, birth date and its visibility included.',
+    response: { description: 'The profile.', schema: profileViewSchema },
+  })
   @Can.Anyone()
   @Get('me')
   own(@CurrentUser() user: User): Promise<ProfileView> {
     return this.profiles.own(user);
   }
 
+  @ApiRoute({
+    summary: "The signed-in user's privacy and language settings",
+    response: {
+      description: 'The settings.',
+      schema: profileSettingsViewSchema,
+    },
+  })
   @Can.Anyone()
   @Get('me/settings')
   settings(@CurrentUser() user: User): Promise<ProfileSettingsView> {
     return this.profiles.settings(user);
   }
 
+  @ApiRoute({
+    summary: 'Change settings',
+    description: 'Only the fields sent change; at least one is required.',
+    response: {
+      description: 'The settings now.',
+      schema: profileSettingsViewSchema,
+    },
+  })
   @Can.Anyone()
   @Patch('me/settings')
   updateSettings(
@@ -56,8 +80,19 @@ export class ProfilesController {
     return this.profiles.updateSettings(user, input);
   }
 
-  /** Open to anyone; what's shown depends on who asks and the owner's settings. */
-  @Authenticate({ optional: true })
+  @ApiRoute({
+    summary: "A person's profile",
+    description:
+      "Open to anyone; what it shows depends on who asks and the owner's settings.",
+    access: 'optional',
+    response: { description: 'The profile.', schema: profileViewSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        PROFILE_NOT_FOUND:
+          'No local person by that name, or their profile is for signed-in people only.',
+      },
+    },
+  })
   @Can.Anyone()
   @Get(':username')
   view(
@@ -67,10 +102,20 @@ export class ProfilesController {
     return this.profiles.view(username, viewer ?? null);
   }
 
-  /** `me`, or the user's own username; anyone else's is a 403. */
+  @ApiRoute({
+    summary: 'Change the profile',
+    description:
+      "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one.",
+    response: { description: 'The profile now.', schema: profileViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: { FORBIDDEN: "It's someone else's profile." },
+    },
+  })
   @Can(ProfilePolicy, 'edit', (context) => [usernameOf(context)])
   @Patch(':username')
   update(
+    // Checked by the policy above; declared here so it is validated and documented.
+    @Param('username', { schema: usernameParamSchema }) _username: string,
     @CurrentUser() user: User,
     @Body({ schema: updateProfileSchema }) input: UpdateProfileInput,
   ): Promise<ProfileView> {

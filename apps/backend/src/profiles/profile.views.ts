@@ -1,0 +1,84 @@
+import { z } from 'zod';
+import { ACTOR_TYPES } from '../actors/actor-type.js';
+import { LOCALES } from '../i18n/locales.js';
+import {
+  ACCENTS,
+  BIRTH_DATE_VISIBILITIES,
+  COVER_PATTERNS,
+  PROFILE_SECTIONS,
+  PROFILE_VISIBILITIES,
+  WALL_POLICIES,
+} from './profile-options.js';
+
+/** An actor as posts, members and the like show it. */
+export const actorSummarySchema = z
+  .object({
+    id: z.uuid(),
+    type: z.enum(ACTOR_TYPES),
+    username: z.string().nullable(),
+    handle: z.string().nullable().describe('`@username@domain`.'),
+    displayName: z.string().nullable(),
+    url: z.string().describe("The actor's federated address."),
+    avatarMediaId: z.uuid().nullable(),
+  })
+  .meta({ id: 'ActorSummary' });
+export type ActorSummary = z.infer<typeof actorSummarySchema>;
+
+/** A person's profile as one viewer may see it. */
+export const profileViewSchema = z
+  .object({
+    username: z.string(),
+    handle: z.string().describe('`@username@domain`.'),
+    url: z.string().describe("The actor's federated address."),
+    displayName: z.string().nullable(),
+    summary: z
+      .string()
+      .nullable()
+      .describe('"About me", plain text with line breaks.'),
+    links: z.array(z.object({ label: z.string(), url: z.string() })),
+    location: z.string().nullable(),
+    birthDate: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('`YYYY-MM-DD`. Left out when the viewer may not see it.'),
+    birthDateVisibility: z
+      .enum(BIRTH_DATE_VISIBILITIES)
+      .optional()
+      .describe("The owner's choice; shown to the owner only."),
+    appearance: z.object({
+      accent: z.enum(ACCENTS),
+      coverPattern: z.enum(COVER_PATTERNS),
+      layout: z.object({
+        sections: z
+          .array(z.enum(PROFILE_SECTIONS))
+          .describe('Shown in this order; a section not listed is hidden.'),
+      }),
+      avatarMediaId: z.uuid().nullable(),
+      coverMediaId: z.uuid().nullable(),
+    }),
+    counts: z
+      .object({ posts: z.number().int() })
+      .describe('Counted as the viewer sees them.'),
+    isOwner: z.boolean(),
+    createdAt: z.date(),
+  })
+  .meta({ id: 'Profile' });
+export type ProfileView = z.infer<typeof profileViewSchema>;
+
+export const profileSettingsViewSchema = z
+  .object({
+    profileVisibility: z
+      .enum(PROFILE_VISIBILITIES)
+      .describe(
+        'Who sees the profile and wall: everyone, or signed-in people only.',
+      ),
+    wallPolicy: z
+      .enum(WALL_POLICIES)
+      .describe(
+        'Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither).',
+      ),
+    locale: z.enum(LOCALES).describe("The account's language."),
+  })
+  .meta({ id: 'ProfileSettings' });
+export type ProfileSettingsView = z.infer<typeof profileSettingsViewSchema>;

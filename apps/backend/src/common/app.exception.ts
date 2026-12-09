@@ -1,11 +1,6 @@
 import { HttpException, type HttpStatus } from '@nestjs/common';
 import type { I18nKey } from '@nestjs/i18n';
-
-/** One invalid field: `path` is dotted (`address.city`, `tags.0`), empty for the whole body. */
-export interface FieldIssue {
-  path: string;
-  message: string;
-}
+import type { FieldIssue } from './error-body.js';
 
 /**
  * An error meant for the client: a stable `errorCode` for programs and an

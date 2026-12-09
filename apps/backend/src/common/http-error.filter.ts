@@ -9,18 +9,8 @@ import {
 } from '@nestjs/common';
 import { AcceptLanguageLocaleResolver, I18nService } from '@nestjs/i18n';
 import type { Request, Response } from 'express';
-import { AppException, type FieldIssue } from './app.exception.js';
-
-/** The body of every error response. */
-export interface ErrorBody {
-  statusCode: number;
-  /** Stable, for programs: `NOT_FOUND`, `USERNAME_TAKEN`, ... */
-  errorCode: string;
-  /** Translated into the request's locale, for people. */
-  message: string;
-  /** VALIDATION_FAILED only: what is wrong with each field. */
-  issues?: FieldIssue[];
-}
+import { AppException } from './app.exception.js';
+import type { ErrorBody } from './error-body.js';
 
 /**
  * Answers every error as `{ statusCode, errorCode, message }`.

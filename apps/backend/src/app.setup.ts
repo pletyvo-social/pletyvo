@@ -34,6 +34,15 @@ const REDACTED_KEYS = [
   'ip',
 ];
 
+/** The URLs routes get: shared with the OpenAPI generator, which has no running app. */
+export function configureRouting<T extends INestApplication>(app: T): T {
+  return app.enableVersioning({
+    type: VersioningType.URI,
+    prefix: 'api/v',
+    defaultVersion: API_VERSION,
+  });
+}
+
 /** What `main.ts` and the e2e tests share: everything not registered in a module. */
 export function configureApp<T extends INestApplication>(app: T): T {
   const config: ConfigService<Env, true> = app.get(ConfigService);
@@ -43,11 +52,7 @@ export function configureApp<T extends INestApplication>(app: T): T {
       redact: REDACTED_KEYS,
     }),
   );
-  app.enableVersioning({
-    type: VersioningType.URI,
-    prefix: 'api/v',
-    defaultVersion: API_VERSION,
-  });
+  configureRouting(app);
   // The web app, with cookies (the refresh token). Federation routes will
   // need their own, open CORS when they arrive.
   app.enableCors({

@@ -6,3 +6,8 @@ packages:
 # @nestjs/cli ships a version with a patched minimatch.
 overrides:
   "minimatch@>=11.0.6 <11.0.10": ^11.0.10
+
+# Never run install scripts that report to third parties. @scarf/scarf comes
+# with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.
+allowBuilds:
+  "@scarf/scarf": false

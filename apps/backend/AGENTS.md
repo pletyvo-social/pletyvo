@@ -53,3 +53,4 @@ These override the generic NestJS guidance above and in the skills.
 - Ids are UUIDv7 (time-ordered). Times are `timestamptz`.
 - Every error and email text goes through i18n keys (`en` + `uk`); no hard-coded strings in responses.
 - Cover changed behaviour with tests: unit tests beside the code, e2e tests in `test/` for the HTTP contract.
+- Every API route has `@ApiRoute()` (`src/openapi/api-route.ts`): its summary, access (`public`, `optional`, or signed in by default), success status and body, and its own error codes. It applies `@Public()`, `@Authenticate({ optional: true })` and `@HttpCode()` itself, so don't add those beside it; `@Can()` still decides permissions. Response bodies are Zod schemas in `*.views.ts`, named with `.meta({ id })`, and services return their inferred types. After changing a route, run `pnpm openapi` to regenerate `docs/openapi.yaml`; an e2e test fails while it is stale.

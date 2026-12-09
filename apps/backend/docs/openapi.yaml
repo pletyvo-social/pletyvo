@@ -1,0 +1,1532 @@
+openapi: 3.0.0
+info:
+  title: Pletyvo API
+  description: |-
+    The API of a Pletyvo instance, used by its web app.
+
+    - **Signing in.** `POST /api/v1/auth/login` (or `register`) answers with an access token for `Authorization: Bearer` and sets the refresh token as an HttpOnly cookie. When the access token expires, `POST /api/v1/auth/refresh` gives a new one. Those cookie routes accept the instance's own web app as the only Origin.
+    - **Errors** are `{ statusCode, errorCode, message }`: `errorCode` is stable for programs; `message` is for people, in the language of `Accept-Language` (en, uk). Invalid input is 400 `VALIDATION_FAILED` with one `issues` entry per field.
+    - **Not found and not allowed to see** look the same (404), so the API doesn't tell whether a hidden profile or post exists.
+    - **Times** are ISO 8601 in UTC; **ids** are UUIDv7.
+  version: "1"
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+tags:
+  - name: Auth
+    description: Accounts, signing in and out, sign-ins on other devices.
+  - name: Profiles
+    description: People's profiles and the signed-in user's settings.
+  - name: Walls
+    description: Posts on a person's wall.
+  - name: Posts
+    description: "One post: read, edit, delete."
+  - name: Feed
+    description: The signed-in user's feed.
+  - name: Health
+    description: For load balancers and uptime checks.
+paths:
+  /api/v1/health:
+    get:
+      summary: Whether the server can serve
+      description: "For load balancers and uptime checks: 200 when the database answers, 503 when it does not or while the server shuts down. Not rate limited."
+      operationId: healthCheck
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: The Health Check is successful
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/TerminusHealthCheckResult"
+                properties:
+                  status:
+                    enum:
+                      - ok
+                      - degraded
+                    example: ok
+                  error:
+                    example: {}
+                  details:
+                    example:
+                      database:
+                        status: up
+                        responseTime: 12
+        "503":
+          description: The Health Check is not successful
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/TerminusHealthCheckResult"
+                properties:
+                  status:
+                    enum:
+                      - error
+                      - shutting_down
+                    example: error
+                  error:
+                    example:
+                      redis:
+                        status: down
+                        message: Could not connect
+                        responseTime: 3005
+                  details:
+                    example:
+                      database:
+                        status: up
+                        responseTime: 12
+                      redis:
+                        status: down
+                        message: Could not connect
+                        responseTime: 3005
+  /api/v1/auth/register:
+    post:
+      summary: Create an account and sign in
+      description: Creates the person with an empty profile and signs them in. `locale` defaults to the language of the request.
+      operationId: authRegister
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 1024
+                username:
+                  description: 3 to 30 of a-z, 0-9 and _ (stored lowercase); some names are reserved.
+                  type: string
+                locale:
+                  description: The account language; the request language when left out.
+                  type: string
+                  enum:
+                    - en
+                    - uk
+              required:
+                - email
+                - password
+                - username
+      responses:
+        "201":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `EMAIL_TAKEN`: An account already uses this email.
+            - `NAME_TAKEN`: The username is taken (or reserved).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/login:
+    post:
+      summary: Sign in with email and password
+      operationId: authLogin
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  minLength: 1
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+              required:
+                - email
+                - password
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `INVALID_CREDENTIALS`: No account has this email and password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ACCOUNT_DISABLED`: The account is disabled."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/refresh:
+    post:
+      summary: Get a new access token
+      description: Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A failed refresh clears the cookie.
+      operationId: authRefresh
+      tags:
+        - Auth
+      security: []
+      responses:
+        "200":
+          description: A new access token.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "401":
+          description: "- `SESSION_ENDED`: No cookie, or the sign-in has ended (signed out, expired, or its token was reused)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout:
+    post:
+      summary: Sign out on this device
+      description: Ends the sign-in of the refresh cookie and clears it. Needs no access token, so it works after one expires.
+      operationId: authLogout
+      tags:
+        - Auth
+      security: []
+      responses:
+        "204":
+          description: Signed out.
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout-all:
+    post:
+      summary: Sign out everywhere
+      description: Ends every sign-in of the user. Access tokens already given out keep working until they expire.
+      operationId: authLogoutAll
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/me:
+    get:
+      summary: The signed-in user's account
+      operationId: authMe
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/sessions:
+    get:
+      summary: The user's sign-ins
+      description: One per device or browser, most recently used first.
+      operationId: authSessions
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The sign-ins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/sessions/{familyId}:
+    delete:
+      summary: End one sign-in
+      description: Its refresh token stops working; its access tokens work until they expire.
+      operationId: authEndSession
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      parameters:
+        - name: familyId
+          required: true
+          in: path
+          description: A sign-in id from `GET /auth/sessions`.
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        "204":
+          description: Ended.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `SESSION_NOT_FOUND`: The user has no active sign-in with this id."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me:
+    get:
+      summary: The signed-in user's own profile
+      description: Every field, birth date and its visibility included.
+      operationId: profilesOwn
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me/settings:
+    get:
+      summary: The signed-in user's privacy and language settings
+      operationId: profilesSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change settings
+      description: Only the fields sent change; at least one is required.
+      operationId: profilesUpdateSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profileVisibility:
+                  type: string
+                  enum:
+                    - everyone
+                    - signed_in
+                wallPolicy:
+                  type: string
+                  enum:
+                    - owner_only
+                    - signed_in
+                    - nobody_else
+                locale:
+                  type: string
+                  enum:
+                    - en
+                    - uk
+              additionalProperties: false
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}:
+    get:
+      summary: A person's profile
+      description: Open to anyone; what it shows depends on who asks and the owner's settings.
+      operationId: profilesView
+      tags:
+        - Profiles
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change the profile
+      description: "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one."
+      operationId: profilesUpdate
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  nullable: true
+                  maxLength: 50
+                  type: string
+                summary:
+                  nullable: true
+                  maxLength: 2000
+                  type: string
+                links:
+                  maxItems: 4
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      label:
+                        maxLength: 30
+                        type: string
+                      url:
+                        type: string
+                        maxLength: 2000
+                        format: uri
+                    required:
+                      - label
+                      - url
+                    additionalProperties: false
+                location:
+                  nullable: true
+                  maxLength: 100
+                  type: string
+                birthDate:
+                  nullable: true
+                  type: string
+                  format: date
+                birthDateVisibility:
+                  type: string
+                  enum:
+                    - only_me
+                    - signed_in
+                    - everyone
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                coverPattern:
+                  type: string
+                  enum:
+                    - weave
+                    - stripes
+                    - none
+                layout:
+                  type: object
+                  properties:
+                    sections:
+                      maxItems: 4
+                      type: array
+                      items:
+                        type: string
+                        enum:
+                          - about
+                          - links
+                          - groups
+                          - wall
+                  required:
+                    - sections
+                  additionalProperties: false
+              additionalProperties: false
+      responses:
+        "200":
+          description: The profile now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It's someone else's profile."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/walls/{wall}/posts:
+    get:
+      summary: A wall's posts
+      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive."
+      operationId: wallsList
+      tags:
+        - Walls
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their wall is for signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Post on a wall
+      description: Plain text; links are made clickable. Who may post is up to the wall's owner (`wallPolicy` in their settings).
+      operationId: wallsCreate
+      tags:
+        - Walls
+      security:
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 5000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds, not sent to other servers). followers: for now the author and the wall owner only."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `WALL_CLOSED`: The wall's owner doesn't let the user post there."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their wall is for signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}:
+    get:
+      summary: A post
+      operationId: postsGet
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Edit a post
+      description: The author only. Changes the text; the visibility stays.
+      operationId: postsUpdate
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 5000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "200":
+          description: The post now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user isn't the author."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a post
+      description: The author, or the owner of the wall it is on. Its text is erased and its media detached; it is gone for everyone.
+      operationId: postsRemove
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user is neither the author nor the wall's owner."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/feed:
+    get:
+      summary: The signed-in user's feed
+      description: Newest first, no ranking. For now the user's own wall; groups they belong to join later. Pages like a wall.
+      operationId: feedList
+      tags:
+        - Feed
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    bearer:
+      scheme: bearer
+      bearerFormat: JWT
+      type: http
+  schemas:
+    TerminusHealthIndicatorResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - up
+            - degraded
+            - down
+          description: The status of this health indicator
+        responseTime:
+          type: number
+          description: Time the health indicator took to respond, in ms
+        cachedResponse:
+          type: boolean
+          description: Whether this result was served from the cache
+      required:
+        - status
+    TerminusHealthCheckResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - error
+            - ok
+            - degraded
+            - shutting_down
+          example: ok
+        info:
+          type: object
+          additionalProperties:
+            allOf:
+              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
+              - type: object
+                additionalProperties: true
+          example:
+            database:
+              status: up
+              responseTime: 12
+          nullable: true
+        error:
+          type: object
+          additionalProperties:
+            allOf:
+              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
+              - type: object
+                additionalProperties: true
+          example: {}
+          nullable: true
+        details:
+          type: object
+          additionalProperties:
+            allOf:
+              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
+              - type: object
+                additionalProperties: true
+          example:
+            database:
+              status: up
+              responseTime: 12
+      required:
+        - status
+        - details
+    AccessToken:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`. Keep it in memory, not in storage."
+        expiresIn:
+          type: integer
+          description: Seconds until it expires.
+      required:
+        - accessToken
+        - expiresIn
+      additionalProperties: false
+      description: The refresh token comes separately, in the HttpOnly refresh cookie.
+    Error:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        errorCode:
+          type: string
+          description: "Stable, for programs: NOT_FOUND, EMAIL_TAKEN, VALIDATION_FAILED, ..."
+        message:
+          type: string
+          description: For people, in the language of Accept-Language.
+        issues:
+          description: "VALIDATION_FAILED only: one entry per invalid field."
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldIssue"
+      required:
+        - statusCode
+        - errorCode
+        - message
+      additionalProperties: false
+    FieldIssue:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Dotted path of the field (`links.0.url`); empty for the body as a whole.
+        message:
+          type: string
+          description: What's wrong, in the request's language.
+      required:
+        - path
+        - message
+      additionalProperties: false
+    Me:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        emailVerified:
+          type: boolean
+        locale:
+          type: string
+          enum:
+            - en
+            - uk
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - actorId
+        - username
+        - email
+        - emailVerified
+        - locale
+        - createdAt
+      additionalProperties: false
+    SessionList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Session"
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          description: When its refresh token last rotated.
+          type: string
+          format: date-time
+        expiresAt:
+          description: When it ends however often it refreshes.
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: Whether it's the sign-in of this request's refresh cookie.
+      required:
+        - id
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - current
+      additionalProperties: false
+    Profile:
+      type: object
+      properties:
+        username:
+          type: string
+        handle:
+          type: string
+          description: "`@username@domain`."
+        url:
+          type: string
+          description: The actor's federated address.
+        displayName:
+          nullable: true
+          type: string
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              url:
+                type: string
+            required:
+              - label
+              - url
+            additionalProperties: false
+        location:
+          nullable: true
+          type: string
+        birthDate:
+          description: "`YYYY-MM-DD`. Left out when the viewer may not see it."
+          nullable: true
+          type: string
+        birthDateVisibility:
+          description: The owner's choice; shown to the owner only.
+          type: string
+          enum:
+            - only_me
+            - signed_in
+            - everyone
+        appearance:
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+            coverPattern:
+              type: string
+              enum:
+                - weave
+                - stripes
+                - none
+            layout:
+              type: object
+              properties:
+                sections:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - about
+                      - links
+                      - groups
+                      - wall
+                  description: Shown in this order; a section not listed is hidden.
+              required:
+                - sections
+              additionalProperties: false
+            avatarMediaId:
+              nullable: true
+              type: string
+              format: uuid
+            coverMediaId:
+              nullable: true
+              type: string
+              format: uuid
+          required:
+            - accent
+            - coverPattern
+            - layout
+            - avatarMediaId
+            - coverMediaId
+          additionalProperties: false
+        counts:
+          type: object
+          properties:
+            posts:
+              type: integer
+          required:
+            - posts
+          additionalProperties: false
+          description: Counted as the viewer sees them.
+        isOwner:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - username
+        - handle
+        - url
+        - displayName
+        - summary
+        - links
+        - location
+        - appearance
+        - counts
+        - isOwner
+        - createdAt
+      additionalProperties: false
+    ProfileSettings:
+      type: object
+      properties:
+        profileVisibility:
+          type: string
+          enum:
+            - everyone
+            - signed_in
+          description: "Who sees the profile and wall: everyone, or signed-in people only."
+        wallPolicy:
+          type: string
+          enum:
+            - owner_only
+            - signed_in
+            - nobody_else
+          description: "Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither)."
+        locale:
+          type: string
+          enum:
+            - en
+            - uk
+          description: The account's language.
+      required:
+        - profileVisibility
+        - wallPolicy
+        - locale
+      additionalProperties: false
+    PostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+          description: Newest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The post's federated address.
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        wall:
+          description: Whose wall it is on; the author, on their own.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - followers
+            - wall_only
+          description: Who may read it; see the `visibility` of a new post.
+        mediaIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+          required:
+            - edit
+            - delete
+          additionalProperties: false
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - text
+        - visibility
+        - mediaIds
+        - createdAt
+        - editedAt
+        - permissions
+      additionalProperties: false
+    ActorSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - person
+            - group
+        username:
+          nullable: true
+          type: string
+        handle:
+          nullable: true
+          description: "`@username@domain`."
+          type: string
+        displayName:
+          nullable: true
+          type: string
+        url:
+          type: string
+          description: The actor's federated address.
+        avatarMediaId:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - id
+        - type
+        - username
+        - handle
+        - displayName
+        - url
+        - avatarMediaId
+      additionalProperties: false

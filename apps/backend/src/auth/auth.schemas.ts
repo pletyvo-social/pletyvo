@@ -9,8 +9,13 @@ export const registerSchema = z.object({
   email: emailSchema,
   // Up to 1024: PasswordHasher refuses anything over 4 KiB anyway.
   password: z.string().min(8).max(1024),
-  username: localNameSchema,
-  locale: z.enum(LOCALES).optional(),
+  username: localNameSchema.describe(
+    '3 to 30 of a-z, 0-9 and _ (stored lowercase); some names are reserved.',
+  ),
+  locale: z
+    .enum(LOCALES)
+    .optional()
+    .describe('The account language; the request language when left out.'),
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
@@ -22,4 +27,7 @@ export const loginSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>;
 
 /** A refresh token family id, as TokenService makes them (base64url). */
-export const familyIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const familyIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/)
+  .describe('A sign-in id from `GET /auth/sessions`.');
