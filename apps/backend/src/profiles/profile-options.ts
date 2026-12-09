@@ -32,8 +32,15 @@ export type BirthDateVisibility = (typeof BIRTH_DATE_VISIBILITIES)[number];
 export const PROFILE_VISIBILITIES = ['everyone', 'signed_in'] as const;
 export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number];
 
-/** Who may post on the wall besides its owner (`followers` comes later). */
-export const WALL_POLICIES = ['owner_only', 'signed_in'] as const;
+/**
+ * Who may post on the wall: its owner only, anyone signed in (owner
+ * included), or nobody at all, the owner neither. `followers` comes later.
+ */
+export const WALL_POLICIES = [
+  'owner_only',
+  'signed_in',
+  'nobody_else',
+] as const;
 export type WallPolicy = (typeof WALL_POLICIES)[number];
 
 export interface ProfileLink {

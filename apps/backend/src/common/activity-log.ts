@@ -13,7 +13,10 @@ export type ActivityEvent =
   | 'session.ended'
   | 'session.reuse_detected'
   | 'profile.updated'
-  | 'profile.settings_updated';
+  | 'profile.settings_updated'
+  | 'post.created'
+  | 'post.edited'
+  | 'post.deleted';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

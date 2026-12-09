@@ -29,5 +29,9 @@
   },
   "profiles": {
     "notFound": "This profile doesn't exist."
+  },
+  "posts": {
+    "notFound": "This post doesn't exist.",
+    "wallClosed": "You can't post on this wall."
   }
 }

@@ -16,6 +16,15 @@ const postIdSchema = z
   .uuid('Not a lower-case UUID')
   .refine((id) => id === id.toLowerCase(), 'Not a lower-case UUID');
 
+/** `name`, `@name`, `name@domain` or `@name@domain`, lower-cased. */
+const handleSchema = z
+  .string()
+  .regex(/^@?[^@\s]+(@[^@\s]+)?$/)
+  .transform((handle) => {
+    const [name, domain] = handle.toLowerCase().replace(/^@/, '').split('@');
+    return { name, domain: domain as string | undefined };
+  });
+
 /** Programmer errors, not client ones: names reach here already validated. */
 const nameSchema = z
   .string()
@@ -70,6 +79,17 @@ export class InstanceUrls {
   /** `{base}/posts/{id}`, whoever wrote the post and on whatever wall. */
   post(id: string): string {
     return `${this.base}/posts/${postIdSchema.parse(id)}`;
+  }
+
+  /**
+   * The local name in a handle as people type it: `olena`, `@olena` or
+   * `@olena@{domain}` (any case). A handle on another server is `null`.
+   */
+  localName(handle: string): string | null {
+    const parsed = handleSchema.safeParse(handle);
+    if (!parsed.success) return null;
+    const { name, domain } = parsed.data;
+    return domain === undefined || domain === this.domain ? name : null;
   }
 
   /** `@name@domain`, as people write it. */

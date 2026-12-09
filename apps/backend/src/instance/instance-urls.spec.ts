@@ -70,4 +70,14 @@ describe('InstanceUrls', () => {
     expect(() => prod.post('../users/ivan')).toThrow(/Not a lower-case UUID/);
     expect(() => prod.post('019B0A8E-5F3C-7D2A-9B1E-4C6D8E0F1A2B')).toThrow();
   });
+
+  it('reads local names out of handles, and nothing out of other servers', () => {
+    expect(prod.localName('olena')).toBe('olena');
+    expect(prod.localName('@Olena')).toBe('olena');
+    expect(prod.localName(`@olena@${prod.domain}`)).toBe('olena');
+    expect(prod.localName(`olena@${prod.domain.toUpperCase()}`)).toBe('olena');
+    expect(prod.localName('@olena@elsewhere.example')).toBeNull();
+    expect(prod.localName('a@b@c')).toBeNull();
+    expect(prod.localName('')).toBeNull();
+  });
 });

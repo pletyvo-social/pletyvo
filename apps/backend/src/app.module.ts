@@ -16,6 +16,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
+import { PostsModule } from './posts/posts.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -36,6 +37,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     AuthModule,
     ProfilesModule,
+    PostsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

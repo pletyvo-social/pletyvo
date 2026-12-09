@@ -1,13 +1,15 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import type { Locale } from '../i18n/locales.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { whereVisible } from '../posts/post-visibility.js';
+import { Post } from '../posts/post.entity.js';
 import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
 import type {
@@ -49,8 +51,28 @@ export interface ProfileView {
     avatarMediaId: string | null;
     coverMediaId: string | null;
   };
+  /** Counted as the viewer sees them. */
+  counts: { posts: number };
   isOwner: boolean;
   createdAt: Date;
+}
+
+/** An actor as posts, members and the like show it. */
+export interface ActorSummary {
+  id: string;
+  type: string;
+  username: string | null;
+  /** `@username@domain`. */
+  handle: string | null;
+  displayName: string | null;
+  url: string;
+  avatarMediaId: string | null;
+}
+
+/** A person's wall the viewer may see, with what decides who writes on it. */
+export interface VisibleWall {
+  actor: Actor;
+  settings: ProfileSettings;
 }
 
 export interface ProfileSettingsView {
@@ -96,6 +118,73 @@ export class ProfilesService {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
     return this.viewOf(actor, viewer);
+  }
+
+  /**
+   * The wall of a local person by name or handle (`me`: the viewer's own),
+   * if the viewer may see it; a 404 otherwise.
+   */
+  async visibleWall(name: string, viewer: User | null): Promise<VisibleWall> {
+    let actor: Actor | null = null;
+    if (name === 'me') {
+      actor = viewer?.actor ?? null;
+    } else {
+      const local = this.urls.localName(name);
+      actor = local ? await this.actors.findLocal(local) : null;
+    }
+    if (!actor || actor.type !== 'person') throw notFound();
+    return { actor, settings: await this.visibleSettings(actor.id, viewer) };
+  }
+
+  /** The settings of the wall `actorId`, if the viewer may see it; a 404 otherwise. */
+  async visibleSettings(
+    actorId: string,
+    viewer: User | null,
+  ): Promise<ProfileSettings> {
+    const settings = await this.settingsRows.findOneBy({ actorId });
+    if (
+      !settings ||
+      !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
+    ) {
+      throw notFound();
+    }
+    return settings;
+  }
+
+  /** Whether the viewer may see the wall (and profile) of `actorId`. */
+  async canSeeWall(actorId: string, viewer: User | null): Promise<boolean> {
+    const settings = await this.settingsRows.findOneBy({ actorId });
+    return (
+      !!settings &&
+      this.authorization.can(ProfilePolicy, 'view', viewer, settings)
+    );
+  }
+
+  /** Summaries of the given actors, by id; unknown ids are left out. */
+  async summaries(ids: readonly string[]): Promise<Map<string, ActorSummary>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const [actors, appearances] = await Promise.all([
+      this.db.getRepository(Actor).findBy({ id: In(unique) }),
+      this.appearances.findBy({ actorId: In(unique) }),
+    ]);
+    const avatars = new Map(
+      appearances.map((a) => [a.actorId, a.avatarMediaId]),
+    );
+    return new Map(
+      actors.map((actor) => [
+        actor.id,
+        {
+          id: actor.id,
+          type: actor.type,
+          username: actor.username,
+          handle: this.handleOf(actor),
+          displayName: actor.displayName,
+          url: actor.uri,
+          avatarMediaId: avatars.get(actor.id) ?? null,
+        },
+      ]),
+    );
   }
 
   /** The signed-in user's own profile, every field included. */
@@ -185,17 +274,20 @@ export class ProfilesService {
     actor: Actor,
     viewer: User | null,
   ): Promise<ProfileView> {
-    const [profile, appearance, settings] = await Promise.all([
+    await this.visibleSettings(actor.id, viewer);
+    const [profile, appearance, posts] = await Promise.all([
       this.profiles.findOneBy({ actorId: actor.id }),
       this.appearances.findOneBy({ actorId: actor.id }),
-      this.settingsRows.findOneBy({ actorId: actor.id }),
+      whereVisible(
+        this.db
+          .getRepository(Post)
+          .createQueryBuilder('post')
+          .where('post.wallActorId = :wall', { wall: actor.id }),
+        'post',
+        viewer?.actorId ?? null,
+      ).getCount(),
     ]);
-    if (!profile || !appearance || !settings) throw notFound();
-    if (
-      !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
-    ) {
-      throw notFound();
-    }
+    if (!profile || !appearance) throw notFound();
 
     const username = actor.username ?? '';
     const isOwner = viewer?.actorId === actor.id;
@@ -220,9 +312,17 @@ export class ProfilesService {
         avatarMediaId: appearance.avatarMediaId,
         coverMediaId: appearance.coverMediaId,
       },
+      counts: { posts },
       isOwner,
       createdAt: actor.createdAt,
     };
+  }
+
+  private handleOf(actor: Actor): string | null {
+    if (!actor.username) return null;
+    return actor.domain
+      ? `@${actor.username}@${actor.domain}`
+      : this.urls.handle(actor.username);
   }
 
   /** Authentication loads the actor with the user (UsersService.findActiveById). */

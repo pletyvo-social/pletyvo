@@ -18,7 +18,7 @@ import type { ProfileVisibility, WallPolicy } from './profile-options.js';
 )
 @Check(
   'profile_settings_wall_policy_check',
-  `"wall_policy" IN ('owner_only', 'signed_in')`,
+  `"wall_policy" IN ('owner_only', 'signed_in', 'nobody_else')`,
 )
 export class ProfileSettings {
   @PrimaryColumn('uuid', {
