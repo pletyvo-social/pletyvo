@@ -28,6 +28,19 @@ and saved in `localStorage` (`pletyvo.lang`). Dates use `Intl`.
 
 User content (names, posts) is never translated.
 
+## Installable web app (PWA)
+
+`vite-plugin-pwa` generates the web app manifest and a Workbox service worker
+at build time (`vite.config.ts`). The app opens standalone from the home
+screen, and the app shell (JS, CSS, fonts, icons) is precached so it starts
+offline. Future `/api`, `/.well-known`, `/nodeinfo` and `/inbox` requests
+always go to the network. The service worker is only active in production
+builds: test with `pnpm build && pnpm preview`.
+
+Icons in `public/`: `pwa-192.png`, `pwa-512.png` (rounded), `maskable-512.png`
+(full-bleed, symbol inside the safe zone), `apple-touch-icon.png` (180px, iOS),
+`favicon.svg`. They are rendered from `src/assets/brand/icon.svg`.
+
 ## Fonts and privacy
 
 Fonts are bundled from npm (`@fontsource-variable/inter`, `@fontsource/comfortaa`),

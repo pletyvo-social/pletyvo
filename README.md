@@ -55,6 +55,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Messages will be end-to-end encrypted.
 - **Calm by design.** The feed is chronological. There are no ads, no recommendation algorithm and no AI-generated content.
 - **Yours to shape.** You can customise your profile today. Personal colour palettes are coming.
+- **Installable.** Pletyvo is a web app you can install on your phone or computer (Android, iOS, desktop), with no app store and no tracking.
 - **Multilingual.** English and Ukrainian from the start, with more languages to come.
 - **Non-commercial and free software** under [AGPL-3.0](LICENSE).
 
@@ -70,6 +71,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Media** | Image uploads for avatars, covers and posts |
 | **Federation (basic)** | WebFinger and NodeInfo; ActivityPub actors for users and groups; follow and receive posts across servers |
 | **Self-hosting** | Docker Compose setup with PostgreSQL and Redis |
+| **Installable web app** | Add to home screen on Android, iOS and desktop; opens full screen; app shell works offline |
 | **i18n** | Full UI in English and Ukrainian |
 
 ## Roadmap
@@ -77,6 +79,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 **Now: MVP**
 - [x] Brand, «Zatyshok» palette and design (desktop and mobile)
 - [x] Frontend: feed, profile with wall, group page, theming via CSS variables, en/uk ([`apps/frontend`](apps/frontend))
+- [x] Installable web app (PWA): manifest, icons, offline app shell
 - [ ] Backend: config, accounts and authentication, profiles, posts and wall, feed, groups, media ([`apps/backend`](apps/backend))
 - [ ] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
 - [ ] Connect the frontend to the API
@@ -98,7 +101,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 ## Tech stack
 
 - **Monorepo:** pnpm workspaces
-- **Frontend:** React, TypeScript, Vite, React Router, i18next. Self-hosted Inter and Comfortaa fonts
+- **Frontend:** React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
 - **Backend:** NestJS, TypeORM, PostgreSQL, Redis
 - **Federation:** ActivityPub (WebFinger, NodeInfo, actors) via Fedify
 

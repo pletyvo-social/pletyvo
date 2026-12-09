@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -7,5 +8,47 @@ export default defineConfig({
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Installable web app: manifest + Workbox service worker generated at build
+    // time. Everything is served from our own origin; no third-party services.
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'script-defer',
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      manifest: {
+        id: '/',
+        name: 'Pletyvo',
+        short_name: 'Pletyvo',
+        description: 'A cosy, federated social network. No ads, no algorithms.',
+        lang: 'en',
+        start_url: '/feed',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'any',
+        theme_color: '#D9C9B3',
+        background_color: '#EFE9E1',
+        categories: ['social'],
+        icons: [
+          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
+        shortcuts: [
+          { name: 'Feed', url: '/feed', icons: [{ src: '/pwa-192.png', sizes: '192x192' }] },
+          { name: 'Groups', url: '/groups', icons: [{ src: '/pwa-192.png', sizes: '192x192' }] },
+          { name: 'Messages', url: '/messages', icons: [{ src: '/pwa-192.png', sizes: '192x192' }] },
+        ],
+      },
+      workbox: {
+        // App shell: precache the built JS/CSS/fonts/icons; SPA routes fall back to index.html.
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        navigateFallback: '/index.html',
+        // Future API and federation endpoints must always hit the network.
+        navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/nodeinfo\//, /^\/inbox/],
+        cleanupOutdatedCaches: true,
+      },
+    }),
+  ],
 })
