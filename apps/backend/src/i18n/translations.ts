@@ -1,4 +1,5 @@
 import type errors from './en/errors.json';
+import type validation from './en/validation.json';
 
 /**
  * The catalog shape, taken from the English catalog. Registering it makes
@@ -7,6 +8,7 @@ import type errors from './en/errors.json';
  */
 export interface Translations {
   errors: typeof errors;
+  validation: typeof validation;
 }
 
 declare module '@nestjs/i18n' {
