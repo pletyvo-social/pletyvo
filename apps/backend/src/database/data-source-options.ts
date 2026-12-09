@@ -6,8 +6,10 @@ export type DbEnv = Pick<
   'DB_HOST' | 'DB_PORT' | 'DB_USER' | 'DB_PASSWORD' | 'DB_NAME' | 'DB_SSL'
 >;
 
-// Shared by the Nest app (DatabaseModule), the TypeORM CLI (data-source.ts)
-// and the test setup.
+/**
+ * Connection and migration settings, one definition for DatabaseModule, the
+ * TypeORM CLI (data-source.ts) and the test setup, so they can't drift apart.
+ */
 export function dataSourceOptions(env: DbEnv): DataSourceOptions {
   return {
     type: 'postgres',
@@ -17,7 +19,7 @@ export function dataSourceOptions(env: DbEnv): DataSourceOptions {
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
     ssl: env.DB_SSL,
-    // Schema changes go through migrations only. Never enable synchronize.
+    // The schema is whatever src/database/migrations builds; TypeORM never alters it on its own.
     synchronize: false,
     migrations: [`${import.meta.dirname}/migrations/*{.js,.ts}`],
   };

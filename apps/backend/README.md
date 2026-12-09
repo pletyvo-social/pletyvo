@@ -13,7 +13,7 @@ pnpm start:dev
 
 ## Configuration
 
-Environment variables, from `.env` in development (copy `.env.example`). They are validated with Zod at boot (`src/config/env.schema.ts`): the app refuses to start and lists every problem. An empty value (`KEY=`) counts as unset. Durations are `<number><ms|s|m|h|d>`, such as `15m` or `7d`.
+Environment variables, from `.env` in development (copy `.env.example`). `src/config/env.schema.ts` checks them with Zod on startup; with a missing or malformed value the app exits and names each problem. `KEY=` with nothing after it is the same as leaving the variable out. Durations are `<number><ms|s|m|h|d>`, such as `15m` or `7d`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Environment variables, from `.env` in development (copy `.env.example`). They ar
 | `INSTANCE_DOMAIN` | required | The host federated addresses use (`@name@INSTANCE_DOMAIN`). Never change it once the instance federates. |
 | `INSTANCE_URL` | required | Public origin of the instance. Its host must equal `INSTANCE_DOMAIN`; https in production. Over https the refresh cookie is `__Secure-rt` with Secure, over http `rt`. |
 | `INSTANCE_NAME` | required | Name of the instance, shown to people and other servers. |
-| `JWT_ACCESS_KEY` | required | HS256 key that signs access tokens, at least 32 bytes: `openssl rand -base64 32`. Never commit one. Changing it signs everyone out at their next request. |
+| `JWT_ACCESS_KEY` | required | HS256 key that signs access tokens, at least 32 bytes: `openssl rand -base64 32`. Never commit one. A new key voids the access tokens issued so far; clients get fresh ones with their refresh cookie. |
 | `ACCESS_TOKEN_TTL` | `15m` | Lifetime of an access token. |
 | `REFRESH_TOKEN_TTL` | `7d` | Lifetime of one refresh token; every refresh replaces it. |
 | `REFRESH_FAMILY_TTL` | `30d` | Lifetime of a sign-in, however often it refreshes. Then the user signs in again. |

@@ -4,7 +4,7 @@ import { type Env, envSchema } from './env.schema.js';
 /**
  * `ConfigModule.forRoot({ validate })`: parses the environment and returns the
  * typed values `ConfigService<Env, true>` serves. Throws one error listing
- * every problem, so the app stops at boot instead of failing on the first request.
+ * every problem, so a misconfigured app never gets as far as serving requests.
  */
 export function validateEnv(config: Record<string, unknown>): Env {
   return parseEnv(envSchema, config);

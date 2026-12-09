@@ -50,8 +50,8 @@ const baseSchema = z.object({
   INSTANCE_NAME: unsetIfEmpty(z.string().trim().min(1).max(100)),
 
   // HS256 key that signs access tokens, used as given (never hashed or padded).
-  // At least 32 bytes: `openssl rand -base64 32`. Rotating it signs everyone out
-  // at their next request; refresh tokens keep working.
+  // At least 32 bytes: `openssl rand -base64 32`. A new key voids every access
+  // token issued so far; clients get fresh ones from their refresh cookie.
   JWT_ACCESS_KEY: unsetIfEmpty(
     z.string().refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
       message:
@@ -76,8 +76,11 @@ const baseSchema = z.object({
 
 export type Env = z.infer<typeof baseSchema>;
 
-// Just what the TypeORM CLI and the test DB setup need: migrations must run
-// without the app's secrets (JWT_ACCESS_KEY).
+/**
+ * The database part alone, for the TypeORM CLI and the test setup: a release
+ * job that only migrates has no reason to hold JWT_ACCESS_KEY or the other
+ * app settings.
+ */
 export const dbEnvSchema = baseSchema.pick({
   NODE_ENV: true,
   DB_HOST: true,
