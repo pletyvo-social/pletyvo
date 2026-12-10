@@ -34,6 +34,9 @@ describe('Authentication (e2e)', () => {
   });
 
   const http = () => request(app.getHttpServer());
+  /** A POST from the web app: sign-in and the refresh cookie need its Origin. */
+  const fromWebApp = (path: string) =>
+    http().post(`/api/v1/auth/${path}`).set('Origin', origin);
 
   const newAccount = () => {
     accounts += 1;
@@ -52,10 +55,7 @@ describe('Authentication (e2e)', () => {
   }
 
   async function register(account = newAccount()) {
-    const res = await http()
-      .post('/api/v1/auth/register')
-      .send(account)
-      .expect(201);
+    const res = await fromWebApp('register').send(account).expect(201);
     return {
       account,
       access: res.body.accessToken as string,
@@ -64,10 +64,7 @@ describe('Authentication (e2e)', () => {
   }
 
   async function login(account: { email: string; password: string }) {
-    const res = await http()
-      .post('/api/v1/auth/login')
-      .send(account)
-      .expect(200);
+    const res = await fromWebApp('login').send(account).expect(200);
     return {
       access: res.body.accessToken as string,
       refresh: cookieFrom(res)!,
@@ -86,8 +83,7 @@ describe('Authentication (e2e)', () => {
 
   it('registers, signs in, and keeps the user signed in across an expired access token', async () => {
     const account = newAccount();
-    const res = await http()
-      .post('/api/v1/auth/register')
+    const res = await fromWebApp('register')
       .set('Accept-Language', 'en')
       .send(account)
       .expect(201);
@@ -134,9 +130,7 @@ describe('Authentication (e2e)', () => {
     const phone = await login(account);
     const tablet = await login(account);
 
-    const out = await http()
-      .post('/api/v1/auth/logout')
-      .set('Origin', origin)
+    const out = await fromWebApp('logout')
       .set('Cookie', `${cookieName}=${laptop}`)
       .expect(204);
     expect(cookieFrom(out)).toBe('');
@@ -190,14 +184,12 @@ describe('Authentication (e2e)', () => {
   it('answers a taken email or username with 409', async () => {
     const { account } = await register();
 
-    const email = await http()
-      .post('/api/v1/auth/register')
+    const email = await fromWebApp('register')
       .send({ ...newAccount(), email: account.email.toUpperCase() })
       .expect(409);
     expect(email.body.errorCode).toBe('EMAIL_TAKEN');
 
-    const name = await http()
-      .post('/api/v1/auth/register')
+    const name = await fromWebApp('register')
       .send({ ...newAccount(), username: account.username.toUpperCase() })
       .expect(409);
     expect(name.body.errorCode).toBe('NAME_TAKEN');
@@ -207,12 +199,10 @@ describe('Authentication (e2e)', () => {
     const { account } = await register();
     const verify = vi.spyOn(app.get(PasswordHasher), 'verify');
 
-    const unknown = await http()
-      .post('/api/v1/auth/login')
+    const unknown = await fromWebApp('login')
       .send({ email: 'nobody@example.com', password: PASSWORD })
       .expect(401);
-    const wrong = await http()
-      .post('/api/v1/auth/login')
+    const wrong = await fromWebApp('login')
       .send({ email: account.email, password: 'not the password' })
       .expect(401);
 
@@ -223,8 +213,7 @@ describe('Authentication (e2e)', () => {
   });
 
   it('answers invalid input with a translated message per field', async () => {
-    const res = await http()
-      .post('/api/v1/auth/register')
+    const res = await fromWebApp('register')
       .set('Accept-Language', 'uk')
       .send({ email: 'not-an-email', password: 'short', username: 'x' })
       .expect(400);
@@ -262,6 +251,24 @@ describe('Authentication (e2e)', () => {
 
     // Refused before it was spent.
     await refresh(token).expect(200);
+  });
+
+  it('signs in and registers only from the web app', async () => {
+    const { account } = await register();
+    const attempts = [
+      () => http().post('/api/v1/auth/login').send(account),
+      () => http().post('/api/v1/auth/register').send(newAccount()),
+    ];
+    for (const attempt of attempts) {
+      // Another site's form posting the attacker's credentials.
+      const foreign = await attempt()
+        .set('Origin', 'https://evil.example')
+        .type('form')
+        .expect(403);
+      expect(foreign.body.errorCode).toBe('ORIGIN_NOT_ALLOWED');
+      expect(cookieFrom(foreign)).toBeUndefined();
+      await attempt().expect(403);
+    }
   });
 
   it('lists sign-ins, marks the current one, and ends one on request', async () => {
@@ -310,18 +317,14 @@ describe('Authentication (e2e)', () => {
 
     await me(access).expect(401);
     await refresh(token).expect(401);
-    const res = await http()
-      .post('/api/v1/auth/login')
-      .send(account)
-      .expect(403);
+    const res = await fromWebApp('login').send(account).expect(403);
     expect(res.body.errorCode).toBe('ACCOUNT_DISABLED');
   });
 
   it('logs activity with ids only', async () => {
     const record = vi.spyOn(app.get(ActivityLog), 'record');
     const { account } = await register();
-    await http()
-      .post('/api/v1/auth/login')
+    await fromWebApp('login')
       .send({ ...account, password: 'not the password' })
       .expect(401);
 
@@ -362,9 +365,10 @@ describe('Authentication (e2e)', () => {
 
 describe('Authentication rate limits (e2e)', () => {
   let app: INestApplication<App>;
+  let origin: string;
 
   beforeAll(async () => {
-    ({ app } = await createTestApp({ throttle: true }));
+    ({ app, origin } = await createTestApp({ throttle: true }));
   });
 
   afterAll(async () => {
@@ -375,6 +379,7 @@ describe('Authentication rate limits (e2e)', () => {
     const attempt = () =>
       request(app.getHttpServer())
         .post('/api/v1/auth/login')
+        .set('Origin', origin)
         .send({ email: 'nobody@example.com', password: PASSWORD });
     for (let i = 0; i < 10; i++) await attempt().expect(401);
     const res = await attempt().expect(429);

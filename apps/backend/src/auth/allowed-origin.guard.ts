@@ -10,10 +10,12 @@ import { AppException } from '../common/app.exception.js';
 import type { Env } from '../config/env.schema.js';
 
 /**
- * For routes that act on the refresh cookie: the request must come from the
- * web app (FRONTEND_ORIGIN) or the instance itself. SameSite=Strict already
- * keeps the cookie off cross-site requests; this also refuses a request
- * with no `Origin` (browsers send it on every POST and DELETE).
+ * For routes that set or use the refresh cookie: the request must come from
+ * the web app (FRONTEND_ORIGIN) or the instance itself. SameSite=Strict keeps
+ * the cookie off cross-site requests, but not a cookie being set: without
+ * this, another site's form could sign the browser into its own account
+ * (login CSRF). It also refuses a request with no `Origin` (browsers send it
+ * on every POST and DELETE).
  */
 @Injectable()
 export class AllowedOriginGuard implements CanActivate {

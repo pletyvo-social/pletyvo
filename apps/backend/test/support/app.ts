@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
@@ -8,6 +9,7 @@ import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
 import { Clock } from '../../src/common/clock.js';
+import type { Env } from '../../src/config/env.schema.js';
 
 /** Real time plus an offset that tests move forward. */
 export class FakeClock extends Clock {
@@ -24,6 +26,8 @@ export interface TestApp {
   app: INestApplication<App>;
   clock: FakeClock;
   http: () => ReturnType<typeof request>;
+  /** The web app's origin: what sign-in and refresh requests must come from. */
+  origin: string;
 }
 
 /**
@@ -49,7 +53,13 @@ export async function createTestApp({
     moduleRef.createNestApplication({ logger: false }),
   );
   await app.init();
-  return { app, clock, http: () => request(app.getHttpServer()) };
+  const config: ConfigService<Env, true> = app.get(ConfigService);
+  return {
+    app,
+    clock,
+    http: () => request(app.getHttpServer()),
+    origin: config.get('FRONTEND_ORIGIN', { infer: true }),
+  };
 }
 
 export const TEST_PASSWORD = 'correct horse battery';
@@ -82,11 +92,12 @@ export function refreshCookieFrom(
 
 /** Registers a new person and returns its credentials and tokens. */
 export async function registerUser(
-  { app, http }: TestApp,
+  { app, http, origin }: TestApp,
   account = newAccount(),
 ) {
   const res = await http()
     .post('/api/v1/auth/register')
+    .set('Origin', origin)
     .send(account)
     .expect(201);
   return {

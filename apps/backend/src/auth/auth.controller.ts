@@ -73,9 +73,11 @@ export class AuthController {
         EMAIL_TAKEN: 'An account already uses this email.',
         NAME_TAKEN: 'The username is taken (or reserved).',
       },
+      [HttpStatus.FORBIDDEN]: ORIGIN_CHECK,
     },
   })
   @Throttle(AUTH_THROTTLE)
+  @UseGuards(AllowedOriginGuard)
   @Post('register')
   async register(
     @Body({ schema: registerSchema }) input: RegisterInput,
@@ -98,10 +100,12 @@ export class AuthController {
       },
       [HttpStatus.FORBIDDEN]: {
         ACCOUNT_DISABLED: 'The account is disabled.',
+        ...ORIGIN_CHECK,
       },
     },
   })
   @Throttle(AUTH_THROTTLE)
+  @UseGuards(AllowedOriginGuard)
   @Post('login')
   async login(
     @Body({ schema: loginSchema }) input: LoginInput,
