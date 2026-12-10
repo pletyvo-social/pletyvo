@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds the whole docs site into one folder: main's docs at the root, and the
-# docs of every release tag (v*) in a folder of its own, /<tag>/. Each version
-# is built from its own commit, with its own dependencies, so a release's docs
-# say what that release does. Tags from before the docs existed are skipped.
+# Builds the whole docs site into one folder: the newest release tag (v*) at
+# the root, and every release, the newest too, in a folder of its own,
+# /<tag>/. Each version is built from its own tag, with its own dependencies,
+# so a release's docs say what that release does. Tags from before the docs
+# existed are skipped.
 #
 #   docs/scripts/build-versions.sh <out dir> <base path> <site url>
 #
@@ -25,15 +26,19 @@ for tag in $(git tag --list 'v*' --sort=-v:refname); do
 done
 list=$(IFS=,; echo "${versions[*]}")
 echo "Released versions: ${list:-none}"
+if [ ${#versions[@]} -eq 0 ]; then
+  echo "No release tag has docs yet: nothing to publish." >&2
+  exit 1
+fi
 
-build() { # <ref> <folder under the site, empty for the root> <version or empty>
-  local ref=$1 folder=$2 version=$3 dir="$work/${2:-latest}"
-  git worktree add --detach "$dir" "$ref" >/dev/null
+build() { # <tag> <folder under the site, empty for the root>
+  local tag=$1 folder=$2 dir="$work/${2:-root}"
+  git worktree add --detach "$dir" "$tag" >/dev/null
   (
     cd "$dir"
     pnpm install --frozen-lockfile --filter docs >/dev/null
     DOCS_BASE="$base_path/${folder:+$folder/}" \
-    DOCS_VERSION="$version" \
+    DOCS_VERSION="$tag" \
     DOCS_VERSIONS="$list" \
     DOCS_SITE_URL="$site_url" \
       pnpm --filter docs docs:build
@@ -43,7 +48,7 @@ build() { # <ref> <folder under the site, empty for the root> <version or empty>
 }
 
 rm -rf "$out"
-build "${DOCS_LATEST_REF:-origin/main}" "" ""
+build "${versions[0]}" ""
 for tag in "${versions[@]}"; do
-  build "$tag" "$tag" "$tag"
+  build "$tag" "$tag"
 done

@@ -5,17 +5,18 @@ import { withMermaid } from 'vitepress-plugin-mermaid';
 const REPO = 'https://github.com/pletyvo-social/pletyvo';
 
 /**
- * Where the site is served. GitHub Pages serves a project site under
- * `/pletyvo/`; the docs workflow sets DOCS_BASE, and a release is built
- * under `/pletyvo/<tag>/`. Locally it is `/`.
+ * Where this build is served. GitHub Pages serves a project site under
+ * `/pletyvo/`: the newest release at the root, every release also under
+ * `/pletyvo/<tag>/` (docs/scripts/build-versions.sh sets DOCS_BASE). Locally
+ * it is `/`.
  */
 const base = process.env.DOCS_BASE ?? '/';
 
-/** The release being built (`v0.1.0`), or none for the latest docs from main. */
+/** The release being built (`v0.1.0`); none in local development. */
 const version = process.env.DOCS_VERSION || null;
 
 /**
- * Released versions for the version menu, newest first. The workflow passes
+ * Released versions for the version menu, newest first. The deploy passes
  * the same list to every build (DOCS_VERSIONS, comma-separated), so older
  * releases learn of newer ones; locally it comes from git's tags.
  */
@@ -40,16 +41,15 @@ function releasedVersions(): string[] {
  */
 const siteRoot = process.env.DOCS_SITE_URL ?? '/';
 
-function versionMenu(latest: string, localePath: string): DefaultTheme.NavItem {
-  const items = [
-    { text: latest, link: `${siteRoot}${localePath}`, target: '_self' },
-    ...releasedVersions().map((tag) => ({
-      text: tag,
-      link: `${siteRoot}${tag}/${localePath}`,
-      target: '_self',
-    })),
-  ];
-  return { text: version ?? latest, items };
+function versionMenu(latestLabel: string, devLabel: string, localePath: string): DefaultTheme.NavItem {
+  const versions = releasedVersions();
+  const items = versions.map((tag, i) => ({
+    text: i === 0 ? `${tag} (${latestLabel})` : tag,
+    // The newest release is the site's root; the others have folders.
+    link: i === 0 ? `${siteRoot}${localePath}` : `${siteRoot}${tag}/${localePath}`,
+    target: '_self',
+  }));
+  return { text: version ?? devLabel, items };
 }
 
 function guideSidebar(prefix: string, uk: boolean): DefaultTheme.SidebarItem[] {
@@ -121,7 +121,7 @@ export default withMermaid(
           nav: [
             { text: 'Guide', link: '/guide/introduction' },
             { text: 'Self-hosting', link: '/self-hosting/' },
-            versionMenu('latest', ''),
+            versionMenu('latest', 'dev', ''),
           ],
           sidebar: guideSidebar('/', false),
           editLink: {
@@ -139,7 +139,7 @@ export default withMermaid(
           nav: [
             { text: 'Посібник', link: '/uk/guide/introduction' },
             { text: 'Власний сервер', link: '/self-hosting/' },
-            versionMenu('остання', 'uk/'),
+            versionMenu('остання', 'dev', 'uk/'),
           ],
           sidebar: guideSidebar('/uk/', true),
           editLink: {
