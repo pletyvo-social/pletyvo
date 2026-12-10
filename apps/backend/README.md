@@ -54,6 +54,7 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `S3_FORCE_PATH_STYLE` | `false` | With `s3`: `true` for `https://endpoint/bucket/key` addressing, which MinIO and most self-hosted stores need. |
 | `S3_PREFIX` | none | With `s3`: a folder for every key (`pletyvo/`; the trailing slash is added), when the bucket holds other things too. |
 | `DEFAULT_LOCALE` | `uk` | Language (`en` or `uk`) for requests that ask for none of them. |
+| `HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET` | off | [hCaptcha](https://www.hcaptcha.com) on sign-up and sign-in: set both, from the hCaptcha dashboard, to turn it on (one without the other stops the app). The site key is public: `GET /api/v1/instance` gives it to the web app. Then every sign-up and sign-in needs a `captchaToken`, which the backend checks with hCaptcha; while hCaptcha can't be reached they answer 503. hCaptcha is a third-party service: visitors' browsers load its widget from hcaptcha.com, so mention it in the instance's privacy policy. The backend never sends it their address. Never commit the secret. |
 
 <!-- #endregion config -->
 

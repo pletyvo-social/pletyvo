@@ -156,6 +156,41 @@ describe('validateEnv', () => {
     ).toBe('production');
   });
 
+  it('leaves hCaptcha off unless both its keys are set', () => {
+    const off = validateEnv(valid);
+    expect(off.HCAPTCHA_SITE_KEY).toBeUndefined();
+    expect(off.HCAPTCHA_SECRET).toBeUndefined();
+    expect(
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+        HCAPTCHA_SECRET: '0x0000000000000000000000000000000000000000',
+      }),
+    ).toMatchObject({
+      HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+      HCAPTCHA_SECRET: '0x0000000000000000000000000000000000000000',
+    });
+  });
+
+  it('refuses one hCaptcha key without the other, or a malformed site key', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+      }),
+    ).toThrow(/HCAPTCHA_SECRET: is required with HCAPTCHA_SITE_KEY/);
+    expect(() =>
+      validateEnv({ ...valid, HCAPTCHA_SECRET: 'secret' }),
+    ).toThrow(/HCAPTCHA_SITE_KEY: is required with HCAPTCHA_SECRET/);
+    expect(() =>
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: 'site-key',
+        HCAPTCHA_SECRET: 'secret',
+      }),
+    ).toThrow(/HCAPTCHA_SITE_KEY/);
+  });
+
   it('rejects malformed durations and unknown locales', () => {
     expect(() =>
       validateEnv({ ...valid, ACCESS_TOKEN_TTL: '15 minutes' }),

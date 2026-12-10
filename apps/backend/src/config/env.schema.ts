@@ -170,6 +170,14 @@ const baseSchema = z.object({
   ),
   // The language for requests that don't ask for a supported one.
   DEFAULT_LOCALE: unsetIfEmpty(z.enum(LOCALES).default('uk')),
+
+  // hCaptcha on sign-up and sign-in: off unless both are set. A third-party
+  // service: when on, the web app loads hCaptcha's widget and the backend
+  // sends each token to hCaptcha to check (never the visitor's address).
+  // The site key is public (`GET /api/v1/instance` gives it to the web app).
+  HCAPTCHA_SITE_KEY: unsetIfEmpty(z.guid().optional()),
+  // The account's secret, for siteverify. Never commit one.
+  HCAPTCHA_SECRET: unsetIfEmpty(z.string().trim().min(1).optional()),
 });
 
 export type Env = z.infer<typeof baseSchema>;
@@ -192,6 +200,7 @@ export const dbEnvSchema = baseSchema.pick({
 
 export const envSchema = baseSchema.superRefine((env, ctx) => {
   checkMedia(env, ctx);
+  checkCaptcha(env, ctx);
   // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
   if (!URL.canParse(env.INSTANCE_URL)) return;
   const url = new URL(env.INSTANCE_URL);
@@ -210,6 +219,23 @@ export const envSchema = baseSchema.superRefine((env, ctx) => {
     });
   }
 });
+
+/** hCaptcha's keys come as a pair: one alone is a half-done setup, not "off". */
+function checkCaptcha(env: Env, ctx: z.RefinementCtx): void {
+  const pair = [
+    ['HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET'],
+    ['HCAPTCHA_SECRET', 'HCAPTCHA_SITE_KEY'],
+  ] as const;
+  for (const [present, missing] of pair) {
+    if (env[present] && !env[missing]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `is required with ${present}`,
+      });
+    }
+  }
+}
 
 /** What MEDIA_STORAGE=s3 can't do without, and media links over https in production. */
 function checkMedia(env: Env, ctx: z.RefinementCtx): void {
