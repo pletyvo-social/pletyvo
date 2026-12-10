@@ -135,5 +135,83 @@
   "languages": {
     "uk": "Українська",
     "en": "English"
+  },
+  "auth": {
+    "showPassword": "Show password",
+    "serverRules": "server rules",
+    "fields": {
+      "email": "Email",
+      "password": "Password",
+      "username": "Username"
+    },
+    "login": {
+      "title": "Sign in",
+      "subtitle": "to <b>{{host}}</b>",
+      "submit": "Sign in",
+      "otherServer": "Is your account on another Pletyvo server? Sign in there: friends on this server will still see you.",
+      "noAccount": "No account yet?",
+      "toRegister": "Sign up"
+    },
+    "register": {
+      "title": "Sign up",
+      "subtitle": "A new account on <b>{{host}}</b>",
+      "usernameHint": "3–30 characters: Latin letters, digits and _.",
+      "address": "Your address:",
+      "addressPlaceholder": "name",
+      "emailHint": "For signing in and password recovery. Nobody else sees it.",
+      "passwordHint": "At least {{min}} characters.",
+      "acceptRules": "I have read and accept the <a>server rules</a>",
+      "acceptRulesPlain": "I accept the server rules",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "toLogin": "Sign in"
+    },
+    "closed": {
+      "title": "Sign-ups are closed",
+      "text": "The admin of <b>{{host}}</b> is not accepting new members right now.",
+      "adminNote": "From the admin",
+      "otherServerTitle": "Pick another server",
+      "otherServerText": "Pletyvo is made of many servers. Sign up on any open one: from there you can still befriend and message people on {{host}}.",
+      "findServer": "Find an open server"
+    },
+    "errors": {
+      "emailRequired": "Enter your email.",
+      "passwordRequired": "Enter your password.",
+      "email": "This email address looks wrong.",
+      "username": "3 to 30 characters: a–z, 0–9 and _.",
+      "passwordShort": "The password needs at least {{min}} characters.",
+      "rules": "Accept the server rules to continue.",
+      "invalidCredentials": "Wrong email or password.",
+      "emailTaken": "This email is already in use.",
+      "nameTaken": "This username is taken."
+    },
+    "intro": {
+      "tagline": "A cosy social network, like it used to be",
+      "chrono": {
+        "title": "A feed in time order",
+        "text": "No algorithms, no ads, no AI content."
+      },
+      "federated": {
+        "title": "Many servers, one network",
+        "text": "Anyone can run a server, and they all talk to each other."
+      },
+      "private": {
+        "title": "Privacy first",
+        "text": "You decide who sees your profile and posts."
+      },
+      "people_one": "<b>{{count}}</b> person on this server",
+      "people_other": "<b>{{count}}</b> people on this server"
+    },
+    "footer": {
+      "about": "About Pletyvo",
+      "docs": "Documentation",
+      "source": "Source code"
+    },
+    "rules": {
+      "title": "Server rules",
+      "subtitle": "of <b>{{host}}</b>",
+      "empty": "The admin has not published any rules yet.",
+      "back": "Back to sign-up"
+    }
   }
 }
