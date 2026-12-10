@@ -4,8 +4,9 @@ import { Link, useParams } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
-import { Composer } from '../components/Composer'
-import { PostCard } from '../components/PostCard'
+import { Composer, type PostDraft } from '../components/Composer'
+import { PostList } from '../components/PostList'
+import { postFromDraft } from '../lib/posts'
 import {
   ME_ID,
   type Post,
@@ -45,16 +46,14 @@ export function GroupPage() {
   ]
   const asPersona = as === 'persona' && persona
 
-  function publish(text: string) {
+  function publish(draft: PostDraft) {
     const post: Post = {
-      id: crypto.randomUUID(),
-      author: asPersona ? { kind: 'persona', personaId: persona!.id } : { kind: 'user', userId: ME_ID },
-      target: { kind: 'group', groupId: group!.id },
+      ...postFromDraft(
+        draft,
+        asPersona ? { kind: 'persona', personaId: persona!.id } : { kind: 'user', userId: ME_ID },
+        { kind: 'group', groupId: group!.id },
+      ),
       role: asPersona ? 'persona' : undefined,
-      createdAt: new Date().toISOString(),
-      text,
-      likes: 0,
-      comments: 0,
     }
     setPosts((prev) => [post, ...prev])
   }
@@ -107,13 +106,13 @@ export function GroupPage() {
           <Composer
             label={t('group.newPost')}
             placeholder={asPersona ? t('group.placeholderPersona', { name: persona!.name.split(',')[0] }) : t('group.placeholderMain')}
+            place="group"
+            hint={t('composer.hint.group')}
             onSubmit={publish}
           />
         </Card>
 
-        {posts.map((post) => (
-          <PostCard key={post.id} post={post} showHandle={false} />
-        ))}
+        <PostList posts={posts} showHandle={false} onDelete={(post) => setPosts((prev) => prev.filter((p) => p !== post))} />
       </main>
 
       <aside className={page.aside}>
