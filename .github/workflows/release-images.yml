@@ -35,9 +35,6 @@ jobs:
             description: "Pletyvo's backend: the API, federation and media, on port 3000"
           - app: frontend
             description: "Pletyvo's web app, served by nginx on port 8080"
-    env:
-      DESCRIPTION: ${{ matrix.description }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       # The release's tag, which the event checks out.
       - uses: actions/checkout@v7
@@ -46,35 +43,42 @@ jobs:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-${{ matrix.app }}" >> "$GITHUB_ENV"
 
-      - name: Sign in to the registry
-        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       # The backend installs sharp's native binaries for each platform, so its
       # arm64 build runs under QEMU. The web app's build doesn't need it.
-      - name: Emulate arm64
+      - uses: docker/setup-qemu-action@v4
         if: matrix.app == 'backend'
-        run: docker run --privileged --rm tonistiigi/binfmt --install arm64
+        with:
+          platforms: arm64
 
       # The default builder can't push an image for several platforms.
-      - name: Multi-platform builder
-        run: docker buildx create --use --driver docker-container
+      - uses: docker/setup-buildx-action@v4
 
       # The index annotations are what the registry shows for an image with
       # several platforms, and how it links the package to the repository.
+      # No layer cache: a cache saved under one release's tag can't be read
+      # under the next one's, and most releases change pnpm-lock.yaml anyway.
       - name: Build and push ${{ github.event.release.tag_name }}
-        run: |
-          docker buildx build . \
-            --file "apps/${{ matrix.app }}/Dockerfile" \
-            --platform linux/amd64,linux/arm64 \
-            --label "org.opencontainers.image.version=$TAG" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
-            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-only" \
-            --annotation "index:org.opencontainers.image.version=$TAG" \
-            --tag "$IMAGE:$TAG" \
-            --push
-          echo "Pushed \`$IMAGE:$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          annotations: |
+            index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index:org.opencontainers.image.description=${{ matrix.description }}
+            index:org.opencontainers.image.licenses=AGPL-3.0-only
+            index:org.opencontainers.image.version=${{ env.TAG }}
 
   latest:
     name: move latest
@@ -87,8 +91,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Sign in to the registry
-        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       # Asked after the pushes, so a newer release published meanwhile wins.
       - name: Move latest, if this is the latest release
