@@ -26,7 +26,9 @@ export function normalizePlainText(
         .map((line) => line.trimEnd())
         .join('\n')
         .replace(/\n{3,}/g, '\n\n')
-    : text.replace(/\s*\n\s*/g, ' ');
+    : // A whitespace run with a line break becomes one space. (Not
+      // /\s*\n\s*/: from every start in a long run of spaces it rescans the run.)
+      text.replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
   return text.trim();
 }
 

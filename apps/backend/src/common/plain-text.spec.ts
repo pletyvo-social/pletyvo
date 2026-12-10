@@ -36,6 +36,16 @@ describe('normalizePlainText', () => {
 
   it('puts single-line text on one line', () => {
     expect(normalizePlainText('Олена\n\tКовальчук ')).toBe('Олена Ковальчук');
+    expect(normalizePlainText('a  \n \n  b   c\u00a0 d')).toBe(
+      'a b   c\u00a0 d',
+    );
+  });
+
+  it('normalizes a long run of spaces in linear time', () => {
+    // Quadratic, this took seconds.
+    const started = performance.now();
+    normalizePlainText(`${' '.repeat(64_000)}x`);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
 
