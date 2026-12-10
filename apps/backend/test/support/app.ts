@@ -86,9 +86,10 @@ export async function createTestApp({
         },
       } satisfies FakeCaptcha),
   );
-  if (registration) {
-    builder = builder.overrideProvider(Registration).useValue(registration);
-  }
+  // Open unless faked, even when the developer's .env sets ALLOW_NEW_USERS=false.
+  builder = builder
+    .overrideProvider(Registration)
+    .useValue(registration ?? ({ open: true } satisfies FakeRegistration));
   const moduleRef = await builder.compile();
   const app: INestApplication<App> = configureApp(
     moduleRef.createNestApplication({ logger: false }),
