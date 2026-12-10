@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { MockInstance } from 'vitest';
 import { CaptchaVerifier, SITEVERIFY_URL } from './captcha-verifier.js';
 
 const SITE_KEY = '10000000-ffff-ffff-ffff-000000000001';
@@ -22,11 +23,12 @@ const answer = (body: unknown, status = 200) =>
 
 describe('CaptchaVerifier', () => {
   let fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>;
+  let logError: MockInstance<Logger['error']>;
 
   beforeEach(() => {
     fetch = vi.fn<typeof globalThis.fetch>();
     vi.stubGlobal('fetch', fetch);
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   });
 
@@ -86,7 +88,7 @@ describe('CaptchaVerifier', () => {
       );
       await expect(verifier().check('token')).resolves.toBe('unavailable');
     }
-    expect(Logger.prototype.error).toHaveBeenCalledTimes(3);
+    expect(logError).toHaveBeenCalledTimes(3);
   });
 
   it("is unavailable when hCaptcha doesn't answer sensibly", async () => {

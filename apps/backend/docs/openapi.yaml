@@ -191,6 +191,11 @@ paths:
                   enum:
                     - en
                     - uk
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
               required:
                 - email
                 - password
@@ -211,6 +216,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
           content:
             application/json:
               schema:
@@ -241,6 +247,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/auth/login:
     post:
       summary: Sign in with email and password
@@ -263,6 +275,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 1024
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
               required:
                 - email
                 - password
@@ -282,6 +299,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
           content:
             application/json:
               schema:
@@ -308,6 +326,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
           content:
             application/json:
               schema:

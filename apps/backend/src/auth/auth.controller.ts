@@ -14,6 +14,7 @@ import { CurrentUser, type TokenPair } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import { CAPTCHA_ERRORS, CaptchaGuard } from '../captcha/captcha.guard.js';
 import { AppException } from '../common/app.exception.js';
 import { AUTH_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
@@ -70,6 +71,7 @@ export class AuthController {
       headers: REFRESH_COOKIE,
     },
     errors: {
+      ...CAPTCHA_ERRORS,
       [HttpStatus.CONFLICT]: {
         EMAIL_TAKEN: 'An account already uses this email.',
         NAME_TAKEN: 'The username is taken (or reserved).',
@@ -78,7 +80,7 @@ export class AuthController {
     },
   })
   @Throttle(AUTH_THROTTLE)
-  @UseGuards(AllowedOriginGuard)
+  @UseGuards(AllowedOriginGuard, CaptchaGuard)
   @Post('register')
   async register(
     @Body({ schema: registerSchema }) input: RegisterInput,
@@ -96,6 +98,7 @@ export class AuthController {
       headers: REFRESH_COOKIE,
     },
     errors: {
+      ...CAPTCHA_ERRORS,
       [HttpStatus.UNAUTHORIZED]: {
         INVALID_CREDENTIALS: 'No account has this email and password.',
       },
@@ -106,7 +109,7 @@ export class AuthController {
     },
   })
   @Throttle(AUTH_THROTTLE)
-  @UseGuards(AllowedOriginGuard)
+  @UseGuards(AllowedOriginGuard, CaptchaGuard)
   @Post('login')
   async login(
     @Body({ schema: loginSchema }) input: LoginInput,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { captchaTokenSchema } from '../captcha/captcha.guard.js';
 import { LOCALES } from '../i18n/locales.js';
 import { localNameSchema } from '../instance/local-name.js';
 
@@ -16,6 +17,11 @@ export const registerSchema = z.object({
     .enum(LOCALES)
     .optional()
     .describe('The account language; the request language when left out.'),
+  captchaToken: captchaTokenSchema
+    .optional()
+    .describe(
+      "hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.",
+    ),
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
@@ -23,6 +29,11 @@ export const loginSchema = z.object({
   // Not checked as an address: a malformed one is just not found.
   email: z.string().trim().toLowerCase().min(1).max(254),
   password: z.string().min(1).max(1024),
+  captchaToken: captchaTokenSchema
+    .optional()
+    .describe(
+      "hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.",
+    ),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

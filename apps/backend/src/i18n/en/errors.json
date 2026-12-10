@@ -24,6 +24,10 @@
     "originNotAllowed": "This request isn't allowed from this site.",
     "sessionNotFound": "This session doesn't exist or has already ended."
   },
+  "captcha": {
+    "failed": "Confirm that you're not a robot, then try again.",
+    "unavailable": "The robot check isn't available right now. Try again later."
+  },
   "validation": {
     "failed": "Some fields are filled in incorrectly."
   },

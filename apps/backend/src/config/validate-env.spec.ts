@@ -179,9 +179,9 @@ describe('validateEnv', () => {
         HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
       }),
     ).toThrow(/HCAPTCHA_SECRET: is required with HCAPTCHA_SITE_KEY/);
-    expect(() =>
-      validateEnv({ ...valid, HCAPTCHA_SECRET: 'secret' }),
-    ).toThrow(/HCAPTCHA_SITE_KEY: is required with HCAPTCHA_SECRET/);
+    expect(() => validateEnv({ ...valid, HCAPTCHA_SECRET: 'secret' })).toThrow(
+      /HCAPTCHA_SITE_KEY: is required with HCAPTCHA_SECRET/,
+    );
     expect(() =>
       validateEnv({
         ...valid,
