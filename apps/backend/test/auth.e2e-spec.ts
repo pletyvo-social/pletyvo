@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import request, { type Response } from 'supertest';
 import type { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
+import { AuthService } from '../src/auth/auth.service.js';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, type FakeClock, TEST_PASSWORD } from './support/app.js';
@@ -269,6 +270,18 @@ describe('Authentication (e2e)', () => {
       expect(cookieFrom(foreign)).toBeUndefined();
       await attempt().expect(403);
     }
+  });
+
+  it('keeps the refresh cookie when the refresh fails for another reason', async () => {
+    const { refresh: token } = await register();
+    const failing = vi
+      .spyOn(app.get(AuthService), 'refresh')
+      .mockRejectedValueOnce(new Error('the database is down'));
+
+    const res = await refresh(token).expect(500);
+    expect(cookieFrom(res)).toBeUndefined();
+    failing.mockRestore();
+    await refresh(token).expect(200);
   });
 
   it('lists sign-ins, marks the current one, and ends one on request', async () => {

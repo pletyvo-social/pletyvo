@@ -14,6 +14,7 @@ import { CurrentUser, type TokenPair } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import { AppException } from '../common/app.exception.js';
 import { AUTH_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
@@ -117,7 +118,7 @@ export class AuthController {
   @ApiRoute({
     summary: 'Get a new access token',
     description:
-      'Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A failed refresh clears the cookie.',
+      'Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A refresh that ends in SESSION_ENDED clears the cookie.',
     access: 'public',
     response: {
       description: 'A new access token.',
@@ -142,8 +143,10 @@ export class AuthController {
     try {
       return this.signedIn(res, await this.auth.refresh(this.cookie.read(req)));
     } catch (error) {
-      // A cookie that can't refresh is no use to the browser.
-      this.cookie.clear(res);
+      // A cookie that can't refresh is no use to the browser. After any other
+      // failure (the database didn't answer) it's kept, so the client can retry.
+      if (error instanceof AppException && error.errorCode === 'SESSION_ENDED')
+        this.cookie.clear(res);
       throw error;
     }
   }

@@ -238,7 +238,7 @@ paths:
   /api/v1/auth/refresh:
     post:
       summary: Get a new access token
-      description: Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A failed refresh clears the cookie.
+      description: Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A refresh that ends in SESSION_ENDED clears the cookie.
       operationId: authRefresh
       tags:
         - Auth
