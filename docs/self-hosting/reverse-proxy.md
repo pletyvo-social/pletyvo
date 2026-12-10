@@ -15,7 +15,7 @@ Three things matter for any proxy:
 
 - **Keep the `Host` header, and send `X-Forwarded-Proto`.** Other servers sign their requests, and the signature covers the host and the scheme. If the proxy rewrites `Host`, or the backend thinks the request came over plain HTTP, every delivery to your instance is refused.
 - **Allow 11 MB request bodies** on `/api/`, for picture uploads (10 MiB each).
-- **Pass `X-Forwarded-For`**, and set `TRUST_PROXY` to match. The default in `deploy/.env.example`, `loopback,uniquelocal`, trusts a proxy on the same machine. Rate limits then count each visitor's real address.
+- **Set `X-Forwarded-For` to the visitor's address**, and set `TRUST_PROXY` to match. The default in `deploy/.env.example`, `loopback,uniquelocal`, trusts a proxy on the same machine. Rate limits then count each visitor's real address. Replace the header rather than append to it: a visitor on a private network sends a forged `X-Forwarded-For` of their own, and the backend would trust an appended one past their private address. Caddy replaces it by default; nginx needs `$remote_addr`, as below. With more proxies in a chain, trust exactly their addresses (or their number) in `TRUST_PROXY`, and let only the first one set the header.
 
 ## Caddy
 
@@ -49,7 +49,7 @@ server {
     location ~ ^/(api|media|nodeinfo|users|groups|posts)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         client_max_body_size 11m;
     }
@@ -58,7 +58,7 @@ server {
         # The web app
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
