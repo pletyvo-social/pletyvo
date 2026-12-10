@@ -45,7 +45,7 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `FRONTEND_ORIGIN` | required | Origin of the web app: the only one CORS allows (with credentials), and, with `INSTANCE_URL`, the only one that may use the refresh cookie. It must be on the same site as `INSTANCE_URL` (`app.example.org` and `example.org`), or browsers won't send that SameSite=Strict cookie. |
 | `TRUST_PROXY` | none | The reverse proxies in front of the app, whose `X-Forwarded-For` then gives the client's address (rate limits count per address): how many there are (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`, comma-separated. Leave it unset when clients connect directly: then anyone could forge the header. |
 | `MEDIA_STORAGE` | `local` | Where uploaded media is stored: `local` (`MEDIA_DIR`) or `s3`, any S3-compatible store (AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...) set up with the `S3_*` variables. |
-| `MEDIA_DIR` | `./var/media` | The directory local storage writes to. |
+| `MEDIA_DIR` | `./var/media` | The directory local storage writes to. With `deploy/compose.yaml`, keep the default: the container is read-only except for the `media` volume at `/app/var/media`, so another path needs its own writable volume mounted there. |
 | `MEDIA_PUBLIC_URL` | none | Base URL where the stored files are publicly readable: a CDN, an R2 custom domain or `r2.dev` address, a public bucket, or a web server over `MEDIA_DIR`. Media links then point to `{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`. Keys are laid out as Mastodon's, `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file; let the public read files but not list the bucket. Unset: the app serves media itself at `{INSTANCE_URL}/media/{key}`, which works with a private bucket. https in production. |
 | `S3_ENDPOINT` | AWS | With `s3`: the endpoint of an S3-compatible store, such as `https://<account>.r2.cloudflarestorage.com` or `http://localhost:9000` (MinIO). Unset for AWS S3. |
 | `S3_REGION` | `us-east-1` | With `s3`: `auto` for R2, the bucket's region on AWS. |
@@ -65,7 +65,7 @@ The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0
 
 ## Federation
 
-ActivityPub, WebFinger and NodeInfo are served by [Fedify](https://fedify.dev) at the instance's root, at the addresses in [docs/urls.md](docs/urls.md), outside the client API. Other servers see what an anonymous visitor sees: every group, people whose profile is open to everyone, and their `public` posts. Remote people can follow local people and groups (accepted at once), and get their new public posts. Fedify keeps its cache and its queue of activities to deliver in Redis (`REDIS_URL`); the queue runs in the app's process.
+ActivityPub, WebFinger and NodeInfo are served by [Fedify](https://fedify.dev) at the instance's root, at the addresses in [docs/urls.md](docs/urls.md), outside the client API. Other servers see what an anonymous visitor sees, less what stays on a wall: every group, people whose profile is open to everyone, and the `public` posts of those people only. A `public` post on a group's wall by someone whose profile is for signed-in people is shown to anonymous visitors of the web app, but never federated. Remote people can follow the local people and groups other servers see (accepted at once), and get their new public posts. Fedify keeps its cache and its queue of activities to deliver in Redis (`REDIS_URL`); the queue runs in the app's process.
 
 ## Tests and lint
 
