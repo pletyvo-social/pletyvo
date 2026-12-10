@@ -22,7 +22,6 @@ x-backend: &backend
   image: pletyvo-backend:local
   env_file: .env
   environment:
-    NODE_ENV: production
     # The container listens here whatever .env says; BACKEND_PORT is the host's side.
     PORT: '3000'
     DB_HOST: postgres
