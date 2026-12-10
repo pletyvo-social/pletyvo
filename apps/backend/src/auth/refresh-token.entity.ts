@@ -18,6 +18,7 @@ import { User } from '../users/user.entity.js';
 @Unique('refresh_tokens_token_hash_key', ['tokenHash'])
 @Index('refresh_tokens_user_id_idx', ['userId'])
 @Index('refresh_tokens_family_expires_at_idx', ['familyExpiresAt'])
+@Index('refresh_tokens_family_id_idx', ['familyId'])
 export class RefreshToken {
   @PrimaryGeneratedColumn('identity', {
     type: 'bigint',

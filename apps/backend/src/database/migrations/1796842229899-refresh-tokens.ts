@@ -28,6 +28,10 @@ export class RefreshTokens1796842229899 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX "refresh_tokens_family_expires_at_idx" ON "refresh_tokens" ("family_expires_at")`,
     );
+    // Revoking one sign-in (logout, a reused token) looks up its family.
+    await queryRunner.query(
+      `CREATE INDEX "refresh_tokens_family_id_idx" ON "refresh_tokens" ("family_id")`,
+    );
     await queryRunner.query(`
       CREATE TABLE "refresh_token_family_revocations" (
         "id" bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
