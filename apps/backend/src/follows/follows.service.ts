@@ -47,14 +47,20 @@ export class FollowsService {
       .execute();
   }
 
-  /** Ends a follow, or a request to follow. False when there was none. */
+  /**
+   * Ends a follow, or a request to follow. With `uri`, only the one that
+   * Follow activity made: a late Undo of an earlier Follow leaves a newer one
+   * standing. False when there was none.
+   */
   async remove(
     followerActorId: string,
     followedActorId: string,
+    uri?: string,
   ): Promise<boolean> {
     const { affected } = await this.follows.delete({
       followerActorId,
       followedActorId,
+      ...(uri === undefined ? {} : { uri }),
     });
     return !!affected;
   }

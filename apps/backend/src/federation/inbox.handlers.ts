@@ -92,7 +92,7 @@ export class InboxHandlers {
       this.localActor(ctx, follow.objectId),
     ]);
     if (!remote || !target) return;
-    if (await this.follows.remove(remote.id, target.id)) {
+    if (await this.follows.remove(remote.id, target.id, follow.id?.href)) {
       this.activity.record('federation.unfollowed', {
         actorId: remote.id,
         targetActorId: target.id,

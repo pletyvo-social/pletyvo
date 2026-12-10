@@ -3,6 +3,7 @@ import { generateCryptoKeyPair } from '@fedify/fedify';
 import { Group, Note, Person } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { Env } from '../src/config/env.schema.js';
+import { FollowsService } from '../src/follows/follows.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { RemoteServer } from './support/remote-server.js';
 
@@ -416,6 +417,43 @@ describe('Federation (e2e)', () => {
         }),
       ).toBe(202);
       await until(async () => (await followersCount(path)) === 0);
+    });
+
+    it('ends a follow only with an Undo of the Follow that made it', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      const actor = `${base}${path}`;
+      const undo = (object: object) => ({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${remote.origin}/undo/${Math.random()}`,
+        type: 'Undo',
+        actor: remote.actorId,
+        object,
+      });
+      const accepted = (activity: { id: string }) =>
+        remote.waitFor(
+          (a) =>
+            a.type === 'Accept' &&
+            a.actor === actor &&
+            (a.object as { id?: string }).id === activity.id,
+        );
+      const first = follow(actor);
+      const second = follow(actor);
+      expect(await deliver(`${path}/inbox`, first)).toBe(202);
+      await accepted(first);
+      expect(await deliver(`${path}/inbox`, second)).toBe(202);
+      await accepted(second);
+
+      // A late Undo of the first Follow leaves the second one standing.
+      const remove = vi.spyOn(t.app.get(FollowsService), 'remove');
+      expect(await deliver(`${path}/inbox`, undo(first))).toBe(202);
+      await until(async () => remove.mock.results.length === 1);
+      expect(await remove.mock.results[0].value).toBe(false);
+      expect(await followersCount(path)).toBe(1);
+
+      expect(await deliver(`${path}/inbox`, undo(second))).toBe(202);
+      await until(async () => (await followersCount(path)) === 0);
+      remove.mockRestore();
     });
 
     it('takes follows of groups at the shared inbox', async () => {
