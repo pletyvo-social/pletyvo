@@ -1,13 +1,15 @@
 name: draft-release
 
-# When a pull request is merged into main, prepares the next release as a
-# draft: its version and changelog come from the commits since the last
+# When main changes (a pull request is merged), prepares the next release as
+# a draft: its version and changelog come from the commits since the last
 # release tag (.github/scripts/release-notes.mjs). There is one draft at a
 # time, updated by every merge, until someone publishes it. Publishing it
 # creates the tag and deploys the docs (docs.yml).
+#
+# On push, not on a closed pull_request: a merged pull request from a fork
+# gets a read-only token there, and the draft couldn't be written.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -21,7 +23,6 @@ concurrency:
 
 jobs:
   draft:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
