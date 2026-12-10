@@ -9,7 +9,7 @@
 // Prints JSON: { "previous": "v0.1.0" | null, "version": "v0.2.0", "notes": "..." }.
 // The version bump: a breaking change (`feat!:` or a `BREAKING CHANGE:`
 // footer) is major (minor while below 1.0), a `feat` minor, anything else a
-// patch. The first release is v0.0.1.
+// patch. The first release is v0.1.0.
 import { execFileSync } from 'node:child_process';
 
 const ref = process.argv[2] ?? 'HEAD';
@@ -72,7 +72,7 @@ for (const [title, test] of SECTIONS) {
   parts.push(`### ${title}\n\n${items.map(line).join('\n')}`);
 }
 
-let version = 'v0.0.1';
+let version = 'v0.1.0';
 if (previous) {
   let [major, minor, patch] = SEMVER.exec(previous).slice(1).map(Number);
   const breaking = commits.some((c) => c.breaking);
