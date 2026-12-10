@@ -6,14 +6,15 @@ All commands run in `apps/backend/deploy`.
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose build
+docker compose run --rm migrate && docker compose up -d
 ```
 
-`migrate` applies the new version's migrations before the new backend starts. They run in a single transaction: if one fails, nothing changes, the new backend doesn't start, and the old one keeps running. Its log says why:
+`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version with `git checkout`), then run the last line again.
 
-```bash
-docker compose logs migrate
-```
+Don't upgrade with a plain `docker compose up -d --build`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
+
+A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first (`docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert`, once per migration, with the newer image), or a restore from the backup taken before the upgrade.
 
 ## Backups
 
@@ -38,12 +39,12 @@ docker run --rm -v pletyvo_media:/media:ro -v "$PWD":/backup alpine \
 A database dump contains password hashes and every actor's private key. Anyone holding it can sign activities as your users. Encrypt backups that leave the server.
 :::
 
-To restore the database into a fresh instance, start only Postgres, restore the dump, then start everything:
+To restore the database into a fresh instance, start only Postgres and wait until it accepts connections, restore the dump, and start everything only if the restore succeeded:
 
 ```bash
-docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-exists < pletyvo.dump
-docker compose up -d
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-exists < pletyvo.dump \
+  && docker compose up -d
 ```
 
 ## Logs
