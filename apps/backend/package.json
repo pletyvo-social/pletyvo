@@ -50,7 +50,7 @@
     "@nestjs/throttler": "^6.8.0",
     "@nestjs/typeorm": "^12.0.3",
     "blurhash": "^2.0.5",
-    "ioredis": "^5.11.1",
+    "ioredis": "^6.1.1",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
