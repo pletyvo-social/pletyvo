@@ -19,7 +19,8 @@ export default defineConfig({
   plugins: [
     react(),
     // Installable web app: manifest + Workbox service worker generated at build
-    // time. Everything is served from our own origin; no third-party services.
+    // time. The app is served from our own origin; the one third-party service
+    // is hCaptcha's widget (hcaptcha.com), and only on instances that turn it on.
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer',
@@ -53,8 +54,14 @@ export default defineConfig({
         // App shell: precache the built JS/CSS/fonts/icons; SPA routes fall back to index.html.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
-        // Future API and federation endpoints must always hit the network.
-        navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/nodeinfo\//, /^\/inbox/],
+        // What the reverse proxy sends to the backend (docs/self-hosting/reverse-proxy.md)
+        // must always hit the network: the API, pictures opened in a new tab, and
+        // ActivityPub ids someone opens in the browser.
+        navigateFallbackDenylist: [
+          /^\/(api|media|nodeinfo|users|groups|posts)\//,
+          /^\/\.well-known\//,
+          /^\/inbox/,
+        ],
         cleanupOutdatedCaches: true,
       },
     }),

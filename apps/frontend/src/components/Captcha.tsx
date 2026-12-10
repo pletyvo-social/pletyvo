@@ -1,5 +1,5 @@
 import HCaptcha from '@hcaptcha/react-hcaptcha'
-import { useId, type Ref } from 'react'
+import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './Captcha.module.css'
 
@@ -17,9 +17,8 @@ type Props = {
  */
 export function Captcha({ siteKey, onToken, error, ref }: Props) {
   const { i18n } = useTranslation()
-  const errorId = useId()
   return (
-    <div className={styles.captcha} aria-describedby={error ? errorId : undefined}>
+    <div className={styles.captcha}>
       <HCaptcha
         ref={ref}
         sitekey={siteKey}
@@ -31,7 +30,7 @@ export function Captcha({ siteKey, onToken, error, ref }: Props) {
         onError={() => onToken(null)}
       />
       {error && (
-        <p id={errorId} className={styles.error} role="alert">
+        <p className={styles.error} role="alert">
           {error}
         </p>
       )}
