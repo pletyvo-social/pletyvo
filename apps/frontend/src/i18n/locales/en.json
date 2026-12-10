@@ -1,4 +1,7 @@
 {
+  "common": {
+    "cancel": "Cancel"
+  },
   "app": {
     "name": "Pletyvo",
     "home": "Pletyvo, home",
@@ -38,9 +41,35 @@
   },
   "visibility": {
     "label": "Visible to:",
-    "friends": "Friends",
-    "all": "Everyone",
-    "onlyMe": "Only me"
+    "ownWall": {
+      "public": "Everyone",
+      "wall_only": "Wall only",
+      "followers": "Only me"
+    },
+    "otherWall": {
+      "public": "Everyone",
+      "wall_only": "Wall only",
+      "followers": "Me and the owner"
+    },
+    "group": {
+      "public": "Everyone",
+      "wall_only": "Group only",
+      "followers": "Group members"
+    },
+    "explain": {
+      "ownWall": {
+        "wall_only": "It stays on your wall: not in feeds, not sent to other servers.",
+        "followers": "For now only you will see it. Once following exists, your followers will too."
+      },
+      "otherWall": {
+        "wall_only": "It stays on this wall: not in feeds, not sent to other servers.",
+        "followers": "Only you and the wall’s owner will see it."
+      },
+      "group": {
+        "wall_only": "It stays in the group: not in members’ feeds, not sent to other servers.",
+        "followers": "Only group members will see it."
+      }
+    }
   },
   "profile": {
     "customize": "Customize",
@@ -70,10 +99,9 @@
     "wallCount_other": "{{count}} posts",
     "wallPlaceholder": "What's new?",
     "writeOnWall": "Write on the wall",
-    "add": "Post",
-    "photo": "Photo",
-    "poll": "Poll",
-    "notFound": "This page was not found."
+    "notFound": "This page was not found.",
+    "otherWallPlaceholder": "Leave a post on this wall…",
+    "otherWallClosed": "The owner of this wall doesn’t take posts from others."
   },
   "profileEdit": {
     "title": "Edit profile",
@@ -160,7 +188,36 @@
     "likes": "{{count}} likes",
     "comments": "Comments {{count}}",
     "share": "Share",
-    "picture": "Photo: {{description}}"
+    "picture": "Photo: {{description}}",
+    "menu": "Post actions",
+    "onWallOf": "on the wall of",
+    "openImage": "Open photo {{n}} of {{count}}",
+    "audience": {
+      "private": "private",
+      "members": "members only",
+      "wallOnly": "wall only",
+      "groupOnly": "group only"
+    },
+    "delete": {
+      "action": "Delete post",
+      "confirm": "Delete",
+      "title": {
+        "author": "Delete this post?",
+        "wallOwner": "Remove this post from your wall?",
+        "moderator": "Delete this post in the group?"
+      },
+      "body": {
+        "author": "It disappears from the wall and feeds, with its comments and likes. It can’t be restored.",
+        "wallOwner_male": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "wallOwner_female": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "wallOwner": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "moderator_male": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored.",
+        "moderator_female": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored.",
+        "moderator": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored."
+      },
+      "federated": "Servers that already got the post will be asked to delete it.",
+      "done": "Post deleted."
+    }
   },
   "feed": {
     "title": "Feed",
@@ -303,6 +360,29 @@
     "unavailable": {
       "title": "The server isn't answering",
       "retry": "Try again"
+    }
+  },
+  "composer": {
+    "addImage": "Photo",
+    "attached_one": "{{count}} photo for the post",
+    "attached_other": "{{count}} photos for the post",
+    "imageN": "Photo {{n}}",
+    "removeImage": "Remove photo {{n}}",
+    "describeImage": "Describe photo {{n}}",
+    "alt": "ALT",
+    "altLabel": "Describe photo {{n}} for people who can’t see it",
+    "altPlaceholder": "What’s in the photo? Optional, but it helps a lot",
+    "left_one": "{{count}} character left",
+    "left_other": "{{count}} characters left",
+    "hint": {
+      "otherWall": "The post will appear on this wall. You or the wall’s owner can delete it.",
+      "group": "You or the group’s moderators can delete the post."
+    },
+    "errors": {
+      "tooMany": "A post can have at most {{count}} photos.",
+      "type": "“{{name}}”: only JPG, PNG, WebP or GIF.",
+      "size": "“{{name}}” is too big: up to {{mb}} MB.",
+      "broken": "“{{name}}” couldn’t be opened as a picture."
     }
   }
 }

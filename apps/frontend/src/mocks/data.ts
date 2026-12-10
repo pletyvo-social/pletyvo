@@ -16,6 +16,8 @@ export type User = {
   bio?: string
   city?: string
   stats?: { friends: number; groups: number; photos: number }
+  /** Who may post on their wall; the backend's profile setting `wallPolicy`. */
+  wallPolicy?: 'owner_only' | 'signed_in' | 'nobody_else'
 }
 
 export type Group = {
@@ -42,6 +44,19 @@ export type Persona = {
 /** Avatar backgrounds are theme tokens, so they follow the palette. */
 export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
+/** Who reads a post; the backend's `POST_VISIBILITIES`. */
+export type PostVisibility = 'public' | 'followers' | 'wall_only'
+
+/** A post's picture, shaped like the backend's `Image`. */
+export type PostImage = {
+  id: string
+  url: string
+  smallUrl: string
+  width: number
+  height: number
+  altText: string | null
+}
+
 export type Post = {
   id: string
   author:
@@ -53,7 +68,10 @@ export type Post = {
   role?: 'admin' | 'persona'
   createdAt: string
   text: string
+  /** Mock-only placeholder for a picture we have no file for. */
   picture?: string
+  media?: PostImage[]
+  visibility?: PostVisibility
   likes: number
   liked?: boolean
   comments: number
@@ -84,6 +102,7 @@ export const users: Record<string, User> = {
     initial: 'О',
     avatarColor: 'badge',
     gender: 'female',
+    wallPolicy: 'signed_in',
   },
   andrii: {
     id: 'andrii',
@@ -92,6 +111,7 @@ export const users: Record<string, User> = {
     initial: 'А',
     avatarColor: 'neutral',
     gender: 'male',
+    wallPolicy: 'owner_only',
   },
   hlib: {
     id: 'hlib',
@@ -100,6 +120,7 @@ export const users: Record<string, User> = {
     initial: 'Г',
     avatarColor: 'header-control',
     gender: 'male',
+    wallPolicy: 'signed_in',
   },
 }
 
@@ -143,6 +164,13 @@ export const groups: Record<string, Group> = {
 }
 
 export const myGroupIds = ['dnd-kyiv', 'tram', 'boardgames-lviv']
+
+/** The signed-in user's role in each group they are in; the backend's `GroupRole`. */
+export const myRoleByGroup: Record<string, 'member' | 'moderator' | 'admin' | 'owner'> = {
+  'dnd-kyiv': 'member',
+  tram: 'owner',
+  'boardgames-lviv': 'member',
+}
 
 export const personas: Record<string, Persona> = {
   torvald: {
@@ -192,6 +220,24 @@ export const wallPosts: Post[] = [
     likes: 8,
     comments: 1,
   },
+  {
+    id: 'w4',
+    author: { kind: 'user', userId: 'oksana' },
+    target: { kind: 'wall', userId: 'oksana' },
+    createdAt: minutesAgo(60 * 3),
+    text: 'Шукаю гравця на роль паладина. Досвід не обовʼязковий, гарний настрій обовʼязковий.',
+    likes: 6,
+    comments: 2,
+  },
+  {
+    id: 'w5',
+    author: { kind: 'user', userId: 'serhii' },
+    target: { kind: 'wall', userId: 'oksana' },
+    createdAt: minutesAgo(60 * 30),
+    text: 'Дякую за вчорашню гру! Наступного разу кубики приношу я.',
+    likes: 4,
+    comments: 0,
+  },
 ]
 
 export const feedPosts: Post[] = [
@@ -212,6 +258,15 @@ export const feedPosts: Post[] = [
     picture: 'Ратуша під снігом',
     likes: 57,
     comments: 4,
+  },
+  {
+    id: 'f4',
+    author: { kind: 'user', userId: 'oksana' },
+    target: { kind: 'wall', userId: 'hlib' },
+    createdAt: minutesAgo(60 * 5),
+    text: 'Майстре, а дракон буде червоний чи синій? Питаю для свого барда, він уже пише пісню.',
+    likes: 9,
+    comments: 2,
   },
   {
     id: 'f3',

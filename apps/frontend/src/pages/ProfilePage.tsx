@@ -1,12 +1,12 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { Avatar } from '../components/Avatar'
-import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { buttonClassName } from '../components/buttonClassName'
-import { Composer } from '../components/Composer'
-import { PostCard } from '../components/PostCard'
+import { Composer, type PostDraft } from '../components/Composer'
+import { PostList } from '../components/PostList'
+import { canWriteOnWall, postFromDraft } from '../lib/posts'
 import { ACCENT_TOKEN, initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { ME_ID, type Post, users, wallPosts } from '../mocks/data'
 import page from './Page.module.css'
@@ -19,7 +19,6 @@ export function ProfilePage() {
   const { userId = ME_ID } = useParams()
   const mockUser = users[userId]
   const isMe = userId === ME_ID
-  const visId = useId()
   const { profile: mine } = useMyProfile()
   const [posts, setPosts] = useState<Post[]>(() =>
     wallPosts.filter((p) => p.target?.kind === 'wall' && p.target.userId === userId),
@@ -46,7 +45,8 @@ export function ProfilePage() {
     : mockUser
   const cover = isMe ? ACCENT_TOKEN[mine.accent] : 'header'
   const pattern = isMe ? mine.coverPattern : 'weave'
-  const canWrite = !isMe || mine.wallPolicy !== 'nobody_else'
+  const wallPolicy = isMe ? mine.wallPolicy : (mockUser.wallPolicy ?? 'signed_in')
+  const canWrite = canWriteOnWall(wallPolicy, isMe)
   const birthday =
     isMe && mine.birthDate
       ? new Date(`${mine.birthDate}T00:00:00Z`).toLocaleDateString(i18n.resolvedLanguage, {
@@ -56,19 +56,9 @@ export function ProfilePage() {
         })
       : undefined
 
-  function publish(text: string) {
-    setPosts((prev) => [
-      {
-        id: crypto.randomUUID(),
-        author: { kind: 'user', userId: ME_ID },
-        target: { kind: 'wall', userId },
-        createdAt: new Date().toISOString(),
-        text,
-        likes: 0,
-        comments: 0,
-      },
-      ...prev,
-    ])
+  function publish(draft: PostDraft) {
+    const post = postFromDraft(draft, { kind: 'user', userId: ME_ID }, { kind: 'wall', userId })
+    setPosts((prev) => [post, ...prev])
   }
 
   const wallCount = isMe ? WALL_TOTAL + posts.length - wallPosts.length : posts.length
@@ -139,35 +129,17 @@ export function ProfilePage() {
         {canWrite ? (
           <Composer
             label={t('profile.writeOnWall')}
-            placeholder={t('profile.wallPlaceholder')}
+            placeholder={isMe ? t('profile.wallPlaceholder') : t('profile.otherWallPlaceholder')}
+            place={isMe ? 'ownWall' : 'otherWall'}
+            hint={isMe ? undefined : t('composer.hint.otherWall')}
             onSubmit={publish}
-            tools={
-              <>
-                <Button variant="secondary" size="sm">
-                  {t('profile.photo')}
-                </Button>
-                <Button variant="secondary" size="sm">
-                  {t('profile.poll')}
-                </Button>
-                <label htmlFor={visId} className={styles.visLabel}>
-                  {t('visibility.label')}
-                </label>
-                <select id={visId} className={styles.select} defaultValue="friends">
-                  <option value="friends">{t('visibility.friends')}</option>
-                  <option value="all">{t('visibility.all')}</option>
-                  <option value="onlyMe">{t('visibility.onlyMe')}</option>
-                </select>
-              </>
-            }
           />
         ) : (
-          <p className={page.mutedText}>{t('profile.wallClosed')}</p>
+          <p className={page.mutedText}>{isMe ? t('profile.wallClosed') : t('profile.otherWallClosed')}</p>
         )}
       </Card>
 
-      {posts.map((post) => (
-        <PostCard key={post.id} post={post} wallOwnerId={userId} />
-      ))}
+      <PostList posts={posts} wallOwnerId={userId} onDelete={(post) => setPosts((prev) => prev.filter((p) => p !== post))} />
     </main>
   )
 }

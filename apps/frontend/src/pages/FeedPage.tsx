@@ -3,8 +3,9 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Card, CardTitle } from '../components/Card'
-import { Composer } from '../components/Composer'
-import { PostCard } from '../components/PostCard'
+import { Composer, type PostDraft } from '../components/Composer'
+import { postFromDraft } from '../lib/posts'
+import { PostList } from '../components/PostList'
 import { FilterTabs } from '../components/FilterTabs'
 import {
   HOME_SERVER,
@@ -31,11 +32,10 @@ export function FeedPage() {
     tab === 'all' ? true : tab === 'groups' ? p.author.kind === 'group' : p.author.kind === 'user',
   )
 
-  function publish(text: string) {
-    setPosts((prev) => [
-      { id: crypto.randomUUID(), author: { kind: 'user', userId: ME_ID }, createdAt: new Date().toISOString(), text, likes: 0, comments: 0 },
-      ...prev,
-    ])
+  function publish(draft: PostDraft) {
+    // A post from the feed goes on the author's own wall, as in the backend.
+    const post = postFromDraft(draft, { kind: 'user', userId: ME_ID }, { kind: 'wall', userId: ME_ID })
+    setPosts((prev) => [post, ...prev])
   }
 
   return (
@@ -59,14 +59,18 @@ export function FeedPage() {
         <Card className={styles.composer}>
           <Avatar initial={me.initial} color={me.avatarColor} size={40} className={styles.composerAvatar} />
           <div className={styles.composerBody}>
-            <Composer label={t('feed.newPost')} placeholder={t('feed.newPostPlaceholder')} rows={1} onSubmit={publish} />
+            <Composer
+              label={t('feed.newPost')}
+              placeholder={t('feed.newPostPlaceholder')}
+              rows={1}
+              place="ownWall"
+              onSubmit={publish}
+            />
           </div>
         </Card>
 
         {visible.length === 0 && <p className={page.mutedText}>{t('feed.empty')}</p>}
-        {visible.map((post) => (
-          <PostCard key={post.id} post={post} showServer />
-        ))}
+        <PostList posts={visible} showServer onDelete={(post) => setPosts((prev) => prev.filter((p) => p !== post))} />
       </main>
 
       <aside className={page.aside}>
