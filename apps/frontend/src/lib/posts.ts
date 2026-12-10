@@ -1,4 +1,4 @@
-import type { PostDraft } from '../components/Composer'
+import type { DraftImage, PostDraft } from '../components/Composer'
 import { api } from './api'
 import { uploadImage } from './media'
 import type { ActorSummary, Image } from './views'
@@ -54,9 +54,25 @@ export function deleteRight(post: Post, myHandle: string): DeleteRight {
   return post.wall.type === 'person' ? 'wallOwner' : 'moderator'
 }
 
+/**
+ * The ids of pictures already uploaded, by file: when posting fails, the
+ * draft stays and a retry uploads only what isn't on the server yet. The
+ * alt text goes up with the picture, so a changed one means a new upload;
+ * the server deletes the unused one after a day.
+ */
+const uploaded = new WeakMap<File, { altText: string; id: string }>()
+
+async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
+  const done = uploaded.get(file)
+  if (done?.altText === altText) return done.id
+  const id = await uploadImage('post_image', file, altText)
+  uploaded.set(file, { altText, id })
+  return id
+}
+
 /** Uploads the draft's pictures, then posts it on `wall`: a username, a group's slug or `me`. */
 export async function publishPost(wall: string, draft: PostDraft): Promise<Post> {
-  const mediaIds = await Promise.all(draft.images.map((i) => uploadImage('post_image', i.file, i.altText)))
+  const mediaIds = await Promise.all(draft.images.map(uploadOnce))
   return api<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
     method: 'POST',
     body: { content: draft.text, visibility: draft.visibility, mediaIds },
