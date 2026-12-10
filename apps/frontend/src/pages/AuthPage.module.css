@@ -155,3 +155,11 @@
   font-weight: 600;
   color: var(--color-like);
 }
+
+.rules {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

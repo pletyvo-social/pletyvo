@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
@@ -6,7 +6,7 @@ import { buttonClassName } from '../components/buttonClassName'
 import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
-import { useInstance } from '../lib/instance'
+import { RULES_PATH, useInstance } from '../lib/instance'
 import type { InstanceInfo } from '../mocks/data'
 import styles from './AuthPage.module.css'
 
@@ -23,7 +23,9 @@ export function RegisterPage() {
   return server.registrationOpen ? <RegisterForm server={server} /> : <RegistrationClosed server={server} />
 }
 
-type Errors = Partial<Record<'username' | 'email' | 'password' | 'rules', string>>
+type Field = 'username' | 'email' | 'password' | 'rules'
+/** Keys under auth.errors, translated at render time so they follow the language. */
+type Errors = Partial<Record<Field, 'username' | 'email' | 'passwordShort' | 'rules'>>
 
 function RegisterForm({ server }: { server: InstanceInfo }) {
   const { t } = useTranslation()
@@ -34,13 +36,18 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
   const [rules, setRules] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
+  const rulesErrorId = useId()
+  const errorText = (field: Field) => {
+    const key = errors[field]
+    return key && t(`auth.errors.${key}`, { min: MIN_PASSWORD })
+  }
 
   function validate(): Errors {
     return {
-      username: USERNAME.test(username) ? undefined : t('auth.errors.username'),
-      email: EMAIL.test(email.trim()) ? undefined : t('auth.errors.email'),
-      password: password.length >= MIN_PASSWORD ? undefined : t('auth.errors.passwordShort', { min: MIN_PASSWORD }),
-      rules: rules ? undefined : t('auth.errors.rules'),
+      username: USERNAME.test(username) ? undefined : 'username',
+      email: EMAIL.test(email.trim()) ? undefined : 'email',
+      password: password.length >= MIN_PASSWORD ? undefined : 'passwordShort',
+      rules: rules ? undefined : 'rules',
     }
   }
 
@@ -84,7 +91,8 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
               {t('auth.register.address')} <span className={styles.address}>{address}</span>
             </>
           }
-          error={errors.username}
+          required
+          error={errorText('username')}
         />
         <TextField
           label={t('auth.fields.email')}
@@ -97,7 +105,8 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           hint={t('auth.register.emailHint')}
-          error={errors.email}
+          required
+          error={errorText('email')}
         />
         <TextField
           label={t('auth.fields.password')}
@@ -107,7 +116,8 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           hint={t('auth.register.passwordHint', { min: MIN_PASSWORD })}
-          error={errors.password}
+          required
+          error={errorText('password')}
         />
 
         <div>
@@ -116,19 +126,21 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
               type="checkbox"
               checked={rules}
               onChange={(e) => setRules(e.target.checked)}
+              required
               aria-invalid={errors.rules ? true : undefined}
+              aria-describedby={errors.rules ? rulesErrorId : undefined}
             />
             <span>
-              {server.rulesUrl ? (
-                <Trans i18nKey="auth.register.acceptRules" components={{ a: <a href={server.rulesUrl} target="_blank" rel="noreferrer" /> }} />
+              {server.rules.length > 0 ? (
+                <Trans i18nKey="auth.register.acceptRules" components={{ a: <a href={RULES_PATH} target="_blank" rel="noreferrer" /> }} />
               ) : (
                 t('auth.register.acceptRulesPlain')
               )}
             </span>
           </label>
           {errors.rules && (
-            <p className={styles.checkError} role="alert">
-              {errors.rules}
+            <p id={rulesErrorId} className={styles.checkError} role="alert">
+              {errorText('rules')}
             </p>
           )}
         </div>

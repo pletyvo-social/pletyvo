@@ -14,3 +14,6 @@ export function useInstance(): InstanceInfo {
   }
   return instance
 }
+
+/** Where this server's rules are shown. */
+export const RULES_PATH = '/rules'

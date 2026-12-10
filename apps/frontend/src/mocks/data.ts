@@ -302,7 +302,8 @@ export type InstanceInfo = {
   /** Optional admin-written description of the server. Not translated. */
   description?: string
   userCount: number
-  rulesUrl?: string
+  /** Admin-written server rules, shown at /rules. Not translated. */
+  rules: string[]
 }
 
 export const instance: InstanceInfo = {
@@ -311,5 +312,10 @@ export const instance: InstanceInfo = {
   registrationClosedMessage: 'Сервер поки для друзів і знайомих. Відкриємо реєстрацію, щойно переїдемо на потужніше залізо.',
   description: 'Перший сервер Плетива. Українською, без реклами й алгоритмів.',
   userCount: 128,
-  rulesUrl: '/rules',
+  rules: [
+    'Поважайте одне одного: без образ, цькування й мови ворожнечі.',
+    'Без реклами, спаму та AI-згенерованого контенту.',
+    'Не публікуйте чужі особисті дані без згоди.',
+    'Дотримуйтеся законів України.',
+  ],
 }

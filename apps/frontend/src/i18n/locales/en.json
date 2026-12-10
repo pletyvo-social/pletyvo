@@ -206,6 +206,12 @@
       "about": "About Pletyvo",
       "docs": "Documentation",
       "source": "Source code"
+    },
+    "rules": {
+      "title": "Server rules",
+      "subtitle": "of <b>{{host}}</b>",
+      "empty": "The admin has not published any rules yet.",
+      "back": "Back to sign-up"
     }
   }
 }

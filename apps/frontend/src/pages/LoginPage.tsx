@@ -14,14 +14,14 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
+  const [errors, setErrors] = useState<{ email?: 'emailRequired'; password?: 'passwordRequired' }>({})
   const [busy, setBusy] = useState(false)
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     const next = {
-      email: email.trim() ? undefined : t('auth.errors.emailRequired'),
-      password: password ? undefined : t('auth.errors.passwordRequired'),
+      email: email.trim() ? undefined : ('emailRequired' as const),
+      password: password ? undefined : ('passwordRequired' as const),
     }
     setErrors(next)
     if (next.email || next.password) return
@@ -50,7 +50,8 @@ export function LoginPage() {
           spellCheck={false}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          error={errors.email}
+          required
+          error={errors.email && t(`auth.errors.${errors.email}`)}
         />
         <TextField
           label={t('auth.fields.password')}
@@ -59,7 +60,8 @@ export function LoginPage() {
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          error={errors.password}
+          required
+          error={errors.password && t(`auth.errors.${errors.password}`)}
         />
         <Button type="submit" className={styles.submit} disabled={busy}>
           {t('auth.login.submit')}

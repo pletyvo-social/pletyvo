@@ -1,9 +1,9 @@
 import { Trans, useTranslation } from 'react-i18next'
-import { Outlet } from 'react-router'
+import { Link, Outlet } from 'react-router'
 import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
-import { useInstance } from '../lib/instance'
+import { RULES_PATH, useInstance } from '../lib/instance'
 import styles from './AuthLayout.module.css'
 
 /** Signed-out pages: slim header, the form, and a word about this server. */
@@ -55,10 +55,10 @@ export function AuthLayout() {
             {server.description && <p className={styles.serverText}>{server.description}</p>}
             <p className={styles.serverMeta}>
               <Trans i18nKey="auth.intro.people" count={server.userCount} components={{ b: <b /> }} />
-              {server.rulesUrl && (
+              {server.rules.length > 0 && (
                 <>
                   {' · '}
-                  <a href={server.rulesUrl}>{t('auth.serverRules')}</a>
+                  <Link to={RULES_PATH}>{t('auth.serverRules')}</Link>
                 </>
               )}
             </p>
