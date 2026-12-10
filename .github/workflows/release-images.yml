@@ -83,6 +83,12 @@ jobs:
   latest:
     name: move latest
     needs: push
+    # One release at a time: each checks which release is the latest and
+    # moves both tags before another looks, so an older one can't overwrite
+    # a newer one's.
+    concurrency:
+      group: release-images-latest
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
