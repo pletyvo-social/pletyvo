@@ -46,6 +46,14 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         .set('Accept-Language', 'en')
         .send(body);
 
+    it('tells the web app the site key', async () => {
+      const res = await t.http().get('/api/v1/instance').expect(200);
+      expect(res.body).toEqual({
+        name: expect.any(String),
+        captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
+      });
+    });
+
     it('signs up and signs in with a token hCaptcha accepts', async () => {
       const account = newAccount();
       await post('register', { ...account, captchaToken: 'pass' }).expect(201);
@@ -139,6 +147,11 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
 
     afterAll(async () => {
       await t.app.close();
+    });
+
+    it('tells the web app there is no captcha', async () => {
+      const res = await t.http().get('/api/v1/instance').expect(200);
+      expect(res.body).toEqual({ name: expect.any(String), captcha: null });
     });
 
     it('signs up and in without a token, and ignores one sent anyway', async () => {

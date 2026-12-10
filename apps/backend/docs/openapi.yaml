@@ -47,6 +47,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/instance:
+    get:
+      summary: About this instance
+      description: "What the web app needs before anyone signs in: the name, and the captcha that sign-up and sign-in need, if any."
+      operationId: instanceGet
+      tags:
+        - Instance
+      security: []
+      responses:
+        "200":
+          description: The instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/media:
     post:
       summary: Upload a picture
@@ -2282,6 +2303,32 @@ components:
       required:
         - path
         - message
+      additionalProperties: false
+    Instance:
+      type: object
+      properties:
+        name:
+          type: string
+          description: INSTANCE_NAME.
+        captcha:
+          nullable: true
+          description: Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.
+          type: object
+          properties:
+            provider:
+              type: string
+              enum:
+                - hcaptcha
+            siteKey:
+              type: string
+              description: For the hCaptcha widget.
+          required:
+            - provider
+            - siteKey
+          additionalProperties: false
+      required:
+        - name
+        - captcha
       additionalProperties: false
     Media:
       type: object

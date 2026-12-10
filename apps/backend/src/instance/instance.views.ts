@@ -1,0 +1,18 @@
+import { z } from 'zod';
+
+/** What the web app needs to know about the instance before anyone signs in. */
+export const instanceSchema = z
+  .object({
+    name: z.string().describe('INSTANCE_NAME.'),
+    captcha: z
+      .object({
+        provider: z.literal('hcaptcha'),
+        siteKey: z.string().describe('For the hCaptcha widget.'),
+      })
+      .nullable()
+      .describe(
+        'Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.',
+      ),
+  })
+  .meta({ id: 'Instance' });
+export type Instance = z.infer<typeof instanceSchema>;
