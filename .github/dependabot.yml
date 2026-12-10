@@ -24,3 +24,9 @@ updates:
     directory: /apps/backend
     schedule:
       interval: weekly
+
+  # Base images of the web app's Dockerfile (node, nginx).
+  - package-ecosystem: docker
+    directory: /apps/frontend
+    schedule:
+      interval: weekly

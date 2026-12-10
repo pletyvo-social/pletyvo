@@ -41,6 +41,20 @@ Icons in `public/`: `pwa-192.png`, `pwa-512.png` (rounded), `maskable-512.png`
 (full-bleed, symbol inside the safe zone), `apple-touch-icon.png` (180px, iOS),
 `favicon.svg`. They are rendered from `src/assets/brand/icon.svg`.
 
+## Docker image
+
+`Dockerfile` builds the app and serves `dist/` with nginx (`nginx.conf`) on
+port 8080, as an unprivileged user. Build from the repository root:
+
+```bash
+docker build -f apps/frontend/Dockerfile -t pletyvo-frontend .
+```
+
+Hashed files in `/assets/` are cached for a year; `index.html`, `sw.js` and
+the manifest are revalidated on every load, so updates reach installed apps.
+Unknown paths load `index.html` (client-side routes), except under `/assets/`,
+which answers 404. See `docs/self-hosting/` for the reverse proxy in front.
+
 ## Fonts and privacy
 
 Fonts are bundled from npm (`@fontsource-variable/inter`, `@fontsource/comfortaa`),

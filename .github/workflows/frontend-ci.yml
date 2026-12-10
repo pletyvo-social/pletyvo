@@ -57,3 +57,26 @@ jobs:
 
       - name: Build
         run: pnpm exec vite build
+
+  # The image release-images.yml pushes at a release: it builds, and serves
+  # the app with the file system read-only, as deploy/compose.yaml runs it.
+  image:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build -f apps/frontend/Dockerfile -t pletyvo-frontend:ci .
+
+      - name: Serves the app
+        run: |
+          docker run -d --name web --read-only --tmpfs /tmp --cap-drop ALL \
+            -p 127.0.0.1:8080:8080 pletyvo-frontend:ci
+          for _ in $(seq 10); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          # A client-side route loads the app.
+          curl -fs http://127.0.0.1:8080/feed | grep -q '<div id="root">'
