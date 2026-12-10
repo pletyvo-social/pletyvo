@@ -2036,6 +2036,132 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /users/{username}:
+    get:
+      summary: A person’s address, in a browser
+      description: Redirects to the profile in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPerson
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/u/{username}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /groups/{slug}:
+    get:
+      summary: A group’s address, in a browser
+      description: Redirects to the group in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesGroup
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/g/{slug}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /posts/{id}:
+    get:
+      summary: A post’s address, in a browser
+      description: Redirects to the post in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPost
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/p/{id}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     bearer:

@@ -6,7 +6,7 @@ import { LOCAL_NAME_PATTERN } from './local-name.js';
 import { z } from 'zod';
 
 /** The path segment of each actor type: `/users/{name}`, `/groups/{name}`. */
-const ACTOR_SEGMENTS = {
+export const ACTOR_SEGMENTS = {
   person: 'users',
   group: 'groups',
 } as const satisfies Record<ActorType, string>;

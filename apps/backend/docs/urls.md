@@ -29,11 +29,40 @@ is `INSTANCE_DOMAIN` (`example.org`).
 | NodeInfo discovery | `{base}/.well-known/nodeinfo` |
 | NodeInfo document | `{base}/nodeinfo/2.1` |
 
-These paths are served at the root, outside the client API's `/api/v1`:
-their controllers declare `version: VERSION_NEUTRAL` (see `src/app.setup.ts`).
+These paths are served at the root, outside the client API's `/api/v1`, by
+Fedify (`src/federation/`), whose middleware `configureApp()` mounts ahead of
+Nest's. For Fedify, a local actor's identifier is its path below `{base}`
+(`users/{username}`, `groups/{slug}`), so people and groups share its one
+actor route, `/{+identifier}`.
 
 A post's address doesn't depend on its author or wall, so it stays the same
 wherever the post is shown.
+
+## Keys
+
+Each local actor has two key pairs (`actor_keys`), RSA-2048 first and
+Ed25519 second. The actor document publishes them under ids that are
+fragments of its address, fixed like the address:
+
+| Id | Key | Used for |
+| --- | --- | --- |
+| `{actor}#main-key` | RSA | `publicKey`: HTTP Signatures (and Linked Data Signatures) |
+| `{actor}#multikey-1` | RSA | `assertionMethod` |
+| `{actor}#multikey-2` | Ed25519 | `assertionMethod`: Object Integrity Proofs (FEP-8b32) |
+
+`{actor}` is the actor's id (`{base}/users/{username}` or
+`{base}/groups/{slug}`). Fedify numbers the keys by position, so the RSA pair
+must stay first and the Ed25519 one second.
+
+## In a browser
+
+ActivityPub clients ask for `application/activity+json` or
+`application/ld+json`. Anything else (a browser) is redirected (302) to the
+web app, which may change: `{base}/users/{username}` to
+`{FRONTEND_ORIGIN}/u/{username}`, `{base}/groups/{slug}` to
+`{FRONTEND_ORIGIN}/g/{slug}`, `{base}/posts/{id}` to `{FRONTEND_ORIGIN}/p/{id}`.
+Actors and posts give their own address as `url`, so links from other
+servers follow wherever the web app moves.
 
 ## Names
 
@@ -58,6 +87,4 @@ under keys laid out as Mastodon's, `{kind}/{id in folders of three}/{variant}/{t
 (`avatars`, `covers` or `post_images`; `full` or `small`; 64 random bits), so
 an id alone finds nothing. The app serves a file at `{base}/media/{key}`; with
 `MEDIA_PUBLIC_URL` set, links point to `{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`
-instead, and the app's route keeps working. Key ids (`publicKey.id`,
-`assertionMethod`) are fragments of the actor's address and are fixed together
-with federation.
+instead, and the app's route keeps working.

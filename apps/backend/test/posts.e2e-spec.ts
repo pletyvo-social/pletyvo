@@ -245,7 +245,11 @@ describe('Posts and walls (e2e)', () => {
     const { id, url } = (await post(owner, 'me', 'Where am I?').expect(201))
       .body;
     expect(new URL(url).pathname).toBe(`/posts/${id}`);
-    await http().get(`/posts/${id}`).expect(404);
+    // The post's address is federation's: a browser goes on to the web app.
+    await http()
+      .get(`/posts/${id}`)
+      .expect(302)
+      .expect('Location', `${t.origin}/p/${id}`);
     await http().get(`/api/v1/posts/${id}`).expect(200);
     await http().get('/api/v1/posts/not-a-uuid').expect(400);
   });
