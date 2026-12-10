@@ -52,7 +52,11 @@ are identified by their ActivityPub id, not by their name.
 
 ## Not canonical
 
-Media URLs (`/media/...`) and the web client's pages may change: other servers
-receive them as links inside objects, not as ids. Key ids (`publicKey.id`,
+Media URLs and the web client's pages may change: other servers receive them
+as links inside objects, not as ids. The app serves a picture at
+`{base}/media/{id}/{variant}` (`variant` is `full` or `small`); with
+`MEDIA_PUBLIC_URL` set, links point to the stored file there instead,
+`{MEDIA_PUBLIC_URL}/{S3_PREFIX}{id}/{variant}.webp`, and the app's route keeps
+working. Key ids (`publicKey.id`,
 `assertionMethod`) are fragments of the actor's address and are fixed together
 with federation.

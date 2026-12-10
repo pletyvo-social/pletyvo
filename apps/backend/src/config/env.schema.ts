@@ -96,8 +96,58 @@ const baseSchema = z.object({
   // (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`,
   // comma-separated. Unset: none, the connection's address is the client's.
   TRUST_PROXY: unsetIfEmpty(trustProxy.default(false)),
-  // Where uploaded media is stored.
+  // Where uploaded media is stored: `local` (MEDIA_DIR) or `s3` (any
+  // S3-compatible store: AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...).
+  MEDIA_STORAGE: unsetIfEmpty(z.enum(['local', 's3']).default('local')),
+  // The directory local storage writes to.
   MEDIA_DIR: unsetIfEmpty(z.string().min(1).default('./var/media')),
+  // Where the stored files are public, when they are: a CDN, an R2 custom
+  // domain, a public bucket, a web server over MEDIA_DIR. Media links then
+  // point there, `{MEDIA_PUBLIC_URL}/{key}`. Unset: the app serves them at
+  // `{INSTANCE_URL}/media/...`, from a private bucket too.
+  MEDIA_PUBLIC_URL: unsetIfEmpty(
+    z
+      .url({ protocol: /^https?$/ })
+      .refine(
+        (value) => !URL.canParse(value) || !/[?#]/.test(value),
+        'expected a base URL without a query or fragment',
+      )
+      .transform((value) => value.replace(/\/+$/, ''))
+      .optional(),
+  ),
+  // S3, with MEDIA_STORAGE=s3. The endpoint of an S3-compatible store
+  // (`https://<account>.r2.cloudflarestorage.com`); unset for AWS itself.
+  S3_ENDPOINT: unsetIfEmpty(z.url({ protocol: /^https?$/ }).optional()),
+  // `auto` for R2; AWS's region (`eu-central-1`); MinIO's (`us-east-1`).
+  S3_REGION: unsetIfEmpty(
+    z
+      .string()
+      .regex(/^[a-z0-9-]+$/, 'expected a region name, such as eu-central-1')
+      .default('us-east-1'),
+  ),
+  S3_BUCKET: unsetIfEmpty(z.string().min(1).optional()),
+  // An access key limited to that bucket. Never commit one.
+  S3_ACCESS_KEY_ID: unsetIfEmpty(z.string().min(1).optional()),
+  S3_SECRET_ACCESS_KEY: unsetIfEmpty(z.string().min(1).optional()),
+  // `https://endpoint/bucket/key` addressing: MinIO and most self-hosted stores.
+  S3_FORCE_PATH_STYLE: unsetIfEmpty(z.stringbool().default(false)),
+  // Prefix for every key (`pletyvo/`), when the bucket holds other things
+  // too. A folder: the trailing slash is added when it's missing.
+  S3_PREFIX: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/?$/,
+        'expected folder names, such as pletyvo/ or media/uploads/',
+      )
+      .refine(
+        (value) =>
+          !value.split('/').some((part) => part === '.' || part === '..'),
+        'expected no . or .. folders',
+      )
+      .transform((value) => (value.endsWith('/') ? value : `${value}/`))
+      .optional(),
+  ),
   // The language for requests that don't ask for a supported one.
   DEFAULT_LOCALE: unsetIfEmpty(z.enum(LOCALES).default('uk')),
 });
@@ -120,6 +170,7 @@ export const dbEnvSchema = baseSchema.pick({
 });
 
 export const envSchema = baseSchema.superRefine((env, ctx) => {
+  checkMedia(env, ctx);
   // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
   if (!URL.canParse(env.INSTANCE_URL)) return;
   const url = new URL(env.INSTANCE_URL);
@@ -138,3 +189,33 @@ export const envSchema = baseSchema.superRefine((env, ctx) => {
     });
   }
 });
+
+/** What MEDIA_STORAGE=s3 can't do without, and media links over https in production. */
+function checkMedia(env: Env, ctx: z.RefinementCtx): void {
+  if (env.MEDIA_STORAGE === 's3') {
+    for (const key of [
+      'S3_BUCKET',
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+    ] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'is required with MEDIA_STORAGE=s3',
+        });
+      }
+    }
+  }
+  if (
+    env.NODE_ENV === 'production' &&
+    env.MEDIA_PUBLIC_URL &&
+    !env.MEDIA_PUBLIC_URL.startsWith('https:')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['MEDIA_PUBLIC_URL'],
+      message: 'must use https in production',
+    });
+  }
+}

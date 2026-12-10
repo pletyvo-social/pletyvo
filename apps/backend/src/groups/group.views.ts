@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { imageSchema } from '../media/media.views.js';
 import { actorSummarySchema } from '../profiles/profile.views.js';
 import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
 import {
@@ -36,7 +37,7 @@ export const groupSummarySchema = z
     description: z.string().nullable(),
     topics: z.array(z.string()),
     joinPolicy: z.enum(JOIN_POLICIES),
-    avatarMediaId: z.uuid().nullable(),
+    avatar: imageSchema.nullable(),
     counts: z.object({ members: z.number().int() }),
     membership: viewerMembership,
   })
@@ -57,8 +58,8 @@ export const groupViewSchema = z
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),
-      avatarMediaId: z.uuid().nullable(),
-      coverMediaId: z.uuid().nullable(),
+      avatar: imageSchema.nullable(),
+      cover: imageSchema.nullable(),
     }),
     counts: z.object({
       members: z.number().int(),

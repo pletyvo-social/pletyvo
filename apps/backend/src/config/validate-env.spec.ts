@@ -49,7 +49,10 @@ describe('validateEnv', () => {
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
+      MEDIA_STORAGE: 'local',
       MEDIA_DIR: './var/media',
+      S3_REGION: 'us-east-1',
+      S3_FORCE_PATH_STYLE: false,
       DEFAULT_LOCALE: 'uk',
       TRUST_PROXY: false,
     });
@@ -153,5 +156,60 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, DEFAULT_LOCALE: 'de' })).toThrow(
       /DEFAULT_LOCALE/,
     );
+  });
+  it('needs a bucket and a key pair for S3 storage', () => {
+    expect(() => validateEnv({ ...valid, MEDIA_STORAGE: 's3' })).toThrow(
+      /S3_BUCKET: is required with MEDIA_STORAGE=s3[\s\S]*S3_ACCESS_KEY_ID[\s\S]*S3_SECRET_ACCESS_KEY/,
+    );
+    expect(
+      validateEnv({
+        ...valid,
+        MEDIA_STORAGE: 's3',
+        S3_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
+        S3_REGION: 'auto',
+        S3_BUCKET: 'media',
+        S3_ACCESS_KEY_ID: 'id',
+        S3_SECRET_ACCESS_KEY: 'secret',
+      }),
+    ).toMatchObject({ MEDIA_STORAGE: 's3', S3_REGION: 'auto' });
+    expect(() => validateEnv({ ...valid, MEDIA_STORAGE: 'ftp' })).toThrow(
+      /MEDIA_STORAGE/,
+    );
+    expect(() => validateEnv({ ...valid, S3_REGION: 'EU Central' })).toThrow(
+      /S3_REGION/,
+    );
+  });
+
+  it('takes an S3 key prefix as a folder', () => {
+    expect(validateEnv({ ...valid, S3_PREFIX: 'pletyvo' }).S3_PREFIX).toBe(
+      'pletyvo/',
+    );
+    expect(
+      validateEnv({ ...valid, S3_PREFIX: 'sites/pletyvo/' }).S3_PREFIX,
+    ).toBe('sites/pletyvo/');
+    for (const prefix of ['/pletyvo', 'a//b', '../up', 'a b']) {
+      expect(() => validateEnv({ ...valid, S3_PREFIX: prefix })).toThrow(
+        /S3_PREFIX/,
+      );
+    }
+  });
+
+  it('takes a public media URL without its trailing slash, https in production', () => {
+    expect(
+      validateEnv({ ...valid, MEDIA_PUBLIC_URL: 'http://cdn.example/media/' })
+        .MEDIA_PUBLIC_URL,
+    ).toBe('http://cdn.example/media');
+    expect(() =>
+      validateEnv({ ...valid, MEDIA_PUBLIC_URL: 'https://cdn.example/?x=1' }),
+    ).toThrow(/MEDIA_PUBLIC_URL/);
+    expect(() =>
+      validateEnv({
+        ...valid,
+        NODE_ENV: 'production',
+        INSTANCE_DOMAIN: 'pletyvo.example',
+        INSTANCE_URL: 'https://pletyvo.example',
+        MEDIA_PUBLIC_URL: 'http://media.pletyvo.example',
+      }),
+    ).toThrow(/MEDIA_PUBLIC_URL: must use https in production/);
   });
 });

@@ -1,11 +1,19 @@
 import { applyDecorators, HttpCode, HttpStatus } from '@nestjs/common';
 import { Authenticate, Public } from '@nestjs/authentication';
-import { ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiConsumes,
+  ApiExtension,
+  ApiOperation,
+  ApiResponse,
+} from '@nestjs/swagger';
 import type { z } from 'zod';
 import { errorBodySchema } from '../common/error-body.js';
 
 /** The security scheme name for access tokens in the OpenAPI document. */
 export const BEARER_AUTH = 'bearer';
+
+/** Where `upload` waits in an operation until the document is built. */
+export const UPLOAD_EXTENSION = 'x-upload';
 
 /**
  * - `signed-in` (the default): an access token is required.
@@ -26,8 +34,15 @@ export interface ApiRouteOptions {
     status?: HttpStatus;
     description: string;
     schema?: z.ZodType;
+    /** A file instead of JSON, such as `image/webp`. */
+    contentType?: string;
     headers?: Record<string, { description: string }>;
   };
+  /**
+   * The body is multipart/form-data with a file in this field, beside the
+   * fields of the `@Body({ schema })`.
+   */
+  upload?: { field: string; description: string };
   /**
    * By status. Added for every route: 401 from `access`, and 429 unless
    * `rateLimited` is false. Routes with a body or parameters get 400 when the
@@ -59,6 +74,7 @@ export function ApiRoute({
   response,
   errors = {},
   rateLimited: limited = true,
+  upload,
 }: ApiRouteOptions): MethodDecorator {
   const status = response.status ?? HttpStatus.OK;
   const allErrors: Partial<Record<HttpStatus, ErrorCodes>> = {
@@ -82,10 +98,24 @@ export function ApiRoute({
     ...(access === 'optional' ? [Authenticate({ optional: true })] : []),
     HttpCode(status),
     ApiOperation({ summary, description, security }),
+    ...(upload
+      ? [
+          ApiConsumes('multipart/form-data'),
+          // Read and removed when the document is built (openapi.ts).
+          ApiExtension(UPLOAD_EXTENSION, upload),
+        ]
+      : []),
     ApiResponse({
       status,
       description: response.description,
       standardSchema: response.schema,
+      ...(response.contentType && {
+        content: {
+          [response.contentType]: {
+            schema: { type: 'string', format: 'binary' },
+          },
+        },
+      }),
       headers: response.headers && mapHeaders(response.headers),
     }),
     ...Object.entries(allErrors).map(([errorStatus, codes]) =>

@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { PostMedia } from './post-media.entity.js';
 import { Post } from './post.entity.js';
@@ -22,6 +23,7 @@ import { WallsService } from './walls.service.js';
     ProfilesModule,
     GroupsModule,
     InstanceModule,
+    MediaModule,
   ],
   controllers: [WallsController, PostsController, FeedController],
   providers: [PostsService, WallsService, PostPolicy],

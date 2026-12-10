@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { MediaModule } from '../media/media.module.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { GroupMembersService } from './group-members.service.js';
@@ -20,6 +21,7 @@ import { GroupsService } from './groups.service.js';
     ActorsModule,
     ProfilesModule,
     InstanceModule,
+    MediaModule,
   ],
   controllers: [GroupsController, GroupMembersController],
   providers: [GroupsService, GroupMembersService, GroupPolicy],

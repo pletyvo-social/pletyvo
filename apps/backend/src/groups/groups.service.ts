@@ -16,6 +16,7 @@ import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
 import { updateIfAny } from '../common/update-if-any.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { MediaService } from '../media/media.service.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
@@ -80,6 +81,7 @@ export class GroupsService {
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
+    private readonly media: MediaService,
   ) {}
 
   /** A local group by slug or handle, any case; a 404 otherwise. */
@@ -196,6 +198,10 @@ export class GroupsService {
     ]);
     const role = activeRole(membership);
     const slug = actor.username!;
+    const images = await this.media.images([
+      appearance.avatarMediaId,
+      appearance.coverMediaId,
+    ]);
     return {
       slug,
       handle: this.urls.handle(slug),
@@ -208,8 +214,8 @@ export class GroupsService {
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
-        avatarMediaId: appearance.avatarMediaId,
-        coverMediaId: appearance.coverMediaId,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        cover: images.get(appearance.coverMediaId ?? '') ?? null,
       },
       counts: { members: counts.get(actor.id) ?? 0, posts },
       membership: membership ? membershipView(membership) : null,
@@ -243,10 +249,21 @@ export class GroupsService {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
     const { topics, joinPolicy, postPolicy, accent, coverPattern } = input;
+    const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
       await lockGroup(manager, actor.id);
       const role = await this.roleOf(actor.id, user.actorId, manager);
       await this.authorization.authorize(GroupPolicy, 'edit', user, role);
+      // Pictures the editing admin uploaded.
+      if (avatarMediaId)
+        await this.media.claim(
+          manager,
+          user.actorId,
+          [avatarMediaId],
+          'avatar',
+        );
+      if (coverMediaId)
+        await this.media.claim(manager, user.actorId, [coverMediaId], 'cover');
       await updateIfAny(
         manager,
         Actor,
@@ -263,7 +280,7 @@ export class GroupsService {
         manager,
         ProfileAppearance,
         { actorId: actor.id },
-        { accent, coverPattern },
+        { accent, coverPattern, avatarMediaId, coverMediaId },
       );
     });
     this.activity.record('group.updated', {
@@ -371,8 +388,14 @@ export class GroupsService {
       this.memberCounts(ids),
       this.appearances.findBy({ actorId: In(ids) }),
     ]);
+    const images = await this.media.images(
+      appearances.map((a) => a.avatarMediaId),
+    );
     const avatars = new Map(
-      appearances.map((a) => [a.actorId, a.avatarMediaId]),
+      appearances.map((a) => [
+        a.actorId,
+        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
+      ]),
     );
     const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
     return groups.map(({ actorId, actor, topics, joinPolicy }) => {
@@ -386,7 +409,7 @@ export class GroupsService {
         description: actor!.summary,
         topics,
         joinPolicy,
-        avatarMediaId: avatars.get(actorId) ?? null,
+        avatar: avatars.get(actorId) ?? null,
         counts: { members: counts.get(actorId) ?? 0 },
         membership: membership ? membershipView(membership) : null,
       };

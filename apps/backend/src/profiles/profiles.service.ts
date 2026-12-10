@@ -10,6 +10,7 @@ import { updateIfAny } from '../common/update-if-any.js';
 import type { Locale } from '../i18n/locales.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { MediaService } from '../media/media.service.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { User } from '../users/user.entity.js';
@@ -47,6 +48,7 @@ export class ProfilesService {
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
+    private readonly media: MediaService,
   ) {}
 
   /** The default rows for a new local person, in the registration's transaction. */
@@ -102,8 +104,14 @@ export class ProfilesService {
       this.db.getRepository(Actor).findBy({ id: In(unique) }),
       this.appearances.findBy({ actorId: In(unique) }),
     ]);
+    const images = await this.media.images(
+      appearances.map((a) => a.avatarMediaId),
+    );
     const avatars = new Map(
-      appearances.map((a) => [a.actorId, a.avatarMediaId]),
+      appearances.map((a) => [
+        a.actorId,
+        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
+      ]),
     );
     return new Map(
       actors.map((actor) => [
@@ -115,7 +123,7 @@ export class ProfilesService {
           handle: this.handleOf(actor),
           displayName: actor.displayName,
           url: actor.uri,
-          avatarMediaId: avatars.get(actor.id) ?? null,
+          avatar: avatars.get(actor.id) ?? null,
         },
       ]),
     );
@@ -136,8 +144,12 @@ export class ProfilesService {
       birthDate,
       birthDateVisibility,
     } = input;
-    const { accent, coverPattern, layout } = input;
+    const { accent, coverPattern, layout, avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
+      if (avatarMediaId)
+        await this.media.claim(manager, actor.id, [avatarMediaId], 'avatar');
+      if (coverMediaId)
+        await this.media.claim(manager, actor.id, [coverMediaId], 'cover');
       await updateIfAny(
         manager,
         Actor,
@@ -154,7 +166,7 @@ export class ProfilesService {
         manager,
         ProfileAppearance,
         { actorId: actor.id },
-        { accent, coverPattern, layout },
+        { accent, coverPattern, layout, avatarMediaId, coverMediaId },
       );
     });
     this.activity.record('profile.updated', {
@@ -225,6 +237,10 @@ export class ProfilesService {
       ).getCount(),
     ]);
     if (!profile || !appearance) throw notFound();
+    const images = await this.media.images([
+      appearance.avatarMediaId,
+      appearance.coverMediaId,
+    ]);
 
     const username = actor.username ?? '';
     const isOwner = viewer?.actorId === actor.id;
@@ -246,8 +262,8 @@ export class ProfilesService {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
         layout: appearance.layout,
-        avatarMediaId: appearance.avatarMediaId,
-        coverMediaId: appearance.coverMediaId,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        cover: images.get(appearance.coverMediaId ?? '') ?? null,
       },
       counts: { posts, groups },
       isOwner,

@@ -14,6 +14,7 @@ import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { MediaService } from '../media/media.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import { PostMedia } from './post-media.entity.js';
@@ -41,7 +42,9 @@ export class PostsService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
-    @InjectRepository(PostMedia) private readonly media: Repository<PostMedia>,
+    @InjectRepository(PostMedia)
+    private readonly postMedia: Repository<PostMedia>,
+    private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
     private readonly profiles: ProfilesService,
@@ -71,14 +74,32 @@ export class PostsService {
       );
     }
     const id = newId();
-    await this.posts.insert({
-      id,
-      uri: this.urls.post(id),
-      authorActorId: user.actorId,
-      wallActorId: wall.actor.id,
-      contentSource: input.content,
-      contentHtml: renderPlainText(input.content),
-      visibility: input.visibility,
+    await this.db.transaction(async (manager) => {
+      await this.media.claim(
+        manager,
+        user.actorId,
+        input.mediaIds,
+        'post_image',
+      );
+      await manager.insert(Post, {
+        id,
+        uri: this.urls.post(id),
+        authorActorId: user.actorId,
+        wallActorId: wall.actor.id,
+        contentSource: input.content,
+        contentHtml: renderPlainText(input.content),
+        visibility: input.visibility,
+      });
+      if (input.mediaIds.length > 0) {
+        await manager.insert(
+          PostMedia,
+          input.mediaIds.map((mediaId, position) => ({
+            postId: id,
+            mediaId,
+            position,
+          })),
+        );
+      }
     });
     this.activity.record('post.created', {
       userId: user.id,
@@ -240,11 +261,11 @@ export class PostsService {
 
   private async views(posts: Post[], viewer: User | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    const [actors, media, roles] = await Promise.all([
+    const [actors, attached, roles] = await Promise.all([
       this.profiles.summaries(
         posts.flatMap((post) => [post.authorActorId, post.wallActorId]),
       ),
-      this.media.find({
+      this.postMedia.find({
         where: { postId: In(posts.map((post) => post.id)) },
         order: { position: 'ASC' },
       }),
@@ -253,6 +274,7 @@ export class PostsService {
         posts.map((post) => post.wallActorId),
       ),
     ]);
+    const images = await this.media.images(attached.map((m) => m.mediaId));
     return Promise.all(
       posts.map(async (post) => ({
         id: post.id,
@@ -262,9 +284,9 @@ export class PostsService {
         content: post.contentHtml,
         text: post.contentSource,
         visibility: post.visibility,
-        mediaIds: media
+        media: attached
           .filter((m) => m.postId === post.id)
-          .map((m) => m.mediaId),
+          .flatMap((m) => images.get(m.mediaId) ?? []),
         createdAt: post.createdAt,
         editedAt: post.editedAt,
         permissions: viewer

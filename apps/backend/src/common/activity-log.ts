@@ -26,7 +26,8 @@ export type ActivityEvent =
   | 'group.member_approved'
   | 'group.member_role_changed'
   | 'group.member_banned'
-  | 'group.member_removed';
+  | 'group.member_removed'
+  | 'media.uploaded';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

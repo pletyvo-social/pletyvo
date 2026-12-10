@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, inject } from 'vitest';
 import { adminDbEnv, execute } from './database.js';
 
@@ -15,6 +18,14 @@ await execute(
 );
 process.env.DB_NAME = database;
 
+// Uploads go to a directory of the file's own, on the local disk, whatever
+// .env says: tests never write to a real bucket.
+const mediaDir = await mkdtemp(join(tmpdir(), 'pletyvo-media-'));
+process.env.MEDIA_STORAGE = 'local';
+process.env.MEDIA_DIR = mediaDir;
+process.env.MEDIA_PUBLIC_URL = '';
+
 afterAll(async () => {
   await execute(admin, `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  await rm(mediaDir, { recursive: true, force: true });
 });

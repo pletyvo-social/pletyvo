@@ -34,7 +34,15 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `REFRESH_FAMILY_TTL` | `30d` | Lifetime of a sign-in, however often it refreshes. Then the user signs in again. |
 | `FRONTEND_ORIGIN` | required | Origin of the web app: the only one CORS allows (with credentials), and, with `INSTANCE_URL`, the only one that may use the refresh cookie. It must be on the same site as `INSTANCE_URL` (`app.example.org` and `example.org`), or browsers won't send that SameSite=Strict cookie. |
 | `TRUST_PROXY` | none | The reverse proxies in front of the app, whose `X-Forwarded-For` then gives the client's address (rate limits count per address): how many there are (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`, comma-separated. Leave it unset when clients connect directly: then anyone could forge the header. |
-| `MEDIA_DIR` | `./var/media` | Where uploaded media is stored. |
+| `MEDIA_STORAGE` | `local` | Where uploaded media is stored: `local` (`MEDIA_DIR`) or `s3`, any S3-compatible store (AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...) set up with the `S3_*` variables. |
+| `MEDIA_DIR` | `./var/media` | The directory local storage writes to. |
+| `MEDIA_PUBLIC_URL` | none | Base URL where the stored files are publicly readable: a CDN, an R2 custom domain or `r2.dev` address, a public bucket, or a web server over `MEDIA_DIR`. Media links then point to `{MEDIA_PUBLIC_URL}/{key}` (keys are `{id}/{variant}.webp`, after `S3_PREFIX`). Unset: the app serves media itself at `{INSTANCE_URL}/media/{id}/{variant}`, which works with a private bucket. https in production. |
+| `S3_ENDPOINT` | AWS | With `s3`: the endpoint of an S3-compatible store, such as `https://<account>.r2.cloudflarestorage.com` or `http://localhost:9000` (MinIO). Unset for AWS S3. |
+| `S3_REGION` | `us-east-1` | With `s3`: `auto` for R2, the bucket's region on AWS. |
+| `S3_BUCKET` | required with `s3` | The bucket. |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | required with `s3` | A key pair allowed to read, write and delete in the bucket, and nothing more. Never commit one. |
+| `S3_FORCE_PATH_STYLE` | `false` | With `s3`: `true` for `https://endpoint/bucket/key` addressing, which MinIO and most self-hosted stores need. |
+| `S3_PREFIX` | none | With `s3`: a folder for every key (`pletyvo/`; the trailing slash is added), when the bucket holds other things too. |
 | `DEFAULT_LOCALE` | `uk` | Language (`en` or `uk`) for requests that ask for none of them. |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL` | | Not read yet: kept for the queues and cache to come. |
 

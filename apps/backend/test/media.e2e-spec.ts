@@ -1,0 +1,333 @@
+import { access } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { ConfigService } from '@nestjs/config';
+import sharp from 'sharp';
+import type { Env } from '../src/config/env.schema.js';
+import { MediaCleanup } from '../src/media/media.cleanup.js';
+import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { GPS_POINTER, geotaggedJpeg } from './support/images.js';
+
+describe('Media (e2e)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const http = () => t.http();
+
+  type Person = Awaited<ReturnType<typeof registerUser>>;
+  let groups = 0;
+
+  const upload = async (
+    person: Person,
+    kind: 'avatar' | 'cover' | 'post_image',
+  ): Promise<string> => {
+    const res = await http()
+      .post('/api/v1/media')
+      .set(person.auth)
+      .field('kind', kind)
+      .attach('file', await geotaggedJpeg(1600, 900), 'photo.jpg')
+      .expect(201);
+    return res.body.id as string;
+  };
+
+  const stored = (id: string) => {
+    const dir = t.app
+      .get<ConfigService<Env, true>>(ConfigService)
+      .get('MEDIA_DIR', { infer: true });
+    return access(join(resolve(dir), id, 'full.webp')).then(
+      () => true,
+      () => false,
+    );
+  };
+
+  it('stores an upload without its EXIF and GPS, and serves it', async () => {
+    const me = await registerUser(t);
+    const photo = await geotaggedJpeg();
+    expect((await sharp(photo).metadata()).exif?.includes(GPS_POINTER)).toBe(
+      true,
+    );
+
+    const res = await http()
+      .post('/api/v1/media')
+      .set(me.auth)
+      .field('kind', 'post_image')
+      .field('altText', 'A brown square')
+      .attach('file', photo, {
+        filename: 'photo.jpg',
+        contentType: 'image/jpeg',
+      })
+      .expect(201);
+    expect(res.body).toMatchObject({
+      kind: 'post_image',
+      mime: 'image/webp',
+      width: 1200,
+      height: 900,
+      altText: 'A brown square',
+      blurhash: expect.any(String),
+    });
+    const { id } = res.body;
+    expect(new URL(res.body.url).pathname).toBe(`/media/${id}/full`);
+    expect(new URL(res.body.smallUrl).pathname).toBe(`/media/${id}/small`);
+
+    const file = await http()
+      .get(`/media/${id}/full`)
+      .buffer(true)
+      .parse((r, done) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(file.headers).toMatchObject({
+      'content-type': 'image/webp',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'public, max-age=31536000, immutable',
+    });
+    expect(file.headers['content-security-policy']).toContain('sandbox');
+    const stored = await sharp(file.body as Buffer).metadata();
+    expect(stored).toMatchObject({ format: 'webp', width: 1200, height: 900 });
+    expect(stored.exif).toBeUndefined();
+    expect((file.body as Buffer).includes('PhoneMaker')).toBe(false);
+
+    await http().get(`/media/${id}/huge`).expect(400);
+    await http()
+      .get(`/media/01939e4e-0000-7000-8000-000000000000/full`)
+      .expect(404);
+    await http().get(`/api/v1/media/${id}/full`).expect(404);
+  });
+
+  it('refuses an SVG with 415 and a file over the limit with 413', async () => {
+    const me = await registerUser(t);
+    const svg = await http()
+      .post('/api/v1/media')
+      .set(me.auth)
+      .field('kind', 'avatar')
+      .attach(
+        'file',
+        Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        ),
+        { filename: 'x.svg', contentType: 'image/svg+xml' },
+      )
+      .expect(415);
+    expect(svg.body.errorCode).toBe('UNSUPPORTED_MEDIA_TYPE');
+
+    const big = await http()
+      .post('/api/v1/media')
+      .set(me.auth)
+      .field('kind', 'post_image')
+      .attach('file', Buffer.alloc(10 * 1024 * 1024 + 1), {
+        filename: 'big.jpg',
+        contentType: 'image/jpeg',
+      })
+      .expect(413);
+    expect(big.body.errorCode).toBe('PAYLOAD_TOO_LARGE');
+
+    const missing = await http()
+      .post('/api/v1/media')
+      .set(me.auth)
+      .field('kind', 'avatar')
+      .expect(400);
+    expect(missing.body.errorCode).toBe('FILE_REQUIRED');
+    await http()
+      .post('/api/v1/media')
+      .set(me.auth)
+      .field('kind', 'banner')
+      .attach('file', await geotaggedJpeg(), 'a.jpg')
+      .expect(400);
+    await http()
+      .post('/api/v1/media')
+      .field('kind', 'avatar')
+      .attach('file', await geotaggedJpeg(), 'a.jpg')
+      .expect(401);
+  });
+
+  it('sets a profile avatar and cover from the owner’s uploads of those kinds', async () => {
+    const me = await registerUser(t);
+    const other = await registerUser(t);
+    const avatar = await upload(me, 'avatar');
+    const cover = await upload(me, 'cover');
+
+    const res = await http()
+      .patch('/api/v1/profiles/me')
+      .set(me.auth)
+      .send({ avatarMediaId: avatar, coverMediaId: cover })
+      .expect(200);
+    expect(res.body.appearance.avatar).toMatchObject({
+      id: avatar,
+      width: 400,
+      height: 400,
+      url: expect.stringMatching(new RegExp(`/media/${avatar}/full$`)),
+      smallUrl: expect.stringMatching(new RegExp(`/media/${avatar}/small$`)),
+    });
+    expect(res.body.appearance.cover).toMatchObject({
+      id: cover,
+      width: 1500,
+      height: 500,
+    });
+
+    // The avatar follows the person into lists, such as a post's author.
+    const post = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'hi' })
+      .expect(201);
+    expect(post.body.author.avatar).toMatchObject({ id: avatar });
+
+    // A cover as an avatar, a stranger's picture, an unknown id: all 400.
+    for (const body of [
+      { avatarMediaId: cover },
+      { avatarMediaId: await upload(other, 'avatar') },
+      { coverMediaId: '01939e4e-0000-7000-8000-000000000000' },
+    ]) {
+      const refused = await http()
+        .patch('/api/v1/profiles/me')
+        .set(me.auth)
+        .send(body)
+        .expect(400);
+      expect(refused.body.errorCode).toBe('INVALID_MEDIA');
+    }
+
+    const cleared = await http()
+      .patch('/api/v1/profiles/me')
+      .set(me.auth)
+      .send({ avatarMediaId: null })
+      .expect(200);
+    expect(cleared.body.appearance).toMatchObject({
+      avatar: null,
+      cover: { id: cover },
+    });
+  });
+
+  it('sets a group avatar from an admin’s upload', async () => {
+    const owner = await registerUser(t);
+    groups += 1;
+    const slug = `media_group_${process.pid}_${groups}`.slice(0, 30);
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: 'Pictures' })
+      .expect(201);
+    const avatar = await upload(owner, 'avatar');
+    const res = await http()
+      .patch(`/api/v1/groups/${slug}`)
+      .set(owner.auth)
+      .send({ avatarMediaId: avatar })
+      .expect(200);
+    expect(res.body.appearance.avatar).toMatchObject({ id: avatar });
+    const list = await http()
+      .get('/api/v1/groups/mine')
+      .set(owner.auth)
+      .expect(200);
+    expect(list.body.items[0].avatar).toMatchObject({ id: avatar });
+
+    // Members can't change it.
+    const member = await registerUser(t);
+    await http()
+      .post(`/api/v1/groups/${slug}/join`)
+      .set(member.auth)
+      .expect(200);
+    await http()
+      .patch(`/api/v1/groups/${slug}`)
+      .set(member.auth)
+      .send({ avatarMediaId: await upload(member, 'avatar') })
+      .expect(403);
+  });
+
+  it('shows a post’s pictures in order, and only the author’s post images', async () => {
+    const me = await registerUser(t);
+    const first = await upload(me, 'post_image');
+    const second = await upload(me, 'post_image');
+    const res = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'two pictures', mediaIds: [second, first] })
+      .expect(201);
+    expect(res.body.media.map((m: { id: string }) => m.id)).toEqual([
+      second,
+      first,
+    ]);
+    expect(res.body.media[0]).toMatchObject({
+      width: 1600,
+      height: 900,
+      blurhash: expect.any(String),
+    });
+    const got = await http().get(`/api/v1/posts/${res.body.id}`).expect(200);
+    expect(got.body.media).toHaveLength(2);
+
+    const other = await registerUser(t);
+    for (const mediaIds of [
+      [await upload(other, 'post_image')],
+      [await upload(me, 'avatar')],
+    ]) {
+      const refused = await http()
+        .post('/api/v1/walls/me/posts')
+        .set(me.auth)
+        .send({ content: 'not mine', mediaIds })
+        .expect(400);
+      expect(refused.body.errorCode).toBe('INVALID_MEDIA');
+    }
+    await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'twice', mediaIds: [first, first] })
+      .expect(400);
+  });
+
+  // Moves the clock a day on: keep it last.
+  it('deletes uploads attached nowhere after a day, files and all', async () => {
+    const me = await registerUser(t);
+    const avatar = await upload(me, 'avatar');
+    const replaced = await upload(me, 'avatar');
+    const unused = await upload(me, 'post_image');
+    const inPost = await upload(me, 'post_image');
+    const inDeletedPost = await upload(me, 'post_image');
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(me.auth)
+      .send({ avatarMediaId: replaced })
+      .expect(200);
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(me.auth)
+      .send({ avatarMediaId: avatar })
+      .expect(200);
+    await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'kept', mediaIds: [inPost] })
+      .expect(201);
+    const doomed = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'deleted', mediaIds: [inDeletedPost] })
+      .expect(201);
+    await http()
+      .delete(`/api/v1/posts/${doomed.body.id}`)
+      .set(me.auth)
+      .expect(204);
+
+    const cleanup = t.app.get(MediaCleanup);
+    const young = await upload(me, 'post_image');
+    await cleanup.run();
+    expect(await stored(unused)).toBe(true);
+
+    t.clock.advance(25 * 60 * 60 * 1000);
+    const fresh = await upload(await registerUser(t), 'post_image');
+    expect(await cleanup.run()).toBeGreaterThanOrEqual(4);
+    for (const id of [replaced, unused, inDeletedPost, young]) {
+      expect(await stored(id)).toBe(false);
+      await http().get(`/media/${id}/full`).expect(404);
+    }
+    for (const id of [avatar, inPost, fresh]) {
+      expect(await stored(id)).toBe(true);
+      await http().get(`/media/${id}/small`).expect(200);
+    }
+  });
+});

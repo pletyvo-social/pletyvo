@@ -108,6 +108,10 @@ export class ProfilesController {
       "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one.",
     response: { description: 'The profile now.', schema: profileViewSchema },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        INVALID_MEDIA:
+          '`avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.',
+      },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "It's someone else's profile." },
     },
   })

@@ -46,8 +46,8 @@ describe('Profiles (e2e)', () => {
         accent: 'oak',
         coverPattern: 'stripes',
         layout: { sections: ['wall', 'about'] },
-        avatarMediaId: null,
-        coverMediaId: null,
+        avatar: null,
+        cover: null,
       },
       isOwner: true,
     });

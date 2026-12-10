@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
-import { MAX_POST_LENGTH, POST_VISIBILITIES } from './post-options.js';
+import {
+  MAX_POST_LENGTH,
+  MAX_POST_MEDIA,
+  POST_VISIBILITIES,
+} from './post-options.js';
 
 const contentSchema = plainText(MAX_POST_LENGTH, { multiline: true }).describe(
   'Plain text; line breaks are kept and http(s) addresses become links.',
@@ -14,6 +18,14 @@ export const createPostSchema = strictObject({
     .default('public')
     .describe(
       "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only.",
+    ),
+  mediaIds: z
+    .array(z.uuid())
+    .max(MAX_POST_MEDIA)
+    .refine((ids) => new Set(ids).size === ids.length, 'expected no repeats')
+    .default([])
+    .describe(
+      '`post_image` pictures the author uploaded (`POST /media`), in the order shown.',
     ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;

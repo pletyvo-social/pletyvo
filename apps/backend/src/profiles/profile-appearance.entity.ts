@@ -2,12 +2,15 @@ import {
   Check,
   Column,
   Entity,
+  Index,
   JoinColumn,
+  ManyToOne,
   OneToOne,
   PrimaryColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { Media } from '../media/media.entity.js';
 import type { Accent, CoverPattern, ProfileLayout } from './profile-options.js';
 
 /**
@@ -24,6 +27,9 @@ import type { Accent, CoverPattern, ProfileLayout } from './profile-options.js';
   `"cover_pattern" IN ('weave', 'stripes', 'none')`,
 )
 @Check('profile_appearance_layout_check', `jsonb_typeof("layout") = 'object'`)
+// Whether a picture is attached anywhere, for the cleanup (partial: WHERE ... IS NOT NULL).
+@Index('profile_appearance_avatar_media_id_idx', { synchronize: false })
+@Index('profile_appearance_cover_media_id_idx', { synchronize: false })
 export class ProfileAppearance {
   @PrimaryColumn('uuid', {
     name: 'actor_id',
@@ -44,13 +50,27 @@ export class ProfileAppearance {
   @Column('text', { name: 'cover_pattern', default: 'weave' })
   coverPattern: CoverPattern;
 
-  /** References `media` once it exists (stage 6). */
+  /** An `avatar` picture. */
   @Column('uuid', { name: 'avatar_media_id', nullable: true })
   avatarMediaId: string | null;
 
-  /** References `media` once it exists (stage 6). */
+  @ManyToOne(() => Media, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'avatar_media_id',
+    foreignKeyConstraintName: 'profile_appearance_avatar_media_id_fkey',
+  })
+  avatar?: Media;
+
+  /** A `cover` picture. */
   @Column('uuid', { name: 'cover_media_id', nullable: true })
   coverMediaId: string | null;
+
+  @ManyToOne(() => Media, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'cover_media_id',
+    foreignKeyConstraintName: 'profile_appearance_cover_media_id_fkey',
+  })
+  cover?: Media;
 
   /** Checked by `layoutSchema` on the way in. */
   @Column('jsonb', {

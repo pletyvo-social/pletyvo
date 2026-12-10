@@ -74,6 +74,10 @@ export class WallsController {
       schema: postViewSchema,
     },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        INVALID_MEDIA:
+          'One of `mediaIds` is not a `post_image` picture the user uploaded.',
+      },
       [HttpStatus.FORBIDDEN]: {
         WALL_CLOSED:
           "The wall's owner doesn't let the user post there, or the user isn't a member (or admin) of the group.",

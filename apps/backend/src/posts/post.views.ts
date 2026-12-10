@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { imageSchema } from '../media/media.views.js';
 import { actorSummarySchema } from '../profiles/profile.views.js';
 import { POST_VISIBILITIES } from './post-options.js';
 
@@ -20,7 +21,7 @@ export const postViewSchema = z
     visibility: z
       .enum(POST_VISIBILITIES)
       .describe('Who may read it; see the `visibility` of a new post.'),
-    mediaIds: z.array(z.uuid()),
+    media: z.array(imageSchema).describe('Its pictures, in order.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
     permissions: z.object({ edit: z.boolean(), delete: z.boolean() }),

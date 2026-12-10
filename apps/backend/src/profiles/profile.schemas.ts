@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { optionalPlainText, plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import { LOCALES } from '../i18n/locales.js';
+import { attachMediaSchema } from '../media/media.schemas.js';
 import {
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
@@ -59,6 +60,12 @@ export const updateProfileSchema = strictObject({
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   layout: layoutSchema.optional(),
+  avatarMediaId: attachMediaSchema(
+    'An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.',
+  ),
+  coverMediaId: attachMediaSchema(
+    'A `cover` picture the user uploaded; `null` removes the cover.',
+  ),
 }).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 

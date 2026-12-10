@@ -27,6 +27,12 @@ export const GROUP_CREATE_THROTTLE = {
 };
 
 /**
+ * Uploading a picture decodes and re-encodes it, which costs CPU:
+ * `@Throttle(MEDIA_UPLOAD_THROTTLE)`, 30 a minute per user.
+ */
+export const MEDIA_UPLOAD_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
+
+/**
  * Whose count a request adds to: the signed-in user, else the client's
  * address, IPv6 by its /64 (one household or server), as the guard's own
  * tracker does. `req.ip` is the client's only behind a trusted proxy

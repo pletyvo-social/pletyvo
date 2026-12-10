@@ -47,6 +47,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/media:
+    post:
+      summary: Upload a picture
+      description: Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /profiles/me` or `PATCH /groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.
+      operationId: mediaUpload
+      tags:
+        - Media
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG, WebP or GIF, up to 10 MiB. Never SVG.
+                kind:
+                  type: string
+                  enum:
+                    - avatar
+                    - cover
+                    - post_image
+                  description: "What it is for, which decides its sizes: avatar (400×400), cover (1500×500), post_image (up to 2048)."
+                altText:
+                  description: Describes the picture for people who can’t see it.
+                  nullable: true
+                  maxLength: 1500
+                  type: string
+              required:
+                - file
+                - kind
+              additionalProperties: false
+      responses:
+        "201":
+          description: The stored picture.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Media"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid multipart/form-data.
+            - `FILE_REQUIRED`: No `file` field.
+            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. SVG never is."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /media/{id}/{variant}:
+    get:
+      summary: A picture’s file
+      description: WebP, cacheable for good (a new picture gets a new id). When `MEDIA_PUBLIC_URL` is set, the API links to the public copy instead, but this keeps working.
+      operationId: mediaFilesFile
+      tags:
+        - MediaFiles
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The picture’s id.
+          schema:
+            type: string
+            format: uuid
+        - name: variant
+          required: true
+          in: path
+          description: full, or small for lists and previews.
+          schema:
+            type: string
+            enum:
+              - full
+              - small
+      responses:
+        "200":
+          description: The image.
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `MEDIA_NOT_FOUND`: No such picture here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/auth/register:
     post:
       summary: Create an account and sign in
@@ -643,6 +765,16 @@ paths:
                   required:
                     - sections
                   additionalProperties: false
+                avatarMediaId:
+                  description: An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.
+                  nullable: true
+                  type: string
+                  format: uuid
+                coverMediaId:
+                  description: A `cover` picture the user uploaded; `null` removes the cover.
+                  nullable: true
+                  type: string
+                  format: uuid
               additionalProperties: false
       responses:
         "200":
@@ -655,6 +787,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
           content:
             application/json:
               schema:
@@ -1032,6 +1165,16 @@ paths:
                     - weave
                     - stripes
                     - none
+                avatarMediaId:
+                  description: An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.
+                  nullable: true
+                  type: string
+                  format: uuid
+                coverMediaId:
+                  description: A `cover` picture the user uploaded; `null` removes the cover.
+                  nullable: true
+                  type: string
+                  format: uuid
               additionalProperties: false
       responses:
         "200":
@@ -1044,6 +1187,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
           content:
             application/json:
               schema:
@@ -1621,6 +1765,14 @@ paths:
                     - public
                     - followers
                     - wall_only
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
               required:
                 - content
               additionalProperties: false
@@ -1635,6 +1787,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded.
           content:
             application/json:
               schema:
@@ -1983,6 +2136,59 @@ components:
         - path
         - message
       additionalProperties: false
+    Media:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+        kind:
+          type: string
+          enum:
+            - avatar
+            - cover
+            - post_image
+        mime:
+          type: string
+          description: "Of the stored files: `image/webp`."
+        size:
+          type: integer
+          description: Bytes of the full size.
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
+        - kind
+        - mime
+        - size
+        - createdAt
+      additionalProperties: false
     AccessToken:
       type: object
       properties:
@@ -2136,20 +2342,20 @@ components:
               required:
                 - sections
               additionalProperties: false
-            avatarMediaId:
+            avatar:
               nullable: true
-              type: string
-              format: uuid
-            coverMediaId:
+              allOf:
+                - $ref: "#/components/schemas/Image"
+            cover:
               nullable: true
-              type: string
-              format: uuid
+              allOf:
+                - $ref: "#/components/schemas/Image"
           required:
             - accent
             - coverPattern
             - layout
-            - avatarMediaId
-            - coverMediaId
+            - avatar
+            - cover
           additionalProperties: false
         counts:
           type: object
@@ -2181,6 +2387,40 @@ components:
         - counts
         - isOwner
         - createdAt
+      additionalProperties: false
+    Image:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
       additionalProperties: false
     ProfileSettings:
       type: object
@@ -2257,19 +2497,19 @@ components:
                 - weave
                 - stripes
                 - none
-            avatarMediaId:
+            avatar:
               nullable: true
-              type: string
-              format: uuid
-            coverMediaId:
+              allOf:
+                - $ref: "#/components/schemas/Image"
+            cover:
               nullable: true
-              type: string
-              format: uuid
+              allOf:
+                - $ref: "#/components/schemas/Image"
           required:
             - accent
             - coverPattern
-            - avatarMediaId
-            - coverMediaId
+            - avatar
+            - cover
           additionalProperties: false
         counts:
           type: object
@@ -2394,10 +2634,10 @@ components:
             - open
             - request
             - invite
-        avatarMediaId:
+        avatar:
           nullable: true
-          type: string
-          format: uuid
+          allOf:
+            - $ref: "#/components/schemas/Image"
         counts:
           type: object
           properties:
@@ -2419,7 +2659,7 @@ components:
         - description
         - topics
         - joinPolicy
-        - avatarMediaId
+        - avatar
         - counts
         - membership
       additionalProperties: false
@@ -2493,10 +2733,10 @@ components:
         url:
           type: string
           description: The actor's federated address.
-        avatarMediaId:
+        avatar:
           nullable: true
-          type: string
-          format: uuid
+          allOf:
+            - $ref: "#/components/schemas/Image"
       required:
         - id
         - type
@@ -2504,7 +2744,7 @@ components:
         - handle
         - displayName
         - url
-        - avatarMediaId
+        - avatar
       additionalProperties: false
     PostPage:
       type: object
@@ -2552,11 +2792,11 @@ components:
             - followers
             - wall_only
           description: Who may read it; see the `visibility` of a new post.
-        mediaIds:
+        media:
           type: array
           items:
-            type: string
-            format: uuid
+            $ref: "#/components/schemas/Image"
+          description: Its pictures, in order.
         createdAt:
           type: string
           format: date-time
@@ -2583,7 +2823,7 @@ components:
         - content
         - text
         - visibility
-        - mediaIds
+        - media
         - createdAt
         - editedAt
         - permissions

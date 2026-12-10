@@ -4,8 +4,14 @@ import {
   type OpenAPIObject,
   SwaggerModule,
 } from '@nestjs/swagger';
+
 import { z } from 'zod';
-import { BEARER_AUTH } from './api-route.js';
+import { BEARER_AUTH, UPLOAD_EXTENSION } from './api-route.js';
+
+type SchemaObject = Exclude<
+  NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>[string],
+  { $ref: string }
+>;
 
 type Converter = NonNullable<
   Parameters<typeof SwaggerModule.createDocument>[2]
@@ -71,10 +77,26 @@ function errorResponse(codes: Record<string, string>) {
   };
 }
 
+const MULTIPART = 'multipart/form-data';
+
+/** Codes a route documents for a status, followed by `codes`. */
+function withCodes(
+  codes: Record<string, string>,
+  own: unknown,
+): ReturnType<typeof errorResponse> {
+  const response = errorResponse(codes);
+  const description = (own as { description?: string } | undefined)
+    ?.description;
+  if (description) response.description += `\n${description}`;
+  return response;
+}
+
 /**
  * The global validation pipe checks every parameter and body: routes that
  * take any answer 400 when it fails, and routes with a body when it isn't
- * JSON or is over the body parser's 100 KB.
+ * JSON (or multipart) or is over the body parser's 100 KB. A route's own
+ * codes for those statuses are kept, after these; its own 413 replaces the
+ * body parser's (an upload's limit is its own).
  */
 function addInputErrors(document: OpenAPIObject): void {
   for (const path of Object.values(document.paths)) {
@@ -86,22 +108,67 @@ function addInputErrors(document: OpenAPIObject): void {
       path.delete,
     ]) {
       if (!operation) continue;
-      const hasBody = operation.requestBody !== undefined;
+      const body = operation.requestBody;
+      const hasBody = body !== undefined;
       if (!hasBody && !operation.parameters?.length) continue;
+      const multipart =
+        !!body && 'content' in body && MULTIPART in body.content;
+      const { 400: own400, 413: own413, ...rest } = operation.responses;
       const responses = {
-        ...operation.responses,
-        400: errorResponse({
-          ...VALIDATION_FAILED,
-          ...(hasBody && { BAD_REQUEST: "The body isn't valid JSON." }),
-        }),
+        ...rest,
+        400: withCodes(
+          {
+            ...VALIDATION_FAILED,
+            ...(hasBody && {
+              BAD_REQUEST: multipart
+                ? "The body isn't valid multipart/form-data."
+                : "The body isn't valid JSON.",
+            }),
+          },
+          own400,
+        ),
         ...(hasBody && {
-          413: errorResponse({ PAYLOAD_TOO_LARGE: 'The body is over 100 KB.' }),
+          413:
+            own413 ??
+            errorResponse({ PAYLOAD_TOO_LARGE: 'The body is over 100 KB.' }),
         }),
       };
       // By status, as the generator writes the rest.
       operation.responses = Object.fromEntries(
         Object.entries(responses).sort(([a], [b]) => a.localeCompare(b)),
       );
+    }
+  }
+}
+
+/**
+ * A route's `upload` (ApiRoute): its file field joins the fields of the
+ * multipart body, first and required.
+ */
+function addUploadFields(document: OpenAPIObject): void {
+  for (const path of Object.values(document.paths)) {
+    for (const operation of [path.post, path.put, path.patch]) {
+      const extensions = operation as Record<string, unknown> | undefined;
+      const upload = extensions?.[UPLOAD_EXTENSION] as
+        { field: string; description: string } | undefined;
+      if (!operation || !upload) continue;
+      delete extensions![UPLOAD_EXTENSION];
+      const body = operation.requestBody;
+      const media = body && 'content' in body ? body.content[MULTIPART] : null;
+      const schema = (media?.schema ?? { type: 'object' }) as SchemaObject;
+      schema.properties = {
+        [upload.field]: {
+          type: 'string',
+          format: 'binary',
+          description: upload.description,
+        },
+        ...schema.properties,
+      };
+      schema.required = [upload.field, ...(schema.required ?? [])];
+      operation.requestBody = {
+        required: true,
+        content: { [MULTIPART]: { schema } },
+      };
     }
   }
 }
@@ -174,6 +241,7 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
     operationIdFactory: operationId,
     standardSchemaConverter: zodToOpenApi,
   });
+  addUploadFields(document);
   addInputErrors(document);
   tidyOperations(document);
   // In reading order, without the builder's empty contact and servers.

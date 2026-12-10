@@ -7,6 +7,7 @@ import {
 } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import { localNameSchema } from '../instance/local-name.js';
+import { attachMediaSchema } from '../media/media.schemas.js';
 import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
 import {
   GROUP_POST_POLICIES,
@@ -79,6 +80,12 @@ export const updateGroupSchema = strictObject({
   postPolicy: postPolicySchema.optional(),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
+  avatarMediaId: attachMediaSchema(
+    'An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.',
+  ),
+  coverMediaId: attachMediaSchema(
+    'A `cover` picture the user uploaded; `null` removes the cover.',
+  ),
 }).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
 export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 

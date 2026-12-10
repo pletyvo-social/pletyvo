@@ -145,6 +145,10 @@ export class GroupsController {
       'Admins and owners. Only the fields sent change; the slug never does.',
     response: { description: 'The group now.', schema: groupViewSchema },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        INVALID_MEDIA:
+          '`avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.',
+      },
       [HttpStatus.FORBIDDEN]: {
         FORBIDDEN: "The user isn't an admin or owner of the group.",
       },

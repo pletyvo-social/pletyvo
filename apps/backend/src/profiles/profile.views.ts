@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ACTOR_TYPES } from '../actors/actor-type.js';
 import { LOCALES } from '../i18n/locales.js';
+import { imageSchema } from '../media/media.views.js';
 import {
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
@@ -19,7 +20,7 @@ export const actorSummarySchema = z
     handle: z.string().nullable().describe('`@username@domain`.'),
     displayName: z.string().nullable(),
     url: z.string().describe("The actor's federated address."),
-    avatarMediaId: z.uuid().nullable(),
+    avatar: imageSchema.nullable(),
   })
   .meta({ id: 'ActorSummary' });
 export type ActorSummary = z.infer<typeof actorSummarySchema>;
@@ -54,8 +55,8 @@ export const profileViewSchema = z
           .array(z.enum(PROFILE_SECTIONS))
           .describe('Shown in this order; a section not listed is hidden.'),
       }),
-      avatarMediaId: z.uuid().nullable(),
-      coverMediaId: z.uuid().nullable(),
+      avatar: imageSchema.nullable(),
+      cover: imageSchema.nullable(),
     }),
     counts: z.object({
       posts: z.number().int().describe('Counted as the viewer sees them.'),

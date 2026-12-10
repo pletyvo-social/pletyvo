@@ -44,5 +44,12 @@
     "inviteOnly": "This group is by invitation only.",
     "membershipExists": "This person is already a member, has asked to join, is invited or is banned.",
     "statusConflict": "This doesn't apply to the member's current status."
+  },
+  "media": {
+    "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
+    "invalidImage": "This image can't be read, or it has too many pixels.",
+    "fileRequired": "Attach an image in the \"file\" field.",
+    "invalidMedia": "Some of these pictures don't exist, aren't yours, or don't fit here.",
+    "notFound": "This picture doesn't exist."
   }
 }
