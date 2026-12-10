@@ -25,7 +25,7 @@ export const createPostSchema = strictObject({
     .refine((ids) => new Set(ids).size === ids.length, 'expected no repeats')
     .default([])
     .describe(
-      '`post_image` pictures the author uploaded (`POST /media`), in the order shown.',
+      '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
     ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;

@@ -36,7 +36,7 @@ export class MediaController {
   @ApiRoute({
     summary: 'Upload a picture',
     description:
-      'Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /profiles/me` or `PATCH /groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.',
+      'Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /api/v1/profiles/me` or `PATCH /api/v1/groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.',
     upload: {
       field: 'file',
       description: 'JPEG, PNG, WebP or GIF, up to 10 MiB. Never SVG.',

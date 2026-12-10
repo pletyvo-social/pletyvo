@@ -1,7 +1,7 @@
 import { i18nIssueMessage } from '@nestjs/i18n';
 import { z } from 'zod';
 import { optionalPlainText, plainText } from '../common/plain-text.js';
-import { strictObject } from '../common/strict-object.js';
+import { strictObject, updateObject } from '../common/strict-object.js';
 import { LOCALES } from '../i18n/locales.js';
 import { attachMediaSchema } from '../media/media.schemas.js';
 import {
@@ -43,14 +43,11 @@ export const layoutSchema = strictObject({
     ),
 });
 
-/** At least one field: an empty PATCH is most likely a client bug. */
-const notEmpty = <T extends object>(value: T) => Object.keys(value).length > 0;
-
 /**
  * `PATCH /profiles/me`. Every field optional; `null` or `''` clears an
  * optional one. The username isn't here: it's the federated address.
  */
-export const updateProfileSchema = strictObject({
+export const updateProfileSchema = updateObject({
   displayName: optionalPlainText(50).optional(),
   summary: optionalPlainText(2000, { multiline: true }).optional(),
   links: z.array(linkSchema).max(MAX_PROFILE_LINKS).optional(),
@@ -61,19 +58,19 @@ export const updateProfileSchema = strictObject({
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   layout: layoutSchema.optional(),
   avatarMediaId: attachMediaSchema(
-    'An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.',
+    'An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.',
   ),
   coverMediaId: attachMediaSchema(
     'A `cover` picture the user uploaded; `null` removes the cover.',
   ),
-}).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
+});
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
-export const updateSettingsSchema = strictObject({
+export const updateSettingsSchema = updateObject({
   profileVisibility: z.enum(PROFILE_VISIBILITIES).optional(),
   wallPolicy: z.enum(WALL_POLICIES).optional(),
   locale: z.enum(LOCALES).optional(),
-}).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
+});
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 
 /** A username in a URL; any other string simply isn't found. */

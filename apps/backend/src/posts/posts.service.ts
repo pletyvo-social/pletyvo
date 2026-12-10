@@ -127,8 +127,9 @@ export class PostsService {
   }
 
   /**
-   * The signed-in user's feed: their own wall, and the walls of the groups
-   * they're an active member of, except posts meant to stay there (wall_only).
+   * The signed-in user's feed: their own wall, all of it, and the walls of
+   * the groups they're an active member of, less the posts meant to stay on
+   * those walls (wall_only).
    */
   feed(user: User, page: PageQuery): Promise<PostPage> {
     const query = this.posts.createQueryBuilder('post').where(

@@ -5,7 +5,7 @@ import {
   optionalPlainText,
   plainText,
 } from '../common/plain-text.js';
-import { strictObject } from '../common/strict-object.js';
+import { strictObject, updateObject } from '../common/strict-object.js';
 import { localNameSchema } from '../instance/local-name.js';
 import { attachMediaSchema } from '../media/media.schemas.js';
 import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
@@ -68,11 +68,8 @@ export const createGroupSchema = strictObject({
 });
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 
-/** At least one field: an empty PATCH is most likely a client bug. */
-const notEmpty = <T extends object>(value: T) => Object.keys(value).length > 0;
-
 /** `PATCH /groups/:slug`. The slug isn't here: it's the federated address. */
-export const updateGroupSchema = strictObject({
+export const updateGroupSchema = updateObject({
   name: nameSchema.optional(),
   description: descriptionSchema.optional(),
   topics: topicsSchema.optional(),
@@ -81,12 +78,12 @@ export const updateGroupSchema = strictObject({
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(
-    'An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.',
+    'An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.',
   ),
   coverMediaId: attachMediaSchema(
     'A `cover` picture the user uploaded; `null` removes the cover.',
   ),
-}).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
+});
 export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 
 const cursorSchema = z
@@ -156,13 +153,13 @@ export type InviteInput = z.infer<typeof inviteSchema>;
  * `PATCH /groups/:slug/members/:member`. `status: active` approves a request,
  * `banned` bans; `role` applies to active members. Both may come together.
  */
-export const updateMemberSchema = strictObject({
+export const updateMemberSchema = updateObject({
   role: z.enum(GROUP_ROLES).optional(),
   status: z
     .enum(['active', 'banned'])
     .optional()
     .describe('active: approve a request to join. banned: ban.'),
-}).refine(notEmpty, i18nIssueMessage('validation.update.empty'));
+});
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 
 /** A group in a URL; anything that isn't one simply isn't found. */

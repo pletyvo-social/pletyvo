@@ -14,3 +14,17 @@ export function strictObject<T extends z.ZodRawShape>(shape: T) {
         : undefined,
   });
 }
+
+/**
+ * A PATCH body: a `strictObject` with at least one field, since an empty
+ * PATCH is most likely a client bug. The OpenAPI document says so too
+ * (`minProperties`), as it can't read the check itself.
+ */
+export function updateObject<T extends z.ZodRawShape>(shape: T) {
+  return strictObject(shape)
+    .refine(
+      (value) => Object.keys(value).length > 0,
+      i18nIssueMessage('validation.update.empty'),
+    )
+    .meta({ minProperties: 1 });
+}

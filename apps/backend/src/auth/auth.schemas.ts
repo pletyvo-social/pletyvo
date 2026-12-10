@@ -30,4 +30,4 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const familyIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,64}$/)
-  .describe('A sign-in id from `GET /auth/sessions`.');
+  .describe('A sign-in id from `GET /api/v1/auth/sessions`.');

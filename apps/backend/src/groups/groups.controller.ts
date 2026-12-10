@@ -248,7 +248,7 @@ export class GroupMembersController {
   @ApiRoute({
     summary: 'Invite someone to a group',
     description:
-      'Moderators and up. The person joins by accepting (`POST /groups/{slug}/join`), or turns it down by leaving.',
+      'Moderators and up. The person joins by accepting (`POST /api/v1/groups/{slug}/join`), or turns it down by leaving.',
     response: {
       status: HttpStatus.CREATED,
       description: 'The invitation.',

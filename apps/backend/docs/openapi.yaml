@@ -50,7 +50,7 @@ paths:
   /api/v1/media:
     post:
       summary: Upload a picture
-      description: Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /profiles/me` or `PATCH /groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.
+      description: Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /api/v1/profiles/me` or `PATCH /api/v1/groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.
       operationId: mediaUpload
       tags:
         - Media
@@ -465,7 +465,7 @@ paths:
         - name: familyId
           required: true
           in: path
-          description: A sign-in id from `GET /auth/sessions`.
+          description: A sign-in id from `GET /api/v1/auth/sessions`.
           schema:
             type: string
             pattern: ^[A-Za-z0-9_-]{1,64}$
@@ -583,6 +583,7 @@ paths:
                     - en
                     - uk
               additionalProperties: false
+              minProperties: 1
       responses:
         "200":
           description: The settings now.
@@ -757,7 +758,7 @@ paths:
                     - sections
                   additionalProperties: false
                 avatarMediaId:
-                  description: An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
                   nullable: true
                   type: string
                   format: uuid
@@ -767,6 +768,7 @@ paths:
                   type: string
                   format: uuid
               additionalProperties: false
+              minProperties: 1
       responses:
         "200":
           description: The profile now.
@@ -1157,7 +1159,7 @@ paths:
                     - stripes
                     - none
                 avatarMediaId:
-                  description: An `avatar` picture the user uploaded (`POST /media`); `null` removes the avatar.
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
                   nullable: true
                   type: string
                   format: uuid
@@ -1167,6 +1169,7 @@ paths:
                   type: string
                   format: uuid
               additionalProperties: false
+              minProperties: 1
       responses:
         "200":
           description: The group now.
@@ -1409,7 +1412,7 @@ paths:
   /api/v1/groups/{slug}/invitations:
     post:
       summary: Invite someone to a group
-      description: Moderators and up. The person joins by accepting (`POST /groups/{slug}/join`), or turns it down by leaving.
+      description: Moderators and up. The person joins by accepting (`POST /api/v1/groups/{slug}/join`), or turns it down by leaving.
       operationId: groupMembersInvite
       tags:
         - GroupMembers
@@ -1539,6 +1542,7 @@ paths:
                     - active
                     - banned
               additionalProperties: false
+              minProperties: 1
       responses:
         "200":
           description: The member now.
@@ -1758,7 +1762,7 @@ paths:
                     - wall_only
                 mediaIds:
                   default: []
-                  description: "`post_image` pictures the author uploaded (`POST /media`), in the order shown."
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
                   maxItems: 10
                   type: array
                   items:
@@ -1988,7 +1992,7 @@ paths:
   /api/v1/feed:
     get:
       summary: The signed-in user's feed
-      description: "Newest first, no ranking: the user's own wall, and the walls of the groups they're an active member of (but not posts meant to stay on the wall, `wall_only`). Pages like a wall."
+      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall."
       operationId: feedList
       tags:
         - Feed
