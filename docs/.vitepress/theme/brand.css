@@ -25,3 +25,8 @@
   --vp-c-brand-soft: rgba(217, 180, 140, 0.16);
   --vp-home-hero-name-color: #d9b48c;
 }
+
+/* Other versions are on the same site: no "external link" arrow in the menu. */
+.VPMenu .vp-external-link-icon::after {
+  display: none;
+}
