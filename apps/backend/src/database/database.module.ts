@@ -12,8 +12,8 @@ import { databaseConfig } from './database.config.js';
       useFactory: (db: ConfigType<typeof databaseConfig>) => ({
         ...dataSourceOptions(db),
         autoLoadEntities: true,
-        // Until the release step runs them (stage 8): pending migrations at startup.
-        migrationsRun: true,
+        // Off in production, where a release step migrates (DB_RUN_MIGRATIONS).
+        migrationsRun: db.DB_RUN_MIGRATIONS,
       }),
     }),
   ],

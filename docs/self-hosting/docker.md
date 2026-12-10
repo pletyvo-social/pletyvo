@@ -1,0 +1,80 @@
+# Install with Docker Compose
+
+The repository has a ready Compose file, `apps/backend/deploy/compose.yaml`. It runs PostgreSQL, Redis, a one-off migration step and the backend. Postgres and Redis aren't published outside Docker, and the backend listens only on `127.0.0.1:3000` for your reverse proxy.
+
+## 1. Get the code
+
+```bash
+git clone https://github.com/pletyvo-social/pletyvo.git
+cd pletyvo/apps/backend/deploy
+```
+
+## 2. Fill in the settings
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+
+- `DB_PASSWORD`: a new random password, for example the output of `openssl rand -base64 24`.
+- `JWT_ACCESS_KEY`: a new random key of at least 32 bytes, from `openssl rand -base64 32`.
+- `INSTANCE_DOMAIN`, `INSTANCE_URL`: your domain, and `https://` followed by it.
+- `FRONTEND_ORIGIN`: where the web app runs. That is usually the same as `INSTANCE_URL`.
+- `INSTANCE_NAME`: the name people and other servers see.
+
+Every other setting is described in the [configuration reference](./configuration.md). Keep `.env` private: it holds the instance's secrets, and git ignores it.
+
+## 3. Start it
+
+```bash
+docker compose up -d --build
+```
+
+The first build takes a few minutes. Compose then:
+
+1. starts Postgres and Redis and waits until they're healthy;
+2. runs `migrate`, which creates or updates the database schema and exits;
+3. starts `backend` once the migrations have succeeded.
+
+Check that everything runs:
+
+```bash
+docker compose ps
+curl http://127.0.0.1:3000/api/v1/health
+```
+
+`migrate` shows as *exited (0)*: that's expected. The health check answers `{"status":"ok",...}`.
+
+## 4. Make it reachable
+
+Set up the [reverse proxy](./reverse-proxy.md) with HTTPS. Then register an account and look yourself up from outside:
+
+```bash
+curl "https://social.example.org/.well-known/webfinger?resource=acct:yourname@social.example.org"
+```
+
+From Mastodon, search for `@yourname@social.example.org`: your profile appears if it's open to everyone.
+
+::: tip Profiles other servers can see
+Other servers see only what a visitor who isn't signed in would see. A profile that is hidden from strangers doesn't exist for them.
+:::
+
+## The image on its own
+
+The backend image runs anywhere containers do (Kubernetes, Nomad, a PaaS). Build it from the repository root:
+
+```bash
+docker build -f apps/backend/Dockerfile -t pletyvo-backend .
+```
+
+- It runs `node dist/main.js` as an unprivileged user, under [tini](https://github.com/krallin/tini). On `SIGTERM` it finishes what it's doing and exits.
+- It listens on `PORT` (3000) and has a built-in health check at `/api/v1/health`.
+- Local uploads go to the volume at `/app/var/media`.
+- Run migrations as a release step with the same image, and set `DB_RUN_MIGRATIONS=false` on the app:
+
+  ```bash
+  node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
+  ```
+
+Run one backend container for now. The federation queue runs inside it, and local media storage can't be shared between containers.

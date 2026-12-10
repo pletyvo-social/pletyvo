@@ -54,6 +54,11 @@ const baseSchema = z.object({
   DB_NAME: unsetIfEmpty(z.string().min(1)),
   // TLS to the database: true when it is reached over a network you don't control.
   DB_SSL: unsetIfEmpty(z.stringbool().default(false)),
+  // Apply pending migrations when the app starts: handy in development. In
+  // production set false and migrate as a release step before the new
+  // version starts (the `migrate` service of deploy/compose.yaml), so several
+  // instances never race to migrate and a failed migration stops the release.
+  DB_RUN_MIGRATIONS: unsetIfEmpty(z.stringbool().default(true)),
 
   // Redis: federation's cache (remote keys and documents, activities already
   // handled) and its queue of activities to deliver and to process.
@@ -182,6 +187,7 @@ export const dbEnvSchema = baseSchema.pick({
   DB_PASSWORD: true,
   DB_NAME: true,
   DB_SSL: true,
+  DB_RUN_MIGRATIONS: true,
 });
 
 export const envSchema = baseSchema.superRefine((env, ctx) => {

@@ -1,0 +1,12 @@
+# The build context is the repository root (see Dockerfile). Only what the
+# backend's build needs goes in: never .env files, node_modules or uploads.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/backend/package.json
+!apps/backend/nest-cli.json
+!apps/backend/tsconfig.json
+!apps/backend/tsconfig.build.json
+!apps/backend/src
+apps/backend/src/**/*.spec.ts

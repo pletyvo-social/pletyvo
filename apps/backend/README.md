@@ -2,6 +2,10 @@
 
 NestJS API and ActivityPub server of Pletyvo. Licensed under AGPL-3.0-only.
 
+## Running your own server
+
+The Docker image (`Dockerfile`), a production Compose file (`deploy/compose.yaml`) and the guide to running an instance are in [docs/self-hosting](../../docs/self-hosting/index.md).
+
 ## Development
 
 ```bash
@@ -15,6 +19,9 @@ pnpm start:dev
 
 Environment variables, from `.env` in development (copy `.env.example`). `src/config/env.schema.ts` checks them with Zod on startup; with a missing or malformed value the app exits and names each problem. `KEY=` with nothing after it is the same as leaving the variable out. Durations are `<number><ms|s|m|h|d>`, such as `15m` or `7d`.
 
+<!-- #region config -->
+<!-- Included in docs/self-hosting/configuration.md (VitePress): keep this table self-contained. -->
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `NODE_ENV` | `development` | `development`, `production` or `test`. Production logs JSON and requires https. |
@@ -25,6 +32,7 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `DB_PASSWORD` | required | Postgres password. |
 | `DB_NAME` | required | Postgres database. |
 | `DB_SSL` | `false` | TLS to Postgres: set `true` when the database is reached over a network you don't control. |
+| `DB_RUN_MIGRATIONS` | `true` | Apply pending migrations when the app starts, which suits development. In production set `false` and migrate as a release step before the new version starts (the `migrate` service in `deploy/compose.yaml`), so instances never race to migrate and a failed migration stops the release. |
 | `REDIS_URL` | required | Redis, for federation: its cache (remote actors' keys and documents, activities already handled) and its queue of activities to deliver and to process. `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS. |
 | `REDIS_PREFIX` | `pletyvo:` | Put before every Redis key, so several instances can share one Redis. |
 | `INSTANCE_DOMAIN` | required | The host federated addresses use (`@name@INSTANCE_DOMAIN`). Never change it once the instance federates. |
@@ -46,6 +54,8 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `S3_FORCE_PATH_STYLE` | `false` | With `s3`: `true` for `https://endpoint/bucket/key` addressing, which MinIO and most self-hosted stores need. |
 | `S3_PREFIX` | none | With `s3`: a folder for every key (`pletyvo/`; the trailing slash is added), when the bucket holds other things too. |
 | `DEFAULT_LOCALE` | `uk` | Language (`en` or `uk`) for requests that ask for none of them. |
+
+<!-- #endregion config -->
 
 The TypeORM CLI (`pnpm migration:run`, ...) and the test setup read only `NODE_ENV` and `DB_*` (`dbEnvSchema`), so migrations run without the app's secrets.
 

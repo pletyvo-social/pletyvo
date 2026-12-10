@@ -37,6 +37,7 @@ describe('validateEnv', () => {
       DB_PASSWORD: 'p',
       DB_NAME: 'n',
       DB_SSL: false,
+      DB_RUN_MIGRATIONS: true,
     });
   });
 
@@ -47,6 +48,7 @@ describe('validateEnv', () => {
       PORT: 4000,
       DB_PORT: 5432,
       DB_SSL: false,
+      DB_RUN_MIGRATIONS: true,
       REDIS_PREFIX: 'pletyvo:',
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
@@ -96,6 +98,9 @@ describe('validateEnv', () => {
     expect(validateEnv(valid)).toMatchObject({ DB_PORT: 5432, DB_SSL: false });
     expect(validateEnv({ ...valid, DB_SSL: 'true' }).DB_SSL).toBe(true);
     expect(() => validateEnv({ ...valid, DB_SSL: 'maybe' })).toThrow(/DB_SSL/);
+    expect(
+      validateEnv({ ...valid, DB_RUN_MIGRATIONS: 'false' }).DB_RUN_MIGRATIONS,
+    ).toBe(false);
   });
 
   it('rejects an INSTANCE_URL whose host differs from INSTANCE_DOMAIN', () => {

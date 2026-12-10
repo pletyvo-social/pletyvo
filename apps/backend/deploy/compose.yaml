@@ -1,0 +1,101 @@
+# A Pletyvo backend in production: Postgres, Redis, a one-off migration step
+# and the API. The web app runs separately (its own image). Put a reverse
+# proxy with TLS in front of port 3000: see docs/self-hosting/.
+#
+#   cp .env.example .env   # then fill it in
+#   docker compose up -d --build
+#
+# Upgrading: pull the new code, then the same command. `migrate` runs the new
+# migrations first, and `backend` starts only once they succeeded.
+
+name: pletyvo
+
+x-backend: &backend
+  build:
+    context: ../../..
+    dockerfile: apps/backend/Dockerfile
+  image: pletyvo-backend:local
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    DB_HOST: postgres
+    DB_PORT: '5432'
+    DB_USER: pletyvo
+    DB_NAME: pletyvo
+    REDIS_URL: redis://redis:6379
+    DB_RUN_MIGRATIONS: 'false'
+  # Hardening: nothing written outside the media volume and /tmp, no Linux
+  # capabilities, no privilege escalation.
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pletyvo
+      POSTGRES_DB: pletyvo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pletyvo -d pletyvo']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # The federation queue lives here: keep it across restarts (append-only file).
+    command: ['redis-server', '--appendonly', 'yes', '--save', '60', '1000']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Applies pending migrations, then exits. A failure stops the release:
+  # backend won't start on a schema it doesn't expect.
+  migrate:
+    <<: *backend
+    command:
+      - node
+      - node_modules/typeorm/cli.js
+      - -d
+      - dist/database/data-source.js
+      - migration:run
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - media:/app/var/media
+    # Only the reverse proxy on this machine reaches it; change to "3000:3000"
+    # if the proxy runs elsewhere.
+    ports:
+      - '127.0.0.1:${BACKEND_PORT:-3000}:3000'
+    # Time to finish requests and deliveries in progress on `docker compose stop`.
+    stop_grace_period: 30s
+
+volumes:
+  postgres-data:
+  redis-data:
+  media:
