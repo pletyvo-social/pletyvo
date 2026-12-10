@@ -2,9 +2,11 @@ import type { ConfigService } from '@nestjs/config';
 import { LocalDisk, S3Disk } from '@nestjs/storage';
 import type { Env } from '../config/env.schema.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import type { ProcessedImage } from './image-processing.js';
 import {
   createMediaDisk,
   MediaLinks,
+  MediaStorage,
   newStorageKey,
   variantKey,
   variantKeySchema,
@@ -118,5 +120,38 @@ describe('MediaLinks', () => {
         'full',
       ),
     ).toBe('https://other.example/a.webp');
+  });
+});
+
+describe('MediaStorage.put', () => {
+  it('removes what it wrote only once every write has ended, then fails', async () => {
+    const events: string[] = [];
+    const failure = new Error('disk full');
+    const disk = {
+      put: vi.fn(async (key: string) => {
+        if (key.includes('/full/')) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        events.push(`wrote ${key.includes('/small/') ? 'small' : key}`);
+      }),
+      delete: vi.fn(async () => {
+        events.push('deleted');
+      }),
+    };
+    const storage = new MediaStorage(
+      disk as unknown as ConstructorParameters<typeof MediaStorage>[0],
+      { get: () => 'local' } as unknown as ConfigService<Env, true>,
+      urls,
+    );
+    const image = {
+      variants: {
+        full: { data: Buffer.from('full') },
+        small: { data: Buffer.from('small') },
+      },
+    } as unknown as ProcessedImage;
+
+    await expect(
+      storage.put(newStorageKey(id, 'post_image'), image),
+    ).rejects.toBe(failure);
+    expect(events).toEqual(['wrote small', 'deleted']);
   });
 });

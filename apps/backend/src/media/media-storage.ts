@@ -151,22 +151,24 @@ export class MediaStorage {
     );
   }
 
-  /** Writes every variant; on a failure, removes what it wrote. */
+  /**
+   * Writes every variant; on a failure, removes what it wrote, once every
+   * write has ended (one still running would land after the removal).
+   */
   async put(storageKey: string, image: ProcessedImage): Promise<void> {
-    try {
-      await Promise.all(
-        MEDIA_VARIANTS.map((variant) =>
-          this.disk.put(
-            variantKey(storageKey, variant),
-            image.variants[variant].data,
-            { contentType: STORED_TYPE, cacheControl: IMMUTABLE },
-          ),
+    const writes = await Promise.allSettled(
+      MEDIA_VARIANTS.map((variant) =>
+        this.disk.put(
+          variantKey(storageKey, variant),
+          image.variants[variant].data,
+          { contentType: STORED_TYPE, cacheControl: IMMUTABLE },
         ),
-      );
-    } catch (error) {
-      await this.delete([storageKey]).catch(() => undefined);
-      throw error;
-    }
+      ),
+    );
+    const failed = writes.find((write) => write.status === 'rejected');
+    if (!failed) return;
+    await this.delete([storageKey]).catch(() => undefined);
+    throw failed.reason;
   }
 
   /** Deletes every variant of these pictures. Missing files are fine. */
