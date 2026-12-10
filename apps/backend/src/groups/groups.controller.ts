@@ -1,0 +1,325 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import { Throttle } from '@nestjs/throttler';
+import { ApiRoute } from '../openapi/api-route.js';
+import { GROUP_CREATE_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import type { User } from '../users/user.entity.js';
+import { GroupMembersService } from './group-members.service.js';
+import {
+  type CreateGroupInput,
+  createGroupSchema,
+  groupParamSchema,
+  type GroupSearch,
+  groupSearchSchema,
+  type InviteInput,
+  inviteSchema,
+  memberParamSchema,
+  type MembersQuery,
+  membersQuerySchema,
+  type MyGroupsQuery,
+  myGroupsQuerySchema,
+  type UpdateGroupInput,
+  updateGroupSchema,
+  type UpdateMemberInput,
+  updateMemberSchema,
+} from './group.schemas.js';
+import {
+  type GroupPage,
+  groupPageSchema,
+  type GroupView,
+  groupViewSchema,
+  type MemberPage,
+  memberPageSchema,
+  type MembershipView,
+  membershipSchema,
+  type MemberView,
+  memberViewSchema,
+} from './group.views.js';
+import { GroupsService } from './groups.service.js';
+
+const GROUP_NOT_FOUND = {
+  GROUP_NOT_FOUND: 'No local group by that name.',
+};
+const MEMBER_NOT_FOUND = {
+  MEMBER_NOT_FOUND:
+    'No local person by that name, or they have no member, request, invitation or ban in the group.',
+};
+const STATUS_CONFLICT = {
+  MEMBER_STATUS_CONFLICT:
+    'The change needs another status: only a request is approved, and only an active member gets a role.',
+};
+
+/** Groups: `:slug` is a group's slug or handle. */
+@Controller('groups')
+export class GroupsController {
+  constructor(private readonly groups: GroupsService) {}
+
+  @ApiRoute({
+    summary: 'Create a group',
+    description:
+      'The user becomes its owner. The slug shares one namespace with usernames and never changes.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new group.',
+      schema: groupViewSchema,
+    },
+    errors: {
+      [HttpStatus.CONFLICT]: {
+        NAME_TAKEN: 'A person or group already has this name.',
+      },
+    },
+  })
+  @Throttle(GROUP_CREATE_THROTTLE)
+  @Can.Anyone()
+  @Post()
+  create(
+    @Body({ schema: createGroupSchema }) input: CreateGroupInput,
+    @CurrentUser() user: User,
+  ): Promise<GroupView> {
+    return this.groups.create(user, input);
+  }
+
+  @ApiRoute({
+    summary: 'Find groups',
+    description:
+      'By part of the name or slug and by topic, newest first. With neither, every group.',
+    access: 'optional',
+    response: { description: 'A page of groups.', schema: groupPageSchema },
+  })
+  @Can.Anyone()
+  @Get()
+  search(
+    @Query({ schema: groupSearchSchema }) query: GroupSearch,
+    @CurrentUser() viewer: User | undefined,
+  ): Promise<GroupPage> {
+    return this.groups.search(query, viewer ?? null);
+  }
+
+  // Before :slug, which would take `mine` as a slug (it's a reserved name).
+  @ApiRoute({
+    summary: "The signed-in user's groups",
+    description:
+      'Their groups, requests to join or invitations (`status`), the latest first.',
+    response: { description: 'A page of groups.', schema: groupPageSchema },
+  })
+  @Can.Anyone()
+  @Get('mine')
+  mine(
+    @Query({ schema: myGroupsQuerySchema }) query: MyGroupsQuery,
+    @CurrentUser() user: User,
+  ): Promise<GroupPage> {
+    return this.groups.mine(user, query);
+  }
+
+  @ApiRoute({
+    summary: 'A group',
+    description:
+      "Open to anyone. `membership` and `permissions` are the viewer's. Its posts are on its wall: `/walls/{slug}/posts`.",
+    access: 'optional',
+    response: { description: 'The group.', schema: groupViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Get(':slug')
+  view(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @CurrentUser() viewer: User | undefined,
+  ): Promise<GroupView> {
+    return this.groups.view(slug, viewer ?? null);
+  }
+
+  @ApiRoute({
+    summary: 'Change a group',
+    description:
+      'Admins and owners. Only the fields sent change; the slug never does.',
+    response: { description: 'The group now.', schema: groupViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The user isn't an admin or owner of the group.",
+      },
+      [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Patch(':slug')
+  update(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Body({ schema: updateGroupSchema }) input: UpdateGroupInput,
+    @CurrentUser() user: User,
+  ): Promise<GroupView> {
+    return this.groups.update(user, slug, input);
+  }
+}
+
+/** Joining, leaving, and the members of a group. */
+@Controller('groups')
+export class GroupMembersController {
+  constructor(private readonly members: GroupMembersService) {}
+
+  @ApiRoute({
+    summary: 'Join a group',
+    description:
+      'Open groups: a member at once. By request: a request a moderator approves. By invitation: accepts the invitation. Joining again changes nothing.',
+    response: {
+      description: "The user's membership now (`active` or `pending`).",
+      schema: membershipSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        BANNED_FROM_GROUP: 'The user is banned from the group.',
+        INVITE_ONLY:
+          "The group is by invitation only, and the user isn't invited.",
+      },
+      [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Post(':slug/join')
+  join(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @CurrentUser() user: User,
+  ): Promise<MembershipView> {
+    return this.members.join(user, slug);
+  }
+
+  @ApiRoute({
+    summary: 'Leave a group',
+    description:
+      'Also takes back a request or turns down an invitation. The last owner must make someone else owner first.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Left.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...GROUP_NOT_FOUND,
+        NOT_A_MEMBER:
+          'The user has no membership, request or invitation in the group (a ban stays).',
+      },
+      [HttpStatus.CONFLICT]: {
+        LAST_OWNER: 'The user is the only owner.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post(':slug/leave')
+  leave(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.members.leave(user, slug);
+  }
+
+  @ApiRoute({
+    summary: "A group's members",
+    description:
+      'In the order they came. Active members for anyone signed in; requests, invitations and bans for moderators and up.',
+    response: { description: 'A page of members.', schema: memberPageSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN:
+          "Another status than active, and the user isn't a moderator.",
+      },
+      [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Get(':slug/members')
+  list(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Query({ schema: membersQuerySchema }) query: MembersQuery,
+    @CurrentUser() user: User,
+  ): Promise<MemberPage> {
+    return this.members.list(slug, user, query);
+  }
+
+  @ApiRoute({
+    summary: 'Invite someone to a group',
+    description:
+      'Moderators and up. The person joins by accepting (`POST /groups/{slug}/join`), or turns it down by leaving.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The invitation.',
+      schema: memberViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The user isn't a moderator of the group.",
+      },
+      [HttpStatus.NOT_FOUND]: {
+        ...GROUP_NOT_FOUND,
+        PROFILE_NOT_FOUND: 'No local person by that name.',
+      },
+      [HttpStatus.CONFLICT]: {
+        MEMBERSHIP_EXISTS:
+          'The person is already a member, has asked to join, is invited or is banned.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post(':slug/invitations')
+  invite(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Body({ schema: inviteSchema }) input: InviteInput,
+    @CurrentUser() user: User,
+  ): Promise<MemberView> {
+    return this.members.invite(user, slug, input);
+  }
+
+  @ApiRoute({
+    summary: 'Approve, ban, or change the role of a member',
+    description:
+      '`status: active` approves a request (moderators and up); `banned` bans (moderators and up, of lower rank). `role`: admins give roles below their own to members below them, owners give any, and anyone may step down. Owners are changed by nobody else.',
+    response: { description: 'The member now.', schema: memberViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The user's role doesn't allow this change.",
+      },
+      [HttpStatus.NOT_FOUND]: { ...GROUP_NOT_FOUND, ...MEMBER_NOT_FOUND },
+      [HttpStatus.CONFLICT]: {
+        ...STATUS_CONFLICT,
+        LAST_OWNER: 'It would leave the group without an owner.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Patch(':slug/members/:member')
+  update(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Param('member', { schema: memberParamSchema }) member: string,
+    @Body({ schema: updateMemberSchema }) input: UpdateMemberInput,
+    @CurrentUser() user: User,
+  ): Promise<MemberView> {
+    return this.members.update(user, slug, member, input);
+  }
+
+  @ApiRoute({
+    summary: 'Remove someone from a group',
+    description:
+      'Kicks a member (they may join again), refuses a request, takes back an invitation, or lifts a ban. Moderators and up, of higher rank than the person.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Removed.' },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The user's role doesn't allow it.",
+      },
+      [HttpStatus.NOT_FOUND]: { ...GROUP_NOT_FOUND, ...MEMBER_NOT_FOUND },
+    },
+  })
+  @Can.Anyone()
+  @Delete(':slug/members/:member')
+  remove(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Param('member', { schema: memberParamSchema }) member: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.members.remove(user, slug, member);
+  }
+}

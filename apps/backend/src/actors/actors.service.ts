@@ -15,6 +15,7 @@ export interface NewLocalActor {
   /** A valid local name (`localNameSchema`): the username or group slug. */
   name: string;
   displayName?: string | null;
+  summary?: string | null;
 }
 
 export interface CreateLocalOptions {
@@ -57,7 +58,7 @@ export class ActorsService {
         inboxUrl: this.urls.inbox(type, name),
         sharedInboxUrl: this.urls.sharedInbox(),
         displayName: input.displayName ?? null,
-        summary: null,
+        summary: input.summary ?? null,
         publicKeyPem: keys.find((key) => key.algorithm === 'rsa')!.publicKeyPem,
       });
       await m.insert(Actor, actor);

@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ActorsModule } from '../actors/actors.module.js';
+import { InstanceModule } from '../instance/instance.module.js';
+import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
+import { ProfilesModule } from '../profiles/profiles.module.js';
+import { GroupMembersService } from './group-members.service.js';
+import { GroupMember } from './group-member.entity.js';
+import { Group } from './group.entity.js';
+import { GroupPolicy } from './group.policy.js';
+import {
+  GroupMembersController,
+  GroupsController,
+} from './groups.controller.js';
+import { GroupsService } from './groups.service.js';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([Group, GroupMember, ProfileAppearance]),
+    ActorsModule,
+    ProfilesModule,
+    InstanceModule,
+  ],
+  controllers: [GroupsController, GroupMembersController],
+  providers: [GroupsService, GroupMembersService, GroupPolicy],
+  exports: [GroupsService],
+})
+export class GroupsModule {}

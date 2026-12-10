@@ -37,5 +37,8 @@
   },
   "update": {
     "empty": "Change at least one field."
+  },
+  "topic": {
+    "format": "Use up to 30 letters, digits, _ and -, starting with a letter or digit."
   }
 }

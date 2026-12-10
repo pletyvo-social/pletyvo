@@ -16,7 +16,17 @@ export type ActivityEvent =
   | 'profile.settings_updated'
   | 'post.created'
   | 'post.edited'
-  | 'post.deleted';
+  | 'post.deleted'
+  | 'group.created'
+  | 'group.updated'
+  | 'group.joined'
+  | 'group.join_requested'
+  | 'group.left'
+  | 'group.member_invited'
+  | 'group.member_approved'
+  | 'group.member_role_changed'
+  | 'group.member_banned'
+  | 'group.member_removed';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,
@@ -26,6 +36,8 @@ export interface ActivityIds {
   userId?: string;
   actorId?: string;
   groupId?: string;
+  /** Whom an action was done to: the member banned, invited, ... */
+  targetActorId?: string;
   postId?: string;
   mediaId?: string;
   /** A sign-in (refresh token family). */
@@ -60,6 +72,7 @@ const ACTIVITY_ID_KEYS = [
   'userId',
   'actorId',
   'groupId',
+  'targetActorId',
   'postId',
   'mediaId',
   'sessionId',

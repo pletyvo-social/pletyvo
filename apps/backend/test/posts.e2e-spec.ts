@@ -207,10 +207,11 @@ describe('Posts and walls (e2e)', () => {
     const profile = `/api/v1/profiles/${owner.account.username}`;
     expect((await http().get(profile).expect(200)).body.counts).toEqual({
       posts: 1,
+      groups: 0,
     });
     expect(
       (await http().get(profile).set(owner.auth).expect(200)).body.counts,
-    ).toEqual({ posts: 2 });
+    ).toEqual({ posts: 2, groups: 0 });
 
     await http()
       .patch('/api/v1/profiles/me/settings')

@@ -43,6 +43,7 @@ describe('local names', () => {
     'posts',
     'nodeinfo',
     'settings',
+    'mine',
   ])('refuses the reserved name %j', (name) => {
     expect(isValidLocalName(name)).toBe(false);
     const result = localNameSchema.safeParse(name);

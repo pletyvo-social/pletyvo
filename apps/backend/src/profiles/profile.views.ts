@@ -57,9 +57,10 @@ export const profileViewSchema = z
       avatarMediaId: z.uuid().nullable(),
       coverMediaId: z.uuid().nullable(),
     }),
-    counts: z
-      .object({ posts: z.number().int() })
-      .describe('Counted as the viewer sees them.'),
+    counts: z.object({
+      posts: z.number().int().describe('Counted as the viewer sees them.'),
+      groups: z.number().int().describe('Groups they are an active member of.'),
+    }),
     isOwner: z.boolean(),
     createdAt: z.date(),
   })

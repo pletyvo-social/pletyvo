@@ -19,6 +19,14 @@ export const DEFAULT_THROTTLE = { ttl: 60_000, limit: 300 };
 export const AUTH_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
 
 /**
+ * Creating a group makes its key pairs, which costs CPU:
+ * `@Throttle(GROUP_CREATE_THROTTLE)`, 10 an hour per user.
+ */
+export const GROUP_CREATE_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 10 },
+};
+
+/**
  * Whose count a request adds to: the signed-in user, else the client's
  * address, IPv6 by its /64 (one household or server), as the guard's own
  * tracker does. `req.ip` is the client's only behind a trusted proxy

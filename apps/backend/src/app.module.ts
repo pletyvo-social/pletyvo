@@ -13,6 +13,7 @@ import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
+import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     AuthModule,
     ProfilesModule,
+    GroupsModule,
     PostsModule,
   ],
   providers: [

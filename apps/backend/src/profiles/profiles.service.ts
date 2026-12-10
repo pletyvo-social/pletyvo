@@ -6,7 +6,9 @@ import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { updateIfAny } from '../common/update-if-any.js';
 import type { Locale } from '../i18n/locales.js';
+import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
@@ -225,9 +227,12 @@ export class ProfilesService {
     viewer: User | null,
   ): Promise<ProfileView> {
     await this.visibleSettings(actor.id, viewer);
-    const [profile, appearance, posts] = await Promise.all([
+    const [profile, appearance, groups, posts] = await Promise.all([
       this.profiles.findOneBy({ actorId: actor.id }),
       this.appearances.findOneBy({ actorId: actor.id }),
+      this.db
+        .getRepository(GroupMember)
+        .countBy({ memberActorId: actor.id, status: 'active' }),
       whereVisible(
         this.db
           .getRepository(Post)
@@ -262,7 +267,7 @@ export class ProfilesService {
         avatarMediaId: appearance.avatarMediaId,
         coverMediaId: appearance.coverMediaId,
       },
-      counts: { posts },
+      counts: { posts, groups },
       isOwner,
       createdAt: actor.createdAt,
     };
@@ -281,18 +286,4 @@ export class ProfilesService {
       throw new Error('The signed-in user was loaded without its actor');
     return user.actor;
   }
-}
-
-/** Updates the given columns of one row; `undefined` ones are left alone, and none at all is a no-op. */
-async function updateIfAny<T extends object>(
-  manager: EntityManager,
-  entity: new () => T,
-  where: Partial<T>,
-  changes: Partial<Record<keyof T, unknown>>,
-): Promise<void> {
-  const set = Object.fromEntries(
-    Object.entries(changes).filter(([, value]) => value !== undefined),
-  );
-  if (Object.keys(set).length === 0) return;
-  await manager.update(entity, where as never, set as never);
 }
