@@ -16,6 +16,9 @@
 # Keep in step with .nvmrc.
 ARG NODE_VERSION=26
 
+# On the target platform, not the builder's: the install fetches sharp's
+# native binaries for it. A multi-platform build (release-images.yml) runs
+# this stage once per platform.
 FROM node:${NODE_VERSION}-alpine AS build
 WORKDIR /repo
 # pnpm at the version package.json's packageManager names (Node 25+ has no corepack).

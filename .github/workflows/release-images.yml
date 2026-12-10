@@ -1,0 +1,105 @@
+name: release-images
+
+# When a release is published, builds the backend's and the web app's images
+# from the release's tag, side by side, for amd64 and arm64, and pushes them
+# to the GitHub Container Registry under the same tag:
+# ghcr.io/<owner>/pletyvo-backend:v0.2.0 and ghcr.io/<owner>/pletyvo-frontend:v0.2.0.
+#
+# :latest follows the repository's latest release, for both images at once,
+# and only once both are pushed: the two latest are always the same release.
+# A prerelease, or a fix to an older version published after a newer one,
+# leaves it where it is. Re-run the workflow to push a release again.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  push:
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    # The backend's arm64 build runs emulated.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - app: backend
+            description: "Pletyvo's backend: the API, federation and media, on port 3000"
+          - app: frontend
+            description: "Pletyvo's web app, served by nginx on port 8080"
+    env:
+      DESCRIPTION: ${{ matrix.description }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The release's tag, which the event checks out.
+      - uses: actions/checkout@v7
+
+      # Registry names are lowercase; the owner's name may not be.
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-${{ matrix.app }}" >> "$GITHUB_ENV"
+
+      - name: Sign in to the registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # The backend installs sharp's native binaries for each platform, so its
+      # arm64 build runs under QEMU. The web app's build doesn't need it.
+      - name: Emulate arm64
+        if: matrix.app == 'backend'
+        run: docker run --privileged --rm tonistiigi/binfmt --install arm64
+
+      # The default builder can't push an image for several platforms.
+      - name: Multi-platform builder
+        run: docker buildx create --use --driver docker-container
+
+      # The index annotations are what the registry shows for an image with
+      # several platforms, and how it links the package to the repository.
+      - name: Build and push ${{ github.event.release.tag_name }}
+        run: |
+          docker buildx build . \
+            --file "apps/${{ matrix.app }}/Dockerfile" \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
+            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --annotation "index:org.opencontainers.image.version=$TAG" \
+            --tag "$IMAGE:$TAG" \
+            --push
+          echo "Pushed \`$IMAGE:$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+
+  latest:
+    name: move latest
+    needs: push
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Sign in to the registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # Asked after the pushes, so a newer release published meanwhile wins.
+      - name: Move latest, if this is the latest release
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$latest" != "$TAG" ]; then
+            echo "\`latest\` stays: the latest release is $latest." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for app in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-$app"
+            docker buildx imagetools create --tag "$image:latest" "$image:$TAG"
+          done
+          echo "\`latest\` is now $TAG." >> "$GITHUB_STEP_SUMMARY"
