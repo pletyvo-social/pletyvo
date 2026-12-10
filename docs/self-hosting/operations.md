@@ -5,14 +5,15 @@ All commands run in `apps/backend/deploy`.
 ## Upgrading
 
 ```bash
-git pull
-docker compose build
+docker compose pull
 docker compose run --rm migrate && docker compose up -d
 ```
 
-`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version with `git checkout`), then run the last line again.
+With `PLETYVO_VERSION=latest` in `.env`, `pull` fetches the newest release. With a release's tag, change it to the new one first.
 
-Don't upgrade with a plain `docker compose up -d --build`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
+`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version: set `PLETYVO_VERSION` to its tag and `pull` again), then run the last line again.
+
+Don't upgrade with a plain `docker compose pull && docker compose up -d`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
 
 A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first (`docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert`, once per migration, with the newer image), or a restore from the backup taken before the upgrade.
 

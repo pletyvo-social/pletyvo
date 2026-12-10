@@ -10,8 +10,8 @@ Pletyvo isn't ready for real communities yet: the backend's first version is sti
 
 | Part | What it does | Where it comes from |
 | --- | --- | --- |
-| Backend | The API the web app talks to, ActivityPub federation, and uploaded pictures | The `apps/backend` image |
-| Web app | What people open in the browser | The `apps/frontend` image |
+| Backend | The API the web app talks to, ActivityPub federation, and uploaded pictures | `ghcr.io/pletyvo-social/pletyvo-backend` |
+| Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
 | PostgreSQL 18 | Accounts, profiles, posts, groups, follows, the actors' keys | The official `postgres` image |
 | Redis 8 | Federation's cache and its queue of activities to deliver | The official `redis` image |
 | Reverse proxy | HTTPS, and splitting requests between the backend and the web app | Caddy, nginx or any other |

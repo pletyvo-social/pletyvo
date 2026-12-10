@@ -22,16 +22,17 @@ Edit `.env`:
 - `INSTANCE_DOMAIN`, `INSTANCE_URL`: your domain, and `https://` followed by it.
 - `FRONTEND_ORIGIN`: where the web app runs. That is usually the same as `INSTANCE_URL`.
 - `INSTANCE_NAME`: the name people and other servers see.
+- `PLETYVO_VERSION`: the release to run, for the backend and the web app alike. `latest` follows each new release when you [upgrade](./operations.md#upgrading); a release's tag, such as `v0.1.0`, stays on it until you change it.
 
 Every other setting is described in the [configuration reference](./configuration.md). Keep `.env` private: it holds the instance's secrets, and git ignores it.
 
 ## 3. Start it
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes a few minutes. Compose then:
+Compose pulls the images from the GitHub Container Registry, then:
 
 1. starts Postgres and Redis and waits until they're healthy;
 2. runs `migrate`, which creates or updates the database schema and exits;
@@ -89,7 +90,7 @@ Run one backend container for now. The federation queue runs inside it, and loca
 
 ## The web app's image
 
-The web app is static files, served by nginx. Compose builds it from the same checkout as the backend, so the two are always the same version. Each release also has a ready image, tagged as the backend's: use the same version for both.
+The web app is static files, served by nginx. Each release publishes its image beside the backend's, under the same tag: run the same version of both, as Compose does with `PLETYVO_VERSION`.
 
 ```bash
 docker pull ghcr.io/pletyvo-social/pletyvo-frontend:v0.1.0
