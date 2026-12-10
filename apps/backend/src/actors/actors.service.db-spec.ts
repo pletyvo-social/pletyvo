@@ -122,6 +122,41 @@ describe('ActorsService (database)', () => {
     await expect(insertRemote(null)).resolves.toBeDefined();
   });
 
+  it('stores a remote actor whose name another one of its server has, without the name', async () => {
+    const domain = `names-${newId().slice(-12)}.example`;
+    const remote = (uri: string, username: string) => ({
+      type: 'person' as const,
+      uri,
+      username,
+      domain,
+      inboxUrl: `${uri}/inbox`,
+      sharedInboxUrl: null,
+      displayName: null,
+      publicKeyPem: null,
+    });
+    const first = await actors.upsertRemote(
+      remote(`https://${domain}/users/1`, 'Olena'),
+    );
+    const second = await actors.upsertRemote(
+      remote(`https://${domain}/users/2`, 'olena'),
+    );
+    expect(second.id).not.toBe(first.id);
+    expect(first.username).toBe('Olena');
+    expect(second.username).toBeNull();
+
+    // Refreshed, it stays the same actor, still without the name.
+    const refreshed = await actors.upsertRemote({
+      ...remote(`https://${domain}/users/2`, 'olena'),
+      displayName: 'Олена',
+    });
+    expect(refreshed).toMatchObject({
+      id: second.id,
+      username: null,
+      displayName: 'Олена',
+    });
+    expect(await db.getRepository(Actor).countBy({ domain })).toBe(2);
+  });
+
   it('refuses a local actor whose name is not lower-case or has no name', async () => {
     const local = (username: string | null) =>
       db.getRepository(Actor).insert({
