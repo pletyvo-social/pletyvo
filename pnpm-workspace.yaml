@@ -11,6 +11,16 @@ overrides:
   # @opentelemetry/sdk-metrics that @fedify/fedify 2.4.6 pins (nothing is
   # exported: Pletyvo sets up no OpenTelemetry). Remove once Fedify updates it.
   "@opentelemetry/core@<2.8.0": ^2.8.0
+  # GHSA advisories for vite <=6.4.3 and the esbuild <=0.24.2 it brings, both
+  # through VitePress 1.6.4 (docs/), which pins vite ^5. Vite 6 is the newest
+  # its @vitejs/plugin-vue accepts. Scoped to VitePress: a bare vite selector
+  # also rewrites the vite peer ranges of vitest and the frontend's plugins.
+  # Remove once VitePress 2 is stable.
+  "vitepress>vite": ^6.4.4
+  # GHSA advisories for glob <=14.0.5 and the minimatch <=11.0.7 it brings,
+  # through workbox-build 7.4.1 (the frontend's PWA), which pins glob ^11 and
+  # only calls globSync. Remove once workbox-build updates it.
+  "workbox-build>glob": ^14.0.6
 
 # Never run install scripts that report to third parties. @scarf/scarf comes
 # with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.
