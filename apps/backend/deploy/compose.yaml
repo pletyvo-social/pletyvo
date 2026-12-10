@@ -1,28 +1,27 @@
-# A Pletyvo backend in production: Postgres, Redis, a one-off migration step
-# and the API. The web app runs separately (its own image). Put a reverse
-# proxy with TLS in front of port 3000: see docs/self-hosting/.
+# A Pletyvo instance in production: Postgres, Redis, a one-off migration
+# step, the API and the web app. Put a reverse proxy with TLS in front of
+# ports 3000 (backend) and 8080 (web app): see docs/self-hosting/.
+#
+# The images are the ones each release publishes on the GitHub Container
+# Registry, both at PLETYVO_VERSION: latest, or a release's tag.
 #
 #   cp .env.example .env   # then fill it in
-#   docker compose up -d --build
+#   docker compose up -d
 #
-# Upgrading (docs/self-hosting/operations.md): pull the new code, build, run
+# Upgrading (docs/self-hosting/operations.md): pull the new images, run
 # `migrate` on its own, and replace `backend` only once it succeeded:
 #
-#   docker compose build && docker compose run --rm migrate && docker compose up -d
+#   docker compose pull && docker compose run --rm migrate && docker compose up -d
 #
-# A plain `up -d --build` stops the old backend before `migrate` runs, so a
+# A plain `pull && up -d` stops the old backend before `migrate` runs, so a
 # failed migration would leave no backend running.
 
 name: pletyvo
 
 x-backend: &backend
-  build:
-    context: ../../..
-    dockerfile: apps/backend/Dockerfile
-  image: pletyvo-backend:local
+  image: ghcr.io/pletyvo-social/pletyvo-backend:${PLETYVO_VERSION:-latest}
   env_file: .env
   environment:
-    NODE_ENV: production
     # The container listens here whatever .env says; BACKEND_PORT is the host's side.
     PORT: '3000'
     DB_HOST: postgres
@@ -105,6 +104,22 @@ services:
       - '127.0.0.1:${BACKEND_PORT:-3000}:3000'
     # Time to finish requests and deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
+
+  # The web app: static files served by nginx. The same release as the
+  # backend: one PLETYVO_VERSION sets both.
+  web:
+    image: ghcr.io/pletyvo-social/pletyvo-frontend:${PLETYVO_VERSION:-latest}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # As backend: only the reverse proxy on this machine reaches it.
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:8080'
 
 volumes:
   postgres-data:

@@ -3,15 +3,15 @@
 Anyone can run a Pletyvo server (an *instance*) for themselves, a family, a town or a community. People on different instances can follow each other, join each other's groups and read each other's walls, and they can also reach Mastodon and other ActivityPub servers.
 
 ::: warning Early development
-Pletyvo isn't ready for real communities yet: the backend's first version is still being built, and the web app doesn't have its own image yet. These pages describe how an instance is set up now, and they change with it.
+Pletyvo isn't ready for real communities yet: the backend's first version is still being built, and the web app still shows sample data. These pages describe how an instance is set up now, and they change with it.
 :::
 
 ## What an instance is made of
 
 | Part | What it does | Where it comes from |
 | --- | --- | --- |
-| Backend | The API the web app talks to, ActivityPub federation, and uploaded pictures | The `apps/backend` image |
-| Web app | What people open in the browser | Its own image (coming) |
+| Backend | The API the web app talks to, ActivityPub federation, and uploaded pictures | `ghcr.io/pletyvo-social/pletyvo-backend` |
+| Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
 | PostgreSQL 18 | Accounts, profiles, posts, groups, follows, the actors' keys | The official `postgres` image |
 | Redis 8 | Federation's cache and its queue of activities to deliver | The official `redis` image |
 | Reverse proxy | HTTPS, and splitting requests between the backend and the web app | Caddy, nginx or any other |

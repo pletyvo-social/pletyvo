@@ -1,0 +1,13 @@
+# The build context is the repository root (see Dockerfile). Only what the
+# web app's build needs goes in: never .env files, node_modules or dist.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/frontend/package.json
+!apps/frontend/index.html
+!apps/frontend/vite.config.ts
+!apps/frontend/tsconfig*.json
+!apps/frontend/nginx.conf
+!apps/frontend/public
+!apps/frontend/src

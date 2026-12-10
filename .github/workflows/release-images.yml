@@ -1,0 +1,127 @@
+name: release-images
+
+# When a release is published, builds the backend's and the web app's images
+# from the release's tag, side by side, for amd64 and arm64, and pushes them
+# to the GitHub Container Registry under the same tag:
+# ghcr.io/<owner>/pletyvo-backend:v0.2.0 and ghcr.io/<owner>/pletyvo-frontend:v0.2.0.
+#
+# :latest follows the repository's latest release, for both images at once,
+# and only once both are pushed: the two latest are always the same release.
+# A prerelease, or a fix to an older version published after a newer one,
+# leaves it where it is. Re-run the workflow to push a release again.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  push:
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    # The backend's arm64 build runs emulated.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - app: backend
+            description: "Pletyvo's backend: the API, federation and media, on port 3000"
+          - app: frontend
+            description: "Pletyvo's web app, served by nginx on port 8080"
+    steps:
+      # Images are tagged with the release's version. Any other tag, latest
+      # above all, would write a tag that only the latest job may move.
+      - name: The tag is a version
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::The release's tag, $TAG, isn't a version such as v1.2.3 or v1.2.3-rc.1."
+            exit 1
+          fi
+
+      # The release's tag, which the event checks out.
+      - uses: actions/checkout@v7
+
+      # Registry names are lowercase; the owner's name may not be.
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-${{ matrix.app }}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # The backend installs sharp's native binaries for each platform, so its
+      # arm64 build runs under QEMU. The web app's build doesn't need it.
+      - uses: docker/setup-qemu-action@v4
+        if: matrix.app == 'backend'
+        with:
+          platforms: arm64
+
+      # The default builder can't push an image for several platforms.
+      - uses: docker/setup-buildx-action@v4
+
+      # The index annotations are what the registry shows for an image with
+      # several platforms, and how it links the package to the repository.
+      # No layer cache: a cache saved under one release's tag can't be read
+      # under the next one's, and most releases change pnpm-lock.yaml anyway.
+      - name: Build and push ${{ github.event.release.tag_name }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          annotations: |
+            index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index:org.opencontainers.image.description=${{ matrix.description }}
+            index:org.opencontainers.image.licenses=AGPL-3.0-only
+            index:org.opencontainers.image.version=${{ env.TAG }}
+
+  latest:
+    name: move latest
+    needs: push
+    # One release at a time: each checks which release is the latest and
+    # moves both tags before another looks, so an older one can't overwrite
+    # a newer one's.
+    concurrency:
+      group: release-images-latest
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Asked after the pushes, so a newer release published meanwhile wins.
+      - name: Move latest, if this is the latest release
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$latest" != "$TAG" ]; then
+            echo "\`latest\` stays: the latest release is $latest." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for app in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-$app"
+            docker buildx imagetools create --tag "$image:latest" "$image:$TAG"
+          done
+          echo "\`latest\` is now $TAG." >> "$GITHUB_STEP_SUMMARY"

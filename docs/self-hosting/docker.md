@@ -1,6 +1,6 @@
 # Install with Docker Compose
 
-The repository has a ready Compose file, `apps/backend/deploy/compose.yaml`. It runs PostgreSQL, Redis, a one-off migration step and the backend. Postgres and Redis aren't published outside Docker, and the backend listens only on `127.0.0.1:3000` for your reverse proxy.
+The repository has a ready Compose file, `apps/backend/deploy/compose.yaml`. It runs PostgreSQL, Redis, a one-off migration step, the backend and the web app. Postgres and Redis aren't published outside Docker; the backend listens only on `127.0.0.1:3000` and the web app on `127.0.0.1:8080`, for your reverse proxy.
 
 ## 1. Get the code
 
@@ -22,29 +22,32 @@ Edit `.env`:
 - `INSTANCE_DOMAIN`, `INSTANCE_URL`: your domain, and `https://` followed by it.
 - `FRONTEND_ORIGIN`: where the web app runs. That is usually the same as `INSTANCE_URL`.
 - `INSTANCE_NAME`: the name people and other servers see.
+- `PLETYVO_VERSION`: the release to run, for the backend and the web app alike. `latest` follows each new release when you [upgrade](./operations.md#upgrading); a release's tag, such as `v0.1.0`, stays on it until you change it.
 
 Every other setting is described in the [configuration reference](./configuration.md). Keep `.env` private: it holds the instance's secrets, and git ignores it.
 
 ## 3. Start it
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes a few minutes. Compose then:
+Compose pulls the images from the GitHub Container Registry, then:
 
 1. starts Postgres and Redis and waits until they're healthy;
 2. runs `migrate`, which creates or updates the database schema and exits;
-3. starts `backend` once the migrations have succeeded.
+3. starts `backend` once the migrations have succeeded;
+4. starts `web`, the web app.
 
 Check that everything runs:
 
 ```bash
 docker compose ps
 curl http://127.0.0.1:3000/api/v1/health
+curl http://127.0.0.1:8080/healthz
 ```
 
-`migrate` shows as *exited (0)*: that's expected. The health check answers `{"status":"ok",...}`.
+`migrate` shows as *exited (0)*: that's expected. The backend's health check answers `{"status":"ok",...}`, the web app's `ok`.
 
 ## 4. Make it reachable
 
@@ -62,7 +65,13 @@ Other servers see only what a visitor who isn't signed in would see. A profile t
 
 ## The image on its own
 
-The backend image runs anywhere containers do (Kubernetes, Nomad, a PaaS). Build it from the repository root:
+The backend image runs anywhere containers do (Kubernetes, Nomad, a PaaS). Each release has one ready, for amd64 and arm64, tagged with the release's version; `latest` is the latest release:
+
+```bash
+docker pull ghcr.io/pletyvo-social/pletyvo-backend:v0.1.0
+```
+
+Or build it from the repository root:
 
 ```bash
 docker build -f apps/backend/Dockerfile -t pletyvo-backend .
@@ -78,3 +87,22 @@ docker build -f apps/backend/Dockerfile -t pletyvo-backend .
   ```
 
 Run one backend container for now. The federation queue runs inside it, and local media storage can't be shared between containers.
+
+## The web app's image
+
+The web app is static files, served by nginx. Each release publishes its image beside the backend's, under the same tag: run the same version of both, as Compose does with `PLETYVO_VERSION`.
+
+```bash
+docker pull ghcr.io/pletyvo-social/pletyvo-frontend:v0.1.0
+```
+
+Or build it from the repository root:
+
+```bash
+docker build -f apps/frontend/Dockerfile -t pletyvo-frontend .
+```
+
+- It listens on 8080, where the [reverse proxy](./reverse-proxy.md) sends everything that isn't the backend's, and runs as an unprivileged user.
+- It takes no settings or environment variables.
+- It writes nothing but `/tmp`, so it runs with a read-only file system (`--read-only --tmpfs /tmp`).
+- It has a built-in health check at `/healthz`.
