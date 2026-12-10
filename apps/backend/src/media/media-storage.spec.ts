@@ -2,7 +2,13 @@ import type { ConfigService } from '@nestjs/config';
 import { LocalDisk, S3Disk } from '@nestjs/storage';
 import type { Env } from '../config/env.schema.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
-import { createMediaDisk, MediaLinks, variantKey } from './media-storage.js';
+import {
+  createMediaDisk,
+  MediaLinks,
+  newStorageKey,
+  variantKey,
+  variantKeySchema,
+} from './media-storage.js';
 
 const urls = new InstanceUrls({
   get: () => 'https://pletyvo.example',
@@ -21,7 +27,6 @@ const s3 = {
 } as const;
 
 const id = '01939e4e-0000-7000-8000-000000000001';
-const stored = { id, storageKey: id, remoteUrl: null };
 
 describe('createMediaDisk', () => {
   it('is a local directory by default', () => {
@@ -44,11 +49,53 @@ describe('createMediaDisk', () => {
   });
 });
 
+describe('newStorageKey', () => {
+  it('lays files out as Mastodon does: kind, the id in folders of three, a random token', () => {
+    const key = newStorageKey(id, 'post_image');
+    expect(key).toMatch(
+      /^post_images\/019\/39e\/4e0\/000\/700\/080\/000\/000\/000\/000\/01\/[0-9a-f]{16}$/,
+    );
+    expect(newStorageKey(id, 'avatar')).toMatch(/^avatars\//);
+    expect(newStorageKey(id, 'cover')).toMatch(/^covers\//);
+    // Two pictures never share files, even with one id.
+    expect(newStorageKey(id, 'post_image')).not.toBe(key);
+  });
+
+  it('puts each variant in a folder of its own, under the same name', () => {
+    const key = newStorageKey(id, 'avatar');
+    const token = key.split('/').pop()!;
+    const full = variantKey(key, 'full');
+    expect(full).toBe(`${key.slice(0, -token.length)}full/${token}.webp`);
+    expect(variantKeySchema.parse(full)).toBe(full);
+    expect(variantKeySchema.parse(variantKey(key, 'small'))).toBeTruthy();
+  });
+
+  it('lets through only keys it makes', () => {
+    const full = variantKey(newStorageKey(id, 'cover'), 'full');
+    for (const key of [
+      `${id}/full`,
+      full.replace('.webp', '.svg'),
+      full.replace('/full/', '/original/'),
+      full.replace('covers/', 'secrets/'),
+      `../${full}`,
+      full.replace(/[0-9a-f]{16}\.webp$/, '0123.webp'),
+      full.toUpperCase(),
+    ]) {
+      expect(variantKeySchema.safeParse(key).success).toBe(false);
+    }
+  });
+});
+
 describe('MediaLinks', () => {
+  const stored = {
+    storageKey: newStorageKey(id, 'post_image'),
+    remoteUrl: null,
+  };
+
   it('links to the app’s own route without a public URL', () => {
     const links = new MediaLinks(urls, undefined, '');
     expect(links.of(stored, 'full')).toBe(
-      `https://pletyvo.example/media/${id}/full`,
+      `https://pletyvo.example/media/${variantKey(stored.storageKey, 'full')}`,
     );
   });
 
@@ -59,16 +106,15 @@ describe('MediaLinks', () => {
       'media/',
     );
     expect(links.of(stored, 'small')).toBe(
-      `https://media.pletyvo.example/media/${variantKey(id, 'small')}`,
+      `https://media.pletyvo.example/media/${variantKey(stored.storageKey, 'small')}`,
     );
-    expect(variantKey(id, 'small')).toBe(`${id}/small.webp`);
   });
 
   it('keeps a remote picture where it is', () => {
     const links = new MediaLinks(urls, 'https://media.pletyvo.example', '');
     expect(
       links.of(
-        { id, storageKey: null, remoteUrl: 'https://other.example/a.webp' },
+        { storageKey: null, remoteUrl: 'https://other.example/a.webp' },
         'full',
       ),
     ).toBe('https://other.example/a.webp');

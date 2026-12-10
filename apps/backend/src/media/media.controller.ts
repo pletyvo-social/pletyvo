@@ -20,12 +20,11 @@ import type { Request, Response } from 'express';
 import { ApiRoute } from '../openapi/api-route.js';
 import { MEDIA_UPLOAD_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
-import { MAX_UPLOAD_BYTES, type MediaVariant } from './media-options.js';
+import { MAX_UPLOAD_BYTES } from './media-options.js';
 import {
-  mediaIdSchema,
+  fileKeyParamSchema,
   type UploadInput,
   uploadSchema,
-  variantSchema,
 } from './media.schemas.js';
 import { MediaService, type UploadedImage } from './media.service.js';
 import { type MediaView, mediaViewSchema } from './media.views.js';
@@ -99,7 +98,7 @@ export class MediaFilesController {
   @ApiRoute({
     summary: 'A picture’s file',
     description:
-      'WebP, cacheable for good (a new picture gets a new id). When `MEDIA_PUBLIC_URL` is set, the API links to the public copy instead, but this keeps working.',
+      'The `url` or `smallUrl` of an `Image`, when the app serves its pictures itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, laid out as Mastodon’s: `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file, not its id. WebP, cacheable for good.',
     access: 'public',
     rateLimited: false,
     response: { description: 'The image.', contentType: 'image/webp' },
@@ -109,15 +108,14 @@ export class MediaFilesController {
       },
     },
   })
-  @Get(':id/:variant')
+  @Get('*key')
   file(
-    @Param('id', { schema: mediaIdSchema }) id: string,
-    @Param('variant', { schema: variantSchema }) variant: MediaVariant,
+    @Param('key', { schema: fileKeyParamSchema }) key: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile | undefined> {
     // Nothing in a picture runs, even opened on its own.
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    return this.media.file(id, variant, req, res);
+    return this.media.file(key, req, res);
   }
 }

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -9,9 +10,11 @@ import {
   type StorageDisk,
 } from '@nestjs/storage';
 import type { StreamableFile } from '@nestjs/common';
+import { z } from 'zod';
 import type { Env } from '../config/env.schema.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import {
+  type MediaKind,
   MEDIA_VARIANTS,
   type MediaVariant,
   STORED_TYPE,
@@ -20,7 +23,7 @@ import type { ProcessedImage } from './image-processing.js';
 
 export const MEDIA_DISK = 'media';
 
-/** A variant's file never changes: a new picture gets a new id. */
+/** A variant's file never changes: a new picture gets a new key. */
 export const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 type MediaEnv = Pick<
@@ -58,15 +61,58 @@ export function createMediaDisk(env: MediaEnv): StorageDisk {
   return new LocalDisk({ root: resolve(env.MEDIA_DIR) });
 }
 
-/** A picture's file as stored: `{storageKey}/{variant}.webp`. */
-export function variantKey(storageKey: string, variant: MediaVariant): string {
-  return `${storageKey}/${variant}.webp`;
+/** The folder of each kind's files, like Mastodon's `accounts/avatars`. */
+const KIND_FOLDERS = {
+  avatar: 'avatars',
+  cover: 'covers',
+  post_image: 'post_images',
+} as const satisfies Record<MediaKind, string>;
+
+/** Random bytes in a file name: 64 bits, as Mastodon's. */
+const TOKEN_BYTES = 8;
+
+/**
+ * Where a new picture's files go, laid out as Mastodon lays out its own:
+ * `{kind}/{id in folders of three}/{token}`, and each variant at
+ * `{kind}/{id ...}/{variant}/{token}.webp` (`variantKey`). The token is
+ * random, so a picture's id (the API shows it) or a guess from the
+ * time-ordered ids around it leads nowhere: only a link does. The id
+ * folders keep each folder of a local disk small.
+ *
+ * `0193...-...` → `post_images/019/39e/.../01/9f2c4e6a8b0d1f3e`
+ */
+export function newStorageKey(id: string, kind: MediaKind): string {
+  const partition = id
+    .replaceAll('-', '')
+    .match(/.{1,3}/g)!
+    .join('/');
+  const token = randomBytes(TOKEN_BYTES).toString('hex');
+  return `${KIND_FOLDERS[kind]}/${partition}/${token}`;
 }
+
+/** A variant's file: `{kind}/{id ...}/{variant}/{token}.webp`. */
+export function variantKey(storageKey: string, variant: MediaVariant): string {
+  const slash = storageKey.lastIndexOf('/');
+  return `${storageKey.slice(0, slash)}/${variant}/${storageKey.slice(slash + 1)}.webp`;
+}
+
+/** A variant's key as a link carries it: only what `variantKey` makes. */
+export const variantKeySchema = z
+  .string()
+  .regex(
+    new RegExp(
+      `^(${Object.values(KIND_FOLDERS).join('|')})` +
+        '/(?:[0-9a-f]{3}/){10}[0-9a-f]{2}' +
+        `/(${MEDIA_VARIANTS.join('|')})` +
+        `/[0-9a-f]{${TOKEN_BYTES * 2}}\\.webp$`,
+    ),
+    'Not a media file',
+  );
 
 /**
  * Builds links to pictures: under MEDIA_PUBLIC_URL when the files are public
  * there (`{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`, the bucket's root), else the
- * app's own `/media/{id}/{variant}`.
+ * app's own `/media/{key}`.
  */
 export class MediaLinks {
   constructor(
@@ -76,14 +122,14 @@ export class MediaLinks {
   ) {}
 
   of(
-    media: { id: string; storageKey: string | null; remoteUrl: string | null },
+    media: { storageKey: string | null; remoteUrl: string | null },
     variant: MediaVariant,
   ): string {
-    if (media.remoteUrl) return media.remoteUrl;
-    if (this.publicUrl && media.storageKey) {
-      return `${this.publicUrl}/${this.prefix}${variantKey(media.storageKey, variant)}`;
-    }
-    return this.urls.media(media.id, variant);
+    if (media.remoteUrl || !media.storageKey) return media.remoteUrl!;
+    const key = variantKey(media.storageKey, variant);
+    return this.publicUrl
+      ? `${this.publicUrl}/${this.prefix}${key}`
+      : this.urls.media(key);
   }
 }
 
@@ -132,14 +178,16 @@ export class MediaStorage {
     );
   }
 
-  /** Streams a variant as the response, cacheable for good, shown inline. */
+  /**
+   * Streams a variant's file (a key `variantKeySchema` let through) as the
+   * response, cacheable for good, shown inline. A missing one is a 404.
+   */
   serve(
-    storageKey: string,
-    variant: MediaVariant,
+    key: string,
     req: unknown,
     res: unknown,
   ): Promise<StreamableFile | undefined> {
-    return serveFile(this.disk, variantKey(storageKey, variant), {
+    return serveFile(this.disk, key, {
       req,
       res,
       disposition: 'inline',

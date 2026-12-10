@@ -22,6 +22,12 @@ describe('Media (e2e)', () => {
 
   type Person = Awaited<ReturnType<typeof registerUser>>;
   let groups = 0;
+  /** `/media/{key}` of each upload's full size, by id. */
+  const paths = new Map<string, string>();
+  const KEY = (kind: string, variant: string) =>
+    new RegExp(
+      `^/media/${kind}/(?:[0-9a-f]{3}/){10}[0-9a-f]{2}/${variant}/[0-9a-f]{16}\\.webp$`,
+    );
 
   const upload = async (
     person: Person,
@@ -33,14 +39,17 @@ describe('Media (e2e)', () => {
       .field('kind', kind)
       .attach('file', await geotaggedJpeg(1600, 900), 'photo.jpg')
       .expect(201);
+    paths.set(res.body.id, new URL(res.body.url).pathname);
     return res.body.id as string;
   };
 
+  /** Whether the full size of upload `id` is on the disk. */
   const stored = (id: string) => {
     const dir = t.app
       .get<ConfigService<Env, true>>(ConfigService)
       .get('MEDIA_DIR', { infer: true });
-    return access(join(resolve(dir), id, 'full.webp')).then(
+    const key = paths.get(id)!.slice('/media/'.length);
+    return access(join(resolve(dir), key)).then(
       () => true,
       () => false,
     );
@@ -72,11 +81,21 @@ describe('Media (e2e)', () => {
       blurhash: expect.any(String),
     });
     const { id } = res.body;
-    expect(new URL(res.body.url).pathname).toBe(`/media/${id}/full`);
-    expect(new URL(res.body.smallUrl).pathname).toBe(`/media/${id}/small`);
+    const full = new URL(res.body.url).pathname;
+    const small = new URL(res.body.smallUrl).pathname;
+    expect(full).toMatch(KEY('post_images', 'full'));
+    expect(small).toMatch(KEY('post_images', 'small'));
+    // Laid out as Mastodon's: the id in folders of three, then a random name.
+    expect(full).toContain(
+      id
+        .replaceAll('-', '')
+        .match(/.{1,3}/g)!
+        .join('/'),
+    );
+    expect(full.split('/').pop()).toBe(small.split('/').pop());
 
     const file = await http()
-      .get(`/media/${id}/full`)
+      .get(full)
       .buffer(true)
       .parse((r, done) => {
         const chunks: Buffer[] = [];
@@ -95,11 +114,15 @@ describe('Media (e2e)', () => {
     expect(stored.exif).toBeUndefined();
     expect((file.body as Buffer).includes('PhoneMaker')).toBe(false);
 
-    await http().get(`/media/${id}/huge`).expect(400);
-    await http()
-      .get(`/media/01939e4e-0000-7000-8000-000000000000/full`)
+    // The id alone, or the right folder with another name, finds nothing.
+    await http().get(`/media/${id}/full`).expect(400);
+    await http().get(full.replace('/full/', '/huge/')).expect(400);
+    await http().get(full.replace('/media/', '/media/../')).expect(400);
+    const guessed = await http()
+      .get(full.replace(/[0-9a-f]{16}\.webp$/, '0000000000000000.webp'))
       .expect(404);
-    await http().get(`/api/v1/media/${id}/full`).expect(404);
+    expect(guessed.body.errorCode).toBe('MEDIA_NOT_FOUND');
+    await http().get(`/api/v1${full}`).expect(404);
   });
 
   it('refuses an SVG with 415 and a file over the limit with 413', async () => {
@@ -163,9 +186,13 @@ describe('Media (e2e)', () => {
       id: avatar,
       width: 400,
       height: 400,
-      url: expect.stringMatching(new RegExp(`/media/${avatar}/full$`)),
-      smallUrl: expect.stringMatching(new RegExp(`/media/${avatar}/small$`)),
     });
+    expect(new URL(res.body.appearance.avatar.url).pathname).toMatch(
+      KEY('avatars', 'full'),
+    );
+    expect(new URL(res.body.appearance.cover.smallUrl).pathname).toMatch(
+      KEY('covers', 'small'),
+    );
     expect(res.body.appearance.cover).toMatchObject({
       id: cover,
       width: 1500,
@@ -323,11 +350,11 @@ describe('Media (e2e)', () => {
     expect(await cleanup.run()).toBeGreaterThanOrEqual(4);
     for (const id of [replaced, unused, inDeletedPost, young]) {
       expect(await stored(id)).toBe(false);
-      await http().get(`/media/${id}/full`).expect(404);
+      await http().get(paths.get(id)!).expect(404);
     }
     for (const id of [avatar, inPost, fresh]) {
       expect(await stored(id)).toBe(true);
-      await http().get(`/media/${id}/small`).expect(200);
+      await http().get(paths.get(id)!).expect(200);
     }
   });
 });

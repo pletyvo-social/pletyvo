@@ -1,4 +1,9 @@
-import { HttpStatus, Injectable, type StreamableFile } from '@nestjs/common';
+import {
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+  type StreamableFile,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { type EntityManager, In, Repository } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
@@ -7,14 +12,10 @@ import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
 import type { User } from '../users/user.entity.js';
 import { processImage } from './image-processing.js';
-import {
-  type MediaKind,
-  type MediaVariant,
-  STORED_TYPE,
-} from './media-options.js';
+import { type MediaKind, STORED_TYPE } from './media-options.js';
 import { Media } from './media.entity.js';
 import type { UploadInput } from './media.schemas.js';
-import { MediaStorage } from './media-storage.js';
+import { MediaStorage, newStorageKey } from './media-storage.js';
 import type { ImageView, MediaView } from './media.views.js';
 
 /** What the upload parser hands over: the bytes, in memory. */
@@ -57,8 +58,9 @@ export class MediaService {
     }
     const image = await processImage(file.buffer, input.kind);
     const id = newId();
+    const storageKey = newStorageKey(id, input.kind);
     const full = image.variants.full;
-    await this.storage.put(id, image);
+    await this.storage.put(storageKey, image);
     let row: Media;
     try {
       row = this.media.create({
@@ -71,14 +73,14 @@ export class MediaService {
         size: full.data.length,
         blurhash: image.blurhash,
         altText: input.altText ?? null,
-        storageKey: id,
+        storageKey,
         remoteUrl: null,
         // The cleanup counts the day from here, on the same clock.
         createdAt: new Date(this.clock.now()),
       });
       await this.media.insert(row);
     } catch (error) {
-      await this.storage.delete([id]).catch(() => undefined);
+      await this.storage.delete([storageKey]).catch(() => undefined);
       throw error;
     }
     this.activity.record('media.uploaded', {
@@ -131,16 +133,22 @@ export class MediaService {
     return new Map(rows.map((row) => [row.id, this.image(row)]));
   }
 
-  /** Streams a stored variant; anything else is a 404. */
+  /**
+   * Streams the file at `key` (`variantKeySchema`), as a web server over the
+   * storage would: whoever has the link may see the picture, and nobody
+   * finds one without it.
+   */
   async file(
-    id: string,
-    variant: MediaVariant,
+    key: string,
     req: unknown,
     res: unknown,
   ): Promise<StreamableFile | undefined> {
-    const row = await this.media.findOneBy({ id });
-    if (!row?.storageKey) throw mediaNotFound();
-    return this.storage.serve(row.storageKey, variant, req, res);
+    try {
+      return await this.storage.serve(key, req, res);
+    } catch (error) {
+      if (error instanceof NotFoundException) throw mediaNotFound();
+      throw error;
+    }
   }
 
   private image(row: Media): ImageView {

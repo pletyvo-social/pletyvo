@@ -53,10 +53,11 @@ are identified by their ActivityPub id, not by their name.
 ## Not canonical
 
 Media URLs and the web client's pages may change: other servers receive them
-as links inside objects, not as ids. The app serves a picture at
-`{base}/media/{id}/{variant}` (`variant` is `full` or `small`); with
-`MEDIA_PUBLIC_URL` set, links point to the stored file there instead,
-`{MEDIA_PUBLIC_URL}/{S3_PREFIX}{id}/{variant}.webp`, and the app's route keeps
-working. Key ids (`publicKey.id`,
+as links inside objects, not as ids. A picture's files are stored
+under keys laid out as Mastodon's, `{kind}/{id in folders of three}/{variant}/{token}.webp`
+(`avatars`, `covers` or `post_images`; `full` or `small`; 64 random bits), so
+an id alone finds nothing. The app serves a file at `{base}/media/{key}`; with
+`MEDIA_PUBLIC_URL` set, links point to `{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`
+instead, and the app's route keeps working. Key ids (`publicKey.id`,
 `assertionMethod`) are fragments of the actor's address and are fixed together
 with federation.

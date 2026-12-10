@@ -124,31 +124,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /media/{id}/{variant}:
+  /media/{key}:
     get:
       summary: A picture’s file
-      description: WebP, cacheable for good (a new picture gets a new id). When `MEDIA_PUBLIC_URL` is set, the API links to the public copy instead, but this keeps working.
+      description: "The `url` or `smallUrl` of an `Image`, when the app serves its pictures itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, laid out as Mastodon’s: `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file, not its id. WebP, cacheable for good."
       operationId: mediaFilesFile
       tags:
         - MediaFiles
       security: []
       parameters:
-        - name: id
+        - name: key
           required: true
           in: path
-          description: The picture’s id.
+          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp`."
           schema:
             type: string
-            format: uuid
-        - name: variant
-          required: true
-          in: path
-          description: full, or small for lists and previews.
-          schema:
-            type: string
-            enum:
-              - full
-              - small
+            pattern: ^(avatars|covers|post_images)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
       responses:
         "200":
           description: The image.

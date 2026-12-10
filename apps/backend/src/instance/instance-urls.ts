@@ -11,8 +11,8 @@ const ACTOR_SEGMENTS = {
   group: 'groups',
 } as const satisfies Record<ActorType, string>;
 
-/** Ids as `newId()` makes them; lower case, so each post or picture has one address. */
-const lowerUuidSchema = z
+/** Post ids as `newId()` makes them; lower case, so each post has one address. */
+const postIdSchema = z
   .uuid('Not a lower-case UUID')
   .refine((id) => id === id.toLowerCase(), 'Not a lower-case UUID');
 
@@ -78,15 +78,16 @@ export class InstanceUrls {
 
   /** `{base}/posts/{id}`, whoever wrote the post and on whatever wall. */
   post(id: string): string {
-    return `${this.base}/posts/${lowerUuidSchema.parse(id)}`;
+    return `${this.base}/posts/${postIdSchema.parse(id)}`;
   }
 
   /**
-   * Where the app itself serves a picture: `{base}/media/{id}/{variant}`.
-   * Not canonical (docs/urls.md): with MEDIA_PUBLIC_URL, links point there.
+   * Where the app itself serves a stored file: `{base}/media/{key}`, the
+   * key as `variantKey()` makes it. Not canonical (docs/urls.md): with
+   * MEDIA_PUBLIC_URL, links point there.
    */
-  media(id: string, variant: string): string {
-    return `${this.base}/media/${lowerUuidSchema.parse(id)}/${variant}`;
+  media(key: string): string {
+    return `${this.base}/media/${key}`;
   }
 
   /**
