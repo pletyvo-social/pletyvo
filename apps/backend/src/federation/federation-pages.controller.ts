@@ -35,13 +35,14 @@ const notFound = {
  * here only because Fedify had nothing to answer: a 404, not a page.
  */
 function page(req: Request, url: string): { url: string } {
+  const pages = ['text/html', 'application/xhtml+xml'];
   const preferred = req.accepts([
-    'text/html',
+    ...pages,
     'application/activity+json',
     'application/ld+json',
     'application/json',
   ]);
-  if (preferred && preferred !== 'text/html') throw new NotFoundException();
+  if (preferred && !pages.includes(preferred)) throw new NotFoundException();
   return { url };
 }
 

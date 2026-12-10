@@ -215,6 +215,13 @@ describe('Federation (e2e)', () => {
       await get('/groups/some_group', 'text/html')
         .expect(302)
         .expect('Location', `${t.origin}/g/some_group`);
+      // XHTML is a page too, even when ActivityPub would do as well.
+      await get(
+        `/users/${name}`,
+        'application/xhtml+xml,application/activity+json;q=0.9',
+      )
+        .expect(302)
+        .expect('Location', `${t.origin}/u/${name}`);
     });
 
     it('shows nothing of a person whose profile is for signed-in people only', async () => {
