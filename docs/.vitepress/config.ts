@@ -4,10 +4,13 @@ import { withMermaid } from 'vitepress-plugin-mermaid';
 
 const REPO = 'https://github.com/pletyvo-social/pletyvo';
 
+/** The docs' own domain, set as the custom domain in the repository's Pages settings. */
+const SITE_URL = 'https://docs.pletyvo.social/';
+
 /**
- * Where this build is served. GitHub Pages serves a project site under
- * `/pletyvo/`: the newest release at the root, every release also under
- * `/pletyvo/<tag>/` (docs/scripts/build-versions.sh sets DOCS_BASE). Locally
+ * Where this build is served: the newest release at the site's root, every
+ * release also under `/<tag>/` (docs/scripts/build-versions.sh sets DOCS_BASE
+ * from what GitHub Pages reports, so it follows the Pages settings). Locally
  * it is `/`.
  */
 const base = process.env.DOCS_BASE ?? '/';
@@ -36,10 +39,13 @@ function releasedVersions(): string[] {
 
 /**
  * The site's address above any version folder, with a trailing slash
- * (`https://pletyvo-social.github.io/pletyvo/`). An absolute URL, so VitePress
- * doesn't put this build's base in front of links to other versions.
+ * (`https://docs.pletyvo.social/`). An absolute URL, so VitePress doesn't put
+ * this build's base in front of links to other versions. Locally `/`.
  */
 const siteRoot = process.env.DOCS_SITE_URL ?? '/';
+
+/** Where this build's pages are, for the sitemap: the root, or a release's folder. */
+const pagesUrl = new URL(base, process.env.DOCS_SITE_URL ?? SITE_URL).href;
 
 function versionMenu(latestLabel: string, devLabel: string, localePath: string): DefaultTheme.NavItem {
   const versions = releasedVersions();
@@ -86,6 +92,7 @@ export default withMermaid(
     title: 'Pletyvo',
     base,
     cleanUrls: true,
+    sitemap: { hostname: pagesUrl },
     lastUpdated: true,
     head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }]],
 
