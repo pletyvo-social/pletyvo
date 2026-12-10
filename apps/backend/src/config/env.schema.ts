@@ -171,6 +171,10 @@ const baseSchema = z.object({
   // The language for requests that don't ask for a supported one.
   DEFAULT_LOCALE: unsetIfEmpty(z.enum(LOCALES).default('uk')),
 
+  // Whether people can create accounts here. False closes sign-up (existing
+  // accounts still sign in); the web app shows that instead of the form.
+  ALLOW_NEW_USERS: unsetIfEmpty(z.stringbool().default(true)),
+
   // hCaptcha on sign-up and sign-in: off unless both are set. A third-party
   // service: when on, the web app loads hCaptcha's widget and the backend
   // sends each token to hCaptcha to check (never the visitor's address).

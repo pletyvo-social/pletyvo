@@ -50,6 +50,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
       const res = await t.http().get('/api/v1/instance').expect(200);
       expect(res.body).toEqual({
         name: expect.any(String),
+        registrationOpen: true,
         captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
       });
     });
@@ -151,7 +152,11 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
 
     it('tells the web app there is no captcha', async () => {
       const res = await t.http().get('/api/v1/instance').expect(200);
-      expect(res.body).toEqual({ name: expect.any(String), captcha: null });
+      expect(res.body).toEqual({
+        name: expect.any(String),
+        registrationOpen: true,
+        captcha: null,
+      });
     });
 
     it('signs up and in without a token, and ignores one sent anyway', async () => {

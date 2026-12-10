@@ -9,6 +9,7 @@ import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
 import { CaptchaVerifier } from '../../src/captcha/captcha-verifier.js';
+import { Registration } from '../../src/instance/registration.js';
 import { Clock } from '../../src/common/clock.js';
 import type { Env } from '../../src/config/env.schema.js';
 import {
@@ -35,6 +36,9 @@ export interface TestApp {
   origin: string;
 }
 
+/** ALLOW_NEW_USERS, which a test can flip between requests. */
+export type FakeRegistration = { open: Registration['open'] };
+
 /** Stands in for hCaptcha, so tests never call it. */
 export type FakeCaptcha = Pick<
   CaptchaVerifier,
@@ -44,13 +48,19 @@ export type FakeCaptcha = Pick<
 /**
  * The whole app on this file's database, with a movable clock and cheap
  * password hashing. Rate limits are off unless a test is about them.
- * hCaptcha is off (as without its keys) unless a test passes a fake.
+ * hCaptcha is off (as without its keys) unless a test passes a fake;
+ * sign-up follows ALLOW_NEW_USERS unless a test passes a fake.
  * Federation may reach private addresses, for fake remote servers.
  */
 export async function createTestApp({
   throttle = false,
   captcha,
-}: { throttle?: boolean; captcha?: FakeCaptcha } = {}): Promise<TestApp> {
+  registration,
+}: {
+  throttle?: boolean;
+  captcha?: FakeCaptcha;
+  registration?: FakeRegistration;
+} = {}): Promise<TestApp> {
   const clock = new FakeClock();
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(Clock)
@@ -76,6 +86,9 @@ export async function createTestApp({
         },
       } satisfies FakeCaptcha),
   );
+  if (registration) {
+    builder = builder.overrideProvider(Registration).useValue(registration);
+  }
   const moduleRef = await builder.compile();
   const app: INestApplication<App> = configureApp(
     moduleRef.createNestApplication({ logger: false }),

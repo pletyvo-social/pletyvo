@@ -59,6 +59,7 @@ describe('validateEnv', () => {
       S3_FORCE_PATH_STYLE: false,
       DEFAULT_LOCALE: 'uk',
       TRUST_PROXY: false,
+      ALLOW_NEW_USERS: true,
     });
   });
 
@@ -154,6 +155,16 @@ describe('validateEnv', () => {
         INSTANCE_URL: 'https://pletyvo.example',
       }).NODE_ENV,
     ).toBe('production');
+  });
+
+  it('lets new people sign up unless ALLOW_NEW_USERS is false', () => {
+    expect(validateEnv(valid).ALLOW_NEW_USERS).toBe(true);
+    expect(
+      validateEnv({ ...valid, ALLOW_NEW_USERS: 'false' }).ALLOW_NEW_USERS,
+    ).toBe(false);
+    expect(() => validateEnv({ ...valid, ALLOW_NEW_USERS: 'maybe' })).toThrow(
+      /ALLOW_NEW_USERS/,
+    );
   });
 
   it('leaves hCaptcha off unless both its keys are set', () => {

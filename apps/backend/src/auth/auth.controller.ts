@@ -19,6 +19,7 @@ import { AppException } from '../common/app.exception.js';
 import { AUTH_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
+import { RegistrationOpenGuard } from './registration-open.guard.js';
 import {
   familyIdSchema,
   type LoginInput,
@@ -76,11 +77,15 @@ export class AuthController {
         EMAIL_TAKEN: 'An account already uses this email.',
         NAME_TAKEN: 'The username is taken (or reserved).',
       },
-      [HttpStatus.FORBIDDEN]: ORIGIN_CHECK,
+      [HttpStatus.FORBIDDEN]: {
+        REGISTRATION_CLOSED:
+          'The instance takes no new accounts (ALLOW_NEW_USERS=false).',
+        ...ORIGIN_CHECK,
+      },
     },
   })
   @Throttle(AUTH_THROTTLE)
-  @UseGuards(AllowedOriginGuard, CaptchaGuard)
+  @UseGuards(AllowedOriginGuard, RegistrationOpenGuard, CaptchaGuard)
   @Post('register')
   async register(
     @Body({ schema: registerSchema }) input: RegisterInput,

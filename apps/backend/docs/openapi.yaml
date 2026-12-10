@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name, and the captcha that sign-up and sign-in need, if any."
+      description: "What the web app needs before anyone signs in: the name, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
       operationId: instanceGet
       tags:
         - Instance
@@ -243,7 +243,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          description: |-
+            - `REGISTRATION_CLOSED`: The instance takes no new accounts (ALLOW_NEW_USERS=false).
+            - `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app.
           content:
             application/json:
               schema:
@@ -2310,6 +2312,9 @@ components:
         name:
           type: string
           description: INSTANCE_NAME.
+        registrationOpen:
+          type: boolean
+          description: Whether new accounts can sign up (ALLOW_NEW_USERS). When false, show that instead of the sign-up form.
         captcha:
           nullable: true
           description: Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.
@@ -2328,6 +2333,7 @@ components:
           additionalProperties: false
       required:
         - name
+        - registrationOpen
         - captcha
       additionalProperties: false
     Media:

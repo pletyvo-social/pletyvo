@@ -4,6 +4,11 @@ import { z } from 'zod';
 export const instanceSchema = z
   .object({
     name: z.string().describe('INSTANCE_NAME.'),
+    registrationOpen: z
+      .boolean()
+      .describe(
+        'Whether new accounts can sign up (ALLOW_NEW_USERS). When false, show that instead of the sign-up form.',
+      ),
     captcha: z
       .object({
         provider: z.literal('hcaptcha'),
