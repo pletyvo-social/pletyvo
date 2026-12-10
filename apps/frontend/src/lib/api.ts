@@ -23,6 +23,12 @@ export class ApiError extends Error {
   }
 }
 
+/** What to tell people about a failure: the server's message and its field issues. */
+export function errorText(error: unknown): string {
+  if (!(error instanceof ApiError)) return i18n.t('app.errors.unexpected')
+  return [error.message, ...error.issues.map((issue) => issue.message)].join(' ')
+}
+
 type Options = {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   /** Sent as JSON. */

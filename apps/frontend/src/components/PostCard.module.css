@@ -44,20 +44,24 @@
 .text {
   font-size: 15px;
   line-height: 1.5;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.picture {
-  height: 220px;
-  border-radius: var(--radius-sm);
-  background: var(--color-active);
-  color: var(--color-link);
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* The server's HTML: a <p> per paragraph, <br> for line breaks. */
+.text p {
+  margin: 0;
 }
+
+.text p + p {
+  margin-top: 0.6em;
+}
+
+.text a {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 
 .actions {
   display: flex;
@@ -93,12 +97,6 @@
   color: var(--color-like);
 }
 
-.comment {
-  background: var(--color-surface-muted);
-  border-radius: var(--radius-sm);
-  padding: 10px var(--space-3);
-  line-height: 1.45;
-}
 
 @media (max-width: 899px) {
   .action {

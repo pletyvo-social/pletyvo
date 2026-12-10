@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
-import type { AvatarColor } from '../mocks/data'
 import styles from './Avatar.module.css'
+
+/** Letter avatar backgrounds are theme tokens, so they follow the palette. */
+export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
 type Props = {
   initial: string

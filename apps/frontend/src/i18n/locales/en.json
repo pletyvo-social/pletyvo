@@ -183,12 +183,10 @@
     "wroteOnWall_male": "wrote on the wall",
     "wroteOnWall_female": "wrote on the wall",
     "wroteOnWall": "wrote on the wall",
-    "group": "group",
     "like": "Like",
     "likes": "{{count}} likes",
     "comments": "Comments {{count}}",
     "share": "Share",
-    "picture": "Photo: {{description}}",
     "menu": "Post actions",
     "onWallOf": "on the wall of",
     "openImage": "Open photo {{n}} of {{count}}",
@@ -216,8 +214,13 @@
         "moderator": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored."
       },
       "federated": "Servers that already got the post will be asked to delete it.",
-      "done": "Post deleted."
-    }
+      "done": "Post deleted.",
+      "failed": "Couldn't delete the post."
+    },
+    "empty": "No posts here yet.",
+    "older": "Show older posts",
+    "olderFailed": "Couldn't load older posts. Try again",
+    "inGroup": "in the group"
   },
   "feed": {
     "title": "Feed",
@@ -239,15 +242,9 @@
     "empty": "Nothing here yet."
   },
   "group": {
-    "open": "open group",
     "members_one": "{{count}} member",
     "members_other": "{{count}} members",
     "joined": "You're a member",
-    "writingAs": "Posting as:",
-    "futureIdea": "future idea",
-    "personaNote": "A persona exists only in this group, with its own name, avatar and bio. Your main profile is <b>hidden</b> from members.",
-    "change": "Change",
-    "placeholderPersona": "What will {{name}} say?",
     "placeholderMain": "Write to the group…",
     "newPost": "Group post",
     "membersTitle": "Members",
@@ -255,12 +252,19 @@
     "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
     "moderators": "Moderators: {{names}}",
     "rules": "Group rules",
-    "roles": {
-      "admin": "admin",
-      "persona": "persona"
-    },
     "listTitle": "My groups",
-    "notFound": "This group was not found."
+    "notFound": "This group was not found.",
+    "requested": "Request sent",
+    "askToJoin": "Ask to join",
+    "join": "Join",
+    "joinToPost": "Join the group to post here.",
+    "adminsPost": "Only the group’s admins post here.",
+    "listEmpty": "You're not in any group yet.",
+    "joinPolicy": {
+      "open": "open group",
+      "request": "join by request",
+      "invite": "invite only"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -383,6 +387,7 @@
       "type": "“{{name}}”: only JPG, PNG, WebP or GIF.",
       "size": "“{{name}}” is too big: up to {{mb}} MB.",
       "broken": "“{{name}}” couldn’t be opened as a picture."
-    }
+    },
+    "publishing": "Posting…"
   }
 }

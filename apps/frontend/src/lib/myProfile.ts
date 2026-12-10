@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AvatarColor } from '../mocks/data'
+import type { AvatarColor } from '../components/Avatar'
 
 /*
  * The signed-in user's profile. Field names and limits follow the backend's

@@ -1,35 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
-import { api, ApiError } from './api'
+import { api, errorText } from './api'
+import { uploadImage as upload } from './media'
 import {
   MyProfileContext,
-  type Accent,
-  type BirthDateVisibility,
-  type CoverPattern,
   type MyProfile,
   type PictureFiles,
-  type ProfileLink,
   type ProfileVisibility,
   type WallPolicy,
 } from './myProfile'
-
-/** `GET /api/v1/profiles/me`, the parts the app reads. */
-type ProfileView = {
-  username: string
-  handle: string
-  displayName: string | null
-  summary: string | null
-  links: ProfileLink[]
-  location: string | null
-  birthDate?: string | null
-  birthDateVisibility?: BirthDateVisibility
-  appearance: {
-    accent: Accent
-    coverPattern: CoverPattern
-    avatar: { id: string; url: string } | null
-    cover: { id: string; url: string } | null
-  }
-}
+import type { ProfileView } from './views'
 
 /** `GET /api/v1/profiles/me/settings`, the parts the editor changes. */
 type SettingsView = { profileVisibility: ProfileVisibility; wallPolicy: WallPolicy }
@@ -60,14 +40,6 @@ const SETTINGS_FIELDS = ['profileVisibility', 'wallPolicy'] as const
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-/** A picture for `kind`, uploaded; the server strips its metadata and stores WebP. */
-async function upload(kind: 'avatar' | 'cover', file: File): Promise<string> {
-  const form = new FormData()
-  form.append('kind', kind) // before the file, so the server reads it first
-  form.append('file', file)
-  return (await api<{ id: string }>('/media', { method: 'POST', form })).id
-}
-
 /** The id to send for a picture: a new upload, `null` when removed, else unchanged (undefined). */
 function pictureChange(id: string | undefined, nextUrl: string | undefined, currentUrl: string | undefined) {
   if (id) return id
@@ -87,7 +59,7 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
         if (live) setState({ status: 'ready', profile: { ...fromView(view), ...fromSettings(settings) } })
       },
       (error: unknown) => {
-        if (live) setState({ status: 'failed', message: error instanceof ApiError ? error.message : String(error) })
+        if (live) setState({ status: 'failed', message: errorText(error) })
       },
     )
     return () => {

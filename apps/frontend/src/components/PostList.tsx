@@ -1,14 +1,16 @@
 import { type ComponentProps, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Post } from '../mocks/data'
+import { errorText } from '../lib/api'
+import type { Post } from '../lib/posts'
 import { PostCard } from './PostCard'
+import styles from './PostList.module.css'
 
 type CardProps = Omit<ComponentProps<typeof PostCard>, 'post' | 'onDelete'>
 
 type Props = CardProps & {
   posts: Post[]
-  /** Removes the post; it is already confirmed. */
-  onDelete: (post: Post) => void
+  /** Deletes the post, already confirmed; the list says when it fails. */
+  onDelete: (post: Post) => Promise<void>
 }
 
 /**
@@ -19,11 +21,18 @@ export function PostList({ posts, onDelete, ...card }: Props) {
   const { t } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
 
-  function remove(post: Post) {
+  async function remove(post: Post) {
     const at = posts.indexOf(post)
     const next = posts[at + 1] ?? posts[at - 1]
-    onDelete(post)
+    setError('')
+    try {
+      await onDelete(post)
+    } catch (failure) {
+      setError(errorText(failure))
+      return
+    }
     setStatus(t('post.delete.done'))
     requestAnimationFrame(() => {
       const el = next && list.current?.querySelector<HTMLElement>(`[data-post-id="${next.id}"]`)
@@ -36,8 +45,13 @@ export function PostList({ posts, onDelete, ...card }: Props) {
       <p role="status" className="visually-hidden">
         {status}
       </p>
+      {error && (
+        <p role="alert" className={styles.error}>
+          {t('post.delete.failed')} {error}
+        </p>
+      )}
       {posts.map((post) => (
-        <PostCard key={post.id} post={post} onDelete={remove} {...card} />
+        <PostCard key={post.id} post={post} onDelete={(p) => void remove(p)} {...card} />
       ))}
     </div>
   )

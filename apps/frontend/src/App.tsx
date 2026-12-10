@@ -41,7 +41,7 @@ export default function App() {
             <Route path="feed" element={<FeedPage />} />
             <Route path="me" element={<ProfilePage key="me" />} />
             <Route path="me/edit" element={<EditProfilePage />} />
-            <Route path="u/:userId" element={<KeyedProfile />} />
+            <Route path="u/:username" element={<KeyedProfile />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
@@ -58,8 +58,8 @@ export default function App() {
 
 /** Remount per user/group so local state (wall, posts, identity) never leaks between pages. */
 function KeyedProfile() {
-  const { userId } = useParams()
-  return <ProfilePage key={userId} />
+  const { username } = useParams()
+  return <ProfilePage key={username} />
 }
 
 function KeyedGroup() {

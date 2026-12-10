@@ -9,8 +9,8 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IMAGE_TYPES, LIMITS } from '../lib/myProfile'
-import { POST_LIMITS, POST_VISIBILITIES, type PostPlace } from '../lib/posts'
-import type { PostVisibility } from '../mocks/data'
+import { errorText } from '../lib/api'
+import { POST_LIMITS, POST_VISIBILITIES, type PostPlace, type PostVisibility } from '../lib/posts'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import styles from './Composer.module.css'
@@ -36,7 +36,8 @@ export type PostDraft = {
 type Props = {
   label: string
   placeholder: string
-  onSubmit: (draft: PostDraft) => void
+  /** Sends the post; on a rejection the draft stays, with the error under it. */
+  onSubmit: (draft: PostDraft) => Promise<void>
   /** Where the post goes; decides the wording of the audience choices. */
   place: PostPlace
   /** Extra controls next to the picture button. */
@@ -61,6 +62,7 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
   const [images, setImages] = useState<DraftImage[]>([])
   const [altFor, setAltFor] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   // Previews not handed over with a post are dropped with the composer.
@@ -114,16 +116,25 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
     setImages((prev) => prev.map((i) => (i.id === altFor ? { ...i, altText: value } : i)))
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!canSubmit) return
-    // The previews now belong to the post, so they are not revoked here.
-    onSubmit({ text: text.trim(), visibility, images: images.map((i) => ({ ...i, altText: i.altText.trim() })) })
+    if (!canSubmit || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await onSubmit({ text: text.trim(), visibility, images: images.map((i) => ({ ...i, altText: i.altText.trim() })) })
+    } catch (failure) {
+      setError(errorText(failure))
+      setBusy(false)
+      return
+    }
+    // The post shows the server's copies of the pictures.
+    images.forEach((i) => URL.revokeObjectURL(i.url))
     setText('')
     setVisibility('public')
     setImages([])
     setAltFor(null)
-    setError('')
+    setBusy(false)
   }
 
   function paste(e: ClipboardEvent) {
@@ -134,7 +145,7 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
   }
 
   return (
-    <form className={styles.form} onSubmit={submit}>
+    <form className={styles.form} onSubmit={(e) => void submit(e)} aria-busy={busy || undefined}>
       <label htmlFor={id} className="visually-hidden">
         {label}
       </label>
@@ -149,7 +160,7 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
         onChange={(e) => setText(e.target.value)}
         onPaste={paste}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit(e)
         }}
       />
 
@@ -255,8 +266,8 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
             {t('composer.left', { count: POST_LIMITS.text - length })}
           </span>
         )}
-        <Button type="submit" size="sm" className={styles.submit} disabled={!canSubmit}>
-          {submitLabel ?? t('post.publish')}
+        <Button type="submit" size="sm" className={styles.submit} disabled={!canSubmit || busy}>
+          {busy ? t('composer.publishing') : (submitLabel ?? t('post.publish'))}
         </Button>
       </div>
 

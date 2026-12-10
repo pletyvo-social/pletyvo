@@ -1,0 +1,13 @@
+.error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-active);
+  border-left: 3px solid var(--color-like);
+  font-size: 13px;
+}
+
+.older {
+  display: flex;
+  justify-content: center;
+}

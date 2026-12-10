@@ -23,12 +23,11 @@ import {
   type PictureFiles,
 } from '../lib/myProfile'
 import { ApiError } from '../lib/api'
-import { ME_ID, users } from '../mocks/data'
+import { avatarColorOf } from '../lib/views'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
 import styles from './EditProfilePage.module.css'
 
-const me = users[ME_ID]
 
 /** Swatch labels reuse the palette's colour names. */
 const ACCENT_NAME = { sand: 'sand', oak: 'oak', grey_wood: 'greyWood', beige: 'beige' } as const
@@ -179,7 +178,7 @@ export function EditProfilePage() {
           <div className={styles.previewIdentity}>
             <Avatar
               initial={initialOf(nameOf(draft))}
-              color={me.avatarColor}
+              color={avatarColorOf(profile.handle)}
               src={draft.avatarUrl}
               size={96}
               ring

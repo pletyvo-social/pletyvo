@@ -3,20 +3,15 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Card, CardTitle } from '../components/Card'
-import { Composer, type PostDraft } from '../components/Composer'
-import { postFromDraft } from '../lib/posts'
-import { PostList } from '../components/PostList'
+import { Composer } from '../components/Composer'
 import { FilterTabs } from '../components/FilterTabs'
-import {
-  HOME_SERVER,
-  ME_ID,
-  type Post,
-  federatedServerCount,
-  feedPosts,
-  groups,
-  myGroupIds,
-  users,
-} from '../mocks/data'
+import { PostStream } from '../components/PostStream'
+import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
+import { publishPost } from '../lib/posts'
+import { usePosts } from '../lib/usePosts'
+import { useResource } from '../lib/useResource'
+import { avatarColorOf, serverOf, type GroupSummary, type Page } from '../lib/views'
+import { federatedServerCount } from '../mocks/data'
 import page from './Page.module.css'
 import styles from './FeedPage.module.css'
 
@@ -24,19 +19,11 @@ type Tab = 'all' | 'friends' | 'groups'
 
 export function FeedPage() {
   const { t } = useTranslation()
-  const me = users[ME_ID]
+  const { profile: mine } = useMyProfile()
   const [tab, setTab] = useState<Tab>('all')
-  const [posts, setPosts] = useState<Post[]>(feedPosts)
-
-  const visible = posts.filter((p) =>
-    tab === 'all' ? true : tab === 'groups' ? p.author.kind === 'group' : p.author.kind === 'user',
-  )
-
-  function publish(draft: PostDraft) {
-    // A post from the feed goes on the author's own wall, as in the backend.
-    const post = postFromDraft(draft, { kind: 'user', userId: ME_ID }, { kind: 'wall', userId: ME_ID })
-    setPosts((prev) => [post, ...prev])
-  }
+  // The user's own wall and their groups' walls, newest first.
+  const feed = usePosts('/feed')
+  const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
 
   return (
     <div className={page.withAside}>
@@ -57,42 +44,57 @@ export function FeedPage() {
         </div>
 
         <Card className={styles.composer}>
-          <Avatar initial={me.initial} color={me.avatarColor} size={40} className={styles.composerAvatar} />
+          <Avatar
+            initial={initialOf(nameOf(mine))}
+            color={avatarColorOf(mine.handle)}
+            src={mine.avatarUrl}
+            size={40}
+            className={styles.composerAvatar}
+          />
           <div className={styles.composerBody}>
             <Composer
               label={t('feed.newPost')}
               placeholder={t('feed.newPostPlaceholder')}
               rows={1}
               place="ownWall"
-              onSubmit={publish}
+              // A post from the feed goes on the author's own wall, as in the backend.
+              onSubmit={async (draft) => feed.add(await publishPost('me', draft))}
             />
           </div>
         </Card>
 
-        {visible.length === 0 && <p className={page.mutedText}>{t('feed.empty')}</p>}
-        <PostList posts={visible} showServer onDelete={(post) => setPosts((prev) => prev.filter((p) => p !== post))} />
+        <PostStream
+          stream={feed}
+          empty={t('feed.empty')}
+          filter={tab === 'all' ? undefined : (post) => post.wall.type === (tab === 'groups' ? 'group' : 'person')}
+          showServer
+        />
       </main>
 
       <aside className={page.aside}>
         <Card>
           <CardTitle>{t('feed.myGroups')}</CardTitle>
-          <div className={page.linkList}>
-            {myGroupIds.map((id) => (
-              <Link key={id} to={`/g/${groups[id].slug}`}>
-                {groups[id].name}
+          {groups.loaded.status === 'ready' && (
+            <div className={page.linkList}>
+              {groups.loaded.data.items.slice(0, 5).map((group) => (
+                <Link key={group.slug} to={`/g/${group.slug}`}>
+                  {group.name}
+                </Link>
+              ))}
+              <Link to="/groups" className={page.secondaryLink}>
+                {groups.loaded.data.items.length > 0
+                  ? t('feed.allGroups', { count: groups.loaded.data.items.length })
+                  : t('group.listEmpty')}
               </Link>
-            ))}
-            <Link to="/groups" className={page.secondaryLink}>
-              {t('feed.allGroups', { count: me.stats?.groups ?? myGroupIds.length })}
-            </Link>
-          </div>
+            </div>
+          )}
         </Card>
         <Card>
           <CardTitle>{t('feed.yourServer')}</CardTitle>
           <p className={page.mutedText}>
             <Trans
               i18nKey="feed.yourServerText"
-              values={{ host: HOME_SERVER, count: federatedServerCount }}
+              values={{ host: serverOf(mine.handle), count: federatedServerCount }}
               components={{ b: <b /> }}
             />
           </p>
