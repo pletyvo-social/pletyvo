@@ -7,6 +7,15 @@
   --vp-c-brand-2: #654630;
   --vp-c-brand-3: #8a6a4a;
   --vp-c-brand-soft: rgba(126, 90, 58, 0.14);
+  --vp-home-hero-name-color: #7e5a3a;
+}
+
+/*
+ * Light mode only: this file comes after VitePress's own `.dark` rules, with
+ * the same weight, so a plain `:root` would put this light background and
+ * text in dark mode too.
+ */
+:root:not(.dark) {
   --vp-c-bg: #faf7f2;
   --vp-c-bg-alt: #f3ede5;
   --vp-c-bg-elv: #faf7f2;
@@ -15,7 +24,6 @@
   --vp-c-text-2: #73665a;
   --vp-c-divider: #e2d9cc;
   --vp-c-gutter: #e2d9cc;
-  --vp-home-hero-name-color: #7e5a3a;
 }
 
 .dark {
