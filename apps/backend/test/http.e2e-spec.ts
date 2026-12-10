@@ -1,9 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import type { Env } from '../src/config/env.schema.js';
 import { DataSource } from 'typeorm';
 
 describe('HTTP basics (e2e)', () => {
@@ -81,8 +83,9 @@ describe('HTTP basics (e2e)', () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/no-such-route')
       .set('Accept-Language', 'de');
+    const config: ConfigService<Env, true> = app.get(ConfigService);
     expect(res.headers['content-language']).toBe(
-      process.env.DEFAULT_LOCALE ?? 'uk',
+      config.get('DEFAULT_LOCALE', { infer: true }),
     );
   });
 
