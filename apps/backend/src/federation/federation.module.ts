@@ -14,16 +14,19 @@ import { User } from '../users/user.entity.js';
 import { FederatedActors } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { FederationPagesController } from './federation-pages.controller.js';
+import { FederationDelivery } from './federation.delivery.js';
 import { FederationRoutes } from './federation.routes.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
   FederationService,
 } from './federation.service.js';
+import { InboxHandlers } from './inbox.handlers.js';
 
 /**
- * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes and
- * posts. Its middleware is mounted by configureApp(), ahead of Nest's.
+ * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
+ * inboxes (Follow, Undo), and delivery of new posts to followers. Its
+ * middleware is mounted by configureApp(), ahead of Nest's.
  */
 @Module({
   imports: [
@@ -50,7 +53,9 @@ import {
     FederationService,
     FederatedActors,
     FederatedPosts,
+    InboxHandlers,
     FederationRoutes,
+    FederationDelivery,
   ],
   exports: [FederationService],
 })

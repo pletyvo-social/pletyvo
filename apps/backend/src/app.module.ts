@@ -3,6 +3,7 @@ import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { I18nModule } from '@nestjs/i18n';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ActorsModule } from './actors/actors.module.js';
@@ -29,6 +30,7 @@ import { UsersModule } from './users/users.module.js';
     I18nModule.forRootAsync(i18nOptions),
     DatabaseModule,
     ScheduleModule.forRoot(),
+    EventEmitterModule.forRoot(),
     ActivityLogModule,
     // Global guards run in import order: authentication sets the user,
     // authorization reads it, and the rate limiter counts per user.

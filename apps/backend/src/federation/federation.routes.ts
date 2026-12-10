@@ -2,7 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { NodeInfo } from '@fedify/fedify';
-import { Activity, Note } from '@fedify/vocab';
+import { Activity, Follow, Note, Undo } from '@fedify/vocab';
 import { IsNull, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { User } from '../users/user.entity.js';
@@ -10,6 +10,7 @@ import { FederatedActors } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
+import { InboxHandlers } from './inbox.handlers.js';
 import { SOFTWARE } from './software.js';
 
 /**
@@ -25,6 +26,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly service: FederationService,
     private readonly actors: FederatedActors,
     private readonly posts: FederatedPosts,
+    private readonly inbox: InboxHandlers,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
   ) {}
@@ -81,8 +83,12 @@ export class FederationRoutes implements OnModuleInit {
       this.posts.object(ctx, id),
     );
 
-    // Fedify checks signatures here; what activities do comes with 7.4.
-    federation.setInboxListeners('/{+identifier}/inbox', '/inbox');
+    federation
+      .setInboxListeners('/{+identifier}/inbox', '/inbox')
+      .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
+      .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
+      .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
+      .onError((_ctx, error) => this.inbox.failed(error));
 
     federation.setNodeInfoDispatcher('/nodeinfo/2.1', () => this.nodeInfo());
   }

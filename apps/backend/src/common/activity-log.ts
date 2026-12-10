@@ -27,7 +27,10 @@ export type ActivityEvent =
   | 'group.member_role_changed'
   | 'group.member_banned'
   | 'group.member_removed'
-  | 'media.uploaded';
+  | 'media.uploaded'
+  // A person or group on another server followed or unfollowed a local one.
+  | 'federation.followed'
+  | 'federation.unfollowed';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

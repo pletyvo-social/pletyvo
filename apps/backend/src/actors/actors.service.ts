@@ -18,6 +18,21 @@ export interface NewLocalActor {
   summary?: string | null;
 }
 
+/** An actor from another server, as its own server describes it (already validated). */
+export interface RemoteActorInput {
+  type: ActorType;
+  /** Its ActivityPub id: what identifies it here. */
+  uri: string;
+  /** `preferredUsername`, if it has one. */
+  username: string | null;
+  /** The lower-case host (and port) of `uri`. */
+  domain: string;
+  inboxUrl: string;
+  sharedInboxUrl: string | null;
+  displayName: string | null;
+  publicKeyPem: string | null;
+}
+
 export interface CreateLocalOptions {
   /** Run inside the caller's transaction (registration creates the user in it). */
   manager?: EntityManager;
@@ -86,6 +101,51 @@ export class ActorsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Stores a remote actor, or refreshes the one with the same `uri`. A name
+   * another actor of that server already has here (a renamed account, or a
+   * server whose people and groups share names) is left out: the uri is
+   * what identifies a remote actor, the name is only shown.
+   */
+  async upsertRemote(input: RemoteActorInput): Promise<Actor> {
+    const save = (username: string | null) =>
+      this.actors
+        .createQueryBuilder()
+        .insert()
+        .into(Actor)
+        .values({ id: newId(), ...input, username, summary: null })
+        .orUpdate(
+          [
+            'type',
+            'username',
+            'domain',
+            'inbox_url',
+            'shared_inbox_url',
+            'display_name',
+            'public_key_pem',
+            'updated_at',
+          ],
+          ['uri'],
+        )
+        .execute();
+    try {
+      await save(input.username);
+    } catch (error) {
+      if (!isUniqueViolation(error, 'actors_username_domain_key')) throw error;
+      await save(null);
+    }
+    return this.actors.findOneByOrFail({ uri: input.uri });
+  }
+
+  /** A remote actor by its ActivityPub id. */
+  findRemote(uri: string): Promise<Actor | null> {
+    return this.actors
+      .createQueryBuilder('actor')
+      .where('actor.uri = :uri', { uri })
+      .andWhere('actor.domain IS NOT NULL')
+      .getOne();
   }
 
   findById(id: string): Promise<Actor | null> {

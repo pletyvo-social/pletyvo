@@ -1,7 +1,10 @@
 import { ConfigService } from '@nestjs/config';
+import { generateCryptoKeyPair } from '@fedify/fedify';
 import { Group, Note, Person } from '@fedify/vocab';
+import { DataSource } from 'typeorm';
 import type { Env } from '../src/config/env.schema.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { RemoteServer } from './support/remote-server.js';
 
 type Person_ = Awaited<ReturnType<typeof registerUser>>;
 
@@ -15,11 +18,13 @@ const newSlug = () => {
 
 describe('Federation (e2e)', () => {
   let t: TestApp;
+  let remote: RemoteServer;
   let base: string;
   let domain: string;
 
   beforeAll(async () => {
     t = await createTestApp();
+    remote = await RemoteServer.start();
     const config: ConfigService<Env, true> = t.app.get(ConfigService);
     base = config.get('INSTANCE_URL', { infer: true });
     domain = config.get('INSTANCE_DOMAIN', { infer: true });
@@ -27,6 +32,7 @@ describe('Federation (e2e)', () => {
 
   afterAll(async () => {
     await t.app.close();
+    await remote.stop();
   });
 
   /** A request as another server makes it, to the instance's own host. */
@@ -72,6 +78,37 @@ describe('Federation (e2e)', () => {
       .set(person.auth)
       .send({ profileVisibility: 'signed_in' })
       .expect(200);
+
+  /** POSTs a signed activity to an inbox of the app. */
+  const deliver = async (
+    path: string,
+    activity: object,
+    privateKey?: CryptoKey,
+  ) => {
+    const { headers, body } = await remote.sign(
+      `${base}${path}`,
+      activity,
+      privateKey,
+    );
+    const res = await t
+      .http()
+      .post(path)
+      .set(headers)
+      .set('Host', domain)
+      .send(body);
+    return res.status;
+  };
+
+  const followersCount = async (path: string) =>
+    (await get(`${path}/followers`).expect(200)).body.totalItems as number;
+
+  const until = async (check: () => Promise<boolean>) => {
+    const deadline = Date.now() + 10_000;
+    while (!(await check())) {
+      if (Date.now() > deadline) throw new Error('Timed out');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
 
   describe('WebFinger and actors', () => {
     it('resolves @user@domain to a valid Person', async () => {
@@ -254,6 +291,176 @@ describe('Federation (e2e)', () => {
         actor: `${base}/groups/${slug}`,
         object: { id: url },
       });
+    });
+  });
+
+  describe('inbox', () => {
+    const follow = (
+      target: string,
+      id = `${remote.origin}/follows/${Math.random()}`,
+    ) => ({
+      '@context': 'https://www.w3.org/ns/activitystreams',
+      id,
+      type: 'Follow',
+      actor: remote.actorId,
+      object: target,
+    });
+
+    it('refuses an unsigned activity', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      await t
+        .http()
+        .post(`${path}/inbox`)
+        .set('Host', domain)
+        .set('Content-Type', AP)
+        .send(JSON.stringify(follow(`${base}${path}`)))
+        .expect(401);
+      await t
+        .http()
+        .post('/inbox')
+        .set('Host', domain)
+        .set('Content-Type', AP)
+        .send(JSON.stringify(follow(`${base}${path}`)))
+        .expect(401);
+      expect(await followersCount(path)).toBe(0);
+    });
+
+    it('refuses a body over 1 MiB before reading it', async () => {
+      await t
+        .http()
+        .post('/inbox')
+        .set('Host', domain)
+        .set('Content-Type', AP)
+        .send('x'.repeat(1024 * 1024 + 1))
+        .expect(413);
+    });
+
+    it('refuses an activity signed with a key that is not the actor’s', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      const { privateKey } = await generateCryptoKeyPair('RSASSA-PKCS1-v1_5');
+      expect(
+        await deliver(`${path}/inbox`, follow(`${base}${path}`), privateKey),
+      ).toBe(401);
+      expect(await followersCount(path)).toBe(0);
+    });
+
+    it('accepts a Follow, delivers public posts, and ends it with an Undo', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      const actor = `${base}${path}`;
+      const activity = follow(actor);
+
+      expect(await deliver(`${path}/inbox`, activity)).toBe(202);
+      const accept = await remote.waitFor(
+        (a) => a.type === 'Accept' && a.actor === actor,
+      );
+      expect(accept.object).toMatchObject({ id: activity.id, type: 'Follow' });
+      await until(async () => (await followersCount(path)) === 1);
+      const [row] = await t.app.get(DataSource).query(
+        `SELECT a.domain, a.username, f.status FROM follows f
+            JOIN actors a ON a.id = f.follower_actor_id
+            JOIN actors l ON l.id = f.followed_actor_id
+           WHERE l.uri = $1`,
+        [actor],
+      );
+      expect(row).toEqual({
+        domain: new URL(remote.origin).host,
+        username: 'remote',
+        status: 'accepted',
+      });
+
+      // Only public posts go out: the wall_only one first, then the public.
+      await post(person, 'me', 'Not for other servers', 'wall_only');
+      const open = await post(person, 'me', 'For everyone');
+      const create = await remote.waitFor(
+        (a) => a.type === 'Create' && a.actor === actor,
+      );
+      expect(create.object).toMatchObject({ id: open.url, type: 'Note' });
+      expect(
+        remote.received.filter((a) => a.type === 'Create' && a.actor === actor),
+      ).toHaveLength(1);
+
+      await t
+        .http()
+        .patch(`/api/v1/posts/${open.id}`)
+        .set(person.auth)
+        .send({ content: 'For everyone, edited' })
+        .expect(200);
+      const update = await remote.waitFor(
+        (a) => a.type === 'Update' && a.actor === actor,
+      );
+      expect(update.object).toMatchObject({
+        id: open.url,
+        content: '<p>For everyone, edited</p>',
+      });
+
+      await t
+        .http()
+        .delete(`/api/v1/posts/${open.id}`)
+        .set(person.auth)
+        .expect(204);
+      const deleted = await remote.waitFor(
+        (a) => a.type === 'Delete' && a.actor === actor,
+      );
+      expect(deleted.object).toMatchObject({ id: open.url, type: 'Tombstone' });
+
+      expect(
+        await deliver(`${path}/inbox`, {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${remote.origin}/undo/${Math.random()}`,
+          type: 'Undo',
+          actor: remote.actorId,
+          object: activity,
+        }),
+      ).toBe(202);
+      await until(async () => (await followersCount(path)) === 0);
+    });
+
+    it('takes follows of groups at the shared inbox', async () => {
+      const owner = await registerUser(t);
+      const slug = await createGroup(owner);
+      const actor = `${base}/groups/${slug}`;
+      expect(await deliver('/inbox', follow(actor))).toBe(202);
+      await remote.waitFor((a) => a.type === 'Accept' && a.actor === actor);
+      await until(async () => (await followersCount(`/groups/${slug}`)) === 1);
+
+      // What is posted on its wall, the group announces to its followers.
+      const { url } = await post(owner, slug, 'News from the group');
+      const announce = await remote.waitFor(
+        (a) => a.type === 'Announce' && a.actor === actor,
+      );
+      expect(announce.object).toMatchObject({ id: url, type: 'Note' });
+    });
+
+    it('drops a follow of a hidden person without an answer', async () => {
+      const person = await registerUser(t);
+      await hideProfile(person);
+      const actor = `${base}/users/${person.account.username}`;
+      // Accepted for processing at the shared inbox, then dropped.
+      expect(await deliver('/inbox', follow(actor))).toBe(202);
+      const visible = await registerUser(t);
+      const other = `${base}/users/${visible.account.username}`;
+      expect(await deliver('/inbox', follow(other))).toBe(202);
+      await remote.waitFor((a) => a.type === 'Accept' && a.actor === other);
+      expect(
+        remote.received.some((a) => a.type === 'Accept' && a.actor === actor),
+      ).toBe(false);
+    });
+
+    it('logs and drops other activities', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      expect(
+        await deliver(`${path}/inbox`, {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${remote.origin}/likes/${Math.random()}`,
+          type: 'Like',
+          actor: remote.actorId,
+          object: `${base}/posts/00000000-0000-7000-8000-000000000000`,
+        }),
+      ).toBe(202);
     });
   });
 

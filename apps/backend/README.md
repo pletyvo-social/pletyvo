@@ -53,6 +53,10 @@ The TypeORM CLI (`pnpm migration:run`, ...) and the test setup read only `NODE_E
 
 The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0), generated from the controllers and their Zod schemas. After changing a route or what it answers, run `pnpm openapi` and commit the file: `pnpm test:e2e` fails while it is out of date.
 
+## Federation
+
+ActivityPub, WebFinger and NodeInfo are served by [Fedify](https://fedify.dev) at the instance's root, at the addresses in [docs/urls.md](docs/urls.md), outside the client API. Other servers see what an anonymous visitor sees: every group, people whose profile is open to everyone, and their `public` posts. Remote people can follow local people and groups (accepted at once), and get their new public posts. Fedify keeps its cache and its queue of activities to deliver in Redis (`REDIS_URL`); the queue runs in the app's process.
+
 ## Tests and lint
 
 ```bash

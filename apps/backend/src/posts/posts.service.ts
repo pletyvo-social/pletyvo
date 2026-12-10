@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
@@ -26,6 +27,7 @@ import type {
 import { whereVisible } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
+import { POST_EVENTS, type PostEvent } from './post.events.js';
 import type { PostPage, PostView } from './post.views.js';
 import { renderPlainText } from './render-post.js';
 import { type Wall, WallsService } from './walls.service.js';
@@ -51,6 +53,7 @@ export class PostsService {
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
+    private readonly events: EventEmitter2,
   ) {}
 
   async createOnWall(
@@ -106,6 +109,7 @@ export class PostsService {
       actorId: user.actorId,
       postId: id,
     });
+    this.emit(POST_EVENTS.created, id);
     return this.viewOne(await this.posts.findOneByOrFail({ id }), user);
   }
 
@@ -176,6 +180,7 @@ export class PostsService {
       actorId: user.actorId,
       postId: id,
     });
+    this.emit(POST_EVENTS.edited, id);
     const [{ edited_at: editedAt }] = raw as { edited_at: Date }[];
     return this.viewOne(Object.assign(post, changes, { editedAt }), user);
   }
@@ -210,6 +215,12 @@ export class PostsService {
       actorId: user.actorId,
       postId: id,
     });
+    this.emit(POST_EVENTS.deleted, id);
+  }
+
+  /** After the change is committed; listeners run on their own (federation). */
+  private emit(event: string, postId: string): void {
+    this.events.emit(event, { postId } satisfies PostEvent);
   }
 
   /** A post the viewer may read, on a wall they may see; a 404 otherwise. */
