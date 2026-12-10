@@ -46,9 +46,12 @@
     "photos_other": "photos",
     "city": "City: {{city}}",
     "visibleTo": "Profile visible to: <b>{{who}}</b>",
-    "visibleFriends": "friends only",
-    "customizeTitle": "Profile appearance",
-    "coverColor": "Cover colour:",
+    "visibleWho": {
+      "everyone": "everyone",
+      "signed_in": "signed-in people only"
+    },
+    "birthday": "Birthday: {{date}}",
+    "wallClosed": "You have closed your wall: no new posts will appear here.",
     "pattern": "Pattern",
     "patterns": {
       "weave": "weave",
@@ -64,6 +67,80 @@
     "photo": "Photo",
     "poll": "Poll",
     "notFound": "This page was not found."
+  },
+  "profileEdit": {
+    "title": "Edit profile",
+    "toProfile": "Back to profile",
+    "appearance": "Appearance",
+    "avatar": "Profile picture",
+    "avatarHint": "Square, 400×400 or larger. JPG, PNG, WebP or GIF.",
+    "cover": "Cover",
+    "coverHint": "A wide photo, 1500×500 or larger. Without one, the cover shows a colour and pattern.",
+    "upload": "Upload",
+    "change": "Change",
+    "remove": "Remove",
+    "coverColor": "Cover colour",
+    "patternUnderPhoto": "The pattern shows when the cover has no photo.",
+    "about": "About me",
+    "displayName": "Name",
+    "address": "Address",
+    "addressHint": "Your address can’t be changed: it’s how friends on other servers find you.",
+    "summary": "Bio",
+    "summaryPlaceholder": "What are you into? Who are you looking for?",
+    "location": "City",
+    "locationPlaceholder": "For example, Kyiv",
+    "birthDate": "Birthday",
+    "birthDateVisibility": "Who sees your birthday",
+    "audience": {
+      "only_me": "Only me",
+      "signed_in": "Signed-in people",
+      "everyone": "Everyone"
+    },
+    "links": "Links",
+    "linksHint": "A website, blog or portfolio. They open in a new tab.",
+    "linkLabel": "Label",
+    "linkUrl": "Link address",
+    "addLink": "Add a link",
+    "removeLink": "Remove link “{{label}}”",
+    "privacy": "Privacy",
+    "profileVisibility": "Who can see your profile",
+    "profileVisibilityOptions": {
+      "everyone": {
+        "label": "Everyone",
+        "hint": "Even without signing in, and from other servers."
+      },
+      "signed_in": {
+        "label": "Signed-in people only",
+        "hint": "Without signing in, only your name and picture show."
+      }
+    },
+    "wallPolicy": "Who can post on your wall",
+    "wallPolicyOptions": {
+      "signed_in": {
+        "label": "Anyone signed in",
+        "hint": "Like the old days: friends leave greetings and notes."
+      },
+      "owner_only": {
+        "label": "Only me",
+        "hint": "Others can comment, but not post on your wall."
+      },
+      "nobody_else": {
+        "label": "Nobody",
+        "hint": "The wall is closed, to you too."
+      }
+    },
+    "unsaved": "You have unsaved changes",
+    "cancel": "Cancel",
+    "save": "Save",
+    "errors": {
+      "nameRequired": "Enter a name.",
+      "linkLabel": "Give the link a label.",
+      "linkUrl": "Needs an address starting with https://",
+      "picture": {
+        "type": "Only JPG, PNG, WebP or GIF will do.",
+        "size": "The file is too large: up to {{mb}} MB."
+      }
+    }
   },
   "post": {
     "publish": "Publish",

@@ -4,6 +4,7 @@ import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
+import { initialOf, useMyProfile } from '../lib/myProfile'
 import { HOME_SERVER, ME_ID, unreadMessages, users } from '../mocks/data'
 import styles from './AppShell.module.css'
 
@@ -15,6 +16,7 @@ const SECTION_ALIASES: Record<string, string> = { '/groups': '/g/' }
 export function AppShell() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
+  const { profile } = useMyProfile()
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
@@ -53,7 +55,7 @@ export function AppShell() {
             <span className={styles.server}>{t('header.server', { host: HOME_SERVER })}</span>
             <LanguageSelect className={styles.lang} />
             <Link to="/me" className={styles.account} aria-label={t('header.account')}>
-              <Avatar initial={me.initial} color={me.avatarColor} size={32} />
+              <Avatar initial={initialOf(profile.displayName)} color={me.avatarColor} src={profile.avatarUrl} size={32} />
             </Link>
             <Link to="/search" className={styles.searchButton} aria-label={t('header.search')}>
               <Icon name="search" />

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { type Post, resolveAuthor, serverOf, users } from '../mocks/data'
+import { initialOf, useMyProfile } from '../lib/myProfile'
+import { ME_ID, type Post, resolveAuthor, serverOf, users } from '../mocks/data'
 import { useFormatRelative } from '../lib/time'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
@@ -19,7 +20,13 @@ type Props = {
 export function PostCard({ post, wallOwnerId, showServer = false, showHandle = true }: Props) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
-  const author = resolveAuthor(post)
+  const { profile: mine } = useMyProfile()
+  const resolved = resolveAuthor(post)
+  // The signed-in user's own posts follow their edited name and picture.
+  const isMine = post.author.kind === 'user' && post.author.userId === ME_ID
+  const author = isMine
+    ? { ...resolved, name: mine.displayName, initial: initialOf(mine.displayName), src: mine.avatarUrl }
+    : { ...resolved, src: undefined }
   const [liked, setLiked] = useState(post.liked ?? false)
   const likes = post.likes + (liked ? 1 : 0)
 
@@ -36,7 +43,7 @@ export function PostCard({ post, wallOwnerId, showServer = false, showHandle = t
   return (
     <Card as="article" className={styles.post}>
       <header className={styles.head}>
-        <Avatar initial={author.initial} color={author.avatarColor} shape={author.shape} />
+        <Avatar initial={author.initial} color={author.avatarColor} src={author.src} shape={author.shape} />
         <div className={styles.meta}>
           <div className={styles.byline}>
             {author.href ? (
