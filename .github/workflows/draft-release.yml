@@ -1,0 +1,64 @@
+name: draft-release
+
+# When a pull request is merged into main, prepares the next release as a
+# draft: its version and changelog come from the commits since the last
+# release tag (.github/scripts/release-notes.mjs). There is one draft at a
+# time, updated by every merge, until someone publishes it. Publishing it
+# creates the tag and deploys the docs (docs.yml).
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One draft: merges wait for each other instead of making two.
+concurrency:
+  group: draft-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          # Every commit and tag, for the changelog since the last release.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Version and changelog
+        run: node .github/scripts/release-notes.mjs main > "$RUNNER_TEMP/release.json"
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          release="$RUNNER_TEMP/release.json"
+          version=$(jq -r .version "$release")
+          jq --arg sha "$(git rev-parse main)" \
+            '{tag_name: .version, name: .version, body: .notes, target_commitish: $sha, draft: true}' \
+            "$release" > "$RUNNER_TEMP/payload.json"
+
+          draft=$(gh api "repos/$REPO/releases?per_page=100" \
+            --jq '[.[] | select(.draft)] | first | .id // empty')
+          if [ -n "$draft" ]; then
+            gh api -X PATCH "repos/$REPO/releases/$draft" --input "$RUNNER_TEMP/payload.json" > /dev/null
+            echo "Updated the draft release $version." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh api -X POST "repos/$REPO/releases" --input "$RUNNER_TEMP/payload.json" > /dev/null
+            echo "Created the draft release $version." >> "$GITHUB_STEP_SUMMARY"
+          fi

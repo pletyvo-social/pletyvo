@@ -1,0 +1,32 @@
+/*
+ * The «Затишок» palette of apps/frontend/src/theme/tokens.css on VitePress's
+ * default theme: warm sand and oak instead of its indigo.
+ */
+:root {
+  --vp-c-brand-1: #7e5a3a;
+  --vp-c-brand-2: #654630;
+  --vp-c-brand-3: #8a6a4a;
+  --vp-c-brand-soft: rgba(126, 90, 58, 0.14);
+  --vp-c-bg: #faf7f2;
+  --vp-c-bg-alt: #f3ede5;
+  --vp-c-bg-elv: #faf7f2;
+  --vp-c-bg-soft: #efe9e1;
+  --vp-c-text-1: #4a3f35;
+  --vp-c-text-2: #73665a;
+  --vp-c-divider: #e2d9cc;
+  --vp-c-gutter: #e2d9cc;
+  --vp-home-hero-name-color: #7e5a3a;
+}
+
+.dark {
+  --vp-c-brand-1: #d9b48c;
+  --vp-c-brand-2: #e4cdae;
+  --vp-c-brand-3: #a07850;
+  --vp-c-brand-soft: rgba(217, 180, 140, 0.16);
+  --vp-home-hero-name-color: #d9b48c;
+}
+
+/* Other versions are on the same site: no "external link" arrow in the menu. */
+.VPMenu .vp-external-link-icon::after {
+  display: none;
+}
