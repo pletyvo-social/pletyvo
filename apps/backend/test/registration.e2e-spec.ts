@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import type { CaptchaResult } from '../src/captcha/captcha-verifier.js';
 import {
   createTestApp,
@@ -45,6 +46,16 @@ describe('Closing sign-up with ALLOW_NEW_USERS (e2e)', () => {
     registration.open = false;
     const closed = await t.http().get('/api/v1/instance').expect(200);
     expect(closed.body.registrationOpen).toBe(false);
+  });
+
+  it('tells other servers the same in NodeInfo', async () => {
+    const domain = t.app.get(ConfigService).get('INSTANCE_DOMAIN');
+    const nodeInfo = () =>
+      t.http().get('/nodeinfo/2.1').set('Host', domain).expect(200);
+
+    expect((await nodeInfo()).body.openRegistrations).toBe(true);
+    registration.open = false;
+    expect((await nodeInfo()).body.openRegistrations).toBe(false);
   });
 
   it('refuses new accounts before asking hCaptcha, and still lets people sign in', async () => {

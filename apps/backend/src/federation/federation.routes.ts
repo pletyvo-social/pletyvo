@@ -5,6 +5,7 @@ import type { NodeInfo } from '@fedify/fedify';
 import { Activity, Follow, Note, Undo } from '@fedify/vocab';
 import { IsNull, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { Registration } from '../instance/registration.js';
 import { User } from '../users/user.entity.js';
 import { FederatedActors } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
@@ -29,6 +30,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly inbox: InboxHandlers,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
+    private readonly registration: Registration,
   ) {}
 
   onModuleInit(): void {
@@ -106,8 +108,8 @@ export class FederationRoutes implements OnModuleInit {
         repository: new URL(SOFTWARE.repository),
       },
       protocols: ['activitypub'],
-      // Anyone may register; there is no switch to close it yet.
-      openRegistrations: true,
+      // ALLOW_NEW_USERS, as the sign-up route and GET /api/v1/instance have it.
+      openRegistrations: this.registration.open,
       usage: {
         users: { total: users },
         localPosts: posts,
