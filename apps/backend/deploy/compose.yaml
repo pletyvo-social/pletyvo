@@ -1,6 +1,6 @@
-# A Pletyvo backend in production: Postgres, Redis, a one-off migration step
-# and the API. The web app runs separately (its own image). Put a reverse
-# proxy with TLS in front of port 3000: see docs/self-hosting/.
+# A Pletyvo instance in production: Postgres, Redis, a one-off migration
+# step, the API and the web app. Put a reverse proxy with TLS in front of
+# ports 3000 (backend) and 8080 (web app): see docs/self-hosting/.
 #
 #   cp .env.example .env   # then fill it in
 #   docker compose up -d --build
@@ -104,6 +104,25 @@ services:
       - '127.0.0.1:${BACKEND_PORT:-3000}:3000'
     # Time to finish requests and deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
+
+  # The web app: static files served by nginx. Built from the same checkout
+  # as the backend, so the two are always the same version.
+  web:
+    build:
+      context: ../../..
+      dockerfile: apps/frontend/Dockerfile
+    image: pletyvo-frontend:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # As backend: only the reverse proxy on this machine reaches it.
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:8080'
 
 volumes:
   postgres-data:
