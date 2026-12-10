@@ -24,7 +24,7 @@ Back up three things:
 - **The `media` volume** holds the uploaded pictures (with S3 storage, the bucket holds them instead).
 - **`.env`** holds the secrets.
 
-Redis only holds a cache and the queue of activities waiting to be delivered, so it doesn't need a backup.
+Redis holds a cache and the queue of activities waiting to be delivered to other servers. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
 
 ```bash
 # Database
@@ -33,6 +33,10 @@ docker compose exec -T postgres pg_dump -U pletyvo -Fc pletyvo > pletyvo.dump
 # Pictures
 docker run --rm -v pletyvo_media:/media:ro -v "$PWD":/backup alpine \
   tar czf /backup/media.tar.gz -C /media .
+
+# The delivery queue (optional)
+docker run --rm -v pletyvo_redis-data:/data:ro -v "$PWD":/backup alpine \
+  tar czf /backup/redis.tar.gz -C /data .
 ```
 
 ::: warning Keep backups private
@@ -46,6 +50,8 @@ docker compose up -d --wait postgres
 docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-exists < pletyvo.dump \
   && docker compose up -d
 ```
+
+To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
 
 ## Logs
 

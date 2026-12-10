@@ -1,6 +1,6 @@
 # Database schema
 
-Pletyvo stores everything in PostgreSQL 18. Redis holds only Fedify's cache and its delivery queue, which can be lost without losing data.
+Pletyvo stores everything people write in PostgreSQL 18. Redis holds only Fedify's cache and its queue of activities waiting to be delivered to other servers. Losing Redis loses no rows, but it does lose the deliveries still waiting: those servers then miss the edits and deletions they would have received.
 
 The schema is defined by the hand-written migrations in [`apps/backend/src/database/migrations`](https://github.com/pletyvo-social/pletyvo/tree/main/apps/backend/src/database/migrations), and the TypeORM entities must match them. This page explains the design; when it and a migration disagree, the migration wins.
 
