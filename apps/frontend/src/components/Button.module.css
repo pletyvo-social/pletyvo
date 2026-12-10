@@ -53,3 +53,10 @@
     min-height: 44px;
   }
 }
+
+/* Links styled as buttons keep the button colours. */
+a.button,
+a.button:hover {
+  color: var(--color-text);
+  text-decoration: none;
+}

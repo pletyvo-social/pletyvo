@@ -288,3 +288,28 @@ export function resolveAuthor(post: Post) {
 export function serverOf(handle: string | undefined) {
   return handle?.split('@').at(-1)
 }
+
+/**
+ * What this server says about itself before sign-in. Will come from the
+ * backend (NodeInfo `openRegistrations` / an instance endpoint).
+ */
+export type InstanceInfo = {
+  host: string
+  /** The admin can close sign-ups for the whole server. */
+  registrationOpen: boolean
+  /** Optional note from the admin, shown when sign-ups are closed. Not translated. */
+  registrationClosedMessage?: string
+  /** Optional admin-written description of the server. Not translated. */
+  description?: string
+  userCount: number
+  rulesUrl?: string
+}
+
+export const instance: InstanceInfo = {
+  host: HOME_SERVER,
+  registrationOpen: true,
+  registrationClosedMessage: 'Сервер поки для друзів і знайомих. Відкриємо реєстрацію, щойно переїдемо на потужніше залізо.',
+  description: 'Перший сервер Плетива. Українською, без реклами й алгоритмів.',
+  userCount: 128,
+  rulesUrl: '/rules',
+}

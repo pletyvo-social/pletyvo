@@ -1,0 +1,113 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.control:hover {
+  border-color: var(--color-header-control);
+}
+
+.control:focus-within {
+  border-color: var(--color-link);
+  background: var(--color-surface);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.invalid,
+.invalid:hover {
+  border-color: var(--color-like);
+}
+
+.input {
+  flex: 1 1 0;
+  min-width: 6ch;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0 var(--space-3);
+  font-size: 15px;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 0.8;
+}
+
+.suffix {
+  flex: 0 1 auto;
+  max-width: 65%;
+  padding-right: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reveal {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.reveal:hover {
+  color: var(--color-text);
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.error {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+@media (max-width: 899px) {
+  .control {
+    height: 46px;
+  }
+
+  /* 16px stops iOS Safari from zooming into the field. */
+  .input {
+    font-size: 16px;
+  }
+}
