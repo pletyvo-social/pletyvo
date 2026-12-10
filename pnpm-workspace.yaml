@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - docs
 
 # Security fix for a transitive dev dependency (Dependabot). Remove once
 # @nestjs/cli ships a version with a patched minimatch.
@@ -15,3 +16,5 @@ overrides:
 # with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.
 allowBuilds:
   "@scarf/scarf": false
+  # esbuild (through VitePress in docs/) checks its platform binary on install.
+  esbuild: true
