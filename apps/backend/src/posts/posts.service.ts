@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
+  Brackets,
   DataSource,
   In,
   IsNull,
@@ -11,6 +12,7 @@ import {
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
+import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
@@ -25,6 +27,7 @@ import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
 import type { PostPage, PostView } from './post.views.js';
 import { renderPlainText } from './render-post.js';
+import { type Wall, WallsService } from './walls.service.js';
 
 const postNotFound = () =>
   new AppException(
@@ -39,6 +42,8 @@ export class PostsService {
     @InjectDataSource() private readonly db: DataSource,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
     @InjectRepository(PostMedia) private readonly media: Repository<PostMedia>,
+    private readonly walls: WallsService,
+    private readonly groups: GroupsService,
     private readonly profiles: ProfilesService,
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
@@ -50,12 +55,14 @@ export class PostsService {
     wallName: string,
     input: CreatePostInput,
   ): Promise<PostView> {
-    const { actor: wall, settings } = await this.profiles.visibleWall(
-      wallName,
-      user,
-    );
+    const wall = await this.walls.byName(wallName, user);
     if (
-      !(await this.authorization.can(PostPolicy, 'writeOnWall', user, settings))
+      !(await this.authorization.can(
+        PostPolicy,
+        'writeOnWall',
+        user,
+        wall.rules,
+      ))
     ) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
@@ -68,7 +75,7 @@ export class PostsService {
       id,
       uri: this.urls.post(id),
       authorActorId: user.actorId,
-      wallActorId: wall.id,
+      wallActorId: wall.actor.id,
       contentSource: input.content,
       contentHtml: renderPlainText(input.content),
       visibility: input.visibility,
@@ -87,23 +94,39 @@ export class PostsService {
     viewer: User | null,
     page: PageQuery,
   ): Promise<PostPage> {
-    const { actor } = await this.profiles.visibleWall(wallName, viewer);
+    const { actor } = await this.walls.byName(wallName, viewer);
     const query = this.posts
       .createQueryBuilder('post')
       .where('post.wallActorId = :wall', { wall: actor.id });
     return this.page(query, viewer, page);
   }
 
-  /** The signed-in user's feed: their own wall for now; their groups join in stage 5. */
+  /**
+   * The signed-in user's feed: their own wall, and the walls of the groups
+   * they're an active member of, except posts meant to stay there (wall_only).
+   */
   feed(user: User, page: PageQuery): Promise<PostPage> {
-    const query = this.posts
-      .createQueryBuilder('post')
-      .where('post.wallActorId = :wall', { wall: user.actorId });
+    const query = this.posts.createQueryBuilder('post').where(
+      new Brackets((feed) =>
+        feed.where('post.wallActorId = :me').orWhere(
+          new Brackets((groups) =>
+            groups
+              .where(
+                `post.wallActorId IN (SELECT "feed_member"."group_actor_id" FROM "group_members" "feed_member"
+                  WHERE "feed_member"."member_actor_id" = :me AND "feed_member"."status" = 'active')`,
+              )
+              .andWhere(`post.visibility <> 'wall_only'`),
+          ),
+        ),
+      ),
+      { me: user.actorId },
+    );
     return this.page(query, user, page);
   }
 
   async get(id: string, viewer: User | null): Promise<PostView> {
-    return this.viewOne(await this.visible(id, viewer), viewer);
+    const { post } = await this.visible(id, viewer);
+    return this.viewOne(post, viewer);
   }
 
   async update(
@@ -111,7 +134,7 @@ export class PostsService {
     id: string,
     input: UpdatePostInput,
   ): Promise<PostView> {
-    const post = await this.visible(id, user);
+    const { post } = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'edit', user, post);
     const changes = {
       contentSource: input.content,
@@ -141,8 +164,14 @@ export class PostsService {
    * address can tell other servers it's gone.
    */
   async remove(user: User, id: string): Promise<void> {
-    const post = await this.visible(id, user);
-    await this.authorization.authorize(PostPolicy, 'delete', user, post);
+    const { post, wall } = await this.visible(id, user);
+    await this.authorization.authorize(
+      PostPolicy,
+      'delete',
+      user,
+      post,
+      wall.role,
+    );
     // Of concurrent deletions, one empties the row; the others find nothing.
     const deleted = await this.db.transaction(async (manager) => {
       const { affected } = await manager.update(
@@ -163,14 +192,26 @@ export class PostsService {
   }
 
   /** A post the viewer may read, on a wall they may see; a 404 otherwise. */
-  private async visible(id: string, viewer: User | null): Promise<Post> {
+  private async visible(
+    id: string,
+    viewer: User | null,
+  ): Promise<{ post: Post; wall: Wall }> {
     const post = await this.posts.findOneBy({ id });
     if (!post || post.deletedAt) throw postNotFound();
-    if (!(await this.profiles.canSeeWall(post.wallActorId, viewer)))
+    const wall = await this.walls.byActorId(post.wallActorId, viewer);
+    if (
+      !wall ||
+      !(await this.authorization.can(
+        PostPolicy,
+        'view',
+        viewer,
+        post,
+        wall.role,
+      ))
+    ) {
       throw postNotFound();
-    if (!(await this.authorization.can(PostPolicy, 'view', viewer, post)))
-      throw postNotFound();
-    return post;
+    }
+    return { post, wall };
   }
 
   private async page(
@@ -199,7 +240,7 @@ export class PostsService {
 
   private async views(posts: Post[], viewer: User | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    const [actors, media] = await Promise.all([
+    const [actors, media, roles] = await Promise.all([
       this.profiles.summaries(
         posts.flatMap((post) => [post.authorActorId, post.wallActorId]),
       ),
@@ -207,6 +248,10 @@ export class PostsService {
         where: { postId: In(posts.map((post) => post.id)) },
         order: { position: 'ASC' },
       }),
+      this.groups.rolesOf(
+        viewer?.actorId ?? null,
+        posts.map((post) => post.wallActorId),
+      ),
     ]);
     return Promise.all(
       posts.map(async (post) => ({
@@ -235,6 +280,7 @@ export class PostsService {
                 'delete',
                 viewer,
                 post,
+                roles.get(post.wallActorId) ?? null,
               ),
             }
           : { edit: false, delete: false },

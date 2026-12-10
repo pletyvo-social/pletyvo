@@ -1533,7 +1533,7 @@ paths:
         - name: wall
           required: true
           in: path
-          description: "Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`."
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
           schema:
             type: string
             minLength: 1
@@ -1574,7 +1574,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their wall is for signed-in people only."
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
           content:
             application/json:
               schema:
@@ -1587,7 +1587,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     post:
       summary: Post on a wall
-      description: Plain text; links are made clickable. Who may post is up to the wall's owner (`wallPolicy` in their settings).
+      description: Plain text; links are made clickable. On a person's wall, who may post is up to its owner (`wallPolicy` in their settings); on a group's, its members or only its admins (`postPolicy`).
       operationId: wallsCreate
       tags:
         - Walls
@@ -1597,7 +1597,7 @@ paths:
         - name: wall
           required: true
           in: path
-          description: "Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`."
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
           schema:
             type: string
             minLength: 1
@@ -1615,7 +1615,7 @@ paths:
                   type: string
                 visibility:
                   default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers, not sent to other servers). followers: for now the author and the wall owner only."
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only."
                   type: string
                   enum:
                     - public
@@ -1646,13 +1646,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `WALL_CLOSED`: The wall's owner doesn't let the user post there."
+          description: "- `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the user isn't a member (or admin) of the group."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their wall is for signed-in people only."
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
           content:
             application/json:
               schema:
@@ -1794,7 +1794,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a post
-      description: The author, or the owner of the wall it is on. Its text is erased and its media detached; it is gone for everyone.
+      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.
       operationId: postsRemove
       tags:
         - Posts
@@ -1824,7 +1824,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user is neither the author nor the wall's owner."
+          description: "- `FORBIDDEN`: The user is neither the author, the wall's owner, nor a moderator of the wall's group."
           content:
             application/json:
               schema:
@@ -1844,7 +1844,7 @@ paths:
   /api/v1/feed:
     get:
       summary: The signed-in user's feed
-      description: Newest first, no ranking. For now the user's own wall; groups they belong to join later. Pages like a wall.
+      description: "Newest first, no ranking: the user's own wall, and the walls of the groups they're an active member of (but not posts meant to stay on the wall, `wall_only`). Pages like a wall."
       operationId: feedList
       tags:
         - Feed

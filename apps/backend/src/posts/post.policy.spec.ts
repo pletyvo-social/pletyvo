@@ -8,16 +8,28 @@ const stranger = { actorId: 'stranger' } as User;
 describe('PostPolicy', () => {
   const policy = new PostPolicy();
   const wall = (wallPolicy: 'owner_only' | 'signed_in' | 'nobody_else') => ({
+    type: 'person' as const,
     actorId: 'wall',
     wallPolicy,
   });
 
-  it('follows the wall policy for posting', () => {
+  it("follows a person's wall policy for posting", () => {
     expect(policy.writeOnWall(owner, wall('owner_only'))).toBe(true);
     expect(policy.writeOnWall(stranger, wall('owner_only'))).toBe(false);
     expect(policy.writeOnWall(stranger, wall('signed_in'))).toBe(true);
     expect(policy.writeOnWall(owner, wall('nobody_else'))).toBe(false);
     expect(policy.writeOnWall(stranger, wall('nobody_else'))).toBe(false);
+  });
+
+  it("follows a group's post policy and the user's role there", () => {
+    const group = (
+      postPolicy: 'members' | 'admins',
+      role: 'member' | 'admin' | null,
+    ) => ({ type: 'group' as const, postPolicy, role });
+    expect(policy.writeOnWall(author, group('members', 'member'))).toBe(true);
+    expect(policy.writeOnWall(author, group('members', null))).toBe(false);
+    expect(policy.writeOnWall(author, group('admins', 'member'))).toBe(false);
+    expect(policy.writeOnWall(author, group('admins', 'admin'))).toBe(true);
   });
 
   const post = {
@@ -29,18 +41,28 @@ describe('PostPolicy', () => {
   it('lets the author edit, and the author or the wall owner delete', () => {
     expect(policy.edit(author, post)).toBe(true);
     expect(policy.edit(owner, post)).toBe(false);
-    expect(policy.delete(author, post)).toBe(true);
-    expect(policy.delete(owner, post)).toBe(true);
-    expect(policy.delete(stranger, post)).toBe(false);
+    expect(policy.delete(author, post, null)).toBe(true);
+    expect(policy.delete(owner, post, null)).toBe(true);
+    expect(policy.delete(stranger, post, null)).toBe(false);
   });
 
-  it('shows followers-only posts to their author and the wall owner only, for now', () => {
+  it("lets a group's moderators and up delete posts on its wall", () => {
+    expect(policy.delete(stranger, post, 'moderator')).toBe(true);
+    expect(policy.delete(stranger, post, 'owner')).toBe(true);
+    expect(policy.delete(stranger, post, 'member')).toBe(false);
+    expect(policy.edit(stranger, post)).toBe(false);
+  });
+
+  it('shows followers-only posts to their author, the wall owner and group members', () => {
     const limited = { ...post, visibility: 'followers' as const };
-    expect(policy.view(null, post)).toBe(true);
-    expect(policy.view(null, { ...post, visibility: 'wall_only' })).toBe(true);
-    expect(policy.view(null, limited)).toBe(false);
-    expect(policy.view(stranger, limited)).toBe(false);
-    expect(policy.view(author, limited)).toBe(true);
-    expect(policy.view(owner, limited)).toBe(true);
+    expect(policy.view(null, post, null)).toBe(true);
+    expect(policy.view(null, { ...post, visibility: 'wall_only' }, null)).toBe(
+      true,
+    );
+    expect(policy.view(null, limited, null)).toBe(false);
+    expect(policy.view(stranger, limited, null)).toBe(false);
+    expect(policy.view(author, limited, null)).toBe(true);
+    expect(policy.view(owner, limited, null)).toBe(true);
+    expect(policy.view(stranger, limited, 'member')).toBe(true);
   });
 });

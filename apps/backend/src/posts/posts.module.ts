@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ActorsModule } from '../actors/actors.module.js';
+import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { PostMedia } from './post-media.entity.js';
@@ -11,15 +13,18 @@ import {
   WallsController,
 } from './posts.controller.js';
 import { PostsService } from './posts.service.js';
+import { WallsService } from './walls.service.js';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Post, PostMedia]),
+    ActorsModule,
     ProfilesModule,
+    GroupsModule,
     InstanceModule,
   ],
   controllers: [WallsController, PostsController, FeedController],
-  providers: [PostsService, PostPolicy],
+  providers: [PostsService, WallsService, PostPolicy],
   exports: [PostsService],
 })
 export class PostsModule {}

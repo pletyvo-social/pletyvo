@@ -474,4 +474,185 @@ describe('Groups (e2e)', () => {
     ]);
     vi.restoreAllMocks();
   });
+  describe('walls', () => {
+    const post = (
+      by: Person | null,
+      wall: string,
+      content: string,
+      visibility?: string,
+    ) => {
+      const req = http().post(`/api/v1/walls/${wall}/posts`);
+      if (by) req.set(by.auth);
+      return req.send({ content, ...(visibility && { visibility }) });
+    };
+    const texts = (res: { body: { items: { text: string }[] } }) =>
+      res.body.items.map((p) => p.text);
+
+    it('lets members post: create, join, post, leave', async () => {
+      const owner = await registerUser(t);
+      const ivan = await registerUser(t);
+      const { slug } = await createGroup(owner);
+
+      const outside = await post(ivan, slug, 'Before joining').expect(403);
+      expect(outside.body.errorCode).toBe('WALL_CLOSED');
+      await post(null, slug, 'Guest').expect(401);
+
+      await join(ivan, slug).expect(200);
+      const created = await post(ivan, `@${slug}`, 'Привіт, групо!').expect(
+        201,
+      );
+      // "Ivan → on the group's wall"
+      expect(created.body).toMatchObject({
+        author: { type: 'person', username: ivan.account.username },
+        wall: { type: 'group', username: slug, handle: expect.any(String) },
+        permissions: { edit: true, delete: true },
+      });
+      expect(
+        texts(await http().get(`/api/v1/walls/${slug}/posts`).expect(200)),
+      ).toEqual(['Привіт, групо!']);
+      expect(
+        (await http().get(`/api/v1/groups/${slug}`).expect(200)).body.counts,
+      ).toEqual({ members: 2, posts: 1 });
+
+      await leave(ivan, slug).expect(204);
+      await post(ivan, slug, 'After leaving').expect(403);
+      // What they wrote stays theirs to change.
+      await http()
+        .patch(`/api/v1/posts/${created.body.id}`)
+        .set(ivan.auth)
+        .send({ content: 'Edited after leaving' })
+        .expect(200);
+
+      const missing = await http()
+        .get('/api/v1/walls/nobody_by_that_name/posts')
+        .expect(404);
+      expect(missing.body.errorCode).toBe('WALL_NOT_FOUND');
+    });
+
+    it('keeps requests and plain members off an admins-only or closed wall', async () => {
+      const owner = await registerUser(t);
+      const member = await registerUser(t);
+      const { slug } = await createGroup(owner, { joinPolicy: 'request' });
+
+      await join(member, slug).expect(200);
+      await post(member, slug, 'Still pending').expect(403);
+      await changeMember(owner, slug, member, { status: 'active' }).expect(200);
+      await post(member, slug, 'Approved').expect(201);
+
+      await http()
+        .patch(`/api/v1/groups/${slug}`)
+        .set(owner.auth)
+        .send({ postPolicy: 'admins' })
+        .expect(200);
+      await post(member, slug, 'Members can’t').expect(403);
+      await post(owner, slug, 'Owners can').expect(201);
+      await changeMember(owner, slug, member, { role: 'admin' }).expect(200);
+      await post(member, slug, 'Admins can').expect(201);
+    });
+
+    it('lets moderators delete others’ posts, but not edit them', async () => {
+      const owner = await registerUser(t);
+      const moderator = await registerUser(t);
+      const author = await registerUser(t);
+      const member = await registerUser(t);
+      const { slug } = await createGroup(owner);
+      for (const person of [moderator, author, member]) {
+        await join(person, slug).expect(200);
+      }
+      await changeMember(owner, slug, moderator, {
+        role: 'moderator',
+      }).expect(200);
+      const { id } = (await post(author, slug, 'Spam?').expect(201)).body;
+
+      const seen = await http()
+        .get(`/api/v1/posts/${id}`)
+        .set(moderator.auth)
+        .expect(200);
+      expect(seen.body.permissions).toEqual({ edit: false, delete: true });
+      const page = await http()
+        .get(`/api/v1/walls/${slug}/posts`)
+        .set(member.auth)
+        .expect(200);
+      expect(page.body.items[0].permissions).toEqual({
+        edit: false,
+        delete: false,
+      });
+
+      await http()
+        .patch(`/api/v1/posts/${id}`)
+        .set(moderator.auth)
+        .send({ content: 'Rewritten' })
+        .expect(403);
+      await http().delete(`/api/v1/posts/${id}`).set(member.auth).expect(403);
+      await http()
+        .delete(`/api/v1/posts/${id}`)
+        .set(moderator.auth)
+        .expect(204);
+      await http().get(`/api/v1/posts/${id}`).expect(404);
+    });
+
+    it('shows followers-only posts to members only', async () => {
+      const owner = await registerUser(t);
+      const member = await registerUser(t);
+      const outsider = await registerUser(t);
+      const { slug } = await createGroup(owner);
+      await join(member, slug).expect(200);
+      const open = (await post(owner, slug, 'For everyone').expect(201)).body;
+      const inner = (
+        await post(owner, slug, 'Members only', 'followers').expect(201)
+      ).body;
+
+      await http().get(`/api/v1/posts/${inner.id}`).expect(404);
+      await http()
+        .get(`/api/v1/posts/${inner.id}`)
+        .set(outsider.auth)
+        .expect(404);
+      await http()
+        .get(`/api/v1/posts/${inner.id}`)
+        .set(member.auth)
+        .expect(200);
+
+      const wall = `/api/v1/walls/${slug}/posts`;
+      expect(
+        texts(await http().get(wall).set(outsider.auth).expect(200)),
+      ).toEqual([open.text]);
+      expect(
+        texts(await http().get(wall).set(member.auth).expect(200)),
+      ).toEqual([inner.text, open.text]);
+      const counted = async (viewer?: Person) => {
+        const req = http().get(`/api/v1/groups/${slug}`);
+        if (viewer) req.set(viewer.auth);
+        return (await req.expect(200)).body.counts.posts;
+      };
+      expect(await counted()).toBe(1);
+      expect(await counted(member)).toBe(2);
+    });
+
+    it('builds the feed from the user’s wall and their groups', async () => {
+      const me = await registerUser(t);
+      const owner = await registerUser(t);
+      const mine = await createGroup(owner);
+      const other = await createGroup(owner);
+      const left = await createGroup(owner);
+      await join(me, mine.slug).expect(200);
+      await join(me, left.slug).expect(200);
+
+      await post(me, 'me', 'My wall').expect(201);
+      await post(owner, mine.slug, 'In my group').expect(201);
+      await post(owner, mine.slug, 'Stays on the wall', 'wall_only').expect(
+        201,
+      );
+      await post(owner, mine.slug, 'For members', 'followers').expect(201);
+      await post(owner, other.slug, 'Not my group').expect(201);
+      await post(owner, left.slug, 'Group I left').expect(201);
+      await leave(me, left.slug).expect(204);
+
+      const feed = await http().get('/api/v1/feed').set(me.auth).expect(200);
+      expect(texts(feed)).toEqual(['For members', 'In my group', 'My wall']);
+      expect(feed.body.items[1].wall).toMatchObject({
+        type: 'group',
+        username: mine.slug,
+      });
+    });
+  });
 });

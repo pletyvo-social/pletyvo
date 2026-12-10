@@ -27,12 +27,6 @@ import type {
   UpdateSettingsInput,
 } from './profile.schemas.js';
 
-/** A person's wall the viewer may see, with what decides who writes on it. */
-export interface VisibleWall {
-  actor: Actor;
-  settings: ProfileSettings;
-}
-
 const notFound = () =>
   new AppException(
     HttpStatus.NOT_FOUND,
@@ -72,44 +66,32 @@ export class ProfilesService {
     return this.viewOf(actor, viewer);
   }
 
-  /**
-   * The wall of a local person by name or handle (`me`: the viewer's own),
-   * if the viewer may see it; a 404 otherwise.
-   */
-  async visibleWall(name: string, viewer: User | null): Promise<VisibleWall> {
-    let actor: Actor | null = null;
-    if (name === 'me') {
-      actor = viewer?.actor ?? null;
-    } else {
-      const local = this.urls.localName(name);
-      actor = local ? await this.actors.findLocal(local) : null;
-    }
-    if (!actor || actor.type !== 'person') throw notFound();
-    return { actor, settings: await this.visibleSettings(actor.id, viewer) };
-  }
-
-  /** The settings of the wall `actorId`, if the viewer may see it; a 404 otherwise. */
+  /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
   async visibleSettings(
     actorId: string,
     viewer: User | null,
   ): Promise<ProfileSettings> {
+    const settings = await this.settingsIfVisible(actorId, viewer);
+    if (!settings) throw notFound();
+    return settings;
+  }
+
+  /**
+   * The settings of `actorId`'s profile and wall, if the viewer may see them;
+   * null otherwise (or when it isn't a local person).
+   */
+  async settingsIfVisible(
+    actorId: string,
+    viewer: User | null,
+  ): Promise<ProfileSettings | null> {
     const settings = await this.settingsRows.findOneBy({ actorId });
     if (
       !settings ||
       !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
     ) {
-      throw notFound();
+      return null;
     }
     return settings;
-  }
-
-  /** Whether the viewer may see the wall (and profile) of `actorId`. */
-  async canSeeWall(actorId: string, viewer: User | null): Promise<boolean> {
-    const settings = await this.settingsRows.findOneBy({ actorId });
-    return (
-      !!settings &&
-      this.authorization.can(ProfilePolicy, 'view', viewer, settings)
-    );
   }
 
   /** Summaries of the given actors, by id; unknown ids are left out. */

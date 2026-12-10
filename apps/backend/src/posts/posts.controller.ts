@@ -32,8 +32,8 @@ import {
 
 const WALL_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
-    PROFILE_NOT_FOUND:
-      'No local person by that name, or their wall is for signed-in people only.',
+    WALL_NOT_FOUND:
+      'No local person or group by that name, or the person shows their wall to signed-in people only.',
   },
 };
 const POST_NOT_FOUND = {
@@ -41,7 +41,7 @@ const POST_NOT_FOUND = {
 };
 import { PostsService } from './posts.service.js';
 
-/** People's walls: `:wall` is a name or handle (`olena`, `@olena@domain`), or `me`. */
+/** People's and groups' walls: `:wall` is a name or handle (`olena`, `@kyiv_cats@domain`), or `me`. */
 @Controller('walls')
 export class WallsController {
   constructor(private readonly posts: PostsService) {}
@@ -67,7 +67,7 @@ export class WallsController {
   @ApiRoute({
     summary: 'Post on a wall',
     description:
-      "Plain text; links are made clickable. Who may post is up to the wall's owner (`wallPolicy` in their settings).",
+      "Plain text; links are made clickable. On a person's wall, who may post is up to its owner (`wallPolicy` in their settings); on a group's, its members or only its admins (`postPolicy`).",
     response: {
       status: HttpStatus.CREATED,
       description: 'The new post.',
@@ -75,7 +75,8 @@ export class WallsController {
     },
     errors: {
       [HttpStatus.FORBIDDEN]: {
-        WALL_CLOSED: "The wall's owner doesn't let the user post there.",
+        WALL_CLOSED:
+          "The wall's owner doesn't let the user post there, or the user isn't a member (or admin) of the group.",
       },
       ...WALL_NOT_FOUND,
     },
@@ -132,11 +133,12 @@ export class PostsController {
   @ApiRoute({
     summary: 'Delete a post',
     description:
-      'The author, or the owner of the wall it is on. Its text is erased and its media detached; it is gone for everyone.',
+      "The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
     errors: {
       [HttpStatus.FORBIDDEN]: {
-        FORBIDDEN: "The user is neither the author nor the wall's owner.",
+        FORBIDDEN:
+          "The user is neither the author, the wall's owner, nor a moderator of the wall's group.",
       },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
     },
@@ -158,7 +160,7 @@ export class FeedController {
   @ApiRoute({
     summary: "The signed-in user's feed",
     description:
-      "Newest first, no ranking. For now the user's own wall; groups they belong to join later. Pages like a wall.",
+      "Newest first, no ranking: the user's own wall, and the walls of the groups they're an active member of (but not posts meant to stay on the wall, `wall_only`). Pages like a wall.",
     response: { description: 'A page of posts.', schema: postPageSchema },
   })
   @Can.Anyone()

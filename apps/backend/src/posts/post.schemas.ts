@@ -13,7 +13,7 @@ export const createPostSchema = strictObject({
     .enum(POST_VISIBILITIES)
     .default('public')
     .describe(
-      'public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers, not sent to other servers). followers: for now the author and the wall owner only.',
+      "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only.",
     ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
@@ -49,5 +49,5 @@ export const wallParamSchema = z
   .min(1)
   .max(320)
   .describe(
-    'Whose wall: a username (`olena`), a handle (`@olena@example.org`), or `me`.',
+    'Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`.',
   );

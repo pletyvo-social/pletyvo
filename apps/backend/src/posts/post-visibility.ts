@@ -3,9 +3,10 @@ import { OPEN_VISIBILITIES } from './post-options.js';
 
 /**
  * Limits a query on posts (`alias`) to those `viewerActorId` may read on a
- * wall they can see: not deleted, and open to the wall's readers or written
- * by or for the viewer. The one place this rule lives in SQL; PostPolicy.view
- * says the same for one post.
+ * wall they can see: not deleted, and open to the wall's readers, written
+ * by or for the viewer, or on a group's wall the viewer is an active member
+ * of. The one place this rule lives in SQL; PostPolicy.view says the same
+ * for one post.
  */
 export function whereVisible<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
@@ -18,10 +19,17 @@ export function whereVisible<T extends ObjectLiteral>(
         openVisibilities: OPEN_VISIBILITIES,
       });
       if (viewerActorId) {
-        visible.orWhere(
-          `(${alias}.authorActorId = :viewerActorId OR ${alias}.wallActorId = :viewerActorId)`,
-          { viewerActorId },
-        );
+        visible
+          .orWhere(
+            `(${alias}.authorActorId = :viewerActorId OR ${alias}.wallActorId = :viewerActorId)`,
+            { viewerActorId },
+          )
+          .orWhere(
+            `EXISTS (SELECT 1 FROM "group_members" "visible_member"
+              WHERE "visible_member"."group_actor_id" = ${alias}.wallActorId
+                AND "visible_member"."member_actor_id" = :viewerActorId
+                AND "visible_member"."status" = 'active')`,
+          );
       }
     }),
   );

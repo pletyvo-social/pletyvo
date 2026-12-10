@@ -88,6 +88,10 @@ export class ActorsService {
     }
   }
 
+  findById(id: string): Promise<Actor | null> {
+    return this.actors.findOneBy({ id });
+  }
+
   /** The local person or group with this name, case ignored. */
   findLocal(name: string): Promise<Actor | null> {
     return (
