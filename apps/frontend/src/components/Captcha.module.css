@@ -1,0 +1,11 @@
+/* hCaptcha's checkbox widget is 303 × 78 px: keep its room while it loads. */
+.captcha {
+  min-height: 78px;
+}
+
+.error {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}

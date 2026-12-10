@@ -1,10 +1,14 @@
 import type { CSSProperties } from 'react'
-import type { AvatarColor } from '../mocks/data'
 import styles from './Avatar.module.css'
+
+/** Letter avatar backgrounds are theme tokens, so they follow the palette. */
+export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
 type Props = {
   initial: string
   color: AvatarColor
+  /** Picture URL; the letter shows until there is one. */
+  src?: string
   /** px; can be overridden from CSS through `--avatar-size` */
   size?: number
   shape?: 'round' | 'square'
@@ -12,8 +16,8 @@ type Props = {
   className?: string
 }
 
-/** Letter avatar until uploads exist. Colours come from theme tokens. */
-export function Avatar({ initial, color, size = 44, shape = 'round', ring = false, className }: Props) {
+/** Picture avatar, or a letter on a theme colour when there is no picture. */
+export function Avatar({ initial, color, src, size = 44, shape = 'round', ring = false, className }: Props) {
   const style = {
     '--avatar-size': `${size}px`,
     '--avatar-bg': `var(--color-${color})`,
@@ -26,7 +30,7 @@ export function Avatar({ initial, color, size = 44, shape = 'round', ring = fals
       style={style}
       aria-hidden="true"
     >
-      {initial}
+      {src ? <img src={src} alt="" className={styles.image} /> : initial}
     </span>
   )
 }

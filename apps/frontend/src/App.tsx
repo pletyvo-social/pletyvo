@@ -1,11 +1,18 @@
 import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
+import { AuthLayout } from './app/AuthLayout'
+import { RequireSession } from './app/RequireSession'
 import { FeedPage } from './pages/FeedPage'
 import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
+import { LoginPage } from './pages/LoginPage'
+import { MyProfileProvider } from './lib/MyProfileProvider'
+import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { RegisterPage } from './pages/RegisterPage'
+import { RulesPage } from './pages/RulesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -15,11 +22,26 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter>
         <Routes>
-          <Route element={<AppShell />}>
+          <Route element={<AuthLayout />}>
+            <Route path="login" element={<LoginPage />} />
+            <Route path="register" element={<RegisterPage />} />
+            <Route path="rules" element={<RulesPage />} />
+          </Route>
+          {/* The app needs a sign-in; its pages read the person's own profile. */}
+          <Route
+            element={
+              <RequireSession>
+                <MyProfileProvider>
+                  <AppShell />
+                </MyProfileProvider>
+              </RequireSession>
+            }
+          >
             <Route index element={<Navigate to="/feed" replace />} />
             <Route path="feed" element={<FeedPage />} />
             <Route path="me" element={<ProfilePage key="me" />} />
-            <Route path="u/:userId" element={<KeyedProfile />} />
+            <Route path="me/edit" element={<EditProfilePage />} />
+            <Route path="u/:username" element={<KeyedProfile />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
@@ -36,8 +58,8 @@ export default function App() {
 
 /** Remount per user/group so local state (wall, posts, identity) never leaks between pages. */
 function KeyedProfile() {
-  const { userId } = useParams()
-  return <ProfilePage key={userId} />
+  const { username } = useParams()
+  return <ProfilePage key={username} />
 }
 
 function KeyedGroup() {

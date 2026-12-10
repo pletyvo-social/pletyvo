@@ -32,6 +32,18 @@
   -webkit-mask-image: var(--stripes);
 }
 
+.coverImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.link {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .identity {
   padding: 0 var(--space-6) var(--space-5);
   display: flex;
@@ -67,6 +79,8 @@
 
 .bio {
   font-size: 15px;
+  /* The bio is plain text with the line breaks its author typed. */
+  white-space: pre-line;
 }
 
 .actions {
@@ -91,65 +105,6 @@
 
 .statValue {
   font-size: 17px;
-}
-
-.customizeRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-4) var(--space-6);
-}
-
-.fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-
-.legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-  font-size: 13px;
-  color: var(--color-text-muted);
-  display: block;
-}
-
-.swatches {
-  display: flex;
-  gap: 10px;
-}
-
-.swatch {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3px solid var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-border);
-}
-
-.swatch[aria-pressed='true'] {
-  border-color: var(--color-text);
-}
-
-.patternField {
-  display: flex;
-  flex-direction: column;
-}
-
-.select {
-  height: 36px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  padding: 0 var(--space-2);
-  font-size: 13px;
-  background: var(--color-surface);
-}
-
-.visLabel {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--color-text-muted);
 }
 
 @media (max-width: 599px) {
@@ -192,7 +147,4 @@
     gap: var(--space-2) 18px;
   }
 
-  .select {
-    height: 44px;
-  }
 }

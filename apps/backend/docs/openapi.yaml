@@ -47,6 +47,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/instance:
+    get:
+      summary: About this instance
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
+      operationId: instanceGet
+      tags:
+        - Instance
+      security: []
+      responses:
+        "200":
+          description: The instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/media:
     post:
       summary: Upload a picture
@@ -191,6 +212,11 @@ paths:
                   enum:
                     - en
                     - uk
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
               required:
                 - email
                 - password
@@ -211,12 +237,15 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          description: |-
+            - `REGISTRATION_CLOSED`: The instance takes no new accounts (ALLOW_NEW_USERS=false).
+            - `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app.
           content:
             application/json:
               schema:
@@ -237,6 +266,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
           content:
             application/json:
               schema:
@@ -263,6 +298,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 1024
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
               required:
                 - email
                 - password
@@ -282,6 +322,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
           content:
             application/json:
               schema:
@@ -308,6 +349,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
           content:
             application/json:
               schema:
@@ -2259,6 +2306,40 @@ components:
         - path
         - message
       additionalProperties: false
+    Instance:
+      type: object
+      properties:
+        name:
+          type: string
+          description: INSTANCE_NAME.
+        domain:
+          type: string
+          description: "INSTANCE_DOMAIN: the part after the second `@` in handles (`@name@domain`)."
+        registrationOpen:
+          type: boolean
+          description: Whether new accounts can sign up (ALLOW_NEW_USERS). When false, show that instead of the sign-up form.
+        captcha:
+          nullable: true
+          description: Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.
+          type: object
+          properties:
+            provider:
+              type: string
+              enum:
+                - hcaptcha
+            siteKey:
+              type: string
+              description: For the hCaptcha widget.
+          required:
+            - provider
+            - siteKey
+          additionalProperties: false
+      required:
+        - name
+        - domain
+        - registrationOpen
+        - captcha
+      additionalProperties: false
     Media:
       type: object
       properties:
@@ -2495,6 +2576,16 @@ components:
           additionalProperties: false
         isOwner:
           type: boolean
+        permissions:
+          type: object
+          properties:
+            post:
+              type: boolean
+              description: Post on the wall, by the owner's `wallPolicy`.
+          required:
+            - post
+          additionalProperties: false
+          description: What the viewer may do; nothing when signed out.
         createdAt:
           type: string
           format: date-time
@@ -2509,6 +2600,7 @@ components:
         - appearance
         - counts
         - isOwner
+        - permissions
         - createdAt
       additionalProperties: false
     Image:

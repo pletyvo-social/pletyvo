@@ -2,32 +2,52 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Card } from '../components/Card'
-import { groups, myGroupIds } from '../mocks/data'
+import { LoadState } from '../components/LoadState'
+import { errorText } from '../lib/api'
+import { initialOf } from '../lib/myProfile'
+import { useResource } from '../lib/useResource'
+import { avatarColorOf, type GroupSummary, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupsPage.module.css'
 
+/** The groups the user is an active member of. */
 export function GroupsPage() {
   const { t } = useTranslation()
+  const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
+  const { loaded } = groups
   return (
     <main className={page.stack}>
       <h1 className={styles.title}>{t('group.listTitle')}</h1>
-      {myGroupIds.map((id) => {
-        const g = groups[id]
-        return (
-          <Card key={id} as="article" className={styles.row}>
-            <Avatar initial={g.initial} color={g.avatarColor} size={56} shape="square" />
+      {loaded.status !== 'ready' ? (
+        <LoadState
+          failed={loaded.status === 'failed'}
+          message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+          onRetry={groups.retry}
+        />
+      ) : loaded.data.items.length === 0 ? (
+        <p className={page.mutedText}>{t('group.listEmpty')}</p>
+      ) : (
+        loaded.data.items.map((g) => (
+          <Card key={g.slug} as="article" className={styles.row}>
+            <Avatar
+              initial={initialOf(g.name)}
+              color={avatarColorOf(g.handle)}
+              src={g.avatar?.smallUrl}
+              size={56}
+              shape="square"
+            />
             <div className={styles.info}>
               <Link to={`/g/${g.slug}`} className={styles.name}>
                 {g.name}
               </Link>
               <div className={page.mutedText}>
-                {g.handle} · {t('group.members', { count: g.memberCount })}
+                {g.handle} · {t('group.members', { count: g.counts.members })}
               </div>
-              <p>{g.description}</p>
+              {g.description && <p>{g.description}</p>}
             </div>
           </Card>
-        )
-      })}
+        ))
+      )}
     </main>
   )
 }

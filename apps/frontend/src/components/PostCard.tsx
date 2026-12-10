@@ -1,68 +1,111 @@
-import { useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { type Post, resolveAuthor, serverOf, users } from '../mocks/data'
+import { initialOf, useMyProfile } from '../lib/myProfile'
+import { cleanPostHtml } from '../lib/postHtml'
+import { deleteRight, placeOf, type Post } from '../lib/posts'
 import { useFormatRelative } from '../lib/time'
+import { actorName, avatarColorOf, serverOf, type ActorSummary, type Image } from '../lib/views'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
+import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
+import { Menu, type MenuItem } from './Menu'
 import styles from './PostCard.module.css'
 
 type Props = {
   post: Post
-  /** Show "wrote on the wall" when the author is not the wall owner. */
-  wallOwnerId?: string
+  /** The handle of the wall the list shows: its posts don't repeat whose wall they're on. */
+  wallHandle?: string
   showServer?: boolean
   showHandle?: boolean
+  /** Called once the user confirmed deleting the post. */
+  onDelete?: (post: Post) => void
 }
 
-export function PostCard({ post, wallOwnerId, showServer = false, showHandle = true }: Props) {
+export function PostCard({ post, wallHandle, showServer = false, showHandle = true, onDelete }: Props) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
-  const author = resolveAuthor(post)
-  const [liked, setLiked] = useState(post.liked ?? false)
-  const likes = post.likes + (liked ? 1 : 0)
+  const { profile: mine } = useMyProfile()
+  const author = post.author
+  const name = actorName(author)
+  const html = useMemo(() => cleanPostHtml(post.content), [post.content])
+  // Likes aren't on the server yet: the button only answers in this tab.
+  const [liked, setLiked] = useState(false)
+  const likes = liked ? 1 : 0
+  const [confirming, setConfirming] = useState(false)
+  const right = onDelete ? deleteRight(post, mine.handle) : null
+  const place = placeOf(post)
 
-  let note: string | undefined
-  if (post.author.kind === 'group') note = t('post.group')
-  else if (post.role) note = t(`group.roles.${post.role}`)
-  else if (wallOwnerId && post.author.kind === 'user' && post.author.userId !== wallOwnerId)
-    note = t('post.wroteOnWall', { context: author.gender })
+  const onOtherWall = post.wall.id !== author.id
+  // On the wall's own page: "wrote on the wall"; elsewhere: "Author ▸ Wall".
+  const onShownWall = wallHandle !== undefined && post.wall.handle === wallHandle
+  const note = onOtherWall && onShownWall && post.wall.type === 'person' ? t('post.wroteOnWall') : undefined
+  const shownWall = onOtherWall && !onShownWall ? post.wall : undefined
+
+  const audience =
+    post.visibility === 'followers'
+      ? t(place === 'group' ? 'post.audience.members' : 'post.audience.private')
+      : post.visibility === 'wall_only'
+        ? t(place === 'group' ? 'post.audience.groupOnly' : 'post.audience.wallOnly')
+        : undefined
+
+  const menu: MenuItem[] = right
+    ? [{ id: 'delete', label: t('post.delete.action'), icon: 'trash', onSelect: () => setConfirming(true) }]
+    : []
 
   const server = serverOf(author.handle)
-  const comment = post.firstComment
-  const commenter = comment && users[comment.userId]
 
   return (
-    <Card as="article" className={styles.post}>
+    <Card as="article" className={styles.post} data-post-id={post.id} tabIndex={-1}>
       <header className={styles.head}>
-        <Avatar initial={author.initial} color={author.avatarColor} shape={author.shape} />
+        <Avatar
+          initial={initialOf(name)}
+          color={avatarColorOf(author.handle ?? author.id)}
+          src={author.avatar?.smallUrl}
+          shape={author.type === 'group' ? 'square' : 'round'}
+        />
         <div className={styles.meta}>
           <div className={styles.byline}>
-            {author.href ? (
-              <Link to={author.href} className={styles.author}>
-                {author.name}
-              </Link>
-            ) : (
-              <span className={styles.author}>{author.name}</span>
-            )}
+            <ActorLink actor={author} className={styles.author}>
+              {name}
+            </ActorLink>
             {note && <span className={styles.note}> {note}</span>}
+            {shownWall && (
+              <>
+                <span className={styles.arrow} aria-hidden="true">
+                  {' '}
+                  ▸{' '}
+                </span>
+                <span className="visually-hidden"> {t(shownWall.type === 'group' ? 'post.inGroup' : 'post.onWallOf')} </span>
+                <ActorLink actor={shownWall} className={styles.author}>
+                  {actorName(shownWall)}
+                </ActorLink>
+              </>
+            )}
           </div>
           <div className={styles.sub}>
             {showHandle && author.handle && <>{author.handle} · </>}
             <time dateTime={post.createdAt}>{formatTime(post.createdAt)}</time>
+            {audience && (
+              <>
+                {' · '}
+                <span className={styles.audience}>
+                  {post.visibility === 'followers' && <Icon name="lock" size={12} />}
+                  {audience}
+                </span>
+              </>
+            )}
           </div>
         </div>
         {showServer && server && <span className={styles.server}>{server}</span>}
+        {menu.length > 0 && <Menu items={menu} label={t('post.menu')} />}
       </header>
 
-      <p className={styles.text}>{post.text}</p>
+      {/* The server's HTML from escaped plain text, cleaned again: <p>, <br> and http(s) links only. */}
+      <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
 
-      {post.picture && (
-        <div className={styles.picture} role="img" aria-label={t('post.picture', { description: post.picture })}>
-          {t('post.picture', { description: post.picture })}
-        </div>
-      )}
+      {post.media.length > 0 && <Gallery media={post.media} />}
 
       <footer className={styles.actions}>
         <button
@@ -77,24 +120,96 @@ export function PostCard({ post, wallOwnerId, showServer = false, showHandle = t
         </button>
         <button type="button" className={styles.action}>
           <Icon name="comment" size={18} />
-          {t('post.comments', { count: post.comments })}
+          {t('post.comments', { count: 0 })}
         </button>
-        {post.author.kind !== 'persona' && (
-          <button type="button" className={styles.action}>
-            <Icon name="share" size={18} />
-            {t('post.share')}
-          </button>
-        )}
+        <button type="button" className={styles.action}>
+          <Icon name="share" size={18} />
+          {t('post.share')}
+        </button>
       </footer>
 
-      {comment && commenter && (
-        <div className={styles.comment}>
-          <Link to={`/u/${commenter.id}`} className={styles.author}>
-            {commenter.name}
-          </Link>{' '}
-          {comment.text}
-        </div>
+      {right && (
+        <ConfirmDialog
+          open={confirming}
+          title={t(`post.delete.title.${right}`)}
+          confirmLabel={t('post.delete.confirm')}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false)
+            onDelete?.(post)
+          }}
+        >
+          <p>{t(`post.delete.body.${right}`, { name })}</p>
+          {right === 'author' && post.visibility === 'public' && <p>{t('post.delete.federated')}</p>}
+        </ConfirmDialog>
       )}
     </Card>
+  )
+}
+
+/**
+ * A person's or group's page: in the app when they're on this server
+ * (`/me` for the viewer), else their own server's page.
+ */
+function ActorLink({ actor, className, children }: { actor: ActorSummary; className?: string; children: ReactNode }) {
+  const { profile: mine } = useMyProfile()
+  const local = actor.username && serverOf(actor.handle) === serverOf(mine.handle)
+  if (!local) {
+    return (
+      <a href={actor.url} className={className} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    )
+  }
+  const to = actor.type === 'group' ? `/g/${actor.username}` : actor.handle === mine.handle ? '/me' : `/u/${actor.username}`
+  return (
+    <Link to={to} className={className}>
+      {children}
+    </Link>
+  )
+}
+
+/** Up to four pictures in a grid; the last one says how many more there are. */
+function Gallery({ media }: { media: Image[] }) {
+  const { t } = useTranslation()
+  const shown = media.slice(0, 4)
+  const more = media.length - shown.length
+  const single = media.length === 1 ? media[0] : undefined
+  return (
+    <div
+      className={styles.gallery}
+      data-count={shown.length}
+      style={single ? { aspectRatio: `${single.width} / ${single.height}` } : undefined}
+    >
+      {shown.map((image, n) => (
+        <a
+          key={image.id}
+          href={image.url}
+          target="_blank"
+          rel="noopener"
+          className={styles.tile}
+          aria-label={image.altText ? undefined : t('post.openImage', { n: n + 1, count: media.length })}
+        >
+          <img
+            src={image.smallUrl}
+            alt={image.altText ?? ''}
+            width={image.width}
+            height={image.height}
+            loading="lazy"
+            decoding="async"
+          />
+          {image.altText && (
+            <span className={styles.altBadge} aria-hidden="true">
+              ALT
+            </span>
+          )}
+          {more > 0 && n === shown.length - 1 && (
+            <span className={styles.more} aria-hidden="true">
+              +{more}
+            </span>
+          )}
+        </a>
+      ))}
+    </div>
   )
 }

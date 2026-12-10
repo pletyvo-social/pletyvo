@@ -1,6 +1,7 @@
 # Pletyvo frontend
 
-React + TypeScript + Vite. Run with `pnpm dev`, build with `pnpm build`.
+React + TypeScript + Vite. Run with `pnpm dev`, build with `pnpm build`. `pnpm test` runs
+the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 
 ## Structure
 

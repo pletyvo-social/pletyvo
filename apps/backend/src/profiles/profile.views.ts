@@ -63,6 +63,13 @@ export const profileViewSchema = z
       groups: z.number().int().describe('Groups they are an active member of.'),
     }),
     isOwner: z.boolean(),
+    permissions: z
+      .object({
+        post: z
+          .boolean()
+          .describe("Post on the wall, by the owner's `wallPolicy`."),
+      })
+      .describe('What the viewer may do; nothing when signed out.'),
     createdAt: z.date(),
   })
   .meta({ id: 'Profile' });

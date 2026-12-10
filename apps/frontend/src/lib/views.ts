@@ -1,0 +1,110 @@
+import type { AvatarColor } from '../components/Avatar'
+import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink } from './myProfile'
+
+/*
+ * Response bodies of the backend's API (apps/backend/src/**\/*.views.ts),
+ * the parts the app reads. Times come as ISO strings.
+ */
+
+/** `Image`: an avatar, a cover, a post's picture. */
+export type Image = {
+  id: string
+  url: string
+  smallUrl: string
+  width: number
+  height: number
+  blurhash: string | null
+  altText: string | null
+}
+
+/** `ActorSummary`: a person or a group, on posts and in lists. */
+export type ActorSummary = {
+  id: string
+  type: 'person' | 'group'
+  username: string | null
+  /** `@username@domain`. */
+  handle: string | null
+  displayName: string | null
+  /** The federated address. */
+  url: string
+  avatar: Image | null
+}
+
+/** `Profile`: a person's page, as the viewer may see it. */
+export type ProfileView = {
+  username: string
+  handle: string
+  url: string
+  displayName: string | null
+  summary: string | null
+  links: ProfileLink[]
+  location: string | null
+  /** Left out when the viewer may not see it. */
+  birthDate?: string | null
+  /** The owner's choice; the owner only. */
+  birthDateVisibility?: BirthDateVisibility
+  appearance: {
+    accent: Accent
+    coverPattern: CoverPattern
+    avatar: Image | null
+    cover: Image | null
+  }
+  counts: { posts: number; groups: number }
+  isOwner: boolean
+  permissions: { post: boolean }
+}
+
+export type GroupRole = 'member' | 'moderator' | 'admin' | 'owner'
+export type JoinPolicy = 'open' | 'request' | 'invite'
+
+/** `Membership`: where the viewer stands with a group. */
+export type Membership = {
+  role: GroupRole
+  status: 'active' | 'pending' | 'invited' | 'banned'
+}
+
+/** `GroupSummary`: a group in lists. */
+export type GroupSummary = {
+  slug: string
+  handle: string
+  name: string
+  description: string | null
+  joinPolicy: JoinPolicy
+  avatar: Image | null
+  counts: { members: number }
+  membership: Membership | null
+}
+
+/** `Group`: a group's page, for the viewer. */
+export type GroupView = GroupSummary & {
+  postPolicy: 'members' | 'admins'
+  appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
+  counts: { members: number; posts: number }
+  permissions: { edit: boolean; post: boolean; moderate: boolean }
+}
+
+/** `GroupMember`. */
+export type MemberView = { actor: ActorSummary; role: GroupRole }
+
+/** A page of a list; pass `nextCursor` as `cursor` for the next one. */
+export type Page<T> = { items: T[]; nextCursor: string | null }
+
+/** The name to show: the display name, else the username or handle. */
+export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle'>): string {
+  return actor.displayName?.trim() || actor.username || actor.handle || '?'
+}
+
+// Not `header`: an avatar in the header would vanish into it.
+const AVATAR_COLORS: AvatarColor[] = ['active', 'neutral', 'badge', 'header-control']
+
+/** A letter avatar's colour: the same for the same handle everywhere. */
+export function avatarColorOf(key: string): AvatarColor {
+  let hash = 0
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) | 0
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
+}
+
+/** The server part of a handle: `pletyvo.social` of `@olena@pletyvo.social`. */
+export function serverOf(handle: string | null | undefined) {
+  return handle?.split('@').at(-1)
+}

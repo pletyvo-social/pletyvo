@@ -1,0 +1,59 @@
+.dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: min(420px, calc(100vw - 32px));
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-text) 22%, transparent);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--color-text) 35%, transparent);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Destructive, but still in the soft palette: walnut with light text. */
+.danger,
+.danger:hover:not(:disabled) {
+  background: var(--color-like);
+  color: var(--color-surface);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--color-link-hover);
+}
+
+@media (max-width: 599px) {
+  .buttons {
+    flex-direction: column-reverse;
+  }
+}

@@ -1,7 +1,17 @@
 {
+  "common": {
+    "cancel": "Cancel"
+  },
   "app": {
     "name": "Pletyvo",
-    "home": "Pletyvo, home"
+    "home": "Pletyvo, home",
+    "errors": {
+      "network": "Can't reach the server. Check your connection and try again.",
+      "unexpected": "Something went wrong. Try again.",
+      "signedOut": "Your session has ended. Sign in again."
+    },
+    "retry": "Try again",
+    "loading": "Loading…"
   },
   "nav": {
     "main": "Main menu",
@@ -20,7 +30,9 @@
     "search": "Search",
     "searchPlaceholder": "Search people, groups, servers",
     "server": "server: {{host}}",
-    "account": "Your profile"
+    "account": "Your profile",
+    "signOut": "Sign out",
+    "signOutFailed": "Couldn't sign out."
   },
   "colors": {
     "sand": "Sand",
@@ -31,9 +43,35 @@
   },
   "visibility": {
     "label": "Visible to:",
-    "friends": "Friends",
-    "all": "Everyone",
-    "onlyMe": "Only me"
+    "ownWall": {
+      "public": "Everyone",
+      "wall_only": "Wall only",
+      "followers": "Only me"
+    },
+    "otherWall": {
+      "public": "Everyone",
+      "wall_only": "Wall only",
+      "followers": "Me and the owner"
+    },
+    "group": {
+      "public": "Everyone",
+      "wall_only": "Group only",
+      "followers": "Group members"
+    },
+    "explain": {
+      "ownWall": {
+        "wall_only": "It stays on your wall: not in feeds, not sent to other servers.",
+        "followers": "For now only you will see it. Once following exists, your followers will too."
+      },
+      "otherWall": {
+        "wall_only": "It stays on this wall: not in feeds, not sent to other servers.",
+        "followers": "Only you and the wall’s owner will see it."
+      },
+      "group": {
+        "wall_only": "It stays in the group: not in members’ feeds, not sent to other servers.",
+        "followers": "Only group members will see it."
+      }
+    }
   },
   "profile": {
     "customize": "Customize",
@@ -46,9 +84,12 @@
     "photos_other": "photos",
     "city": "City: {{city}}",
     "visibleTo": "Profile visible to: <b>{{who}}</b>",
-    "visibleFriends": "friends only",
-    "customizeTitle": "Profile appearance",
-    "coverColor": "Cover colour:",
+    "visibleWho": {
+      "everyone": "everyone",
+      "signed_in": "signed-in people only"
+    },
+    "birthday": "Birthday: {{date}}",
+    "wallClosed": "You have closed your wall: no new posts will appear here.",
     "pattern": "Pattern",
     "patterns": {
       "weave": "weave",
@@ -60,22 +101,129 @@
     "wallCount_other": "{{count}} posts",
     "wallPlaceholder": "What's new?",
     "writeOnWall": "Write on the wall",
-    "add": "Post",
-    "photo": "Photo",
-    "poll": "Poll",
-    "notFound": "This page was not found."
+    "notFound": "This page was not found.",
+    "otherWallPlaceholder": "Leave a post on this wall…",
+    "otherWallClosed": "The owner of this wall doesn’t take posts from others."
+  },
+  "profileEdit": {
+    "title": "Edit profile",
+    "toProfile": "Back to profile",
+    "appearance": "Appearance",
+    "avatar": "Profile picture",
+    "avatarHint": "Square, 400×400 or larger. JPG, PNG, WebP or GIF.",
+    "cover": "Cover",
+    "coverHint": "A wide photo, 1500×500 or larger. Without one, the cover shows a colour and pattern.",
+    "upload": "Upload",
+    "change": "Change",
+    "remove": "Remove",
+    "coverColor": "Cover colour",
+    "patternUnderPhoto": "The pattern shows when the cover has no photo.",
+    "about": "About me",
+    "displayName": "Name",
+    "address": "Address",
+    "addressHint": "Your address can’t be changed: it’s how friends on other servers find you.",
+    "summary": "Bio",
+    "summaryPlaceholder": "What are you into? Who are you looking for?",
+    "location": "City",
+    "locationPlaceholder": "For example, Kyiv",
+    "birthDate": "Birthday",
+    "birthDateVisibility": "Who sees your birthday",
+    "audience": {
+      "only_me": "Only me",
+      "signed_in": "Signed-in people",
+      "everyone": "Everyone"
+    },
+    "links": "Links",
+    "linksHint": "A website, blog or portfolio. They open in a new tab.",
+    "linkLabel": "Label",
+    "linkUrl": "Link address",
+    "addLink": "Add a link",
+    "removeLink": "Remove link “{{label}}”",
+    "privacy": "Privacy",
+    "profileVisibility": "Who can see your profile",
+    "profileVisibilityOptions": {
+      "everyone": {
+        "label": "Everyone",
+        "hint": "Even without signing in, and from other servers."
+      },
+      "signed_in": {
+        "label": "Signed-in people only",
+        "hint": "Without signing in, only your name and picture show."
+      }
+    },
+    "wallPolicy": "Who can post on your wall",
+    "wallPolicyOptions": {
+      "signed_in": {
+        "label": "Anyone signed in",
+        "hint": "Like the old days: friends leave greetings and notes."
+      },
+      "owner_only": {
+        "label": "Only me",
+        "hint": "Others can comment, but not post on your wall."
+      },
+      "nobody_else": {
+        "label": "Nobody",
+        "hint": "The wall is closed, to you too."
+      }
+    },
+    "unsaved": "You have unsaved changes",
+    "cancel": "Cancel",
+    "save": "Save",
+    "errors": {
+      "nameRequired": "Enter a name.",
+      "birthDate": "Enter a date between 1900 and today.",
+      "linkLabel": "Give the link a label.",
+      "linkUrl": "Needs an address starting with https://",
+      "picture": {
+        "type": "Only JPG, PNG, WebP or GIF will do.",
+        "size": "The file is too large: up to {{mb}} MB."
+      }
+    },
+    "saving": "Saving…"
   },
   "post": {
     "publish": "Publish",
     "wroteOnWall_male": "wrote on the wall",
     "wroteOnWall_female": "wrote on the wall",
     "wroteOnWall": "wrote on the wall",
-    "group": "group",
     "like": "Like",
     "likes": "{{count}} likes",
     "comments": "Comments {{count}}",
     "share": "Share",
-    "picture": "Photo: {{description}}"
+    "menu": "Post actions",
+    "onWallOf": "on the wall of",
+    "openImage": "Open photo {{n}} of {{count}}",
+    "audience": {
+      "private": "private",
+      "members": "members only",
+      "wallOnly": "wall only",
+      "groupOnly": "group only"
+    },
+    "delete": {
+      "action": "Delete post",
+      "confirm": "Delete",
+      "title": {
+        "author": "Delete this post?",
+        "wallOwner": "Remove this post from your wall?",
+        "moderator": "Delete this post in the group?"
+      },
+      "body": {
+        "author": "It disappears from the wall and feeds, with its comments and likes. It can’t be restored.",
+        "wallOwner_male": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "wallOwner_female": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "wallOwner": "{{name}} left this post on your wall. It’s your wall, so you can remove it. It can’t be restored.",
+        "moderator_male": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored.",
+        "moderator_female": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored.",
+        "moderator": "{{name}} wrote this post. You moderate this group, so you can delete it. It can’t be restored."
+      },
+      "federated": "Servers that already got the post will be asked to delete it.",
+      "done": "Post deleted.",
+      "failed": "Couldn't delete the post."
+    },
+    "empty": "No posts here yet.",
+    "older": "Show older posts",
+    "olderFailed": "Couldn't load older posts. Try again",
+    "inGroup": "in the group"
   },
   "feed": {
     "title": "Feed",
@@ -97,15 +245,9 @@
     "empty": "Nothing here yet."
   },
   "group": {
-    "open": "open group",
     "members_one": "{{count}} member",
     "members_other": "{{count}} members",
     "joined": "You're a member",
-    "writingAs": "Posting as:",
-    "futureIdea": "future idea",
-    "personaNote": "A persona exists only in this group, with its own name, avatar and bio. Your main profile is <b>hidden</b> from members.",
-    "change": "Change",
-    "placeholderPersona": "What will {{name}} say?",
     "placeholderMain": "Write to the group…",
     "newPost": "Group post",
     "membersTitle": "Members",
@@ -113,12 +255,19 @@
     "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
     "moderators": "Moderators: {{names}}",
     "rules": "Group rules",
-    "roles": {
-      "admin": "admin",
-      "persona": "persona"
-    },
     "listTitle": "My groups",
-    "notFound": "This group was not found."
+    "notFound": "This group was not found.",
+    "requested": "Request sent",
+    "askToJoin": "Ask to join",
+    "join": "Join",
+    "joinToPost": "Join the group to post here.",
+    "adminsPost": "Only the group’s admins post here.",
+    "listEmpty": "You're not in any group yet.",
+    "joinPolicy": {
+      "open": "open group",
+      "request": "join by request",
+      "invite": "invite only"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -135,5 +284,113 @@
   "languages": {
     "uk": "Українська",
     "en": "English"
+  },
+  "auth": {
+    "showPassword": "Show password",
+    "serverRules": "server rules",
+    "fields": {
+      "email": "Email",
+      "password": "Password",
+      "username": "Username"
+    },
+    "login": {
+      "title": "Sign in",
+      "subtitle": "to <b>{{host}}</b>",
+      "submit": "Sign in",
+      "otherServer": "Is your account on another Pletyvo server? Sign in there: friends on this server will still see you.",
+      "noAccount": "No account yet?",
+      "toRegister": "Sign up"
+    },
+    "register": {
+      "title": "Sign up",
+      "subtitle": "A new account on <b>{{host}}</b>",
+      "usernameHint": "3–30 characters: Latin letters, digits and _.",
+      "address": "Your address:",
+      "addressPlaceholder": "name",
+      "emailHint": "For signing in and password recovery. Nobody else sees it.",
+      "passwordHint": "At least {{min}} characters.",
+      "acceptRules": "I have read and accept the <a>server rules</a>",
+      "acceptRulesPlain": "I accept the server rules",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "toLogin": "Sign in"
+    },
+    "closed": {
+      "title": "Sign-ups are closed",
+      "text": "The admin of <b>{{host}}</b> is not accepting new members right now.",
+      "adminNote": "From the admin",
+      "otherServerTitle": "Pick another server",
+      "otherServerText": "Pletyvo is made of many servers. Sign up on any open one: from there you can still befriend and message people on {{host}}.",
+      "findServer": "Find an open server"
+    },
+    "errors": {
+      "emailRequired": "Enter your email.",
+      "passwordRequired": "Enter your password.",
+      "email": "This email address looks wrong.",
+      "username": "3 to 30 characters: a–z, 0–9 and _.",
+      "passwordShort": "The password needs at least {{min}} characters.",
+      "rules": "Accept the server rules to continue.",
+      "invalidCredentials": "Wrong email or password.",
+      "emailTaken": "This email is already in use.",
+      "nameTaken": "This username is taken.",
+      "captchaRequired": "Confirm that you're not a robot."
+    },
+    "intro": {
+      "tagline": "A cosy social network, like it used to be",
+      "chrono": {
+        "title": "A feed in time order",
+        "text": "No algorithms, no ads, no AI content."
+      },
+      "federated": {
+        "title": "Many servers, one network",
+        "text": "Anyone can run a server, and they all talk to each other."
+      },
+      "private": {
+        "title": "Privacy first",
+        "text": "You decide who sees your profile and posts."
+      },
+      "people_one": "<b>{{count}}</b> person on this server",
+      "people_other": "<b>{{count}}</b> people on this server"
+    },
+    "footer": {
+      "about": "About Pletyvo",
+      "docs": "Documentation",
+      "source": "Source code"
+    },
+    "rules": {
+      "title": "Server rules",
+      "subtitle": "of <b>{{host}}</b>",
+      "empty": "The admin has not published any rules yet.",
+      "back": "Back to sign-up"
+    },
+    "loading": "Loading…",
+    "unavailable": {
+      "title": "The server isn't answering",
+      "retry": "Try again"
+    }
+  },
+  "composer": {
+    "addImage": "Photo",
+    "attached_one": "{{count}} photo for the post",
+    "attached_other": "{{count}} photos for the post",
+    "imageN": "Photo {{n}}",
+    "removeImage": "Remove photo {{n}}",
+    "describeImage": "Describe photo {{n}}",
+    "alt": "ALT",
+    "altLabel": "Describe photo {{n}} for people who can’t see it",
+    "altPlaceholder": "What’s in the photo? Optional, but it helps a lot",
+    "left_one": "{{count}} character left",
+    "left_other": "{{count}} characters left",
+    "hint": {
+      "otherWall": "The post will appear on this wall. You or the wall’s owner can delete it.",
+      "group": "You or the group’s moderators can delete the post."
+    },
+    "errors": {
+      "tooMany": "A post can have at most {{count}} photos.",
+      "type": "“{{name}}”: only JPG, PNG, WebP or GIF.",
+      "size": "“{{name}}” is too big: up to {{mb}} MB.",
+      "broken": "“{{name}}” couldn’t be opened as a picture."
+    },
+    "publishing": "Posting…"
   }
 }

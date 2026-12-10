@@ -5,58 +5,67 @@ import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
-import { PostCard } from '../components/PostCard'
-import {
-  ME_ID,
-  type Post,
-  groupMembers,
-  groupPosts,
-  groups,
-  myPersonaByGroup,
-  personas,
-  users,
-} from '../mocks/data'
+import { LoadState } from '../components/LoadState'
+import { PostStream } from '../components/PostStream'
+import { api, ApiError, errorText } from '../lib/api'
+import { initialOf } from '../lib/myProfile'
+import { publishPost } from '../lib/posts'
+import { usePosts } from '../lib/usePosts'
+import { useResource } from '../lib/useResource'
+import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupPage.module.css'
+
+/** How many members the aside shows. */
+const MEMBERS_SHOWN = 12
 
 export function GroupPage() {
   const { t } = useTranslation()
   const { slug = '' } = useParams()
-  const group = Object.values(groups).find((g) => g.slug === slug)
-  const me = users[ME_ID]
-  const persona = group ? personas[myPersonaByGroup[group.id]] : undefined
+  const path = encodeURIComponent(slug)
+  const group = useResource<GroupView>(`/groups/${path}`)
+  const members = useResource<Page<MemberView>>(`/groups/${path}/members?limit=50`)
+  const posts = usePosts(`/walls/${path}/posts`)
+  const [joining, setJoining] = useState(false)
+  const [joinError, setJoinError] = useState('')
+  const recount = (by: number) => group.update((g) => ({ ...g, counts: { ...g.counts, posts: g.counts.posts + by } }))
 
-  const [as, setAs] = useState<'persona' | 'main'>(persona ? 'persona' : 'main')
-  const [posts, setPosts] = useState<Post[]>(() =>
-    groupPosts.filter((p) => p.target?.kind === 'group' && p.target.groupId === group?.id),
-  )
-
-  if (!group) {
+  const { loaded } = group
+  if (loaded.status === 'failed' && loaded.error instanceof ApiError && loaded.error.status === 404) {
     return (
       <Card>
         <p>{t('group.notFound')}</p>
       </Card>
     )
   }
+  if (loaded.status !== 'ready') {
+    return (
+      <LoadState
+        failed={loaded.status === 'failed'}
+        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+        onRetry={group.retry}
+      />
+    )
+  }
 
-  const identities = [
-    ...(persona ? [{ id: 'persona' as const, name: persona.name, initial: persona.initial, color: persona.avatarColor }] : []),
-    { id: 'main' as const, name: me.name, initial: me.initial, color: me.avatarColor },
-  ]
-  const asPersona = as === 'persona' && persona
+  const view = loaded.data
+  const status = view.membership?.status
+  const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
+  const moderators = memberList.filter((m) => m.role !== 'member').map((m) => actorName(m.actor))
 
-  function publish(text: string) {
-    const post: Post = {
-      id: crypto.randomUUID(),
-      author: asPersona ? { kind: 'persona', personaId: persona!.id } : { kind: 'user', userId: ME_ID },
-      target: { kind: 'group', groupId: group!.id },
-      role: asPersona ? 'persona' : undefined,
-      createdAt: new Date().toISOString(),
-      text,
-      likes: 0,
-      comments: 0,
+  async function join() {
+    setJoining(true)
+    setJoinError('')
+    try {
+      await api(`/groups/${path}/join`, { method: 'POST' })
+      // Membership decides the composer and the members list: read both again.
+      group.retry()
+      members.retry()
+    } catch (failure) {
+      setJoinError(errorText(failure))
+    } finally {
+      setJoining(false)
     }
-    setPosts((prev) => [post, ...prev])
   }
 
   return (
@@ -65,64 +74,82 @@ export function GroupPage() {
         <Card padded={false} className={styles.hero}>
           <div className={styles.cover} />
           <div className={styles.identity}>
-            <Avatar initial={group.initial} color={group.avatarColor} size={104} shape="square" ring className={styles.avatar} />
+            <Avatar
+              initial={initialOf(view.name)}
+              color={avatarColorOf(view.handle)}
+              src={view.appearance.avatar?.url}
+              size={104}
+              shape="square"
+              ring
+              className={styles.avatar}
+            />
             <div className={styles.names}>
-              <h1 className={styles.name}>{group.name}</h1>
+              <h1 className={styles.name}>{view.name}</h1>
               <div className={styles.sub}>
-                {group.handle} · {t('group.open')} · {t('group.members', { count: group.memberCount })}
+                {view.handle} · {t(`group.joinPolicy.${view.joinPolicy}`)} ·{' '}
+                {t('group.members', { count: view.counts.members })}
               </div>
             </div>
-            <Button className={styles.join}>{t('group.joined')}</Button>
+            {status === 'active' ? (
+              <Button className={styles.join} disabled>
+                {t('group.joined')}
+              </Button>
+            ) : status === 'pending' ? (
+              <Button className={styles.join} disabled>
+                {t('group.requested')}
+              </Button>
+            ) : status !== 'banned' && (view.joinPolicy !== 'invite' || status === 'invited') ? (
+              <Button className={styles.join} disabled={joining} onClick={() => void join()}>
+                {view.joinPolicy === 'request' && status !== 'invited' ? t('group.askToJoin') : t('group.join')}
+              </Button>
+            ) : null}
           </div>
-          <p className={styles.description}>{group.description}</p>
+          {view.description && <p className={styles.description}>{view.description}</p>}
+          {joinError && (
+            <p role="alert" className={styles.joinError}>
+              {joinError}
+            </p>
+          )}
         </Card>
 
         <Card>
-          <div className={styles.identities}>
-            <fieldset className={styles.identityList}>
-              <legend className={styles.writingAs}>{t('group.writingAs')}</legend>
-              {identities.map((i) => (
-                <label key={i.id} className={styles.identityOption}>
-                  <input
-                    type="radio"
-                    name="post-as"
-                    value={i.id}
-                    className="visually-hidden"
-                    checked={as === i.id}
-                    onChange={() => setAs(i.id)}
-                  />
-                  <Avatar initial={i.initial} color={i.color} size={28} />
-                  {i.name}
-                </label>
-              ))}
-            </fieldset>
-            {persona && <span className={styles.future}>{t('group.futureIdea')}</span>}
-          </div>
-          {asPersona && (
-            <p className={styles.personaNote}>
-              <Trans i18nKey="group.personaNote" components={{ b: <b /> }} />{' '}
-              <Link to="/settings">{t('group.change')}</Link>
-            </p>
+          {view.permissions.post ? (
+            <Composer
+              label={t('group.newPost')}
+              placeholder={t('group.placeholderMain')}
+              place="group"
+              hint={t('composer.hint.group')}
+              onSubmit={async (draft) => {
+                posts.add(await publishPost(slug, draft))
+                recount(1)
+              }}
+            />
+          ) : (
+            <p className={page.mutedText}>{status === 'active' ? t('group.adminsPost') : t('group.joinToPost')}</p>
           )}
-          <Composer
-            label={t('group.newPost')}
-            placeholder={asPersona ? t('group.placeholderPersona', { name: persona!.name.split(',')[0] }) : t('group.placeholderMain')}
-            onSubmit={publish}
-          />
         </Card>
 
-        {posts.map((post) => (
-          <PostCard key={post.id} post={post} showHandle={false} />
-        ))}
+        <PostStream
+          stream={posts}
+          empty={t('post.empty')}
+          wallHandle={view.handle}
+          showHandle={false}
+          onDeleted={() => recount(-1)}
+        />
       </main>
 
       <aside className={page.aside}>
         <Card>
-          <CardTitle count={group.memberCount}>{t('group.membersTitle')}</CardTitle>
+          <CardTitle count={view.counts.members}>{t('group.membersTitle')}</CardTitle>
           <ul className={styles.members}>
-            {groupMembers.map((m, n) => (
-              <li key={n}>
-                <Avatar initial={m.initial} color={m.avatarColor} size={48} />
+            {memberList.slice(0, MEMBERS_SHOWN).map((m) => (
+              <li key={m.actor.id} title={actorName(m.actor)}>
+                <Avatar
+                  initial={initialOf(actorName(m.actor))}
+                  color={avatarColorOf(m.actor.handle ?? m.actor.id)}
+                  src={m.actor.avatar?.smallUrl}
+                  size={48}
+                />
               </li>
             ))}
           </ul>
@@ -130,9 +157,11 @@ export function GroupPage() {
         <Card>
           <CardTitle>{t('group.about')}</CardTitle>
           <p className={page.mutedText}>
-            <Trans i18nKey="group.groupServer" values={{ host: group.server }} components={{ b: <b /> }} />
+            <Trans i18nKey="group.groupServer" values={{ host: serverOf(view.handle) }} components={{ b: <b /> }} />
           </p>
-          <p className={page.mutedText}>{t('group.moderators', { names: group.moderators.join(', ') })}</p>
+          {moderators.length > 0 && (
+            <p className={page.mutedText}>{t('group.moderators', { names: moderators.join(', ') })}</p>
+          )}
           <Link to="#" className={styles.small}>
             {t('group.rules')}
           </Link>

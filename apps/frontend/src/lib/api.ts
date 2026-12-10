@@ -1,0 +1,147 @@
+import i18n from '../i18n'
+import { accessToken, clearSession, signedIn, type AccessToken } from './session'
+
+/** One field's problem in a 400 VALIDATION_FAILED, already translated. */
+export type FieldIssue = { path: string; message: string }
+
+/**
+ * A failed API call. `code` is the backend's stable `errorCode`
+ * (`EMAIL_TAKEN`, `CAPTCHA_FAILED`, ...), or `NETWORK_ERROR` when the server
+ * couldn't be reached; `message` is for people, in the app's language.
+ */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly issues: FieldIssue[]
+
+  constructor(status: number, code: string, message: string, issues: FieldIssue[] = []) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.issues = issues
+  }
+}
+
+/** What to tell people about a failure: the server's message and its field issues. */
+export function errorText(error: unknown): string {
+  if (!(error instanceof ApiError)) return i18n.t('app.errors.unexpected')
+  return [error.message, ...error.issues.map((issue) => issue.message)].join(' ')
+}
+
+type Options = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  /** Sent as JSON. */
+  body?: unknown
+  /** Sent as multipart/form-data instead (uploads). */
+  form?: FormData
+  /**
+   * Sends the access token, refreshing it first when it has expired, and
+   * once more after a 401. Off for the sign-in routes themselves.
+   */
+  auth?: boolean
+}
+
+/**
+ * Calls the backend at `/api/v1{path}`: same origin, so the refresh cookie
+ * goes along to `/api/v1/auth/*`. Asks for messages in the app's language.
+ * Resolves with the JSON body, or undefined for 204; rejects with an `ApiError`.
+ */
+export async function api<T>(path: string, { method = 'GET', body, form, auth = true }: Options = {}): Promise<T> {
+  const send = (token: string | null) =>
+    request(path, {
+      method,
+      headers: {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      },
+      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+    })
+
+  if (!auth) return read<T>(await send(null))
+
+  const token = accessToken() ?? (await refreshSession())
+  if (!token) throw signedOut()
+  const res = await send(token)
+  if (res.status !== 401) return read<T>(res)
+
+  // Revoked or signed with a key that has since changed: one fresh token, one retry.
+  const fresh = await refreshSession()
+  if (!fresh) throw signedOut()
+  return read<T>(await send(fresh))
+}
+
+let refreshing: Promise<string | null> | null = null
+
+/**
+ * Spends the refresh cookie for a new access token; null when the sign-in
+ * has ended (and `clearSession()` has told the app).
+ *
+ * The server takes a refresh token used twice for a stolen one and ends the
+ * sign-in everywhere, so refreshes never overlap: callers in this tab share
+ * one request, and tabs take turns through a Web Lock, each sending the
+ * cookie the previous one left.
+ */
+export function refreshSession(): Promise<string | null> {
+  const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
+  refreshing ??= (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
+    .then(
+      (access) => {
+        signedIn(access)
+        return access.accessToken
+      },
+      (error: unknown) => {
+        if (error instanceof ApiError && error.code === 'SESSION_ENDED') {
+          clearSession()
+          return null
+        }
+        throw error
+      },
+    )
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
+}
+
+/**
+ * Signs out on this device: the server ends the refresh cookie's sign-in
+ * and clears the cookie, then every tab goes to /login. It takes the
+ * refresh lock, so it doesn't race another tab's refresh with the cookie.
+ * Rejects (and stays signed in) when the server couldn't do it.
+ */
+export async function signOut(): Promise<void> {
+  const logout = () => api<void>('/auth/logout', { method: 'POST', auth: false })
+  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', logout) : logout())
+  clearSession('signedOut')
+}
+
+function signedOut() {
+  return new ApiError(401, 'SESSION_ENDED', i18n.t('app.errors.signedOut'))
+}
+
+async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
+  try {
+    return await fetch(`/api/v1${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en', ...init.headers },
+    })
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network'))
+  }
+}
+
+async function read<T>(res: Response): Promise<T> {
+  if (res.status === 204) return undefined as T
+  const json: unknown = await res.json().catch(() => null)
+  if (res.ok) return json as T
+
+  // { statusCode, errorCode, message, issues? } from the backend's error filter;
+  // anything else (a proxy's HTML page) gets a generic message.
+  const error = json as { errorCode?: unknown; message?: unknown; issues?: unknown } | null
+  if (typeof error?.errorCode === 'string' && typeof error.message === 'string') {
+    throw new ApiError(res.status, error.errorCode, error.message, Array.isArray(error.issues) ? (error.issues as FieldIssue[]) : [])
+  }
+  throw new ApiError(res.status, 'HTTP_ERROR', i18n.t('app.errors.unexpected'))
+}

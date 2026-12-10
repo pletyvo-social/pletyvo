@@ -59,6 +59,7 @@ describe('validateEnv', () => {
       S3_FORCE_PATH_STYLE: false,
       DEFAULT_LOCALE: 'uk',
       TRUST_PROXY: false,
+      ALLOW_NEW_USERS: true,
     });
   });
 
@@ -154,6 +155,51 @@ describe('validateEnv', () => {
         INSTANCE_URL: 'https://pletyvo.example',
       }).NODE_ENV,
     ).toBe('production');
+  });
+
+  it('lets new people sign up unless ALLOW_NEW_USERS is false', () => {
+    expect(validateEnv(valid).ALLOW_NEW_USERS).toBe(true);
+    expect(
+      validateEnv({ ...valid, ALLOW_NEW_USERS: 'false' }).ALLOW_NEW_USERS,
+    ).toBe(false);
+    expect(() => validateEnv({ ...valid, ALLOW_NEW_USERS: 'maybe' })).toThrow(
+      /ALLOW_NEW_USERS/,
+    );
+  });
+
+  it('leaves hCaptcha off unless both its keys are set', () => {
+    const off = validateEnv(valid);
+    expect(off.HCAPTCHA_SITE_KEY).toBeUndefined();
+    expect(off.HCAPTCHA_SECRET).toBeUndefined();
+    expect(
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+        HCAPTCHA_SECRET: '0x0000000000000000000000000000000000000000',
+      }),
+    ).toMatchObject({
+      HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+      HCAPTCHA_SECRET: '0x0000000000000000000000000000000000000000',
+    });
+  });
+
+  it('refuses one hCaptcha key without the other, or a malformed site key', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: '10000000-ffff-ffff-ffff-000000000001',
+      }),
+    ).toThrow(/HCAPTCHA_SECRET: is required with HCAPTCHA_SITE_KEY/);
+    expect(() => validateEnv({ ...valid, HCAPTCHA_SECRET: 'secret' })).toThrow(
+      /HCAPTCHA_SITE_KEY: is required with HCAPTCHA_SECRET/,
+    );
+    expect(() =>
+      validateEnv({
+        ...valid,
+        HCAPTCHA_SITE_KEY: 'site-key',
+        HCAPTCHA_SECRET: 'secret',
+      }),
+    ).toThrow(/HCAPTCHA_SITE_KEY/);
   });
 
   it('rejects malformed durations and unknown locales', () => {

@@ -1,0 +1,84 @@
+import type { DraftImage, PostDraft } from '../components/Composer'
+import { api } from './api'
+import { uploadImage } from './media'
+import type { ActorSummary, Image } from './views'
+
+/*
+ * Posts as the backend has them (apps/backend/src/posts: post-options.ts,
+ * post.policy.ts, post.views.ts). The server decides what the viewer may do
+ * with each post (`permissions`); the app only words it.
+ */
+
+/** Same as the backend's MAX_POST_LENGTH and MAX_POST_MEDIA. */
+export const POST_LIMITS = { text: 5000, media: 10 } as const
+
+/** Who reads a post; the backend's `POST_VISIBILITIES`. */
+export type PostVisibility = 'public' | 'wall_only' | 'followers'
+export const POST_VISIBILITIES: readonly PostVisibility[] = ['public', 'wall_only', 'followers']
+
+/** `Post`: one post as the viewer sees it. */
+export type Post = {
+  id: string
+  url: string
+  author: ActorSummary
+  /** Whose wall it is on; the author, on their own. */
+  wall: ActorSummary
+  /**
+   * HTML the server made from the author's plain text: escaped, in <p> and
+   * <br>, http(s) links only. Posts from other servers will need the same
+   * cleaning on the server before they get here.
+   */
+  content: string
+  visibility: PostVisibility
+  media: Image[]
+  createdAt: string
+  editedAt: string | null
+  permissions: { edit: boolean; delete: boolean }
+}
+
+/** Where a post goes or lives: the author's own wall, someone else's, or a group. */
+export type PostPlace = 'ownWall' | 'otherWall' | 'group'
+
+export function placeOf(post: Post): PostPlace {
+  if (post.wall.type === 'group') return 'group'
+  return post.wall.id === post.author.id ? 'ownWall' : 'otherWall'
+}
+
+/** Why the viewer may delete a post, for the wording; null when the server says they may not. */
+export type DeleteRight = 'author' | 'wallOwner' | 'moderator' | null
+
+/** The author, the owner of the wall it's on, or the group's moderators and up. */
+export function deleteRight(post: Post, myHandle: string): DeleteRight {
+  if (!post.permissions.delete) return null
+  if (post.author.handle === myHandle) return 'author'
+  return post.wall.type === 'person' ? 'wallOwner' : 'moderator'
+}
+
+/**
+ * The ids of pictures already uploaded, by file: when posting fails, the
+ * draft stays and a retry uploads only what isn't on the server yet. The
+ * alt text goes up with the picture, so a changed one means a new upload;
+ * the server deletes the unused one after a day.
+ */
+const uploaded = new WeakMap<File, { altText: string; id: string }>()
+
+async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
+  const done = uploaded.get(file)
+  if (done?.altText === altText) return done.id
+  const id = await uploadImage('post_image', file, altText)
+  uploaded.set(file, { altText, id })
+  return id
+}
+
+/** Uploads the draft's pictures, then posts it on `wall`: a username, a group's slug or `me`. */
+export async function publishPost(wall: string, draft: PostDraft): Promise<Post> {
+  const mediaIds = await Promise.all(draft.images.map(uploadOnce))
+  return api<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
+    method: 'POST',
+    body: { content: draft.text, visibility: draft.visibility, mediaIds },
+  })
+}
+
+export function deletePost(post: Post): Promise<void> {
+  return api<void>(`/posts/${post.id}`, { method: 'DELETE' })
+}

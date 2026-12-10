@@ -1,0 +1,37 @@
+import { Controller, Get } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { CaptchaVerifier } from '../captcha/captcha-verifier.js';
+import type { Env } from '../config/env.schema.js';
+import { ApiRoute } from '../openapi/api-route.js';
+import { type Instance, instanceSchema } from './instance.views.js';
+import { Registration } from './registration.js';
+
+@Controller('instance')
+export class InstanceController {
+  constructor(
+    private readonly config: ConfigService<Env, true>,
+    private readonly captcha: CaptchaVerifier,
+    private readonly registration: Registration,
+  ) {}
+
+  @ApiRoute({
+    summary: 'About this instance',
+    description:
+      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any.',
+    access: 'public',
+    response: { description: 'The instance.', schema: instanceSchema },
+  })
+  @Get()
+  get(): Instance {
+    const { siteKey } = this.captcha;
+    return {
+      name: this.config.get('INSTANCE_NAME', { infer: true }),
+      domain: this.config.get('INSTANCE_DOMAIN', { infer: true }),
+      registrationOpen: this.registration.open,
+      captcha:
+        this.captcha.enabled && siteKey !== null
+          ? { provider: 'hcaptcha', siteKey }
+          : null,
+    };
+  }
+}

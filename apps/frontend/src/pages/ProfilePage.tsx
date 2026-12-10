@@ -1,186 +1,138 @@
-import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { Avatar } from '../components/Avatar'
-import { Button } from '../components/Button'
+import { buttonClassName } from '../components/buttonClassName'
 import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
-import { PostCard } from '../components/PostCard'
-import { ME_ID, type Post, users, wallPosts } from '../mocks/data'
+import { LoadState } from '../components/LoadState'
+import { PostStream } from '../components/PostStream'
+import { ApiError, errorText } from '../lib/api'
+import { ACCENT_TOKEN, initialOf, useMyProfile } from '../lib/myProfile'
+import { publishPost } from '../lib/posts'
+import { usePosts } from '../lib/usePosts'
+import { useResource } from '../lib/useResource'
+import { actorName, avatarColorOf, type ProfileView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './ProfilePage.module.css'
 
-/** Cover colours are theme tokens, so a custom palette changes them too. */
-const COVER_COLORS = [
-  { token: 'header', nameKey: 'sand' },
-  { token: 'header-control', nameKey: 'oak' },
-  { token: 'neutral', nameKey: 'greyWood' },
-  { token: 'badge', nameKey: 'beige' },
-] as const
-
-const PATTERNS = ['weave', 'stripes', 'none'] as const
-type Pattern = (typeof PATTERNS)[number]
-
-const WALL_TOTAL = 214
-
+/** A person's page and wall: `/me`, or `/u/:username`. */
 export function ProfilePage() {
-  const { t } = useTranslation()
-  const { userId = ME_ID } = useParams()
-  const user = users[userId]
-  const isMe = userId === ME_ID
-  const ids = { vis: useId(), pattern: useId() }
+  const { t, i18n } = useTranslation()
+  const { username } = useParams()
+  const wall = encodeURIComponent(username ?? 'me')
+  const { profile: mine } = useMyProfile()
+  const profile = useResource<ProfileView>(`/profiles/${wall}`)
+  const posts = usePosts(`/walls/${wall}/posts`)
+  const recount = (by: number) =>
+    profile.update((p) => ({ ...p, counts: { ...p.counts, posts: p.counts.posts + by } }))
 
-  const [cover, setCover] = useState<(typeof COVER_COLORS)[number]['token']>('header')
-  const [pattern, setPattern] = useState<Pattern>('weave')
-  const [customizing, setCustomizing] = useState(isMe)
-  const [posts, setPosts] = useState<Post[]>(() =>
-    wallPosts.filter((p) => p.target?.kind === 'wall' && p.target.userId === userId),
-  )
-
-  if (!user) {
+  const { loaded } = profile
+  if (loaded.status === 'failed' && loaded.error instanceof ApiError && loaded.error.status === 404) {
     return (
       <Card>
         <p>{t('profile.notFound')}</p>
       </Card>
     )
   }
-
-  function publish(text: string) {
-    setPosts((prev) => [
-      {
-        id: crypto.randomUUID(),
-        author: { kind: 'user', userId: ME_ID },
-        target: { kind: 'wall', userId },
-        createdAt: new Date().toISOString(),
-        text,
-        likes: 0,
-        comments: 0,
-      },
-      ...prev,
-    ])
+  if (loaded.status !== 'ready') {
+    return (
+      <LoadState
+        failed={loaded.status === 'failed'}
+        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+        onRetry={profile.retry}
+      />
+    )
   }
 
-  const wallCount = isMe ? WALL_TOTAL + posts.length - wallPosts.length : posts.length
+  const view = loaded.data
+  const isMe = view.isOwner
+  const name = actorName(view)
+  const { accent, coverPattern, avatar, cover } = view.appearance
+  const birthday = view.birthDate
+    ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(i18n.resolvedLanguage, {
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'UTC',
+      })
+    : undefined
 
   return (
     <main className={page.stack}>
       <Card padded={false} className={styles.hero}>
-        <div className={styles.cover} data-pattern={pattern} style={{ background: `var(--color-${cover})` }} />
+        <div
+          className={styles.cover}
+          data-pattern={cover ? 'none' : coverPattern}
+          style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
+        >
+          {cover && <img src={cover.url} alt="" className={styles.coverImage} />}
+        </div>
         <div className={styles.identity}>
-          <Avatar initial={user.initial} color={user.avatarColor} size={128} ring className={styles.avatar} />
+          <Avatar
+            initial={initialOf(name)}
+            color={avatarColorOf(view.handle)}
+            src={avatar?.url}
+            size={128}
+            ring
+            className={styles.avatar}
+          />
           <div className={styles.names}>
-            <h1 className={styles.name}>{user.name}</h1>
-            <div className={styles.handle}>{user.handle}</div>
-            {user.bio && <p className={styles.bio}>{user.bio}</p>}
+            <h1 className={styles.name}>{name}</h1>
+            <div className={styles.handle}>{view.handle}</div>
+            {view.summary && <p className={styles.bio}>{view.summary}</p>}
           </div>
           {isMe && (
             <div className={styles.actions}>
-              <Button
-                variant="secondary"
-                aria-expanded={customizing}
-                aria-controls="profile-customize"
-                onClick={() => setCustomizing((v) => !v)}
-              >
+              <Link to="/me/edit#appearance" className={buttonClassName('secondary')}>
                 {t('profile.customize')}
-              </Button>
-              <Button>{t('profile.edit')}</Button>
+              </Link>
+              <Link to="/me/edit" className={buttonClassName('primary')}>
+                {t('profile.edit')}
+              </Link>
             </div>
           )}
         </div>
-        {user.stats && (
-          <div className={styles.stats}>
-            <Stat value={user.stats.friends} label={t('profile.friends', { count: user.stats.friends })} />
-            <Stat value={user.stats.groups} label={t('profile.groups', { count: user.stats.groups })} />
-            <Stat value={user.stats.photos} label={t('profile.photos', { count: user.stats.photos })} />
-            {user.city && <div>{t('profile.city', { city: user.city })}</div>}
-            {isMe && (
-              <div>
-                <Trans i18nKey="profile.visibleTo" values={{ who: t('profile.visibleFriends') }} components={{ b: <b /> }} />
-              </div>
-            )}
+        <div className={styles.stats}>
+          <div>
+            <b className={styles.statValue}>{view.counts.groups}</b> {t('profile.groups', { count: view.counts.groups })}
           </div>
+          {view.location && <div>{t('profile.city', { city: view.location })}</div>}
+          {birthday && <div>{t('profile.birthday', { date: birthday })}</div>}
+          {view.links.map((link) => (
+            <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc" className={styles.link}>
+              {link.label}
+            </a>
+          ))}
+          {isMe && (
+            <div>
+              <Trans
+                i18nKey="profile.visibleTo"
+                values={{ who: t(`profile.visibleWho.${mine.profileVisibility}`) }}
+                components={{ b: <b /> }}
+              />
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card>
+        <CardTitle count={t('profile.wallCount', { count: view.counts.posts })}>{t('profile.wall')}</CardTitle>
+        {view.permissions.post ? (
+          <Composer
+            label={t('profile.writeOnWall')}
+            placeholder={isMe ? t('profile.wallPlaceholder') : t('profile.otherWallPlaceholder')}
+            place={isMe ? 'ownWall' : 'otherWall'}
+            hint={isMe ? undefined : t('composer.hint.otherWall')}
+            onSubmit={async (draft) => {
+              posts.add(await publishPost(username ?? 'me', draft))
+              recount(1)
+            }}
+          />
+        ) : (
+          <p className={page.mutedText}>{isMe ? t('profile.wallClosed') : t('profile.otherWallClosed')}</p>
         )}
       </Card>
 
-      {isMe && customizing && (
-        <Card id="profile-customize">
-          <CardTitle>{t('profile.customizeTitle')}</CardTitle>
-          <div className={styles.customizeRow}>
-            <fieldset className={styles.fieldset}>
-              <legend className={styles.legend}>{t('profile.coverColor')}</legend>
-              <div className={styles.swatches}>
-                {COVER_COLORS.map((c) => (
-                  <button
-                    key={c.token}
-                    type="button"
-                    className={styles.swatch}
-                    style={{ background: `var(--color-${c.token})` }}
-                    aria-label={t(`colors.${c.nameKey}`)}
-                    aria-pressed={cover === c.token}
-                    onClick={() => setCover(c.token)}
-                  />
-                ))}
-              </div>
-            </fieldset>
-            <div className={styles.patternField}>
-              <label htmlFor={ids.pattern} className={styles.legend}>
-                {t('profile.pattern')}
-              </label>
-              <select
-                id={ids.pattern}
-                className={styles.select}
-                value={pattern}
-                onChange={(e) => setPattern(e.target.value as Pattern)}
-              >
-                {PATTERNS.map((p) => (
-                  <option key={p} value={p}>
-                    {t(`profile.patterns.${p}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      <Card>
-        <CardTitle count={t('profile.wallCount', { count: wallCount })}>{t('profile.wall')}</CardTitle>
-        <Composer
-          label={t('profile.writeOnWall')}
-          placeholder={t('profile.wallPlaceholder')}
-          onSubmit={publish}
-          tools={
-            <>
-              <Button variant="secondary" size="sm">
-                {t('profile.photo')}
-              </Button>
-              <Button variant="secondary" size="sm">
-                {t('profile.poll')}
-              </Button>
-              <label htmlFor={ids.vis} className={styles.visLabel}>
-                {t('visibility.label')}
-              </label>
-              <select id={ids.vis} className={styles.select} defaultValue="friends">
-                <option value="friends">{t('visibility.friends')}</option>
-                <option value="all">{t('visibility.all')}</option>
-                <option value="onlyMe">{t('visibility.onlyMe')}</option>
-              </select>
-            </>
-          }
-        />
-      </Card>
-
-      {posts.map((post) => (
-        <PostCard key={post.id} post={post} wallOwnerId={userId} />
-      ))}
+      <PostStream stream={posts} empty={t('post.empty')} wallHandle={view.handle} onDeleted={() => recount(-1)} />
     </main>
-  )
-}
-
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div>
-      <b className={styles.statValue}>{value}</b> {label}
-    </div>
   )
 }
