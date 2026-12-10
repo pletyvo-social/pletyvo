@@ -245,6 +245,11 @@ export class GroupMembersService {
     const row = await this.inGroup(actor, async (manager) => {
       let target = await this.target(manager, actor.id, person.id);
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
+      // Requests, invitations and bans are for moderators, as in `list`: even
+      // a change that changes nothing, or a 409, would show one.
+      if (target.status !== 'active') {
+        await this.authorization.authorize(GroupPolicy, 'moderate', user, role);
+      }
       const set = async (changes: QueryDeepPartialEntity<GroupMember>) => {
         await manager.update(GroupMember, { id: target.id }, changes);
         target = await manager.findOneByOrFail(GroupMember, { id: target.id });
@@ -263,7 +268,6 @@ export class GroupMembersService {
       } else if (input.status === 'active' && target.status !== 'active') {
         // Only a request is approved: an invitation waits for its invitee, a ban is lifted by removing it.
         if (target.status !== 'pending') throw statusConflict();
-        await this.authorization.authorize(GroupPolicy, 'moderate', user, role);
         await set({ status: 'active', joinedAt: () => 'now()' });
         events.push('group.member_approved');
       }

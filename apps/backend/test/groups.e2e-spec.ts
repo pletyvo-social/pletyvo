@@ -356,6 +356,47 @@ describe('Groups (e2e)', () => {
     ]);
   });
 
+  it('shows nobody below moderator a request, an invitation or a ban, even through a change that changes nothing', async () => {
+    const owner = await registerUser(t);
+    const member = await registerUser(t);
+    const stranger = await registerUser(t);
+    const asking = await registerUser(t);
+    const invited = await registerUser(t);
+    const banned = await registerUser(t);
+    const { slug } = await createGroup(owner, { joinPolicy: 'request' });
+    await join(member, slug).expect(200);
+    await changeMember(owner, slug, member, { status: 'active' }).expect(200);
+    await join(asking, slug).expect(200);
+    await http()
+      .post(`/api/v1/groups/${slug}/invitations`)
+      .set(owner.auth)
+      .send({ handle: invited.account.username })
+      .expect(201);
+    await join(banned, slug).expect(200);
+    await changeMember(owner, slug, banned, { status: 'banned' }).expect(200);
+
+    for (const by of [member, stranger]) {
+      for (const target of [asking, invited, banned]) {
+        for (const change of [
+          { role: 'member' },
+          { role: 'admin' },
+          { status: 'active' },
+        ]) {
+          const res = await changeMember(by, slug, target, change).expect(403);
+          expect(res.body).not.toHaveProperty('status');
+        }
+      }
+    }
+    // An active member's row is no secret: a change that changes nothing shows it.
+    expect(
+      (
+        await changeMember(stranger, slug, member, { role: 'member' }).expect(
+          200,
+        )
+      ).body,
+    ).toMatchObject({ status: 'active', role: 'member' });
+  });
+
   it('ranks roles: nobody acts on their equals or betters, and owners stay', async () => {
     const owner = await registerUser(t);
     const admin = await registerUser(t);
