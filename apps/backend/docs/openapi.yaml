@@ -2576,6 +2576,16 @@ components:
           additionalProperties: false
         isOwner:
           type: boolean
+        permissions:
+          type: object
+          properties:
+            post:
+              type: boolean
+              description: Post on the wall, by the owner's `wallPolicy`.
+          required:
+            - post
+          additionalProperties: false
+          description: What the viewer may do; nothing when signed out.
         createdAt:
           type: string
           format: date-time
@@ -2590,6 +2600,7 @@ components:
         - appearance
         - counts
         - isOwner
+        - permissions
         - createdAt
       additionalProperties: false
     Image:

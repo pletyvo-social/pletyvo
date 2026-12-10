@@ -5,7 +5,7 @@ import {
   type GroupPostPolicy,
   type GroupRole,
 } from '../groups/group-options.js';
-import type { WallPolicy } from '../profiles/profile-options.js';
+import { canPostOnWall, type WallPolicy } from '../profiles/profile-options.js';
 import type { User } from '../users/user.entity.js';
 import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
 
@@ -37,14 +37,7 @@ export class PostPolicy {
   writeOnWall(user: User, wall: WallRules): boolean {
     if (wall.type === 'group')
       return canPostInGroup(wall.role, wall.postPolicy);
-    switch (wall.wallPolicy) {
-      case 'nobody_else':
-        return false;
-      case 'owner_only':
-        return user.actorId === wall.actorId;
-      case 'signed_in':
-        return true;
-    }
+    return canPostOnWall(wall.wallPolicy, user.actorId === wall.actorId);
   }
 
   /**

@@ -170,6 +170,44 @@ describe('Profiles (e2e)', () => {
     await http().get(url).set(viewer.auth).expect(200);
   });
 
+  it('tells the viewer whether they may post on the wall', async () => {
+    const owner = await registerUser(t);
+    const viewer = await registerUser(t);
+    const url = `/api/v1/profiles/${owner.account.username}`;
+    const may = async (auth?: Record<string, string>) => {
+      const req = http().get(url);
+      return (await (auth ? req.set(auth) : req).expect(200)).body.permissions;
+    };
+    const setWall = (wallPolicy: string) =>
+      http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(owner.auth)
+        .send({ wallPolicy })
+        .expect(200);
+
+    // owner_only, the default
+    expect(await may(owner.auth)).toEqual({ post: true });
+    expect(await may(viewer.auth)).toEqual({ post: false });
+    expect(await may()).toEqual({ post: false });
+
+    await setWall('signed_in');
+    expect(await may(viewer.auth)).toEqual({ post: true });
+    expect(await may()).toEqual({ post: false });
+    await http()
+      .post(`/api/v1/walls/${owner.account.username}/posts`)
+      .set(viewer.auth)
+      .send({ content: 'Привіт!' })
+      .expect(201);
+
+    await setWall('nobody_else');
+    expect(await may(owner.auth)).toEqual({ post: false });
+    await http()
+      .post('/api/v1/walls/me/posts')
+      .set(owner.auth)
+      .send({ content: 'Ні' })
+      .expect(403);
+  });
+
   it('keeps privacy settings and the account language', async () => {
     const { auth } = await registerUser(t);
     const settings = () =>

@@ -15,6 +15,7 @@ import { whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
+import { canPostOnWall } from './profile-options.js';
 import { ProfileSettings } from './profile-settings.entity.js';
 import { Profile } from './profile.entity.js';
 import { ProfilePolicy } from './profile.policy.js';
@@ -220,7 +221,7 @@ export class ProfilesService {
     actor: Actor,
     viewer: User | null,
   ): Promise<ProfileView> {
-    await this.visibleSettings(actor.id, viewer);
+    const settings = await this.visibleSettings(actor.id, viewer);
     const [profile, appearance, groups, posts] = await Promise.all([
       this.profiles.findOneBy({ actorId: actor.id }),
       this.appearances.findOneBy({ actorId: actor.id }),
@@ -267,6 +268,9 @@ export class ProfilesService {
       },
       counts: { posts, groups },
       isOwner,
+      permissions: {
+        post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),
+      },
       createdAt: actor.createdAt,
     };
   }

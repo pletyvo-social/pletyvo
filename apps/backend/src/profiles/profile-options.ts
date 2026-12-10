@@ -43,6 +43,18 @@ export const WALL_POLICIES = [
 ] as const;
 export type WallPolicy = (typeof WALL_POLICIES)[number];
 
+/** Whether someone may post on a person's wall, by the owner's `wallPolicy`. */
+export function canPostOnWall(policy: WallPolicy, isOwner: boolean): boolean {
+  switch (policy) {
+    case 'nobody_else':
+      return false;
+    case 'owner_only':
+      return isOwner;
+    case 'signed_in':
+      return true;
+  }
+}
+
 export interface ProfileLink {
   label: string;
   url: string;
