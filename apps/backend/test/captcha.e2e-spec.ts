@@ -177,5 +177,24 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         .send({ email: account.email, password: TEST_PASSWORD })
         .expect(200);
     });
+
+    it('ignores an empty, null or malformed token rather than refusing it', async () => {
+      const post = (path: 'register' | 'login', body: object) =>
+        t
+          .http()
+          .post(`/api/v1/auth/${path}`)
+          .set('Origin', t.origin)
+          .send(body);
+      const account = newAccount();
+      await post('register', account).expect(201);
+      for (const captchaToken of ['', null, 42, 'x'.repeat(16_385)]) {
+        await post('register', { ...newAccount(), captchaToken }).expect(201);
+        await post('login', {
+          email: account.email,
+          password: TEST_PASSWORD,
+          captchaToken,
+        }).expect(200);
+      }
+    });
   });
 });
