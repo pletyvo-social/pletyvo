@@ -24,39 +24,202 @@
 
 Люди й групи на сервері мають спільний простір імен (`actors_username_domain_key`, без урахування регістру), тож `/walls/:name` і `@name@domain` знаходять і тих, і тих.
 
-## Діаграма
+## Діаграми
 
-**Облікові записи й профілі**
+Кожна таблиця з колонками, ключами і зовнішніми ключами між таблицями, розбито на чотири діаграми за темою. `PK` — первинний ключ, `FK` — зовнішній ключ, `UK` — унікальна колонка; пунктир — зв'язок за значенням без зовнішнього ключа. На останніх трьох діаграмах `actors` показано лише з головними колонками, а `media` на другій — лише з ключем.
+
+### Актори й облікові записи
 
 ```mermaid
 erDiagram
-  actors ||--o{ actor_keys : "signs with"
-  actors ||--o| users : "local account"
-  users ||--o{ refresh_tokens : "sign-ins"
-  actors ||--o| profiles : ""
-  actors ||--o| profile_appearance : ""
-  actors ||--o| profile_settings : ""
+  actors ||--o{ actor_keys : "actor_id"
+  actors ||--o| users : "actor_id"
+  users ||--o{ refresh_tokens : "user_id"
+  refresh_tokens }o..o| refresh_token_family_revocations : "family_id"
+  actors {
+    uuid id PK
+    text type "person | group"
+    text username
+    text domain "NULL = local"
+    text uri UK
+    text inbox_url
+    text shared_inbox_url
+    text display_name
+    text summary
+    text public_key_pem "remote actors"
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  actor_keys {
+    uuid actor_id PK, FK
+    text algorithm PK "rsa | ed25519"
+    text public_key_pem
+    text private_key_pem
+    timestamptz created_at
+  }
+  users {
+    uuid id PK
+    uuid actor_id FK, UK
+    text email UK
+    text password_hash
+    timestamptz email_verified_at
+    text locale "en | uk"
+    timestamptz created_at
+    timestamptz disabled_at
+  }
+  refresh_tokens {
+    bigint id PK
+    text token_hash UK "SHA-256"
+    text family_id
+    uuid user_id FK
+    timestamptz created_at
+    timestamptz expires_at
+    timestamptz family_expires_at
+    timestamptz used_at
+    jsonb claims
+  }
+  refresh_token_family_revocations {
+    bigint id PK
+    text family_id UK
+    timestamptz family_expires_at
+  }
 ```
 
-**Контент**
+### Профілі
 
 ```mermaid
 erDiagram
-  actors ||--o{ posts : "author, wall"
-  posts ||--o{ post_media : ""
-  media ||--o{ post_media : ""
-  actors ||--o{ media : "owner"
-  media |o--o{ profile_appearance : "avatar, cover"
+  actors ||--o| profiles : "actor_id"
+  actors ||--o| profile_appearance : "actor_id"
+  actors ||--o| profile_settings : "actor_id"
+  media |o--o{ profile_appearance : "avatar_media_id, cover_media_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  profiles {
+    uuid actor_id PK, FK
+    jsonb links "up to 4"
+    text location
+    date birth_date
+    text birth_date_visibility "only_me | signed_in | everyone"
+    timestamptz updated_at
+  }
+  profile_appearance {
+    uuid actor_id PK, FK
+    text accent "sand | oak | grey_wood | beige"
+    text cover_pattern "weave | stripes | none"
+    uuid avatar_media_id FK
+    uuid cover_media_id FK
+    jsonb layout
+    timestamptz updated_at
+  }
+  profile_settings {
+    uuid actor_id PK, FK
+    text profile_visibility "everyone | signed_in"
+    text wall_policy "owner_only | signed_in | nobody_else"
+    timestamptz updated_at
+  }
+  media {
+    uuid id PK
+  }
 ```
 
-**Групи й підписки**
+### Пости й медіа
 
 ```mermaid
 erDiagram
-  actors ||--o| groups : "if type = group"
-  groups ||--o{ group_members : ""
-  actors ||--o{ group_members : "member"
-  actors ||--o{ follows : "follower, followed"
+  actors ||--o{ posts : "author_actor_id"
+  actors ||--o{ posts : "wall_actor_id"
+  posts |o--o{ posts : "reply_to_post_id"
+  posts ||--o{ post_media : "post_id"
+  media ||--o{ post_media : "media_id"
+  actors ||--o{ media : "owner_actor_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  posts {
+    uuid id PK "UUIDv7"
+    text uri UK
+    uuid author_actor_id FK
+    uuid wall_actor_id FK
+    text content_source
+    text content_html
+    text visibility "public | followers | wall_only"
+    uuid reply_to_post_id FK
+    timestamptz created_at
+    timestamptz edited_at
+    timestamptz deleted_at
+  }
+  post_media {
+    uuid post_id PK, FK
+    smallint position PK "0-9"
+    uuid media_id FK
+  }
+  media {
+    uuid id PK
+    uuid owner_actor_id FK
+    text kind "avatar | cover | post_image"
+    text mime
+    integer width
+    integer height
+    integer size
+    text blurhash
+    text alt_text
+    text storage_key "ours, or"
+    text remote_url "another server's"
+    timestamptz created_at
+  }
+```
+
+### Групи й підписки
+
+```mermaid
+erDiagram
+  actors ||--o| groups : "actor_id"
+  actors |o--o{ groups : "created_by_actor_id"
+  groups ||--o{ group_members : "group_actor_id"
+  actors ||--o{ group_members : "member_actor_id"
+  actors ||--o{ follows : "follower_actor_id"
+  actors ||--o{ follows : "followed_actor_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  groups {
+    uuid actor_id PK, FK
+    text_array topics "up to 5"
+    text join_policy "open | request | invite"
+    text post_policy "members | admins"
+    uuid created_by_actor_id FK
+    timestamptz updated_at
+  }
+  group_members {
+    uuid id PK
+    uuid group_actor_id FK
+    uuid member_actor_id FK
+    text role "member | moderator | admin | owner"
+    text status "active | pending | invited | banned"
+    timestamptz joined_at
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  follows {
+    uuid id PK
+    uuid follower_actor_id FK
+    uuid followed_actor_id FK
+    text status "pending | accepted"
+    text uri "the Follow activity"
+    timestamptz created_at
+    timestamptz updated_at
+  }
 ```
 
 ## Таблиці
