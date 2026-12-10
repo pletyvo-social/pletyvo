@@ -8,6 +8,14 @@ export default defineConfig({
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
+  // In development the backend runs beside Vite: /api goes to it, so the app
+  // and the API share an origin (the refresh cookie, the Origin check), as
+  // behind the production reverse proxy.
+  server: {
+    proxy: {
+      '/api': process.env.PLETYVO_API_URL ?? 'http://localhost:3000',
+    },
+  },
   plugins: [
     react(),
     // Installable web app: manifest + Workbox service worker generated at build

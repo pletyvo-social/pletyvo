@@ -1,7 +1,11 @@
 {
   "app": {
     "name": "Pletyvo",
-    "home": "Pletyvo, home"
+    "home": "Pletyvo, home",
+    "errors": {
+      "network": "Can't reach the server. Check your connection and try again.",
+      "unexpected": "Something went wrong. Try again."
+    }
   },
   "nav": {
     "main": "Main menu",
@@ -260,7 +264,8 @@
       "rules": "Accept the server rules to continue.",
       "invalidCredentials": "Wrong email or password.",
       "emailTaken": "This email is already in use.",
-      "nameTaken": "This username is taken."
+      "nameTaken": "This username is taken.",
+      "captchaRequired": "Confirm that you're not a robot."
     },
     "intro": {
       "tagline": "A cosy social network, like it used to be",
@@ -289,6 +294,11 @@
       "subtitle": "of <b>{{host}}</b>",
       "empty": "The admin has not published any rules yet.",
       "back": "Back to sign-up"
+    },
+    "loading": "Loading…",
+    "unavailable": {
+      "title": "The server isn't answering",
+      "retry": "Try again"
     }
   }
 }

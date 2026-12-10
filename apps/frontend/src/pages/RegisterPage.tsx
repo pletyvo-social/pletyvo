@@ -3,11 +3,15 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
 import { buttonClassName } from '../components/buttonClassName'
+import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
-import { RULES_PATH, useInstance } from '../lib/instance'
-import type { InstanceInfo } from '../mocks/data'
+import { languages, type Language } from '../i18n'
+import { api, ApiError } from '../lib/api'
+import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
+import { signedIn, type AccessToken } from '../lib/session'
+import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 
 /** Same rule as the backend's localNameSchema. */
@@ -23,23 +27,33 @@ export function RegisterPage() {
   return server.registrationOpen ? <RegisterForm server={server} /> : <RegistrationClosed server={server} />
 }
 
-type Field = 'username' | 'email' | 'password' | 'rules'
-/** Keys under auth.errors, translated at render time so they follow the language. */
-type Errors = Partial<Record<Field, 'username' | 'email' | 'passwordShort' | 'rules'>>
+type Field = 'username' | 'email' | 'password' | 'rules' | 'captcha'
+/**
+ * Keys under auth.errors, translated at render time so they follow the
+ * language, or text the server already translated.
+ */
+type FieldError = 'username' | 'email' | 'passwordShort' | 'rules' | 'emailTaken' | 'nameTaken' | 'captchaRequired' | { server: string }
+type Errors = Partial<Record<Field, FieldError>>
+
+/** The body fields a VALIDATION_FAILED issue can point at. */
+const BODY_FIELDS: readonly string[] = ['username', 'email', 'password']
 
 function RegisterForm({ server }: { server: InstanceInfo }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const captcha = useCaptcha()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rules, setRules] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
+  const [formError, setFormError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const rulesErrorId = useId()
   const errorText = (field: Field) => {
-    const key = errors[field]
-    return key && t(`auth.errors.${key}`, { min: MIN_PASSWORD })
+    const error = errors[field]
+    if (!error) return undefined
+    return typeof error === 'string' ? t(`auth.errors.${error}`, { min: MIN_PASSWORD }) : error.server
   }
 
   function validate(): Errors {
@@ -48,18 +62,57 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
       email: EMAIL.test(email.trim()) ? undefined : 'email',
       password: password.length >= MIN_PASSWORD ? undefined : 'passwordShort',
       rules: rules ? undefined : 'rules',
+      captcha: server.captcha && !captcha.token ? 'captchaRequired' : undefined,
     }
   }
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault()
     const next = validate()
     setErrors(next)
+    setFormError(undefined)
     if (Object.values(next).some(Boolean)) return
-    // TODO: POST /api/v1/auth/register { email, password, username, locale: i18n.resolvedLanguage }.
-    // EMAIL_TAKEN / NAME_TAKEN → t('auth.errors.emailTaken' | 'auth.errors.nameTaken').
+
     setBusy(true)
-    void navigate('/feed')
+    try {
+      const language = i18n.resolvedLanguage as Language | undefined
+      const access = await api<AccessToken>('/auth/register', {
+        method: 'POST',
+        body: {
+          email: email.trim(),
+          password,
+          username,
+          locale: language && languages.includes(language) ? language : undefined,
+          captchaToken: captcha.token ?? undefined,
+        },
+      })
+      signedIn(access)
+      void navigate('/feed', { replace: true })
+    } catch (error) {
+      // The server has seen this token: it can't be used again.
+      captcha.reset()
+      setBusy(false)
+      showError(error)
+    }
+  }
+
+  function showError(error: unknown) {
+    if (!(error instanceof ApiError)) return setFormError(t('app.errors.unexpected'))
+    switch (error.code) {
+      case 'EMAIL_TAKEN':
+        return setErrors({ email: 'emailTaken' })
+      case 'NAME_TAKEN':
+        return setErrors({ username: 'nameTaken' })
+      case 'CAPTCHA_FAILED':
+        return setErrors({ captcha: { server: error.message } })
+      case 'VALIDATION_FAILED': {
+        const fields = error.issues.filter((issue) => BODY_FIELDS.includes(issue.path))
+        if (fields.length === 0) return setFormError(error.message)
+        return setErrors(Object.fromEntries(fields.map((issue) => [issue.path, { server: issue.message }])))
+      }
+      default:
+        return setFormError(error.message)
+    }
   }
 
   const address = `@${username || t('auth.register.addressPlaceholder')}@${server.host}`
@@ -73,7 +126,12 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
         </p>
       </div>
 
-      <form className={styles.form} onSubmit={onSubmit} noValidate>
+      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
+        {formError && (
+          <p className={styles.formError} role="alert">
+            {formError}
+          </p>
+        )}
         <TextField
           label={t('auth.fields.username')}
           name="username"
@@ -144,6 +202,14 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
             </p>
           )}
         </div>
+
+        {server.captcha && (
+          <Captcha ref={captcha.ref} siteKey={server.captcha.siteKey} onToken={(token) => {
+              captcha.setToken(token)
+              // Solved: the "confirm you're not a robot" message no longer applies.
+              if (token) setErrors((current) => ({ ...current, captcha: undefined }))
+            }} error={errorText('captcha')} />
+        )}
 
         <Button type="submit" className={styles.submit} disabled={busy}>
           {t('auth.register.submit')}

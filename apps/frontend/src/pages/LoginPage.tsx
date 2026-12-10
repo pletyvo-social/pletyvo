@@ -2,9 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
+import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { TextField } from '../components/TextField'
+import { api, ApiError } from '../lib/api'
 import { useInstance } from '../lib/instance'
+import { signedIn, type AccessToken } from '../lib/session'
+import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 
 /** Mirrors the backend's loginSchema: email + password. */
@@ -14,21 +18,46 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [errors, setErrors] = useState<{ email?: 'emailRequired'; password?: 'passwordRequired' }>({})
+  const captcha = useCaptcha()
+  const [errors, setErrors] = useState<{
+    email?: 'emailRequired'
+    password?: 'passwordRequired'
+    captcha?: 'captchaRequired' | { server: string }
+  }>({})
+  const [formError, setFormError] = useState<'invalidCredentials' | { server: string }>()
   const [busy, setBusy] = useState(false)
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault()
     const next = {
       email: email.trim() ? undefined : ('emailRequired' as const),
       password: password ? undefined : ('passwordRequired' as const),
+      captcha: server.captcha && !captcha.token ? ('captchaRequired' as const) : undefined,
     }
     setErrors(next)
-    if (next.email || next.password) return
-    // TODO: POST /api/v1/auth/login; INVALID_CREDENTIALS → t('auth.errors.invalidCredentials').
+    setFormError(undefined)
+    if (next.email || next.password || next.captcha) return
+
     setBusy(true)
-    void navigate('/feed')
+    try {
+      const access = await api<AccessToken>('/auth/login', {
+        method: 'POST',
+        body: { email: email.trim(), password, captchaToken: captcha.token ?? undefined },
+      })
+      signedIn(access)
+      void navigate('/feed', { replace: true })
+    } catch (error) {
+      // The server has seen this token: it can't be used again.
+      captcha.reset()
+      setBusy(false)
+      if (!(error instanceof ApiError)) setFormError({ server: t('app.errors.unexpected') })
+      else if (error.code === 'INVALID_CREDENTIALS') setFormError('invalidCredentials')
+      else if (error.code === 'CAPTCHA_FAILED') setErrors({ captcha: { server: error.message } })
+      else setFormError({ server: error.message })
+    }
   }
+
+  const captchaError = errors.captcha && (typeof errors.captcha === 'string' ? t(`auth.errors.${errors.captcha}`) : errors.captcha.server)
 
   return (
     <Card as="main" className={styles.card}>
@@ -39,7 +68,12 @@ export function LoginPage() {
         </p>
       </div>
 
-      <form className={styles.form} onSubmit={onSubmit} noValidate>
+      <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
+        {formError && (
+          <p className={styles.formError} role="alert">
+            {typeof formError === 'string' ? t(`auth.errors.${formError}`) : formError.server}
+          </p>
+        )}
         <TextField
           label={t('auth.fields.email')}
           type="email"
@@ -63,6 +97,13 @@ export function LoginPage() {
           required
           error={errors.password && t(`auth.errors.${errors.password}`)}
         />
+        {server.captcha && (
+          <Captcha ref={captcha.ref} siteKey={server.captcha.siteKey} onToken={(token) => {
+              captcha.setToken(token)
+              // Solved: the "confirm you're not a robot" message no longer applies.
+              if (token) setErrors((current) => ({ ...current, captcha: undefined }))
+            }} error={captchaError} />
+        )}
         <Button type="submit" className={styles.submit} disabled={busy}>
           {t('auth.login.submit')}
         </Button>
