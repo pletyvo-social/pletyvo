@@ -1,8 +1,9 @@
 import {
   HttpStatus,
+  StandardSchemaValidationPipe,
   type StandardSchemaValidationPipeOptions,
 } from '@nestjs/common';
-import { I18nStandardSchemaValidationPipe } from '@nestjs/i18n';
+import { i18nIssueMessage, translateStandardSchemaIssues } from '@nestjs/i18n';
 import { z } from 'zod';
 import { AppException } from './app.exception.js';
 import type { FieldIssue } from './error-body.js';
@@ -15,6 +16,26 @@ function pathOf(issue: Issue): string[] {
   return (issue.path ?? []).map((segment) =>
     String(typeof segment === 'object' ? segment.key : segment),
   );
+}
+
+/**
+ * The issues in the request's language: the schema's own `i18nIssueMessage()`
+ * key, else the catalog's key for the issue code (`validation.too_small`),
+ * which the library looks up only for a field. Anything left (an issue code
+ * the catalog lacks, or a problem with the whole value: a path parameter, a
+ * body that isn't an object) says `validation.invalid`, not Zod's English.
+ */
+function translated(issues: readonly Issue[]): Issue[] {
+  return translateStandardSchemaIssues(issues).map((issue, index) => {
+    // An issue it couldn't translate comes back as it was.
+    if (issue !== issues[index]) return issue;
+    const generic = {
+      ...issue,
+      message: i18nIssueMessage('validation.invalid'),
+    };
+    const [result] = translateStandardSchemaIssues([generic]);
+    return result === generic ? issue : result;
+  });
 }
 
 /** Zod's issue for fields a strict object doesn't take: one per object, listing them. */
@@ -42,15 +63,15 @@ function fieldIssues(issue: Issue): FieldIssue[] {
  * VALIDATION_FAILED with one translated message per field; the input itself
  * is never echoed back.
  */
-export function createValidationPipe(): I18nStandardSchemaValidationPipe {
-  return new I18nStandardSchemaValidationPipe({
+export function createValidationPipe(): StandardSchemaValidationPipe {
+  return new StandardSchemaValidationPipe({
     exceptionFactory: (issues) =>
       new AppException(
         HttpStatus.BAD_REQUEST,
         'VALIDATION_FAILED',
         'errors.validation.failed',
         undefined,
-        issues.flatMap(fieldIssues),
+        translated(issues).flatMap(fieldIssues),
       ),
   });
 }

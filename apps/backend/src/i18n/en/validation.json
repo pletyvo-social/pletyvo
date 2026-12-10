@@ -3,11 +3,13 @@
     "format": "Use 3 to 30 characters: Latin letters, digits and underscores.",
     "reserved": "This name is reserved. Choose another one."
   },
+  "invalid": "This value isn't valid.",
   "invalid_type": "This field is missing or has the wrong type.",
   "invalid_format": {
     "email": "Enter a valid email address.",
     "url": "Enter a web address starting with http:// or https://.",
-    "date": "Enter a date as YYYY-MM-DD."
+    "date": "Enter a date as YYYY-MM-DD.",
+    "uuid": "Enter a valid ID."
   },
   "invalid_value": "Choose one of the allowed values.",
   "too_small": {
