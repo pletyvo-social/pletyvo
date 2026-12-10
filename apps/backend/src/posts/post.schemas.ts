@@ -13,7 +13,7 @@ export const createPostSchema = strictObject({
     .enum(POST_VISIBILITIES)
     .default('public')
     .describe(
-      'public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds, not sent to other servers). followers: for now the author and the wall owner only.',
+      'public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers, not sent to other servers). followers: for now the author and the wall owner only.',
     ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
