@@ -104,6 +104,18 @@ export function refreshSession(): Promise<string | null> {
   return refreshing
 }
 
+/**
+ * Signs out on this device: the server ends the refresh cookie's sign-in
+ * and clears the cookie, then every tab goes to /login. It takes the
+ * refresh lock, so it doesn't race another tab's refresh with the cookie.
+ * Rejects (and stays signed in) when the server couldn't do it.
+ */
+export async function signOut(): Promise<void> {
+  const logout = () => api<void>('/auth/logout', { method: 'POST', auth: false })
+  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', logout) : logout())
+  clearSession('signedOut')
+}
+
 function signedOut() {
   return new ApiError(401, 'SESSION_ENDED', i18n.t('app.errors.signedOut'))
 }

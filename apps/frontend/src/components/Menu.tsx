@@ -1,13 +1,20 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Icon, type IconName } from './Icon'
-import styles from './PostMenu.module.css'
+import styles from './Menu.module.css'
 
-export type PostMenuItem = { id: string; label: string; icon: IconName; onSelect: () => void }
+export type MenuItem = { id: string; label: string; icon: IconName; onSelect: () => void }
 
-/** The "⋯" menu in a post's corner. Arrow keys move, Escape closes. */
-export function PostMenu({ items }: { items: PostMenuItem[] }) {
-  const { t } = useTranslation()
+type Props = {
+  items: MenuItem[]
+  /** Names the button for screen readers. */
+  label: string
+  /** What the button shows; "⋯" by default. */
+  trigger?: ReactNode
+  buttonClassName?: string
+}
+
+/** A button that opens a list of actions. Arrow keys move, Escape closes. */
+export function Menu({ items, label, trigger, buttonClassName }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -48,14 +55,14 @@ export function PostMenu({ items }: { items: PostMenuItem[] }) {
       <button
         ref={button}
         type="button"
-        className={styles.button}
-        aria-label={t('post.menu')}
+        className={buttonClassName ?? styles.button}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon name="more" size={20} />
+        {trigger ?? <Icon name="more" size={20} />}
       </button>
       {open && (
         <ul id={menuId} role="menu" className={styles.menu}>

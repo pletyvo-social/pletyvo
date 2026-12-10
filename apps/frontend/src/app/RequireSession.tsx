@@ -5,18 +5,21 @@ import { refreshSession } from '../lib/api'
 import type { ReturnState } from '../lib/returnTo'
 import { accessToken, onSignedOut } from '../lib/session'
 
-type State = 'checking' | 'in' | 'out' | 'failed'
+/** `out`: the sign-in ended on its own; `signedOut`: the person signed out. */
+type State = 'checking' | 'in' | 'out' | 'signedOut' | 'failed'
 
 /**
  * The app's pages need a sign-in. With no access token in memory (a reload,
  * a new tab) the refresh cookie gets one; when that sign-in has ended, the
- * person goes to /login and comes back here afterwards.
+ * person goes to /login and comes back here afterwards. After signing out
+ * on purpose there is nothing to come back to: whoever signs in next starts
+ * at the feed.
  */
 export function RequireSession({ children }: { children: ReactNode }) {
   const location = useLocation()
   const [state, setState] = useState<State>(() => (accessToken() ? 'in' : 'checking'))
 
-  useEffect(() => onSignedOut(() => setState('out')), [])
+  useEffect(() => onSignedOut((reason) => setState(reason === 'signedOut' ? 'signedOut' : 'out')), [])
 
   useEffect(() => {
     if (state !== 'checking') return
@@ -35,6 +38,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
   }, [state])
 
   if (state === 'in') return children
+  if (state === 'signedOut') return <Navigate to="/login" replace />
   if (state === 'out') {
     const from = location.pathname + location.search + location.hash
     return <Navigate to="/login" replace state={{ from } satisfies ReturnState} />

@@ -9,7 +9,7 @@ import { Avatar } from './Avatar'
 import { Card } from './Card'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
-import { PostMenu, type PostMenuItem } from './PostMenu'
+import { Menu, type MenuItem } from './Menu'
 import styles from './PostCard.module.css'
 
 type Props = {
@@ -48,7 +48,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         ? t(place === 'group' ? 'post.audience.groupOnly' : 'post.audience.wallOnly')
         : undefined
 
-  const menu: PostMenuItem[] = right
+  const menu: MenuItem[] = right
     ? [{ id: 'delete', label: t('post.delete.action'), icon: 'trash', onSelect: () => setConfirming(true) }]
     : []
 
@@ -97,7 +97,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           </div>
         </div>
         {showServer && server && <span className={styles.server}>{server}</span>}
-        {menu.length > 0 && <PostMenu items={menu} />}
+        {menu.length > 0 && <Menu items={menu} label={t('post.menu')} />}
       </header>
 
       {/* The server's HTML from escaped plain text: <p>, <br> and http(s) links only. */}

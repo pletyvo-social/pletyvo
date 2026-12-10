@@ -1,9 +1,12 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
+import { Menu } from '../components/Menu'
+import { errorText, signOut } from '../lib/api'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
@@ -16,6 +19,8 @@ export function AppShell() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const { profile } = useMyProfile()
+  const navigate = useNavigate()
+  const [signOutError, setSignOutError] = useState('')
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
@@ -53,9 +58,27 @@ export function AppShell() {
           <div className={styles.headerEnd}>
             <span className={styles.server}>{t('header.server', { host: serverOf(profile.handle) })}</span>
             <LanguageSelect className={styles.lang} />
-            <Link to="/me" className={styles.account} aria-label={t('header.account')}>
-              <Avatar initial={initialOf(nameOf(profile))} color={avatarColorOf(profile.handle)} src={profile.avatarUrl} size={32} />
-            </Link>
+            <Menu
+              label={t('header.account')}
+              buttonClassName={styles.account}
+              trigger={
+                <Avatar initial={initialOf(nameOf(profile))} color={avatarColorOf(profile.handle)} src={profile.avatarUrl} size={32} />
+              }
+              items={[
+                { id: 'me', label: t('nav.myPage'), icon: 'me', onSelect: () => void navigate('/me') },
+                { id: 'settings', label: t('nav.settings'), icon: 'settings', onSelect: () => void navigate('/settings') },
+                {
+                  id: 'signOut',
+                  label: t('header.signOut'),
+                  icon: 'signOut',
+                  onSelect: () => {
+                    setSignOutError('')
+                    // Signed out, `RequireSession` takes every tab to /login.
+                    signOut().catch((error: unknown) => setSignOutError(errorText(error)))
+                  },
+                },
+              ]}
+            />
             <Link to="/search" className={styles.searchButton} aria-label={t('header.search')}>
               <Icon name="search" />
             </Link>
@@ -79,6 +102,11 @@ export function AppShell() {
         </nav>
 
         <div className={styles.content}>
+          {signOutError && (
+            <p role="alert" className={styles.alert}>
+              {t('header.signOutFailed')} {signOutError}
+            </p>
+          )}
           <Outlet />
         </div>
       </div>

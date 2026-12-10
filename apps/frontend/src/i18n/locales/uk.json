@@ -32,7 +32,9 @@
     "search": "Пошук",
     "searchPlaceholder": "Пошук людей, груп, серверів",
     "server": "сервер: {{host}}",
-    "account": "Ваш профіль"
+    "account": "Ваш профіль",
+    "signOut": "Вийти",
+    "signOutFailed": "Не вдалося вийти."
   },
   "colors": {
     "sand": "Пісок",

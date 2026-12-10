@@ -72,6 +72,14 @@ const paths = {
     </>
   ),
   trash: <path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" />,
+  settings: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+  signOut: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
 }
 
 export type IconName = keyof typeof paths

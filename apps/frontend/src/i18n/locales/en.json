@@ -30,7 +30,9 @@
     "search": "Search",
     "searchPlaceholder": "Search people, groups, servers",
     "server": "server: {{host}}",
-    "account": "Your profile"
+    "account": "Your profile",
+    "signOut": "Sign out",
+    "signOutFailed": "Couldn't sign out."
   },
   "colors": {
     "sand": "Sand",
