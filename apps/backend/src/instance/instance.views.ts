@@ -4,6 +4,11 @@ import { z } from 'zod';
 export const instanceSchema = z
   .object({
     name: z.string().describe('INSTANCE_NAME.'),
+    domain: z
+      .string()
+      .describe(
+        'INSTANCE_DOMAIN: the part after the second `@` in handles (`@name@domain`).',
+      ),
     registrationOpen: z
       .boolean()
       .describe(

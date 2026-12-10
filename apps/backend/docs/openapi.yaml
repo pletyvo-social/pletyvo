@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
       operationId: instanceGet
       tags:
         - Instance
@@ -2312,6 +2312,9 @@ components:
         name:
           type: string
           description: INSTANCE_NAME.
+        domain:
+          type: string
+          description: "INSTANCE_DOMAIN: the part after the second `@` in handles (`@name@domain`)."
         registrationOpen:
           type: boolean
           description: Whether new accounts can sign up (ALLOW_NEW_USERS). When false, show that instead of the sign-up form.
@@ -2333,6 +2336,7 @@ components:
           additionalProperties: false
       required:
         - name
+        - domain
         - registrationOpen
         - captcha
       additionalProperties: false

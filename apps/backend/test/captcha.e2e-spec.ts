@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import type { CaptchaResult } from '../src/captcha/captcha-verifier.js';
 import {
   createTestApp,
@@ -50,6 +51,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
       const res = await t.http().get('/api/v1/instance').expect(200);
       expect(res.body).toEqual({
         name: expect.any(String),
+        domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
         registrationOpen: true,
         captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
       });
@@ -154,6 +156,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
       const res = await t.http().get('/api/v1/instance').expect(200);
       expect(res.body).toEqual({
         name: expect.any(String),
+        domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
         registrationOpen: true,
         captcha: null,
       });

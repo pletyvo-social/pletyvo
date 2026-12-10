@@ -17,7 +17,7 @@ export class InstanceController {
   @ApiRoute({
     summary: 'About this instance',
     description:
-      'What the web app needs before anyone signs in: the name, whether sign-up is open, and the captcha that sign-up and sign-in need, if any.',
+      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any.',
     access: 'public',
     response: { description: 'The instance.', schema: instanceSchema },
   })
@@ -26,6 +26,7 @@ export class InstanceController {
     const { siteKey } = this.captcha;
     return {
       name: this.config.get('INSTANCE_NAME', { infer: true }),
+      domain: this.config.get('INSTANCE_DOMAIN', { infer: true }),
       registrationOpen: this.registration.open,
       captcha:
         this.captcha.enabled && siteKey !== null
