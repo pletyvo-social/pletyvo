@@ -77,6 +77,7 @@ jobs:
         run: |
           docker run -d --name web --read-only --tmpfs /tmp --cap-drop ALL \
             -p 127.0.0.1:8080:8080 pletyvo-frontend:ci
-          for _ in $(seq 10); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          # Retries while nginx starts, and fails if it never answers.
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8080/healthz
           # A client-side route loads the app.
           curl -fs http://127.0.0.1:8080/feed | grep -q '<div id="root">'
