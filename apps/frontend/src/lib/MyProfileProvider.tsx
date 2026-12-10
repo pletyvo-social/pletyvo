@@ -93,14 +93,23 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
       for (const key of SETTINGS_FIELDS) if (next[key] !== was[key]) settingsPatch[key] = next[key]
 
       // PATCH needs at least one field: a part with no changes isn't sent.
-      const [view, settings] = await Promise.all([
+      const [profileResult, settingsResult] = await Promise.allSettled([
         Object.keys(profilePatch).length ? api<ProfileView>('/profiles/me', { method: 'PATCH', body: profilePatch }) : null,
         Object.keys(settingsPatch).length
           ? api<SettingsView>('/profiles/me/settings', { method: 'PATCH', body: settingsPatch })
           : null,
       ])
+      // Whatever the server took is shown, even when the other part failed.
+      const view = profileResult.status === 'fulfilled' ? profileResult.value : null
+      const settings = settingsResult.status === 'fulfilled' ? settingsResult.value : null
       const saved: MyProfile = { ...was, ...(view && fromView(view)), ...(settings && fromSettings(settings)) }
       setState({ status: 'ready', profile: saved })
+      if (view) {
+        // The pictures are saved: a retry of the rest mustn't upload them again.
+        delete files.avatar
+        delete files.cover
+      }
+      for (const result of [profileResult, settingsResult]) if (result.status === 'rejected') throw result.reason
     },
     [loaded],
   )

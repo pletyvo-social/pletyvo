@@ -37,10 +37,13 @@ type PictureError = 'type' | 'size'
 /** Keys under profileEdit.errors, translated at render time so they follow the language. */
 type Errors = {
   displayName?: 'nameRequired'
+  birthDate?: 'birthDate'
   links?: Record<number, { label?: 'linkLabel'; url?: 'linkUrl' }>
 }
 
+/** Today in UTC, `YYYY-MM-DD`, as the backend checks a birthday. */
 const today = () => new Date().toISOString().slice(0, 10)
+const EARLIEST_BIRTH_DATE = '1900-01-01'
 
 export function EditProfilePage() {
   const { t } = useTranslation()
@@ -54,11 +57,22 @@ export function EditProfilePage() {
   const [saveError, setSaveError] = useState<{ message: string; details: string[] }>()
   // The picked files, uploaded on save; the draft holds only their previews.
   const files = useRef<PictureFiles>({})
+  // Object URLs made for those previews, revoked once replaced, removed or left.
+  // The saved profile shows the server's copies, so none outlives the editor.
+  const previews = useRef(new Set<string>())
   const ids = { birthVis: useId(), avatarHint: useId(), coverHint: useId() }
   const avatarInput = useRef<HTMLInputElement>(null)
   const coverInput = useRef<HTMLInputElement>(null)
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(profile)
+
+  useEffect(() => {
+    const urls = previews.current
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
 
   // "Appearance" on the profile page links straight to that card.
   useEffect(() => {
@@ -67,6 +81,10 @@ export function EditProfilePage() {
 
   function set<K extends keyof MyProfile>(key: K, value: MyProfile[K]) {
     setDraft((d) => ({ ...d, [key]: value }))
+  }
+
+  function dropPreview(url: string | undefined) {
+    if (url && previews.current.delete(url)) URL.revokeObjectURL(url)
   }
 
   function pickPicture(kind: Picture, e: ChangeEvent<HTMLInputElement>) {
@@ -81,13 +99,19 @@ export function EditProfilePage() {
     setPictureErrors((p) => ({ ...p, [kind]: error }))
     if (error) return
     files.current[kind] = file
-    set(kind === 'avatar' ? 'avatarUrl' : 'coverUrl', URL.createObjectURL(file))
+    const key = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
+    dropPreview(draft[key])
+    const url = URL.createObjectURL(file)
+    previews.current.add(url)
+    set(key, url)
   }
 
   function removePicture(kind: Picture) {
     setPictureErrors((p) => ({ ...p, [kind]: undefined }))
     delete files.current[kind]
-    set(kind === 'avatar' ? 'avatarUrl' : 'coverUrl', undefined)
+    const key = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
+    dropPreview(draft[key])
+    set(key, undefined)
   }
 
   function setLink(index: number, field: 'label' | 'url', value: string) {
@@ -97,13 +121,19 @@ export function EditProfilePage() {
     )
   }
 
+  /** Checks the draft as shown, so link errors keep the indices of its rows. */
   function validate(d: MyProfile): Errors {
     const next: Errors = {}
     if (!d.displayName.trim()) next.displayName = 'nameRequired'
+    // `noValidate` skips the input's own min and max: a typed year can be anything.
+    if (d.birthDate && (d.birthDate < EARLIEST_BIRTH_DATE || d.birthDate > today())) next.birthDate = 'birthDate'
     d.links.forEach((l, i) => {
+      const label = l.label.trim()
+      const url = l.url.trim()
+      if (!label && !url) return // an empty row is dropped on save
       const e = {
-        label: l.label.trim() ? undefined : ('linkLabel' as const),
-        url: isWebUrl(l.url) ? undefined : ('linkUrl' as const),
+        label: label ? undefined : ('linkLabel' as const),
+        url: isWebUrl(url) ? undefined : ('linkUrl' as const),
       }
       if (e.label || e.url) next.links = { ...next.links, [i]: e }
     })
@@ -112,6 +142,12 @@ export function EditProfilePage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    const next = validate(draft)
+    setErrors(next)
+    if (next.displayName || next.birthDate || next.links) {
+      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+      return
+    }
     const cleaned: MyProfile = {
       ...draft,
       displayName: draft.displayName.trim(),
@@ -121,12 +157,6 @@ export function EditProfilePage() {
       links: draft.links
         .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
         .filter((l) => l.label || l.url),
-    }
-    const next = validate(cleaned)
-    setErrors(next)
-    if (next.displayName || next.links) {
-      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-      return
     }
     setSaving(true)
     setSaveError(undefined)
@@ -318,10 +348,11 @@ export function EditProfilePage() {
               type="date"
               name="bday"
               autoComplete="bday"
-              min="1900-01-01"
+              min={EARLIEST_BIRTH_DATE}
               max={today()}
               value={draft.birthDate}
               onChange={(e) => set('birthDate', e.target.value)}
+              error={errors.birthDate && t(`profileEdit.errors.${errors.birthDate}`)}
               className={styles.grow}
             />
             <div className={styles.selectField}>
@@ -467,7 +498,8 @@ export function EditProfilePage() {
 }
 
 function Counter({ value, max }: { value: string; max: number }) {
-  const left = max - [...value].length
+  // UTF-16 units, as `maxLength` and the backend count them.
+  const left = max - value.length
   // Only worth showing once the limit is near.
   if (left > max * 0.2) return null
   return <span className={styles.counter}>{left}</span>

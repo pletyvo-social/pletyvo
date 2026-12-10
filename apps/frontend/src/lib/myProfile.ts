@@ -73,7 +73,11 @@ export type PictureFiles = Partial<Record<'avatar' | 'cover', File>>
 
 export type MyProfileStore = {
   profile: MyProfile
-  /** Uploads `files`, then saves what changed; rejects with an `ApiError`. */
+  /**
+   * Uploads `files`, then saves what changed; rejects with an `ApiError`.
+   * When only part of it is saved, `profile` shows that part, and the saved
+   * pictures are taken out of `files`, so a retry sends only the rest.
+   */
   save: (next: MyProfile, files: PictureFiles) => Promise<void>
 }
 

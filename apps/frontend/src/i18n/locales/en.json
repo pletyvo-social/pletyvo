@@ -171,6 +171,7 @@
     "save": "Save",
     "errors": {
       "nameRequired": "Enter a name.",
+      "birthDate": "Enter a date between 1900 and today.",
       "linkLabel": "Give the link a label.",
       "linkUrl": "Needs an address starting with https://",
       "picture": {
