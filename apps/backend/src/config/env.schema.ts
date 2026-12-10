@@ -88,7 +88,8 @@ const baseSchema = z.object({
   REFRESH_FAMILY_TTL: unsetIfEmpty(durationSchema.default('30d')),
 
   // The web app's origin: allowed by CORS, with credentials, and the only
-  // origin (besides INSTANCE_URL) that may use the refresh cookie.
+  // origin (besides INSTANCE_URL) that may use the refresh cookie. On the same
+  // site as INSTANCE_URL, or browsers won't send that SameSite=Strict cookie.
   FRONTEND_ORIGIN: unsetIfEmpty(origin),
   // The reverse proxies in front of the app, whose X-Forwarded-For then gives
   // the client's address (rate limits count per address): how many there are
