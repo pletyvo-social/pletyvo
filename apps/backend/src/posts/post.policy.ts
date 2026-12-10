@@ -1,0 +1,77 @@
+import { Policy } from '@nestjs/authorization';
+import {
+  atLeast,
+  canPostInGroup,
+  type GroupPostPolicy,
+  type GroupRole,
+} from '../groups/group-options.js';
+import type { WallPolicy } from '../profiles/profile-options.js';
+import type { User } from '../users/user.entity.js';
+import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
+
+interface PostRecord {
+  authorActorId: string;
+  wallActorId: string;
+  visibility: PostVisibility;
+}
+
+/**
+ * What decides who posts on a wall: a person's own setting, or a group's
+ * post policy and the user's role there (null: not an active member).
+ */
+export type WallRules =
+  | { type: 'person'; actorId: string; wallPolicy: WallPolicy }
+  | { type: 'group'; postPolicy: GroupPostPolicy; role: GroupRole | null };
+
+/**
+ * Who may write, read, change and delete posts on walls. Where a post's wall
+ * is a group, `role` is the user's role there as an active member, else null.
+ */
+@Policy()
+export class PostPolicy {
+  /**
+   * Posting on a person's wall, as its owner set it: `owner_only`, the
+   * owner; `signed_in`, anyone signed in; `nobody_else`, nobody, the owner
+   * neither. On a group's wall: its members, or its admins and owners.
+   */
+  writeOnWall(user: User, wall: WallRules): boolean {
+    if (wall.type === 'group')
+      return canPostInGroup(wall.role, wall.postPolicy);
+    switch (wall.wallPolicy) {
+      case 'nobody_else':
+        return false;
+      case 'owner_only':
+        return user.actorId === wall.actorId;
+      case 'signed_in':
+        return true;
+    }
+  }
+
+  /**
+   * Reading one post on a wall the viewer can see: open ones, or
+   * `followers` ones as their author, the wall's owner or a member of the
+   * wall's group. The SQL twin is `whereVisible()`.
+   */
+  view(viewer: User | null, post: PostRecord, role: GroupRole | null): boolean {
+    if (OPEN_VISIBILITIES.includes(post.visibility)) return true;
+    return (
+      viewer !== null && (isAuthorOrWallOwner(viewer, post) || role !== null)
+    );
+  }
+
+  /** Only the author changes what they wrote. */
+  edit(user: User, post: PostRecord): boolean {
+    return user.actorId === post.authorActorId;
+  }
+
+  /** The author, the owner of the wall it's on, or the group's moderators and up. */
+  delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
+    return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
+  }
+}
+
+function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+  return (
+    user.actorId === post.authorActorId || user.actorId === post.wallActorId
+  );
+}

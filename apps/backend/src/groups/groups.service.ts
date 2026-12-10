@@ -1,0 +1,418 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { AuthorizationService } from '@nestjs/authorization';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import {
+  Brackets,
+  DataSource,
+  type EntityManager,
+  In,
+  Repository,
+} from 'typeorm';
+import { generateActorKeys } from '../actors/actor-keys.js';
+import { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { ActivityLog } from '../common/activity-log.js';
+import { AppException } from '../common/app.exception.js';
+import { newId } from '../common/ids.js';
+import { updateIfAny } from '../common/update-if-any.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { MediaService } from '../media/media.service.js';
+import { whereVisible } from '../posts/post-visibility.js';
+import { Post } from '../posts/post.entity.js';
+import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
+import type { User } from '../users/user.entity.js';
+import { lockGroup } from './group-lock.js';
+import { GroupMember } from './group-member.entity.js';
+import { canPostInGroup, type GroupRole } from './group-options.js';
+import { Group } from './group.entity.js';
+import { GroupPolicy } from './group.policy.js';
+import type {
+  CreateGroupInput,
+  GroupSearch,
+  MyGroupsQuery,
+  UpdateGroupInput,
+} from './group.schemas.js';
+import type {
+  GroupPage,
+  GroupSummary,
+  GroupView,
+  MembershipView,
+} from './group.views.js';
+
+/** A local group: its actor (slug, name, description) and its settings. */
+export interface GroupRecord {
+  actor: Actor;
+  group: Group;
+}
+
+export const groupNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'GROUP_NOT_FOUND',
+    'errors.groups.notFound',
+  );
+
+/** `%` and `_` match themselves in a LIKE pattern built from `text`. */
+function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** The role of an active member; null for anyone else. */
+export function activeRole(
+  row: GroupMember | null | undefined,
+): GroupRole | null {
+  return row?.status === 'active' ? row.role : null;
+}
+
+export function membershipView(row: GroupMember): MembershipView {
+  return { role: row.role, status: row.status, joinedAt: row.joinedAt };
+}
+
+@Injectable()
+export class GroupsService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @InjectRepository(Group) private readonly groups: Repository<Group>,
+    @InjectRepository(GroupMember)
+    private readonly members: Repository<GroupMember>,
+    @InjectRepository(ProfileAppearance)
+    private readonly appearances: Repository<ProfileAppearance>,
+    private readonly actors: ActorsService,
+    private readonly urls: InstanceUrls,
+    private readonly authorization: AuthorizationService,
+    private readonly activity: ActivityLog,
+    private readonly media: MediaService,
+  ) {}
+
+  /** A local group by slug or handle, any case; a 404 otherwise. */
+  async find(name: string): Promise<GroupRecord> {
+    const local = this.urls.localName(name);
+    const actor = local ? await this.actors.findLocal(local) : null;
+    if (!actor || actor.type !== 'group') throw groupNotFound();
+    const group = await this.groups.findOneBy({ actorId: actor.id });
+    if (!group) throw groupNotFound();
+    return { actor, group };
+  }
+
+  /** The settings of the group `actorId`, if it is one. */
+  findSettings(actorId: string): Promise<Group | null> {
+    return this.groups.findOneBy({ actorId });
+  }
+
+  /** `actorId`'s role in the group as an active member; null if none (or no actor). */
+  async roleOf(
+    groupActorId: string,
+    actorId: string | null,
+    manager: EntityManager = this.db.manager,
+  ): Promise<GroupRole | null> {
+    if (!actorId) return null;
+    return activeRole(
+      await manager.findOneBy(GroupMember, {
+        groupActorId,
+        memberActorId: actorId,
+      }),
+    );
+  }
+
+  /** `actorId`'s roles in those of the given actors that are groups it's active in. */
+  async rolesOf(
+    actorId: string | null,
+    groupActorIds: readonly string[],
+  ): Promise<Map<string, GroupRole>> {
+    if (!actorId || groupActorIds.length === 0) return new Map();
+    const rows = await this.members.findBy({
+      memberActorId: actorId,
+      groupActorId: In([...new Set(groupActorIds)]),
+      status: 'active',
+    });
+    return new Map(rows.map((row) => [row.groupActorId, row.role]));
+  }
+
+  /**
+   * Creates the group's actor (with its keys), settings, look, and the
+   * creator as its owner, in one transaction. A taken slug is a 409.
+   */
+  async create(user: User, input: CreateGroupInput): Promise<GroupView> {
+    // CPU-heavy: before the transaction, so it doesn't hold a connection.
+    const keys = await generateActorKeys();
+    const actor = await this.db.transaction(async (manager) => {
+      const actor = await this.actors.createLocal(
+        {
+          type: 'group',
+          name: input.slug,
+          displayName: input.name,
+          summary: input.description ?? null,
+        },
+        { manager, keys },
+      );
+      await manager.insert(Group, {
+        actorId: actor.id,
+        topics: input.topics ?? [],
+        joinPolicy: input.joinPolicy,
+        postPolicy: input.postPolicy,
+        createdByActorId: user.actorId,
+      });
+      await manager.insert(ProfileAppearance, {
+        actorId: actor.id,
+        ...(input.accent && { accent: input.accent }),
+        ...(input.coverPattern && { coverPattern: input.coverPattern }),
+      });
+      await manager.insert(GroupMember, {
+        id: newId(),
+        groupActorId: actor.id,
+        memberActorId: user.actorId,
+        role: 'owner',
+        status: 'active',
+        joinedAt: () => 'now()',
+      });
+      return actor;
+    });
+    this.activity.record('group.created', {
+      userId: user.id,
+      actorId: user.actorId,
+      groupId: actor.id,
+    });
+    return this.view(actor.username!, user);
+  }
+
+  /** A group's page as the viewer (null: signed out) sees it. */
+  async view(name: string, viewer: User | null): Promise<GroupView> {
+    const { actor, group } = await this.find(name);
+    const [appearance, membership, counts, posts] = await Promise.all([
+      this.appearances.findOneByOrFail({ actorId: actor.id }),
+      viewer
+        ? this.members.findOneBy({
+            groupActorId: actor.id,
+            memberActorId: viewer.actorId,
+          })
+        : null,
+      this.memberCounts([actor.id]),
+      whereVisible(
+        this.db
+          .getRepository(Post)
+          .createQueryBuilder('post')
+          .where('post.wallActorId = :wall', { wall: actor.id }),
+        'post',
+        viewer?.actorId ?? null,
+      ).getCount(),
+    ]);
+    const role = activeRole(membership);
+    const slug = actor.username!;
+    const images = await this.media.images([
+      appearance.avatarMediaId,
+      appearance.coverMediaId,
+    ]);
+    return {
+      slug,
+      handle: this.urls.handle(slug),
+      url: actor.uri,
+      name: actor.displayName ?? slug,
+      description: actor.summary,
+      topics: group.topics,
+      joinPolicy: group.joinPolicy,
+      postPolicy: group.postPolicy,
+      appearance: {
+        accent: appearance.accent,
+        coverPattern: appearance.coverPattern,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        cover: images.get(appearance.coverMediaId ?? '') ?? null,
+      },
+      counts: { members: counts.get(actor.id) ?? 0, posts },
+      membership: membership ? membershipView(membership) : null,
+      permissions: viewer
+        ? {
+            edit: await this.authorization.can(
+              GroupPolicy,
+              'edit',
+              viewer,
+              role,
+            ),
+            post: canPostInGroup(role, group.postPolicy),
+            moderate: await this.authorization.can(
+              GroupPolicy,
+              'moderate',
+              viewer,
+              role,
+            ),
+          }
+        : { edit: false, post: false, moderate: false },
+      createdAt: actor.createdAt,
+    };
+  }
+
+  /** Admins and owners change the group; only the fields sent change. */
+  async update(
+    user: User,
+    name: string,
+    input: UpdateGroupInput,
+  ): Promise<GroupView> {
+    const { actor } = await this.find(name);
+    const { name: displayName, description: summary } = input;
+    const { topics, joinPolicy, postPolicy, accent, coverPattern } = input;
+    const { avatarMediaId, coverMediaId } = input;
+    await this.db.transaction(async (manager) => {
+      await lockGroup(manager, actor.id);
+      const role = await this.roleOf(actor.id, user.actorId, manager);
+      await this.authorization.authorize(GroupPolicy, 'edit', user, role);
+      // Pictures the editing admin uploaded.
+      if (avatarMediaId)
+        await this.media.claim(
+          manager,
+          user.actorId,
+          [avatarMediaId],
+          'avatar',
+        );
+      if (coverMediaId)
+        await this.media.claim(manager, user.actorId, [coverMediaId], 'cover');
+      await updateIfAny(
+        manager,
+        Actor,
+        { id: actor.id },
+        { displayName, summary },
+      );
+      await updateIfAny(
+        manager,
+        Group,
+        { actorId: actor.id },
+        { topics, joinPolicy, postPolicy },
+      );
+      await updateIfAny(
+        manager,
+        ProfileAppearance,
+        { actorId: actor.id },
+        { accent, coverPattern, avatarMediaId, coverMediaId },
+      );
+    });
+    this.activity.record('group.updated', {
+      userId: user.id,
+      actorId: user.actorId,
+      groupId: actor.id,
+    });
+    return this.view(actor.username!, user);
+  }
+
+  /**
+   * Groups whose name or slug contains `query` (case ignored) and that have
+   * `topic`, newest first.
+   */
+  async search(
+    { query, topic, cursor, limit }: GroupSearch,
+    viewer: User | null,
+  ): Promise<GroupPage> {
+    const builder = this.groups
+      .createQueryBuilder('g')
+      .innerJoinAndSelect('g.actor', 'actor');
+    if (query) {
+      builder.andWhere(
+        new Brackets((match) =>
+          match
+            .where('actor.displayName ILIKE :pattern')
+            .orWhere('actor.username ILIKE :pattern'),
+        ),
+        { pattern: likePattern(query) },
+      );
+    }
+    if (topic) builder.andWhere('g.topics @> ARRAY[:topic]::text[]', { topic });
+    if (cursor) builder.andWhere('g.actorId < :cursor', { cursor });
+    // One extra row says whether there is a next page.
+    const rows = await builder
+      .orderBy('g.actorId', 'DESC')
+      .limit(limit + 1)
+      .getMany();
+    const page = rows.slice(0, limit);
+    const memberships = viewer
+      ? await this.members.findBy({
+          memberActorId: viewer.actorId,
+          groupActorId: In(page.map((group) => group.actorId)),
+        })
+      : [];
+    return {
+      items: await this.summaries(page, memberships),
+      nextCursor: rows.length > limit ? page[page.length - 1].actorId : null,
+    };
+  }
+
+  /** The user's groups, requests or invitations, the latest first. */
+  async mine(
+    user: User,
+    { status, cursor, limit }: MyGroupsQuery,
+  ): Promise<GroupPage> {
+    const builder = this.members
+      .createQueryBuilder('m')
+      .where('m.memberActorId = :me', { me: user.actorId })
+      .andWhere('m.status = :status', { status });
+    if (cursor) builder.andWhere('m.id < :cursor', { cursor });
+    const rows = await builder
+      .orderBy('m.id', 'DESC')
+      .limit(limit + 1)
+      .getMany();
+    const page = rows.slice(0, limit);
+    const groups = await this.groups.find({
+      where: { actorId: In(page.map((row) => row.groupActorId)) },
+      relations: { actor: true },
+    });
+    const byId = new Map(groups.map((group) => [group.actorId, group]));
+    return {
+      items: await this.summaries(
+        page.map((row) => byId.get(row.groupActorId)!),
+        page,
+      ),
+      nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+    };
+  }
+
+  /** Active members per group. */
+  private async memberCounts(
+    groupActorIds: readonly string[],
+  ): Promise<Map<string, number>> {
+    if (groupActorIds.length === 0) return new Map();
+    const rows = await this.members
+      .createQueryBuilder('m')
+      .select('m.groupActorId', 'groupActorId')
+      .addSelect('count(*)::int', 'count')
+      .where('m.groupActorId IN (:...ids)', { ids: groupActorIds })
+      .andWhere(`m.status = 'active'`)
+      .groupBy('m.groupActorId')
+      .getRawMany<{ groupActorId: string; count: number }>();
+    return new Map(rows.map((row) => [row.groupActorId, row.count]));
+  }
+
+  /** Groups (loaded with their actors) for lists, with the viewer's `memberships` in them. */
+  private async summaries(
+    groups: Group[],
+    memberships: GroupMember[],
+  ): Promise<GroupSummary[]> {
+    if (groups.length === 0) return [];
+    const ids = groups.map((group) => group.actorId);
+    const [counts, appearances] = await Promise.all([
+      this.memberCounts(ids),
+      this.appearances.findBy({ actorId: In(ids) }),
+    ]);
+    const images = await this.media.images(
+      appearances.map((a) => a.avatarMediaId),
+    );
+    const avatars = new Map(
+      appearances.map((a) => [
+        a.actorId,
+        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
+      ]),
+    );
+    const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
+    return groups.map(({ actorId, actor, topics, joinPolicy }) => {
+      const slug = actor!.username!;
+      const membership = mine.get(actorId);
+      return {
+        slug,
+        handle: this.urls.handle(slug),
+        url: actor!.uri,
+        name: actor!.displayName ?? slug,
+        description: actor!.summary,
+        topics,
+        joinPolicy,
+        avatar: avatars.get(actorId) ?? null,
+        counts: { members: counts.get(actorId) ?? 0 },
+        membership: membership ? membershipView(membership) : null,
+      };
+    });
+  }
+}

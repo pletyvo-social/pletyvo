@@ -1,25 +1,55 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { I18nModule } from '@nestjs/i18n';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ActorsModule } from './actors/actors.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { authenticationOptions } from './auth/authentication.options.js';
+import { ActivityLogModule } from './common/activity-log.js';
+import { HttpErrorFilter } from './common/http-error.filter.js';
+import { createValidationPipe } from './common/validation.pipe.js';
+import { validateEnv } from './config/validate-env.js';
+import { DatabaseModule } from './database/database.module.js';
+import { FederationModule } from './federation/federation.module.js';
+import { GroupsModule } from './groups/groups.module.js';
+import { HealthModule } from './health/health.module.js';
+import { MediaModule } from './media/media.module.js';
+import { i18nOptions } from './i18n/i18n.options.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
+import { PostsModule } from './posts/posts.module.js';
+import { ProfilesModule } from './profiles/profiles.module.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    TypeOrmModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        url: config.getOrThrow<string>('DATABASE_URL'),
-        autoLoadEntities: true,
-        synchronize: false,
-        migrations: [`${import.meta.dirname}/migrations/*.js`],
-        migrationsRun: true,
-      }),
-    }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    I18nModule.forRootAsync(i18nOptions),
+    DatabaseModule,
+    ScheduleModule.forRoot(),
+    EventEmitterModule.forRoot(),
+    ActivityLogModule,
+    // Global guards run in import order: authentication sets the user,
+    // authorization reads it, and the rate limiter counts per user.
+    AuthenticationModule.forRootAsync(authenticationOptions),
+    AuthorizationModule.forRoot(),
+    RateLimitModule,
+    HealthModule,
+    ActorsModule,
+    MediaModule,
+    UsersModule,
+    AuthModule,
+    ProfilesModule,
+    GroupsModule,
+    PostsModule,
+    FederationModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    { provide: APP_FILTER, useClass: HttpErrorFilter },
+    { provide: APP_PIPE, useFactory: createValidationPipe },
+  ],
 })
 export class AppModule {}

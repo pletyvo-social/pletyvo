@@ -1,0 +1,18 @@
+/**
+ * Who reads a post. `public`: everyone who can see the wall. `wall_only`:
+ * the same readers, but it stays on the wall (no feeds of followers or
+ * members, no federation). `followers`: on a group's wall, its members (a
+ * group's followers); on a person's, until following exists, its author and
+ * the wall's owner only. Mirrored by posts_visibility_check.
+ */
+export const POST_VISIBILITIES = ['public', 'followers', 'wall_only'] as const;
+export type PostVisibility = (typeof POST_VISIBILITIES)[number];
+
+/** Visibilities anyone who can see the wall may read. */
+export const OPEN_VISIBILITIES: readonly PostVisibility[] = [
+  'public',
+  'wall_only',
+];
+
+export const MAX_POST_LENGTH = 5000;
+export const MAX_POST_MEDIA = 10;

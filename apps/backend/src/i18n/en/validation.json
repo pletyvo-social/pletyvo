@@ -1,0 +1,44 @@
+{
+  "localName": {
+    "format": "Use 3 to 30 characters: Latin letters, digits and underscores.",
+    "reserved": "This name is reserved. Choose another one."
+  },
+  "invalid": "This value isn't valid.",
+  "invalid_type": "This field is missing or has the wrong type.",
+  "invalid_format": {
+    "email": "Enter a valid email address.",
+    "url": "Enter a web address starting with http:// or https://.",
+    "date": "Enter a date as YYYY-MM-DD.",
+    "uuid": "Enter a valid ID."
+  },
+  "invalid_value": "Choose one of the allowed values.",
+  "too_small": {
+    "string": {
+      "one": "Use at least {count} character.",
+      "other": "Use at least {count} characters."
+    }
+  },
+  "too_big": {
+    "string": {
+      "one": "Use at most {count} character.",
+      "other": "Use at most {count} characters."
+    },
+    "array": {
+      "one": "Add at most {count} item.",
+      "other": "Add at most {count} items."
+    }
+  },
+  "unrecognized_keys": "This field isn't expected here.",
+  "birthDate": {
+    "range": "Enter a date between 1900 and today."
+  },
+  "layout": {
+    "duplicateSection": "Each section can be listed only once."
+  },
+  "update": {
+    "empty": "Change at least one field."
+  },
+  "topic": {
+    "format": "Use up to 30 letters, digits, _ and -, starting with a letter or digit."
+  }
+}

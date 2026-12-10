@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+export const fieldIssueSchema = z
+  .object({
+    path: z
+      .string()
+      .describe(
+        'Dotted path of the field (`links.0.url`); empty for the body as a whole.',
+      ),
+    message: z.string().describe("What's wrong, in the request's language."),
+  })
+  .meta({ id: 'FieldIssue' });
+export type FieldIssue = z.infer<typeof fieldIssueSchema>;
+
+/** Every error the API answers with. */
+export const errorBodySchema = z
+  .object({
+    statusCode: z.number().int(),
+    errorCode: z
+      .string()
+      .describe(
+        'Stable, for programs: NOT_FOUND, EMAIL_TAKEN, VALIDATION_FAILED, ...',
+      ),
+    message: z
+      .string()
+      .describe('For people, in the language of Accept-Language.'),
+    issues: z
+      .array(fieldIssueSchema)
+      .optional()
+      .describe('VALIDATION_FAILED only: one entry per invalid field.'),
+  })
+  .meta({ id: 'Error' });
+export type ErrorBody = z.infer<typeof errorBodySchema>;

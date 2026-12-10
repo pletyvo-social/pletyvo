@@ -1,0 +1,71 @@
+import {
+  ConsoleLogger,
+  type INestApplication,
+  VersioningType,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Application } from 'express';
+import type { Env } from './config/env.schema.js';
+import { FederationService } from './federation/federation.service.js';
+
+/**
+ * The client REST API is version 1 of a URI-versioned API: every controller
+ * gets `/api/v1` unless it says otherwise. Federation controllers declare
+ * `version: VERSION_NEUTRAL` and stay at the root, where their URLs are
+ * ActivityPub ids and the WebFinger/NodeInfo addresses other servers expect
+ * (docs/urls.md). A global prefix couldn't do this: the API's `posts/:id`
+ * and federation's `posts/:id` are the same path before the prefix.
+ */
+export const API_VERSION = '1';
+export const API_PREFIX = `api/v${API_VERSION}`;
+
+/**
+ * Keys masked in logged objects. String messages are printed as they are, so
+ * never interpolate personal data into a message.
+ */
+const REDACTED_KEYS = [
+  'password',
+  'passwordHash',
+  'email',
+  'token',
+  'accessToken',
+  'refreshToken',
+  'authorization',
+  'cookie',
+  'set-cookie',
+  'ip',
+];
+
+/** The URLs routes get: shared with the OpenAPI generator, which has no running app. */
+export function configureRouting<T extends INestApplication>(app: T): T {
+  return app.enableVersioning({
+    type: VersioningType.URI,
+    prefix: 'api/v',
+    defaultVersion: API_VERSION,
+  });
+}
+
+/** What `main.ts` and the e2e tests share: everything not registered in a module. */
+export function configureApp<T extends INestApplication>(app: T): T {
+  const config: ConfigService<Env, true> = app.get(ConfigService);
+  app.useLogger(
+    new ConsoleLogger({
+      json: config.get('NODE_ENV', { infer: true }) === 'production',
+      redact: REDACTED_KEYS,
+    }),
+  );
+  configureRouting(app);
+  // Behind a reverse proxy, req.ip is the client's only through a trusted one.
+  const express: Application = app.getHttpAdapter().getInstance();
+  express.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
+  // Before Nest's body parsers and middleware: ActivityPub, WebFinger and
+  // NodeInfo answered by Fedify, with open CORS (FederationService).
+  app.use(app.get(FederationService).middleware());
+  // The web app, with cookies (the refresh token).
+  app.enableCors({
+    origin: config.get('FRONTEND_ORIGIN', { infer: true }),
+    credentials: true,
+  });
+  app.enableShutdownHooks();
+  return app;
+}

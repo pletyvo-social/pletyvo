@@ -1,0 +1,55 @@
+{
+  "http": {
+    "badRequest": "The request is invalid.",
+    "unauthorized": "Sign in to continue.",
+    "forbidden": "You aren't allowed to do this.",
+    "notFound": "Not found.",
+    "conflict": "This conflicts with existing data.",
+    "payloadTooLarge": "The request is too large.",
+    "unsupportedMediaType": "This media type isn't supported.",
+    "tooManyRequests": "Too many requests. Try again later.",
+    "internalServerError": "Something went wrong on our side. Try again later.",
+    "serviceUnavailable": "The service is temporarily unavailable. Try again later.",
+    "clientError": "The request couldn't be processed.",
+    "serverError": "Something went wrong on our side. Try again later."
+  },
+  "actors": {
+    "nameTaken": "This name is already taken."
+  },
+  "auth": {
+    "invalidCredentials": "Wrong email or password.",
+    "emailTaken": "An account with this email already exists.",
+    "accountDisabled": "This account is disabled.",
+    "sessionEnded": "Your session has ended. Sign in again.",
+    "originNotAllowed": "This request isn't allowed from this site.",
+    "sessionNotFound": "This session doesn't exist or has already ended."
+  },
+  "validation": {
+    "failed": "Some fields are filled in incorrectly."
+  },
+  "profiles": {
+    "notFound": "This profile doesn't exist."
+  },
+  "posts": {
+    "notFound": "This post doesn't exist.",
+    "wallClosed": "You can't post on this wall.",
+    "wallNotFound": "This wall doesn't exist."
+  },
+  "groups": {
+    "notFound": "This group doesn't exist.",
+    "memberNotFound": "This person isn't in the group's lists.",
+    "notAMember": "You aren't a member of this group.",
+    "lastOwner": "The group needs an owner. Make someone else an owner first.",
+    "banned": "You've been banned from this group.",
+    "inviteOnly": "This group is by invitation only.",
+    "membershipExists": "This person is already a member, has asked to join, is invited or is banned.",
+    "statusConflict": "This doesn't apply to the member's current status."
+  },
+  "media": {
+    "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
+    "invalidImage": "This image can't be read, or it has too many pixels.",
+    "fileRequired": "Attach an image in the \"file\" field.",
+    "invalidMedia": "Some of these pictures don't exist, aren't yours, or don't fit here.",
+    "notFound": "This picture doesn't exist."
+  }
+}

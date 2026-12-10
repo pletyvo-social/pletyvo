@@ -1,0 +1,58 @@
+import {
+  Check,
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryColumn,
+  Unique,
+} from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
+import type { Locale } from '../i18n/locales.js';
+
+/**
+ * A local account: how a person signs in. Its public side is its actor
+ * (`type = 'person'`), 1:1. The email lives only here: it never goes into
+ * another user's API response or into federation.
+ */
+@Entity('users')
+@Check('users_email_check', `"email" = lower("email")`)
+@Check('users_locale_check', `"locale" IN ('en', 'uk')`)
+@Unique('users_email_key', ['email'])
+@Unique('users_actor_id_key', ['actorId'])
+export class User {
+  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'users_pkey' })
+  id: string;
+
+  @Column('uuid', { name: 'actor_id' })
+  actorId: string;
+
+  @ManyToOne(() => Actor, { onDelete: 'RESTRICT' })
+  @JoinColumn({
+    name: 'actor_id',
+    foreignKeyConstraintName: 'users_actor_id_fkey',
+  })
+  actor?: Actor;
+
+  /** Trimmed and lower-cased. */
+  @Column('text')
+  email: string;
+
+  /** Not selected unless asked for: `UsersService.findCredentials()`. */
+  @Column('text', { name: 'password_hash', select: false })
+  passwordHash?: string;
+
+  @Column('timestamptz', { name: 'email_verified_at', nullable: true })
+  emailVerifiedAt: Date | null;
+
+  @Column('text')
+  locale: Locale;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
+
+  /** Set: the account can't sign in, and its tokens stop working. */
+  @Column('timestamptz', { name: 'disabled_at', nullable: true })
+  disabledAt: Date | null;
+}

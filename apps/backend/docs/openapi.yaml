@@ -1,0 +1,2953 @@
+openapi: 3.0.0
+info:
+  title: Pletyvo API
+  description: |-
+    The API of a Pletyvo instance, used by its web app.
+
+    - **Signing in.** `POST /api/v1/auth/login` (or `register`) answers with an access token for `Authorization: Bearer` and sets the refresh token as an HttpOnly cookie. When the access token expires, `POST /api/v1/auth/refresh` gives a new one. Those cookie routes accept the instance's own web app as the only Origin.
+    - **Errors** are `{ statusCode, errorCode, message }`: `errorCode` is stable for programs; `message` is for people, in the language of `Accept-Language` (en, uk). Invalid input is 400 `VALIDATION_FAILED` with one `issues` entry per field.
+    - **Not found and not allowed to see** look the same (404), so the API doesn't tell whether a hidden profile or post exists.
+    - **Times** are ISO 8601 in UTC; **ids** are UUIDv7.
+  version: "1"
+  license:
+    name: AGPL-3.0-only
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+tags:
+  - name: Auth
+    description: Accounts, signing in and out, sign-ins on other devices.
+  - name: Profiles
+    description: People's profiles and the signed-in user's settings.
+  - name: Walls
+    description: Posts on a person's wall.
+  - name: Posts
+    description: "One post: read, edit, delete."
+  - name: Feed
+    description: The signed-in user's feed.
+  - name: Health
+    description: For load balancers and uptime checks.
+paths:
+  /api/v1/health:
+    get:
+      summary: Whether the server can serve
+      description: "For load balancers and uptime checks: 200 when the database answers, 503 when it does not or while the server shuts down. Not rate limited."
+      operationId: healthCheck
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: The server can serve.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: "- `SERVICE_UNAVAILABLE`: The database did not answer, or the server is shutting down."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/media:
+    post:
+      summary: Upload a picture
+      description: Stored as WebP in two sizes, with all metadata (EXIF and its GPS position, camera, XMP) removed. Attach it within a day (an avatar or cover in `PATCH /api/v1/profiles/me` or `PATCH /api/v1/groups/{slug}`, post images in `mediaIds` of a new post), or it is deleted.
+      operationId: mediaUpload
+      tags:
+        - Media
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG, WebP or GIF, up to 10 MiB. Never SVG.
+                kind:
+                  type: string
+                  enum:
+                    - avatar
+                    - cover
+                    - post_image
+                  description: "What it is for, which decides its sizes: avatar (400×400), cover (1500×500), post_image (up to 2048)."
+                altText:
+                  description: Describes the picture for people who can’t see it.
+                  nullable: true
+                  maxLength: 1500
+                  type: string
+              required:
+                - file
+                - kind
+              additionalProperties: false
+      responses:
+        "201":
+          description: The stored picture.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Media"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid multipart/form-data.
+            - `FILE_REQUIRED`: No `file` field.
+            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. SVG never is."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /media/{key}:
+    get:
+      summary: A picture’s file
+      description: "The `url` or `smallUrl` of an `Image`, when the app serves its pictures itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, laid out as Mastodon’s: `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file, not its id. WebP, cacheable for good."
+      operationId: mediaFilesFile
+      tags:
+        - MediaFiles
+      security: []
+      parameters:
+        - name: key
+          required: true
+          in: path
+          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp`."
+          schema:
+            type: string
+            pattern: ^(avatars|covers|post_images)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+      responses:
+        "200":
+          description: The image.
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `MEDIA_NOT_FOUND`: No such picture here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/register:
+    post:
+      summary: Create an account and sign in
+      description: Creates the person with an empty profile and signs them in. `locale` defaults to the language of the request.
+      operationId: authRegister
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 1024
+                username:
+                  description: 3 to 30 of a-z, 0-9 and _ (stored lowercase); some names are reserved.
+                  type: string
+                locale:
+                  description: The account language; the request language when left out.
+                  type: string
+                  enum:
+                    - en
+                    - uk
+              required:
+                - email
+                - password
+                - username
+      responses:
+        "201":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `EMAIL_TAKEN`: An account already uses this email.
+            - `NAME_TAKEN`: The username is taken (or reserved).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/login:
+    post:
+      summary: Sign in with email and password
+      operationId: authLogin
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  minLength: 1
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+              required:
+                - email
+                - password
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `INVALID_CREDENTIALS`: No account has this email and password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `ACCOUNT_DISABLED`: The account is disabled.
+            - `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/refresh:
+    post:
+      summary: Get a new access token
+      description: Spends the refresh cookie and sets a new one. A refresh token used twice ends that sign-in on every device it was copied to. A refresh that ends in SESSION_ENDED clears the cookie.
+      operationId: authRefresh
+      tags:
+        - Auth
+      security: []
+      responses:
+        "200":
+          description: A new access token.
+          headers:
+            Set-Cookie:
+              description: "The refresh token: `__Secure-rt` (`rt` when the instance runs on plain http), HttpOnly, SameSite=Strict, Path=/api/v1/auth."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "401":
+          description: "- `SESSION_ENDED`: No cookie, or the sign-in has ended (signed out, expired, or its token was reused)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout:
+    post:
+      summary: Sign out on this device
+      description: Ends the sign-in of the refresh cookie and clears it. Needs no access token, so it works after one expires.
+      operationId: authLogout
+      tags:
+        - Auth
+      security: []
+      responses:
+        "204":
+          description: Signed out.
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout-all:
+    post:
+      summary: Sign out everywhere
+      description: Ends every sign-in of the user. Access tokens already given out keep working until they expire.
+      operationId: authLogoutAll
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/me:
+    get:
+      summary: The signed-in user's account
+      operationId: authMe
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/sessions:
+    get:
+      summary: The user's sign-ins
+      description: One per device or browser, most recently used first.
+      operationId: authSessions
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The sign-ins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/sessions/{familyId}:
+    delete:
+      summary: End one sign-in
+      description: Its refresh token stops working; its access tokens work until they expire.
+      operationId: authEndSession
+      tags:
+        - Auth
+      security:
+        - bearer: []
+      parameters:
+        - name: familyId
+          required: true
+          in: path
+          description: A sign-in id from `GET /api/v1/auth/sessions`.
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        "204":
+          description: Ended.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `SESSION_NOT_FOUND`: The user has no active sign-in with this id."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me:
+    get:
+      summary: The signed-in user's own profile
+      description: Every field, birth date and its visibility included.
+      operationId: profilesOwn
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me/settings:
+    get:
+      summary: The signed-in user's privacy and language settings
+      operationId: profilesSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change settings
+      description: Only the fields sent change; at least one is required.
+      operationId: profilesUpdateSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profileVisibility:
+                  type: string
+                  enum:
+                    - everyone
+                    - signed_in
+                wallPolicy:
+                  type: string
+                  enum:
+                    - owner_only
+                    - signed_in
+                    - nobody_else
+                locale:
+                  type: string
+                  enum:
+                    - en
+                    - uk
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}:
+    get:
+      summary: A person's profile
+      description: Open to anyone; what it shows depends on who asks and the owner's settings.
+      operationId: profilesView
+      tags:
+        - Profiles
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change the profile
+      description: "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one."
+      operationId: profilesUpdate
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  nullable: true
+                  maxLength: 50
+                  type: string
+                summary:
+                  nullable: true
+                  maxLength: 2000
+                  type: string
+                links:
+                  maxItems: 4
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      label:
+                        maxLength: 30
+                        type: string
+                      url:
+                        type: string
+                        maxLength: 2000
+                        format: uri
+                    required:
+                      - label
+                      - url
+                    additionalProperties: false
+                location:
+                  nullable: true
+                  maxLength: 100
+                  type: string
+                birthDate:
+                  nullable: true
+                  type: string
+                  format: date
+                birthDateVisibility:
+                  type: string
+                  enum:
+                    - only_me
+                    - signed_in
+                    - everyone
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                coverPattern:
+                  type: string
+                  enum:
+                    - weave
+                    - stripes
+                    - none
+                layout:
+                  type: object
+                  properties:
+                    sections:
+                      maxItems: 4
+                      type: array
+                      items:
+                        type: string
+                        enum:
+                          - about
+                          - links
+                          - groups
+                          - wall
+                  required:
+                    - sections
+                  additionalProperties: false
+                avatarMediaId:
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
+                  nullable: true
+                  type: string
+                  format: uuid
+                coverMediaId:
+                  description: A `cover` picture the user uploaded; `null` removes the cover.
+                  nullable: true
+                  type: string
+                  format: uuid
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The profile now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It's someone else's profile."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups:
+    post:
+      summary: Create a group
+      description: The user becomes its owner. The slug shares one namespace with usernames and never changes.
+      operationId: groupsCreate
+      tags:
+        - Groups
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug:
+                  description: "The name in its address (`/groups/{slug}`, `@slug@domain`): shared with usernames, and never changes."
+                  type: string
+                name:
+                  maxLength: 80
+                  description: The group's name, as people see it.
+                  type: string
+                description:
+                  nullable: true
+                  maxLength: 2000
+                  description: "What the group is about: plain text with line breaks. `null` or empty clears it."
+                  type: string
+                topics:
+                  description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
+                  maxItems: 5
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[\p{L}\p{N}][\p{L}\p{N}_-]{0,29}$
+                joinPolicy:
+                  default: open
+                  type: string
+                  enum:
+                    - open
+                    - request
+                    - invite
+                  description: "open: anyone joins at once. request: a moderator approves each request. invite: only people a moderator invited."
+                postPolicy:
+                  default: members
+                  type: string
+                  enum:
+                    - members
+                    - admins
+                  description: "Who posts on the wall: every member, or admins and owners."
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                coverPattern:
+                  type: string
+                  enum:
+                    - weave
+                    - stripes
+                    - none
+              required:
+                - slug
+                - name
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `NAME_TAKEN`: A person or group already has this name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      summary: Find groups
+      description: By part of the name or slug and by topic, newest first. With neither, every group.
+      operationId: groupsSearch
+      tags:
+        - Groups
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: query
+          required: false
+          in: query
+          description: Part of the name or slug, case ignored.
+          schema:
+            type: string
+            maxLength: 100
+        - name: topic
+          required: false
+          in: query
+          description: Only groups with this topic.
+          schema:
+            type: string
+            pattern: ^[\p{L}\p{N}][\p{L}\p{N}_-]{0,29}$
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of groups.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/mine:
+    get:
+      summary: The signed-in user's groups
+      description: Their groups, requests to join or invitations (`status`), the latest first.
+      operationId: groupsMine
+      tags:
+        - Groups
+      security:
+        - bearer: []
+      parameters:
+        - name: status
+          required: false
+          in: query
+          description: "active: the user's groups. pending: their requests to join. invited: invitations waiting for them."
+          schema:
+            default: active
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of groups.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}:
+    get:
+      summary: A group
+      description: "Open to anyone. `membership` and `permissions` are the viewer's. Its posts are on its wall: `/walls/{slug}/posts`."
+      operationId: groupsView
+      tags:
+        - Groups
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change a group
+      description: Admins and owners. Only the fields sent change; the slug never does.
+      operationId: groupsUpdate
+      tags:
+        - Groups
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  maxLength: 80
+                  description: The group's name, as people see it.
+                  type: string
+                description:
+                  nullable: true
+                  maxLength: 2000
+                  description: "What the group is about: plain text with line breaks. `null` or empty clears it."
+                  type: string
+                topics:
+                  description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
+                  maxItems: 5
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[\p{L}\p{N}][\p{L}\p{N}_-]{0,29}$
+                joinPolicy:
+                  type: string
+                  enum:
+                    - open
+                    - request
+                    - invite
+                  description: "open: anyone joins at once. request: a moderator approves each request. invite: only people a moderator invited."
+                postPolicy:
+                  type: string
+                  enum:
+                    - members
+                    - admins
+                  description: "Who posts on the wall: every member, or admins and owners."
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                coverPattern:
+                  type: string
+                  enum:
+                    - weave
+                    - stripes
+                    - none
+                avatarMediaId:
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
+                  nullable: true
+                  type: string
+                  format: uuid
+                coverMediaId:
+                  description: A `cover` picture the user uploaded; `null` removes the cover.
+                  nullable: true
+                  type: string
+                  format: uuid
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The group now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user isn't an admin or owner of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/join:
+    post:
+      summary: Join a group
+      description: "Open groups: a member at once. By request: a request a moderator approves. By invitation: accepts the invitation. Joining again changes nothing."
+      operationId: groupMembersJoin
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The user's membership now (`active` or `pending`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `BANNED_FROM_GROUP`: The user is banned from the group.
+            - `INVITE_ONLY`: The group is by invitation only, and the user isn't invited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/leave:
+    post:
+      summary: Leave a group
+      description: Also takes back a request or turns down an invitation. The last owner must make someone else owner first.
+      operationId: groupMembersLeave
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Left.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `NOT_A_MEMBER`: The user has no membership, request or invitation in the group (a ban stays).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `LAST_OWNER`: The user is the only owner."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/members:
+    get:
+      summary: A group's members
+      description: In the order they came. Active members for anyone signed in; requests, invitations and bans for moderators and up.
+      operationId: groupMembersList
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: status
+          required: false
+          in: query
+          description: "active: the members, for anyone signed in. pending, invited, banned: for moderators and up."
+          schema:
+            default: active
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
+              - banned
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMemberPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: Another status than active, and the user isn't a moderator."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/invitations:
+    post:
+      summary: Invite someone to a group
+      description: Moderators and up. The person joins by accepting (`POST /api/v1/groups/{slug}/join`), or turns it down by leaving.
+      operationId: groupMembersInvite
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                handle:
+                  type: string
+                  minLength: 1
+                  maxLength: 320
+                  description: "Who to invite: a username (`olena`) or handle (`@olena@example.org`)."
+              required:
+                - handle
+              additionalProperties: false
+      responses:
+        "201":
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMember"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user isn't a moderator of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `PROFILE_NOT_FOUND`: No local person by that name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `MEMBERSHIP_EXISTS`: The person is already a member, has asked to join, is invited or is banned."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/members/{member}:
+    patch:
+      summary: Approve, ban, or change the role of a member
+      description: "`status: active` approves a request (moderators and up); `banned` bans (moderators and up, of lower rank). `role`: admins give roles below their own to members below them, owners give any, and anyone may step down. Owners are changed by nobody else."
+      operationId: groupMembersUpdate
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: member
+          required: true
+          in: path
+          description: "The member: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum:
+                    - member
+                    - moderator
+                    - admin
+                    - owner
+                status:
+                  description: "active: approve a request to join. banned: ban."
+                  type: string
+                  enum:
+                    - active
+                    - banned
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The member now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMember"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user's role doesn't allow this change."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `MEMBER_STATUS_CONFLICT`: The change needs another status: only a request is approved, and only an active member gets a role.
+            - `LAST_OWNER`: It would leave the group without an owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Remove someone from a group
+      description: Kicks a member (they may join again), refuses a request, takes back an invitation, or lifts a ban. Moderators and up, of higher rank than the person.
+      operationId: groupMembersRemove
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: member
+          required: true
+          in: path
+          description: "The member: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user's role doesn't allow it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/walls/{wall}/posts:
+    get:
+      summary: A wall's posts
+      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive."
+      operationId: wallsList
+      tags:
+        - Walls
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Post on a wall
+      description: Plain text; links are made clickable. On a person's wall, who may post is up to its owner (`wallPolicy` in their settings); on a group's, its members or only its admins (`postPolicy`).
+      operationId: wallsCreate
+      tags:
+        - Walls
+      security:
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 5000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
+            - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}:
+    get:
+      summary: A post
+      operationId: postsGet
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Edit a post
+      description: The author only. Changes the text; the visibility stays.
+      operationId: postsUpdate
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 5000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "200":
+          description: The post now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user isn't the author."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a post
+      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.
+      operationId: postsRemove
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user is neither the author, the wall's owner, nor a moderator of the wall's group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/feed:
+    get:
+      summary: The signed-in user's feed
+      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall."
+      operationId: feedList
+      tags:
+        - Feed
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /users/{username}:
+    get:
+      summary: A person’s address, in a browser
+      description: Redirects to the profile in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPerson
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/u/{username}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /groups/{slug}:
+    get:
+      summary: A group’s address, in a browser
+      description: Redirects to the group in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesGroup
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/g/{slug}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /posts/{id}:
+    get:
+      summary: A post’s address, in a browser
+      description: Redirects to the post in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPost
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/p/{id}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  securitySchemes:
+    bearer:
+      scheme: bearer
+      bearerFormat: JWT
+      type: http
+  schemas:
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        info:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
+        error:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
+          description: "Empty: nothing failed."
+        details:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
+      required:
+        - status
+        - info
+        - error
+        - details
+      additionalProperties: false
+    Error:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        errorCode:
+          type: string
+          description: "Stable, for programs: NOT_FOUND, EMAIL_TAKEN, VALIDATION_FAILED, ..."
+        message:
+          type: string
+          description: For people, in the language of Accept-Language.
+        issues:
+          description: "VALIDATION_FAILED only: one entry per invalid field."
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldIssue"
+      required:
+        - statusCode
+        - errorCode
+        - message
+      additionalProperties: false
+    FieldIssue:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Dotted path of the field (`links.0.url`); empty for the body as a whole.
+        message:
+          type: string
+          description: What's wrong, in the request's language.
+      required:
+        - path
+        - message
+      additionalProperties: false
+    Media:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+        kind:
+          type: string
+          enum:
+            - avatar
+            - cover
+            - post_image
+        mime:
+          type: string
+          description: "Of the stored files: `image/webp`."
+        size:
+          type: integer
+          description: Bytes of the full size.
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
+        - kind
+        - mime
+        - size
+        - createdAt
+      additionalProperties: false
+    AccessToken:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`. Keep it in memory, not in storage."
+        expiresIn:
+          type: integer
+          description: Seconds until it expires.
+      required:
+        - accessToken
+        - expiresIn
+      additionalProperties: false
+      description: The refresh token comes separately, in the HttpOnly refresh cookie.
+    Me:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        emailVerified:
+          type: boolean
+        locale:
+          type: string
+          enum:
+            - en
+            - uk
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - actorId
+        - username
+        - email
+        - emailVerified
+        - locale
+        - createdAt
+      additionalProperties: false
+    SessionList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Session"
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          description: When its refresh token last rotated.
+          type: string
+          format: date-time
+        expiresAt:
+          description: When it ends however often it refreshes.
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: Whether it's the sign-in of this request's refresh cookie.
+      required:
+        - id
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+        - current
+      additionalProperties: false
+    Profile:
+      type: object
+      properties:
+        username:
+          type: string
+        handle:
+          type: string
+          description: "`@username@domain`."
+        url:
+          type: string
+          description: The actor's federated address.
+        displayName:
+          nullable: true
+          type: string
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              url:
+                type: string
+            required:
+              - label
+              - url
+            additionalProperties: false
+        location:
+          nullable: true
+          type: string
+        birthDate:
+          description: "`YYYY-MM-DD`. Left out when the viewer may not see it."
+          nullable: true
+          type: string
+        birthDateVisibility:
+          description: The owner's choice; shown to the owner only.
+          type: string
+          enum:
+            - only_me
+            - signed_in
+            - everyone
+        appearance:
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+            coverPattern:
+              type: string
+              enum:
+                - weave
+                - stripes
+                - none
+            layout:
+              type: object
+              properties:
+                sections:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - about
+                      - links
+                      - groups
+                      - wall
+                  description: Shown in this order; a section not listed is hidden.
+              required:
+                - sections
+              additionalProperties: false
+            avatar:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+            cover:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+          required:
+            - accent
+            - coverPattern
+            - layout
+            - avatar
+            - cover
+          additionalProperties: false
+        counts:
+          type: object
+          properties:
+            posts:
+              type: integer
+              description: Counted as the viewer sees them.
+            groups:
+              type: integer
+              description: Groups they are an active member of.
+          required:
+            - posts
+            - groups
+          additionalProperties: false
+        isOwner:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - username
+        - handle
+        - url
+        - displayName
+        - summary
+        - links
+        - location
+        - appearance
+        - counts
+        - isOwner
+        - createdAt
+      additionalProperties: false
+    Image:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
+      additionalProperties: false
+    ProfileSettings:
+      type: object
+      properties:
+        profileVisibility:
+          type: string
+          enum:
+            - everyone
+            - signed_in
+          description: "Who sees the profile and wall: everyone, or signed-in people only."
+        wallPolicy:
+          type: string
+          enum:
+            - owner_only
+            - signed_in
+            - nobody_else
+          description: "Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither)."
+        locale:
+          type: string
+          enum:
+            - en
+            - uk
+          description: The account's language.
+      required:
+        - profileVisibility
+        - wallPolicy
+        - locale
+      additionalProperties: false
+    Group:
+      type: object
+      properties:
+        slug:
+          type: string
+        handle:
+          type: string
+          description: "`@slug@domain`."
+        url:
+          type: string
+          description: The group's federated address.
+        name:
+          type: string
+        description:
+          nullable: true
+          description: Plain text with line breaks.
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+        joinPolicy:
+          type: string
+          enum:
+            - open
+            - request
+            - invite
+        postPolicy:
+          type: string
+          enum:
+            - members
+            - admins
+        appearance:
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+            coverPattern:
+              type: string
+              enum:
+                - weave
+                - stripes
+                - none
+            avatar:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+            cover:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+          required:
+            - accent
+            - coverPattern
+            - avatar
+            - cover
+          additionalProperties: false
+        counts:
+          type: object
+          properties:
+            members:
+              type: integer
+            posts:
+              type: integer
+              description: Counted as the viewer sees them.
+          required:
+            - members
+            - posts
+          additionalProperties: false
+        membership:
+          nullable: true
+          description: The viewer's own; null when signed out or never in touch.
+          allOf:
+            - $ref: "#/components/schemas/Membership"
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+              description: Change the group (admins and owners).
+            post:
+              type: boolean
+              description: Post on its wall.
+            moderate:
+              type: boolean
+              description: Approve requests, invite, ban, delete posts (moderators and up).
+          required:
+            - edit
+            - post
+            - moderate
+          additionalProperties: false
+          description: What the viewer may do.
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - slug
+        - handle
+        - url
+        - name
+        - description
+        - topics
+        - joinPolicy
+        - postPolicy
+        - appearance
+        - counts
+        - membership
+        - permissions
+        - createdAt
+      additionalProperties: false
+    Membership:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+            - member
+            - moderator
+            - admin
+            - owner
+        status:
+          type: string
+          enum:
+            - active
+            - pending
+            - invited
+            - banned
+          description: "active: a member. pending: asked to join. invited: invited by the group. banned: kept out."
+        joinedAt:
+          nullable: true
+          description: When they became a member.
+          type: string
+          format: date-time
+      required:
+        - role
+        - status
+        - joinedAt
+      additionalProperties: false
+    GroupPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupSummary"
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    GroupSummary:
+      type: object
+      properties:
+        slug:
+          type: string
+        handle:
+          type: string
+          description: "`@slug@domain`."
+        url:
+          type: string
+          description: The group's federated address.
+        name:
+          type: string
+        description:
+          nullable: true
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+        joinPolicy:
+          type: string
+          enum:
+            - open
+            - request
+            - invite
+        avatar:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Image"
+        counts:
+          type: object
+          properties:
+            members:
+              type: integer
+          required:
+            - members
+          additionalProperties: false
+        membership:
+          nullable: true
+          description: The viewer's own; null when signed out or never in touch.
+          allOf:
+            - $ref: "#/components/schemas/Membership"
+      required:
+        - slug
+        - handle
+        - url
+        - name
+        - description
+        - topics
+        - joinPolicy
+        - avatar
+        - counts
+        - membership
+      additionalProperties: false
+    GroupMemberPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupMember"
+          description: In the order they came.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    GroupMember:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        role:
+          type: string
+          enum:
+            - member
+            - moderator
+            - admin
+            - owner
+        status:
+          type: string
+          enum:
+            - active
+            - pending
+            - invited
+            - banned
+        joinedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - actor
+        - role
+        - status
+        - joinedAt
+      additionalProperties: false
+    ActorSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - person
+            - group
+        username:
+          nullable: true
+          type: string
+        handle:
+          nullable: true
+          description: "`@username@domain`."
+          type: string
+        displayName:
+          nullable: true
+          type: string
+        url:
+          type: string
+          description: The actor's federated address.
+        avatar:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Image"
+      required:
+        - id
+        - type
+        - username
+        - handle
+        - displayName
+        - url
+        - avatar
+      additionalProperties: false
+    PostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+          description: Newest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The post's federated address.
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        wall:
+          description: Whose wall it is on; the author, on their own.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - followers
+            - wall_only
+          description: Who may read it; see the `visibility` of a new post.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: Its pictures, in order.
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+          required:
+            - edit
+            - delete
+          additionalProperties: false
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - text
+        - visibility
+        - media
+        - createdAt
+        - editedAt
+        - permissions
+      additionalProperties: false

@@ -1,0 +1,63 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import {
+  normalizeIp,
+  ThrottlerGuard,
+  ThrottlerModule,
+} from '@nestjs/throttler';
+
+/**
+ * The soft limit for every route: per user when signed in, else per client
+ * IP; per route. Counts live in process memory: one instance only, for now.
+ */
+export const DEFAULT_THROTTLE = { ttl: 60_000, limit: 300 };
+
+/**
+ * The stricter limit for sign-in, registration and token refresh:
+ * `@Throttle(AUTH_THROTTLE)` on those routes.
+ */
+export const AUTH_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
+
+/**
+ * Creating a group makes its key pairs, which costs CPU:
+ * `@Throttle(GROUP_CREATE_THROTTLE)`, 10 an hour per user.
+ */
+export const GROUP_CREATE_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 10 },
+};
+
+/**
+ * Uploading a picture decodes and re-encodes it, which costs CPU:
+ * `@Throttle(MEDIA_UPLOAD_THROTTLE)`, 30 a minute per user.
+ */
+export const MEDIA_UPLOAD_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
+
+/**
+ * Whose count a request adds to: the signed-in user, else the client's
+ * address, IPv6 by its /64 (one household or server), as the guard's own
+ * tracker does. `req.ip` is the client's only behind a trusted proxy
+ * (TRUST_PROXY).
+ */
+export function trackerOf(req: {
+  user?: { id: string } | null;
+  ip?: string;
+}): string {
+  if (req.user) return `user:${req.user.id}`;
+  return `ip:${req.ip ? normalizeIp(req.ip) : 'unknown'}`;
+}
+
+@Module({
+  imports: [
+    ThrottlerModule.forRoot({
+      throttlers: [DEFAULT_THROTTLE],
+      // Runs after authentication (imported after it), so req.user is set.
+      getTracker: trackerOf,
+    }),
+  ],
+  providers: [
+    // useExisting, so tests can replace the guard with overrideProvider(ThrottlerGuard).
+    ThrottlerGuard,
+    { provide: APP_GUARD, useExisting: ThrottlerGuard },
+  ],
+})
+export class RateLimitModule {}

@@ -1,0 +1,70 @@
+# Upgrades, backups and logs
+
+All commands run in `apps/backend/deploy`.
+
+## Upgrading
+
+```bash
+git pull
+docker compose build
+docker compose run --rm migrate && docker compose up -d
+```
+
+`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version with `git checkout`), then run the last line again.
+
+Don't upgrade with a plain `docker compose up -d --build`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
+
+A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first (`docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert`, once per migration, with the newer image), or a restore from the backup taken before the upgrade.
+
+## Backups
+
+Back up three things:
+
+- **The database** holds everything people wrote, their accounts, and each actor's private signing keys.
+- **The `media` volume** holds the uploaded pictures (with S3 storage, the bucket holds them instead).
+- **`.env`** holds the secrets.
+
+Redis holds a cache and the queue of activities waiting to be delivered to other servers. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
+
+```bash
+# Database
+docker compose exec -T postgres pg_dump -U pletyvo -Fc pletyvo > pletyvo.dump
+
+# Pictures
+docker run --rm -v pletyvo_media:/media:ro -v "$PWD":/backup alpine \
+  tar czf /backup/media.tar.gz -C /media .
+
+# The delivery queue (optional)
+docker run --rm -v pletyvo_redis-data:/data:ro -v "$PWD":/backup alpine \
+  tar czf /backup/redis.tar.gz -C /data .
+```
+
+::: warning Keep backups private
+A database dump contains password hashes and every actor's private key. Anyone holding it can sign activities as your users. Encrypt backups that leave the server.
+:::
+
+To restore the database into a fresh instance, start only Postgres and wait until it accepts connections, restore the dump, and start everything only if the restore succeeded:
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-exists < pletyvo.dump \
+  && docker compose up -d
+```
+
+To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
+
+## Logs
+
+```bash
+docker compose logs -f backend
+```
+
+The backend logs one JSON object per line. Activity records (`"context":"Activity"`) carry ids only, never emails, names, addresses or post text.
+
+## Health
+
+`GET /api/v1/health` answers `200` while the backend can reach its database, and `503` when it can't or while it shuts down. The image's own health check uses it, so `docker compose ps` shows `healthy`.
+
+## Stopping and restarting
+
+`docker compose stop` sends the backend `SIGTERM`. It stops accepting requests, finishes what is in progress (deliveries included), closes its connections and exits. It has 30 seconds to do so before Docker kills it.

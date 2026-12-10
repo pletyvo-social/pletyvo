@@ -1,0 +1,119 @@
+import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import type { NodeInfo } from '@fedify/fedify';
+import { Activity, Follow, Note, Undo } from '@fedify/vocab';
+import { IsNull, Repository } from 'typeorm';
+import type { Env } from '../config/env.schema.js';
+import { User } from '../users/user.entity.js';
+import { FederatedActors } from './federated-actors.service.js';
+import { FederatedPosts } from './federated-posts.service.js';
+import { OUTBOX } from './federation-names.js';
+import { FederationService } from './federation.service.js';
+import { InboxHandlers } from './inbox.handlers.js';
+import { SOFTWARE } from './software.js';
+
+/**
+ * What Fedify answers, at the addresses of docs/urls.md. Actors are routed
+ * as `/{+identifier}`, the identifier being `users/{name}` or
+ * `groups/{slug}` (actor-identifier.ts), so both keep their addresses under
+ * Fedify's one actor route. Every dispatcher answers null (404) for what
+ * other servers may not see (FederatedActors, whereFederable).
+ */
+@Injectable()
+export class FederationRoutes implements OnModuleInit {
+  constructor(
+    private readonly service: FederationService,
+    private readonly actors: FederatedActors,
+    private readonly posts: FederatedPosts,
+    private readonly inbox: InboxHandlers,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  onModuleInit(): void {
+    const { federation } = this.service;
+
+    federation
+      .setActorDispatcher('/{+identifier}', async (ctx, identifier) => {
+        const actor = await this.actors.find(identifier);
+        return actor && this.actors.document(ctx, actor);
+      })
+      // WebFinger: acct:{name}@{domain}, people and groups alike.
+      .mapHandle((_ctx, name) => this.actors.identifierOfName(name))
+      .setKeyPairsDispatcher((_ctx, identifier) =>
+        this.actors.keyPairs(identifier),
+      );
+
+    // How many follow the actor; who they are isn't listed.
+    federation
+      .setFollowersDispatcher(
+        '/{+identifier}/followers',
+        async (_ctx, identifier) =>
+          (await this.actors.find(identifier)) ? { items: [] } : null,
+      )
+      .setCounter(async (_ctx, identifier) => {
+        const actor = await this.actors.find(identifier);
+        return actor && this.actors.followerCount(actor);
+      });
+
+    // Fedify's own outbox route takes a single path segment; a custom
+    // collection takes ours, `users/{name}/outbox` and `groups/{slug}/outbox`.
+    federation
+      .setOrderedCollectionDispatcher(
+        OUTBOX,
+        Activity,
+        '/{+identifier}/outbox',
+        async (ctx, { identifier }, cursor) => {
+          const owner = await this.actors.find(identifier);
+          return owner && this.posts.outbox(ctx, owner, cursor ?? '');
+        },
+      )
+      // Paged: the collection itself holds the count and a link to page one.
+      // Null for an actor others can't see, which makes the collection a 404.
+      .setFirstCursor(async (_ctx, { identifier }) =>
+        (await this.actors.find(identifier)) ? '' : null,
+      )
+      .setCounter(async (_ctx, { identifier }) => {
+        const owner = await this.actors.find(identifier);
+        return owner && this.posts.outboxCount(owner);
+      });
+
+    federation.setObjectDispatcher(Note, '/posts/{id}', (ctx, { id }) =>
+      this.posts.object(ctx, id),
+    );
+
+    federation
+      .setInboxListeners('/{+identifier}/inbox', '/inbox')
+      .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
+      .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
+      .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
+      .onError((_ctx, error) => this.inbox.failed(error));
+
+    federation.setNodeInfoDispatcher('/nodeinfo/2.1', () => this.nodeInfo());
+  }
+
+  /** Counts only: nothing about anyone in particular. */
+  private async nodeInfo(): Promise<NodeInfo> {
+    const [users, posts] = await Promise.all([
+      this.users.countBy({ disabledAt: IsNull() }),
+      this.posts.count(),
+    ]);
+    return {
+      software: {
+        name: SOFTWARE.name,
+        version: SOFTWARE.version,
+        repository: new URL(SOFTWARE.repository),
+      },
+      protocols: ['activitypub'],
+      // Anyone may register; there is no switch to close it yet.
+      openRegistrations: true,
+      usage: {
+        users: { total: users },
+        localPosts: posts,
+        localComments: 0,
+      },
+      metadata: { nodeName: this.config.get('INSTANCE_NAME', { infer: true }) },
+    };
+  }
+}

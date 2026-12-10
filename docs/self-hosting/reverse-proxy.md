@@ -1,0 +1,72 @@
+# Reverse proxy
+
+The reverse proxy terminates HTTPS and sends each request either to the backend or to the web app. The backend answers these paths:
+
+| Path | What it is |
+| --- | --- |
+| `/api/*` | The API the web app uses |
+| `/media/*` | Uploaded pictures, when they aren't served from a bucket |
+| `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*` | How other servers find people and learn about the instance |
+| `/users/*`, `/groups/*`, `/posts/*`, `/inbox` | ActivityPub: profiles, groups, posts and inboxes |
+
+Everything else goes to the web app. When a browser opens `/users/olena`, the backend redirects it to the web app's page for her (`/u/olena`). Other servers asking for ActivityPub get her profile as JSON instead.
+
+Three things matter for any proxy:
+
+- **Keep the `Host` header, and send `X-Forwarded-Proto`.** Other servers sign their requests, and the signature covers the host and the scheme. If the proxy rewrites `Host`, or the backend thinks the request came over plain HTTP, every delivery to your instance is refused.
+- **Allow 11 MB request bodies** on `/api/`, for picture uploads (10 MiB each).
+- **Set `X-Forwarded-For` to the visitor's address**, and set `TRUST_PROXY` to match. The default in `deploy/.env.example`, `loopback,uniquelocal`, trusts a proxy on the same machine. Rate limits then count each visitor's real address. Replace the header rather than append to it: a visitor on a private network sends a forged `X-Forwarded-For` of their own, and the backend would trust an appended one past their private address. Caddy replaces it by default; nginx needs `$remote_addr`, as below. With more proxies in a chain, trust exactly their addresses (or their number) in `TRUST_PROXY`, and let only the first one set the header.
+
+## Caddy
+
+Caddy gets and renews TLS certificates on its own, and it keeps `Host` by default.
+
+```caddy
+social.example.org {
+	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /posts/* /inbox
+	handle @backend {
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle {
+		# The web app
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+```
+
+## nginx
+
+Use your usual certificate setup (for example certbot) for the `ssl_` lines.
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name social.example.org;
+    # ssl_certificate and ssl_certificate_key here
+
+    location ~ ^/(api|media|nodeinfo|users|groups|posts)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 11m;
+    }
+
+    location / {
+        # The web app
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name social.example.org;
+    return 301 https://$host$request_uri;
+}
+```

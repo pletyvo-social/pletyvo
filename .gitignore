@@ -55,5 +55,8 @@ pids
 *.seed
 *.pid.lock
 
+# Playwright MCP output (snapshots, screenshots, console logs)
+.playwright-mcp/
+
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json

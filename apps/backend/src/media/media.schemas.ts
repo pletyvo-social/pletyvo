@@ -1,0 +1,32 @@
+import { z } from 'zod';
+import { optionalPlainText } from '../common/plain-text.js';
+import { strictObject } from '../common/strict-object.js';
+import { MAX_ALT_TEXT_LENGTH, MEDIA_KINDS } from './media-options.js';
+import { variantKeySchema } from './media-storage.js';
+
+/** The form fields beside the file of `POST /media`. */
+export const uploadSchema = strictObject({
+  kind: z
+    .enum(MEDIA_KINDS)
+    .describe(
+      'What it is for, which decides its sizes: avatar (400×400), cover (1500×500), post_image (up to 2048).',
+    ),
+  altText: optionalPlainText(MAX_ALT_TEXT_LENGTH, { multiline: true })
+    .optional()
+    .describe('Describes the picture for people who can’t see it.'),
+});
+export type UploadInput = z.infer<typeof uploadSchema>;
+
+/** `/media/*key`: the router hands over the path's segments. */
+export const fileKeyParamSchema = z
+  .preprocess(
+    (segments) => (Array.isArray(segments) ? segments.join('/') : segments),
+    variantKeySchema,
+  )
+  .describe(
+    'The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp`.',
+  );
+
+/** A picture's id to attach, or `null` to take it away. */
+export const attachMediaSchema = (description: string) =>
+  z.uuid().nullable().optional().describe(description);

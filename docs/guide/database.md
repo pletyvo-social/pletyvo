@@ -1,0 +1,309 @@
+# Database schema
+
+Pletyvo stores everything people write in PostgreSQL 18. Redis holds only Fedify's cache and its queue of activities waiting to be delivered to other servers. Losing Redis loses no rows, but it does lose the deliveries still waiting: those servers then miss the edits and deletions they would have received.
+
+The schema is defined by the hand-written migrations in [`apps/backend/src/database/migrations`](https://github.com/pletyvo-social/pletyvo/tree/main/apps/backend/src/database/migrations), and the TypeORM entities must match them. This page explains the design; when it and a migration disagree, the migration wins.
+
+## Rules for every table
+
+- **Ids are UUIDv7**, generated in the app by `newId()` (`src/common/ids.ts`). They are ordered by time, so `ORDER BY id DESC` is newest first and an id works as a page cursor.
+- **Times are `timestamptz`.**
+- **Enumerations are `text` with a `CHECK`**, not Postgres enums, so adding a value is one migration that swaps the constraint.
+- **Constraints have explicit names** (`posts_wall_actor_id_fkey`, `users_email_check`), which makes errors and migrations readable.
+- **Schema changes only through migrations.** `synchronize` is off. Every migration must also revert cleanly: the test setup runs them all, reverts them all and runs them again, and `migration:generate --dr` must report no drift.
+
+## The actor model
+
+The central table is `actors`. Every person and every group, **on this server or on another one**, is a row in it:
+
+- a local actor has `domain = NULL` and a `username` that follows the local name rules (`^[a-z0-9_]{3,30}$`);
+- a remote actor has its server's `domain`, as federation learned it;
+- `uri` is the actor's permanent ActivityPub id, unique across the fediverse.
+
+Posts, follows, memberships and media point at actors, not at users. So a wall post by someone from another server, or a group whose member lives elsewhere, needs no special case. A `users` row exists only for people who sign in here: it holds the email and password, and points at its person actor.
+
+People and groups share one namespace on a server (`actors_username_domain_key`, case ignored), so `/walls/:name` and `@name@domain` find either.
+
+## Diagrams
+
+Every table with its columns, keys and the foreign keys between them, split into four diagrams by area. `PK` is the primary key, `FK` a foreign key, `UK` a unique column; a dashed line is a link by value without a foreign key. In the last three diagrams `actors` shows only its main columns, and `media` in the second only its key.
+
+### Actors and accounts
+
+```mermaid
+erDiagram
+  actors ||--o{ actor_keys : "actor_id"
+  actors ||--o| users : "actor_id"
+  users ||--o{ refresh_tokens : "user_id"
+  refresh_tokens }o..o| refresh_token_family_revocations : "family_id"
+  actors {
+    uuid id PK
+    text type "person | group"
+    text username
+    text domain "NULL = local"
+    text uri UK
+    text inbox_url
+    text shared_inbox_url
+    text display_name
+    text summary
+    text public_key_pem "remote actors"
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  actor_keys {
+    uuid actor_id PK, FK
+    text algorithm PK "rsa | ed25519"
+    text public_key_pem
+    text private_key_pem
+    timestamptz created_at
+  }
+  users {
+    uuid id PK
+    uuid actor_id FK, UK
+    text email UK
+    text password_hash
+    timestamptz email_verified_at
+    text locale "en | uk"
+    timestamptz created_at
+    timestamptz disabled_at
+  }
+  refresh_tokens {
+    bigint id PK
+    text token_hash UK "SHA-256"
+    text family_id
+    uuid user_id FK
+    timestamptz created_at
+    timestamptz expires_at
+    timestamptz family_expires_at
+    timestamptz used_at
+    jsonb claims
+  }
+  refresh_token_family_revocations {
+    bigint id PK
+    text family_id UK
+    timestamptz family_expires_at
+  }
+```
+
+### Profiles
+
+```mermaid
+erDiagram
+  actors ||--o| profiles : "actor_id"
+  actors ||--o| profile_appearance : "actor_id"
+  actors ||--o| profile_settings : "actor_id"
+  media |o--o{ profile_appearance : "avatar_media_id, cover_media_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  profiles {
+    uuid actor_id PK, FK
+    jsonb links "up to 4"
+    text location
+    date birth_date
+    text birth_date_visibility "only_me | signed_in | everyone"
+    timestamptz updated_at
+  }
+  profile_appearance {
+    uuid actor_id PK, FK
+    text accent "sand | oak | grey_wood | beige"
+    text cover_pattern "weave | stripes | none"
+    uuid avatar_media_id FK
+    uuid cover_media_id FK
+    jsonb layout
+    timestamptz updated_at
+  }
+  profile_settings {
+    uuid actor_id PK, FK
+    text profile_visibility "everyone | signed_in"
+    text wall_policy "owner_only | signed_in | nobody_else"
+    timestamptz updated_at
+  }
+  media {
+    uuid id PK
+  }
+```
+
+### Posts and media
+
+```mermaid
+erDiagram
+  actors ||--o{ posts : "author_actor_id"
+  actors ||--o{ posts : "wall_actor_id"
+  posts |o--o{ posts : "reply_to_post_id"
+  posts ||--o{ post_media : "post_id"
+  media ||--o{ post_media : "media_id"
+  actors ||--o{ media : "owner_actor_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  posts {
+    uuid id PK "UUIDv7"
+    text uri UK
+    uuid author_actor_id FK
+    uuid wall_actor_id FK
+    text content_source
+    text content_html
+    text visibility "public | followers | wall_only"
+    uuid reply_to_post_id FK
+    timestamptz created_at
+    timestamptz edited_at
+    timestamptz deleted_at
+  }
+  post_media {
+    uuid post_id PK, FK
+    smallint position PK "0-9"
+    uuid media_id FK
+  }
+  media {
+    uuid id PK
+    uuid owner_actor_id FK
+    text kind "avatar | cover | post_image"
+    text mime
+    integer width
+    integer height
+    integer size
+    text blurhash
+    text alt_text
+    text storage_key "ours, or"
+    text remote_url "another server's"
+    timestamptz created_at
+  }
+```
+
+### Groups and follows
+
+```mermaid
+erDiagram
+  actors ||--o| groups : "actor_id"
+  actors |o--o{ groups : "created_by_actor_id"
+  groups ||--o{ group_members : "group_actor_id"
+  actors ||--o{ group_members : "member_actor_id"
+  actors ||--o{ follows : "follower_actor_id"
+  actors ||--o{ follows : "followed_actor_id"
+  actors {
+    uuid id PK
+    text type
+    text username
+    text domain
+  }
+  groups {
+    uuid actor_id PK, FK
+    text_array topics "up to 5"
+    text join_policy "open | request | invite"
+    text post_policy "members | admins"
+    uuid created_by_actor_id FK
+    timestamptz updated_at
+  }
+  group_members {
+    uuid id PK
+    uuid group_actor_id FK
+    uuid member_actor_id FK
+    text role "member | moderator | admin | owner"
+    text status "active | pending | invited | banned"
+    timestamptz joined_at
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  follows {
+    uuid id PK
+    uuid follower_actor_id FK
+    uuid followed_actor_id FK
+    text status "pending | accepted"
+    text uri "the Follow activity"
+    timestamptz created_at
+    timestamptz updated_at
+  }
+```
+
+## Tables
+
+### `actors` and `actor_keys`
+
+| Column | Notes |
+| --- | --- |
+| `type` | `person` or `group` |
+| `username`, `domain` | Local: `domain` is `NULL`. Unique per server, case ignored |
+| `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id and inboxes; for local actors they are built by `InstanceUrls` and never change |
+| `display_name`, `summary` | Shown name and bio (a group's name and description) |
+| `public_key_pem` | A remote actor's key, as last fetched |
+
+`actor_keys` holds a local actor's two key pairs, `rsa` (HTTP Signatures) and `ed25519` (Object Integrity Proofs), keyed by `(actor_id, algorithm)`. Fedify numbers keys by position, so the RSA pair stays first. Their public ids are listed in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).
+
+### `users` and `refresh_tokens`
+
+`users` is a local account: `email` (stored lower-case, unique), `password_hash`, `locale` (`en` or `uk`), `email_verified_at` and `disabled_at`. `actor_id` is unique, one account per person actor, and can't be deleted while the account exists (`ON DELETE RESTRICT`).
+
+`refresh_tokens` stores only a hash of each refresh token. Tokens of one sign-in share a `family_id`; each refresh marks the old token `used_at` and issues a new one. A token used twice means it leaked, so the whole family is revoked (`refresh_token_family_revocations`). `expires_at` limits one token (7 days by default), `family_expires_at` the whole sign-in (30 days). A scheduled job deletes expired rows.
+
+### `profiles`, `profile_appearance`, `profile_settings`
+
+Three one-to-one tables keyed by `actor_id`, split by who reads them and how often they change:
+
+| Table | Holds |
+| --- | --- |
+| `profiles` | `links` (up to 4, JSON array), `location`, `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (section order). Groups have a row too |
+| `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
+
+### `posts` and `post_media`
+
+| Column | Notes |
+| --- | --- |
+| `id`, `uri` | UUIDv7, and the permanent federated address `{INSTANCE_URL}/posts/{id}` |
+| `author_actor_id` | Who wrote it |
+| `wall_actor_id` | Whose wall it is on: the author's own, another person's, or a group's |
+| `content_source`, `content_html` | The text as written, and safe HTML made from it (everything escaped, only http(s) links) |
+| `visibility` | `public`, `followers` or `wall_only` |
+| `reply_to_post_id` | For comments, later |
+| `edited_at`, `deleted_at` | Deleting erases the text and media but keeps the row, so the federated id can answer that the post is gone |
+
+The wall index is `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: a page of a wall is `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, and stays stable while new posts arrive.
+
+Who may read a post is decided in one place for queries, `whereVisible()` in `src/posts/post-visibility.ts`, and in `PostPolicy` for a single post.
+
+`post_media` attaches up to 10 pictures to a post, in order (`position` 0 to 9).
+
+### `groups` and `group_members`
+
+A group is an actor of type `group`: its slug, name and description stay in `actors`, its look in `profile_appearance`. The `groups` row adds `topics` (up to 5, with a GIN index for search), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) and `created_by_actor_id`.
+
+`group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`.
+
+### `media`
+
+One row per uploaded or remote picture: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` and `alt_text`. Exactly one of `storage_key` (a file we store) or `remote_url` (a picture on another server) is set. Uploads nobody uses are deleted by a scheduled job.
+
+### `follows`
+
+Who follows whom, between any two actors, local or remote: `status` is `pending` or `accepted`, and `uri` is the id of the `Follow` activity, so an `Undo` can find it. An actor can't follow itself.
+
+## Migrations
+
+| Migration | Adds |
+| --- | --- |
+| `Init` | `actors`, `actor_keys` |
+| `Users` | `users` |
+| `RefreshTokens` | `refresh_tokens`, `refresh_token_family_revocations` |
+| `Profiles` | `profiles`, `profile_appearance`, `profile_settings` |
+| `Posts` | `posts`, `post_media`; the `nobody_else` wall policy |
+| `Groups` | `groups`, `group_members` |
+| `Media` | `media`, and the foreign keys to it from `post_media` and `profile_appearance` |
+| `Follows` | `follows` |
+
+To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
+
+```sh
+pnpm migration:run
+pnpm migration:revert
+pnpm migration:run
+pnpm build && pnpm typeorm migration:generate src/database/migrations/x --dr   # must report no changes
+```
+
+In development the app applies pending migrations at startup. In production they run as a release step (`DB_RUN_MIGRATIONS=false` and the `migrate` service in `deploy/compose.yaml`).

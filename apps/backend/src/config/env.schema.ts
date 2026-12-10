@@ -1,0 +1,242 @@
+import { z } from 'zod';
+import { LOCALES } from '../i18n/locales.js';
+import { durationSchema } from './duration.js';
+
+// ConfigModule checks the environment against this schema when the app
+// starts, and stops it on any error. A variable set to nothing (`KEY=`, as
+// in .env.example) is treated as missing, so its default applies.
+const unsetIfEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema);
+
+const port = z.coerce.number().int().min(1).max(65_535);
+
+/** An absolute URL with no path, query or trailing slash: `https://example.org`. */
+const origin = z
+  .url({ protocol: /^https?$/ })
+  // Zod runs this after a failed format check too: an address URL can't
+  // parse is already reported, and must not throw here.
+  .refine((value) => !URL.canParse(value) || new URL(value).origin === value, {
+    message:
+      'expected an origin such as https://example.org (no path or trailing slash)',
+  });
+
+/** Express's `trust proxy`, bounded: a hop count or a list, never "everyone". */
+const trustProxy = z.union([
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1)),
+  z
+    .string()
+    .transform((value) => value.split(',').map((entry) => entry.trim()))
+    .pipe(
+      z.array(
+        z.union([
+          z.enum(['loopback', 'linklocal', 'uniquelocal']),
+          z.ipv4(),
+          z.ipv6(),
+          z.cidrv4(),
+          z.cidrv6(),
+        ]),
+      ),
+    ),
+  z.literal(false),
+]);
+
+const baseSchema = z.object({
+  NODE_ENV: unsetIfEmpty(
+    z.enum(['development', 'production', 'test']).default('development'),
+  ),
+  PORT: unsetIfEmpty(port.default(3000)),
+
+  // Postgres. The dev values in .env.example match compose-dev.yaml.
+  DB_HOST: unsetIfEmpty(z.string().trim().min(1)),
+  DB_PORT: unsetIfEmpty(port.default(5432)),
+  DB_USER: unsetIfEmpty(z.string().min(1)),
+  DB_PASSWORD: unsetIfEmpty(z.string().min(1)),
+  DB_NAME: unsetIfEmpty(z.string().min(1)),
+  // TLS to the database: true when it is reached over a network you don't control.
+  DB_SSL: unsetIfEmpty(z.stringbool().default(false)),
+  // Apply pending migrations when the app starts: handy in development. In
+  // production set false and migrate as a release step before the new
+  // version starts (the `migrate` service of deploy/compose.yaml), so several
+  // instances never race to migrate and a failed migration stops the release.
+  DB_RUN_MIGRATIONS: unsetIfEmpty(z.stringbool().default(true)),
+
+  // Redis: federation's cache (remote keys and documents, activities already
+  // handled) and its queue of activities to deliver and to process.
+  // `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS.
+  REDIS_URL: unsetIfEmpty(z.url({ protocol: /^rediss?$/ })),
+  // Put before every key, so several instances (or test runs) can share a Redis.
+  REDIS_PREFIX: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[A-Za-z0-9_.:-]{1,64}$/,
+        'expected letters, digits and _ . : -, such as pletyvo:',
+      )
+      .default('pletyvo:'),
+  ),
+
+  // The host federation addresses are built on (`@name@INSTANCE_DOMAIN`). Never
+  // change it once other servers know the instance: every address would break.
+  INSTANCE_DOMAIN: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[a-z0-9.-]+(:\d{1,5})?$/,
+        'expected a lowercase host, optionally with a port: example.org',
+      ),
+  ),
+  // The instance's public origin; its host must be INSTANCE_DOMAIN, https in production.
+  // Also decides the refresh cookie: `__Secure-rt` with Secure over https, `rt` over http.
+  INSTANCE_URL: unsetIfEmpty(origin),
+  // Shown to people and to other servers (NodeInfo).
+  INSTANCE_NAME: unsetIfEmpty(z.string().trim().min(1).max(100)),
+
+  // HS256 key that signs access tokens, used as given (never hashed or padded).
+  // At least 32 bytes: `openssl rand -base64 32`. A new key voids every access
+  // token issued so far; clients get fresh ones from their refresh cookie.
+  JWT_ACCESS_KEY: unsetIfEmpty(
+    z.string().refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
+      message:
+        'must be at least 32 bytes: generate one with `openssl rand -base64 32`',
+    }),
+  ),
+  // Lifetimes: `250ms`, `30s`, `15m`, `2h`, `7d`.
+  ACCESS_TOKEN_TTL: unsetIfEmpty(durationSchema.default('15m')),
+  // One refresh token; each refresh replaces it.
+  REFRESH_TOKEN_TTL: unsetIfEmpty(durationSchema.default('7d')),
+  // One sign-in, however often it refreshes: then the user signs in again.
+  REFRESH_FAMILY_TTL: unsetIfEmpty(durationSchema.default('30d')),
+
+  // The web app's origin: allowed by CORS, with credentials, and the only
+  // origin (besides INSTANCE_URL) that may use the refresh cookie. On the same
+  // site as INSTANCE_URL, or browsers won't send that SameSite=Strict cookie.
+  FRONTEND_ORIGIN: unsetIfEmpty(origin),
+  // The reverse proxies in front of the app, whose X-Forwarded-For then gives
+  // the client's address (rate limits count per address): how many there are
+  // (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`,
+  // comma-separated. Unset: none, the connection's address is the client's.
+  TRUST_PROXY: unsetIfEmpty(trustProxy.default(false)),
+  // Where uploaded media is stored: `local` (MEDIA_DIR) or `s3` (any
+  // S3-compatible store: AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...).
+  MEDIA_STORAGE: unsetIfEmpty(z.enum(['local', 's3']).default('local')),
+  // The directory local storage writes to.
+  MEDIA_DIR: unsetIfEmpty(z.string().min(1).default('./var/media')),
+  // Where the stored files are public, when they are: a CDN, an R2 custom
+  // domain, a public bucket, a web server over MEDIA_DIR. Media links then
+  // point there, `{MEDIA_PUBLIC_URL}/{key}`. Unset: the app serves them at
+  // `{INSTANCE_URL}/media/...`, from a private bucket too.
+  MEDIA_PUBLIC_URL: unsetIfEmpty(
+    z
+      .url({ protocol: /^https?$/ })
+      .refine(
+        (value) => !URL.canParse(value) || !/[?#]/.test(value),
+        'expected a base URL without a query or fragment',
+      )
+      .transform((value) => value.replace(/\/+$/, ''))
+      .optional(),
+  ),
+  // S3, with MEDIA_STORAGE=s3. The endpoint of an S3-compatible store
+  // (`https://<account>.r2.cloudflarestorage.com`); unset for AWS itself.
+  S3_ENDPOINT: unsetIfEmpty(z.url({ protocol: /^https?$/ }).optional()),
+  // `auto` for R2; AWS's region (`eu-central-1`); MinIO's (`us-east-1`).
+  S3_REGION: unsetIfEmpty(
+    z
+      .string()
+      .regex(/^[a-z0-9-]+$/, 'expected a region name, such as eu-central-1')
+      .default('us-east-1'),
+  ),
+  S3_BUCKET: unsetIfEmpty(z.string().min(1).optional()),
+  // An access key limited to that bucket. Never commit one.
+  S3_ACCESS_KEY_ID: unsetIfEmpty(z.string().min(1).optional()),
+  S3_SECRET_ACCESS_KEY: unsetIfEmpty(z.string().min(1).optional()),
+  // `https://endpoint/bucket/key` addressing: MinIO and most self-hosted stores.
+  S3_FORCE_PATH_STYLE: unsetIfEmpty(z.stringbool().default(false)),
+  // Prefix for every key (`pletyvo/`), when the bucket holds other things
+  // too. A folder: the trailing slash is added when it's missing.
+  S3_PREFIX: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/?$/,
+        'expected folder names, such as pletyvo/ or media/uploads/',
+      )
+      .refine(
+        (value) =>
+          !value.split('/').some((part) => part === '.' || part === '..'),
+        'expected no . or .. folders',
+      )
+      .transform((value) => (value.endsWith('/') ? value : `${value}/`))
+      .optional(),
+  ),
+  // The language for requests that don't ask for a supported one.
+  DEFAULT_LOCALE: unsetIfEmpty(z.enum(LOCALES).default('uk')),
+});
+
+export type Env = z.infer<typeof baseSchema>;
+
+/**
+ * The database part alone, for the TypeORM CLI and the test setup: a release
+ * job that only migrates has no reason to hold JWT_ACCESS_KEY or the other
+ * app settings.
+ */
+export const dbEnvSchema = baseSchema.pick({
+  NODE_ENV: true,
+  DB_HOST: true,
+  DB_PORT: true,
+  DB_USER: true,
+  DB_PASSWORD: true,
+  DB_NAME: true,
+  DB_SSL: true,
+  DB_RUN_MIGRATIONS: true,
+});
+
+export const envSchema = baseSchema.superRefine((env, ctx) => {
+  checkMedia(env, ctx);
+  // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
+  if (!URL.canParse(env.INSTANCE_URL)) return;
+  const url = new URL(env.INSTANCE_URL);
+  if (url.host !== env.INSTANCE_DOMAIN) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['INSTANCE_URL'],
+      message: `host "${url.host}" must match INSTANCE_DOMAIN "${env.INSTANCE_DOMAIN}"`,
+    });
+  }
+  if (env.NODE_ENV === 'production' && url.protocol !== 'https:') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['INSTANCE_URL'],
+      message: 'must use https in production',
+    });
+  }
+});
+
+/** What MEDIA_STORAGE=s3 can't do without, and media links over https in production. */
+function checkMedia(env: Env, ctx: z.RefinementCtx): void {
+  if (env.MEDIA_STORAGE === 's3') {
+    for (const key of [
+      'S3_BUCKET',
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+    ] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'is required with MEDIA_STORAGE=s3',
+        });
+      }
+    }
+  }
+  if (
+    env.NODE_ENV === 'production' &&
+    env.MEDIA_PUBLIC_URL &&
+    !env.MEDIA_PUBLIC_URL.startsWith('https:')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['MEDIA_PUBLIC_URL'],
+      message: 'must use https in production',
+    });
+  }
+}

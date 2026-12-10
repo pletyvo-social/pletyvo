@@ -1,0 +1,130 @@
+# Module architecture
+
+This page describes the backend in `apps/backend`: its NestJS modules, what each one owns, and how they depend on each other. The source is the authority: `src/app.module.ts` lists the modules, and each module's `*.module.ts` says what it imports and exports.
+
+## Two faces of one server
+
+The same process answers two kinds of clients:
+
+| | Client API | Federation |
+| --- | --- | --- |
+| Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
+| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1` |
+| Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
+| Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
+| Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
+
+So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is the same post for the web app. Controllers outside the API (federation pages, media files) are marked `VERSION_NEUTRAL` to stay at the root. The full list of federated addresses is in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
+
+## Modules
+
+```mermaid
+flowchart TD
+  Posts[PostsModule] --> Groups[GroupsModule]
+  Posts --> Profiles[ProfilesModule]
+  Groups --> Profiles
+  Auth[AuthModule] --> Profiles
+  Auth --> Users[UsersModule]
+  Federation[FederationModule] --> Profiles
+  Federation --> Follows[FollowsModule]
+  Profiles --> Actors[ActorsModule]
+  Profiles --> Media[MediaModule]
+  Actors --> Instance[InstanceModule]
+  Media --> Instance
+```
+
+The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: nothing imports `PostsModule` or `FederationModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
+
+### Infrastructure
+
+| Module | Folder | What it does |
+| --- | --- | --- |
+| `ConfigModule` | `src/config` | Reads environment variables and checks them with Zod (`env.schema.ts`). Code reads them through `ConfigService<Env, true>`, never `process.env`. |
+| `I18nModule` | `src/i18n` | English and Ukrainian catalogs for every error and email text. |
+| `DatabaseModule` | `src/database` | The TypeORM connection (`dataSourceOptions()`, shared with the CLI and tests) and the hand-written migrations. |
+| `ActivityLogModule` | `src/common/activity-log.ts` | `ActivityLog.record()`: one log entry per action people take, with ids only. |
+| `AuthenticationModule`, `AuthorizationModule` | `src/auth` | Nest's global guards: the first sets the signed-in user from the access token, the second runs `@Can()` policies. |
+| `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation and uploads. |
+| `HealthModule` | `src/health` | `GET /api/v1/health` for load balancers; answers 503 while shutting down. |
+
+Global guards run in import order: authentication sets the user, authorization reads it, and the rate limiter counts per user.
+
+Shared pieces that aren't modules live in `src/common`: `AppException` and the error filter (every error is `{ statusCode, errorCode, message, issues? }`), the Zod validation pipe, `newId()` for UUIDv7 ids, and the clock.
+
+### Domain
+
+| Module | Folder | Owns | Routes (`/api/v1`) |
+| --- | --- | --- | --- |
+| `InstanceModule` | `src/instance` | `InstanceUrls`: the only place that builds canonical addresses; the rules for local names | none |
+| `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people and groups, local and remote, and their key pairs | none |
+| `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
+| `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions | `/auth/*` |
+| `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*` |
+| `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, bans, with `GroupPolicy` | `/groups/*` |
+| `PostsModule` | `src/posts` | `posts`, `post_media`: walls, posts, the feed, with `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
+| `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP, local or S3 storage, cleanup of unused files | `/media`, and files at `/media/*` |
+| `FollowsModule` | `src/follows` | `follows`: who follows whom, local or remote | none yet |
+| `FederationModule` | `src/federation` | Fedify: actors, outboxes, posts, inboxes (`Follow`, `Undo`), WebFinger, NodeInfo, delivery | root paths |
+
+## Conventions inside a module
+
+A domain module follows the same layout:
+
+| File | Role |
+| --- | --- |
+| `*.entity.ts` | TypeORM entities, matching the migrations exactly |
+| `*.schemas.ts` | Zod schemas for request bodies, params and queries |
+| `*.views.ts` | Zod schemas for response bodies, named with `.meta({ id })`; services return their inferred types |
+| `*.controller.ts` | Thin controllers: every route has one `@ApiRoute()` (summary, access, status, errors), which also applies `@Public()` or optional authentication and the HTTP code |
+| `*.service.ts` | The logic and the queries |
+| `*.policy.ts` | Who may do what, used by `@Can()` and by services |
+| `*.spec.ts`, `*.db-spec.ts` | Unit tests beside the code; database tests beside the code |
+
+E2e tests of the HTTP contract live in `apps/backend/test/`.
+
+## A request, step by step
+
+Writing a post on someone's wall, `POST /api/v1/walls/olena/posts`:
+
+1. **Authentication guard** reads the bearer token and sets the user (or answers 401).
+2. **Rate limiter** counts the request for that user.
+3. **Validation pipe** checks the body against the Zod schema in `post.schemas.ts` (400 `VALIDATION_FAILED` with translated issues).
+4. **`PostsController`** calls `PostsService`.
+5. **`WallsService`** finds the wall by name. People and groups share one namespace, so `olena` can be either; a person's wall follows their privacy settings, a group's wall the group's post policy.
+6. **`PostPolicy`** decides whether this user may post there.
+7. **`PostsService`** renders the text to safe HTML (`render-post.ts`), stores the post with a UUIDv7 id and its permanent `uri`, records `post.created` in the activity log, and emits the `post.created` event after the transaction commits.
+8. The response body is shaped by `post.views.ts`.
+
+## How a post reaches other servers
+
+Posts don't call federation directly. `PostsService` emits events, and `FederationModule` listens:
+
+```mermaid
+sequenceDiagram
+  participant Web as Web app
+  participant Posts as PostsService
+  participant Bus as EventEmitter
+  participant Delivery as FederationDelivery
+  participant Queue as Fedify queue (Redis)
+  participant Remote as Remote inboxes
+  Web->>Posts: POST /api/v1/walls/:wall/posts
+  Posts->>Posts: save post, commit
+  Posts-->>Bus: post.created { postId }
+  Posts->>Web: 201 Created
+  Bus-->>Delivery: @OnEvent(post.created)
+  Delivery->>Queue: Create(Note) to followers
+  Queue->>Remote: signed POST to each inbox
+```
+
+Edits send `Update` and deletions send `Delete` the same way (`post.edited`, `post.deleted`). Only `public` posts leave the server. The queue runs in the app's process; Fedify retries failed deliveries.
+
+Incoming activities take the other road: Fedify checks the signature, `InboxHandlers` handles `Follow` (accepted at once) and `Undo`, and remote actors are stored in `actors` with a `domain`, so local code treats them like anyone else. What other servers send is validated with Zod (`remote-actor.ts`) before our code reads it.
+
+## Where new features go
+
+Later stages add modules in the same shape: likes and comments beside `PostsModule`, friends on top of `FollowsModule`, and personas in groups as actors of their own. When you add one:
+
+- give it its own folder and module, and import it in `AppModule`;
+- add a migration for its tables, which must pass `migration:run` and `migration:revert`;
+- emit an event if federation needs to know, rather than importing `FederationModule`;
+- add an `ActivityEvent` name for each new action, and i18n keys in both languages.

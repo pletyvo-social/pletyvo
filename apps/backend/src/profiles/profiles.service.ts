@@ -1,0 +1,287 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { AuthorizationService } from '@nestjs/authorization';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, type EntityManager, In, Repository } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { ActivityLog } from '../common/activity-log.js';
+import { AppException } from '../common/app.exception.js';
+import { updateIfAny } from '../common/update-if-any.js';
+import type { Locale } from '../i18n/locales.js';
+import { GroupMember } from '../groups/group-member.entity.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { MediaService } from '../media/media.service.js';
+import { whereVisible } from '../posts/post-visibility.js';
+import { Post } from '../posts/post.entity.js';
+import { User } from '../users/user.entity.js';
+import { ProfileAppearance } from './profile-appearance.entity.js';
+import { ProfileSettings } from './profile-settings.entity.js';
+import { Profile } from './profile.entity.js';
+import { ProfilePolicy } from './profile.policy.js';
+import type {
+  ActorSummary,
+  ProfileSettingsView,
+  ProfileView,
+} from './profile.views.js';
+import type {
+  UpdateProfileInput,
+  UpdateSettingsInput,
+} from './profile.schemas.js';
+
+const notFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'PROFILE_NOT_FOUND',
+    'errors.profiles.notFound',
+  );
+
+@Injectable()
+export class ProfilesService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @InjectRepository(Profile) private readonly profiles: Repository<Profile>,
+    @InjectRepository(ProfileAppearance)
+    private readonly appearances: Repository<ProfileAppearance>,
+    @InjectRepository(ProfileSettings)
+    private readonly settingsRows: Repository<ProfileSettings>,
+    private readonly actors: ActorsService,
+    private readonly urls: InstanceUrls,
+    private readonly authorization: AuthorizationService,
+    private readonly activity: ActivityLog,
+    private readonly media: MediaService,
+  ) {}
+
+  /** The default rows for a new local person, in the registration's transaction. */
+  async createDefaults(actorId: string, manager: EntityManager): Promise<void> {
+    await manager.insert(Profile, { actorId });
+    await manager.insert(ProfileAppearance, { actorId });
+    await manager.insert(ProfileSettings, { actorId });
+  }
+
+  /**
+   * A local person's profile for `viewer` (null: not signed in). A profile
+   * the viewer may not see is a 404, like one that doesn't exist.
+   */
+  async view(username: string, viewer: User | null): Promise<ProfileView> {
+    const actor = await this.actors.findLocal(username);
+    if (!actor || actor.type !== 'person') throw notFound();
+    return this.viewOf(actor, viewer);
+  }
+
+  /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
+  async visibleSettings(
+    actorId: string,
+    viewer: User | null,
+  ): Promise<ProfileSettings> {
+    const settings = await this.settingsIfVisible(actorId, viewer);
+    if (!settings) throw notFound();
+    return settings;
+  }
+
+  /**
+   * The settings of `actorId`'s profile and wall, if the viewer may see them;
+   * null otherwise (or when it isn't a local person).
+   */
+  async settingsIfVisible(
+    actorId: string,
+    viewer: User | null,
+  ): Promise<ProfileSettings | null> {
+    const settings = await this.settingsRows.findOneBy({ actorId });
+    if (
+      !settings ||
+      !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
+    ) {
+      return null;
+    }
+    return settings;
+  }
+
+  /** Summaries of the given actors, by id; unknown ids are left out. */
+  async summaries(ids: readonly string[]): Promise<Map<string, ActorSummary>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const [actors, appearances] = await Promise.all([
+      this.db.getRepository(Actor).findBy({ id: In(unique) }),
+      this.appearances.findBy({ actorId: In(unique) }),
+    ]);
+    const images = await this.media.images(
+      appearances.map((a) => a.avatarMediaId),
+    );
+    const avatars = new Map(
+      appearances.map((a) => [
+        a.actorId,
+        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
+      ]),
+    );
+    return new Map(
+      actors.map((actor) => [
+        actor.id,
+        {
+          id: actor.id,
+          type: actor.type,
+          username: actor.username,
+          handle: this.handleOf(actor),
+          displayName: actor.displayName,
+          url: actor.uri,
+          avatar: avatars.get(actor.id) ?? null,
+        },
+      ]),
+    );
+  }
+
+  /** The signed-in user's own profile, every field included. */
+  own(user: User): Promise<ProfileView> {
+    return this.viewOf(this.actorOf(user), user);
+  }
+
+  async update(user: User, input: UpdateProfileInput): Promise<ProfileView> {
+    const actor = this.actorOf(user);
+    const {
+      displayName,
+      summary,
+      links,
+      location,
+      birthDate,
+      birthDateVisibility,
+    } = input;
+    const { accent, coverPattern, layout, avatarMediaId, coverMediaId } = input;
+    await this.db.transaction(async (manager) => {
+      if (avatarMediaId)
+        await this.media.claim(manager, actor.id, [avatarMediaId], 'avatar');
+      if (coverMediaId)
+        await this.media.claim(manager, actor.id, [coverMediaId], 'cover');
+      await updateIfAny(
+        manager,
+        Actor,
+        { id: actor.id },
+        { displayName, summary },
+      );
+      await updateIfAny(
+        manager,
+        Profile,
+        { actorId: actor.id },
+        { links, location, birthDate, birthDateVisibility },
+      );
+      await updateIfAny(
+        manager,
+        ProfileAppearance,
+        { actorId: actor.id },
+        { accent, coverPattern, layout, avatarMediaId, coverMediaId },
+      );
+    });
+    this.activity.record('profile.updated', {
+      userId: user.id,
+      actorId: actor.id,
+    });
+    const updated = await this.db
+      .getRepository(Actor)
+      .findOneByOrFail({ id: actor.id });
+    return this.viewOf(updated, user);
+  }
+
+  settings(user: User): Promise<ProfileSettingsView> {
+    return this.settingsOf(user.actorId, user.locale);
+  }
+
+  async updateSettings(
+    user: User,
+    input: UpdateSettingsInput,
+  ): Promise<ProfileSettingsView> {
+    const { profileVisibility, wallPolicy, locale } = input;
+    await this.db.transaction(async (manager) => {
+      await updateIfAny(
+        manager,
+        ProfileSettings,
+        { actorId: user.actorId },
+        { profileVisibility, wallPolicy },
+      );
+      await updateIfAny(manager, User, { id: user.id }, { locale });
+    });
+    this.activity.record('profile.settings_updated', {
+      userId: user.id,
+      actorId: user.actorId,
+    });
+    return this.settingsOf(user.actorId, locale ?? user.locale);
+  }
+
+  private async settingsOf(
+    actorId: string,
+    locale: Locale,
+  ): Promise<ProfileSettingsView> {
+    const row = await this.settingsRows.findOneByOrFail({ actorId });
+    return {
+      profileVisibility: row.profileVisibility,
+      wallPolicy: row.wallPolicy,
+      locale,
+    };
+  }
+
+  private async viewOf(
+    actor: Actor,
+    viewer: User | null,
+  ): Promise<ProfileView> {
+    await this.visibleSettings(actor.id, viewer);
+    const [profile, appearance, groups, posts] = await Promise.all([
+      this.profiles.findOneBy({ actorId: actor.id }),
+      this.appearances.findOneBy({ actorId: actor.id }),
+      this.db
+        .getRepository(GroupMember)
+        .countBy({ memberActorId: actor.id, status: 'active' }),
+      whereVisible(
+        this.db
+          .getRepository(Post)
+          .createQueryBuilder('post')
+          .where('post.wallActorId = :wall', { wall: actor.id }),
+        'post',
+        viewer?.actorId ?? null,
+      ).getCount(),
+    ]);
+    if (!profile || !appearance) throw notFound();
+    const images = await this.media.images([
+      appearance.avatarMediaId,
+      appearance.coverMediaId,
+    ]);
+
+    const username = actor.username ?? '';
+    const isOwner = viewer?.actorId === actor.id;
+    const birthDateShown =
+      isOwner ||
+      profile.birthDateVisibility === 'everyone' ||
+      (profile.birthDateVisibility === 'signed_in' && viewer !== null);
+    return {
+      username,
+      handle: this.urls.handle(username),
+      url: actor.uri,
+      displayName: actor.displayName,
+      summary: actor.summary,
+      links: profile.links,
+      location: profile.location,
+      ...(birthDateShown && { birthDate: profile.birthDate }),
+      ...(isOwner && { birthDateVisibility: profile.birthDateVisibility }),
+      appearance: {
+        accent: appearance.accent,
+        coverPattern: appearance.coverPattern,
+        layout: appearance.layout,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        cover: images.get(appearance.coverMediaId ?? '') ?? null,
+      },
+      counts: { posts, groups },
+      isOwner,
+      createdAt: actor.createdAt,
+    };
+  }
+
+  private handleOf(actor: Actor): string | null {
+    if (!actor.username) return null;
+    return actor.domain
+      ? `@${actor.username}@${actor.domain}`
+      : this.urls.handle(actor.username);
+  }
+
+  /** Authentication loads the actor with the user (UsersService.findActiveById). */
+  private actorOf(user: User): Actor {
+    if (!user.actor)
+      throw new Error('The signed-in user was loaded without its actor');
+    return user.actor;
+  }
+}

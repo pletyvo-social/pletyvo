@@ -1,0 +1,79 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { type EntityManager, IsNull, Repository } from 'typeorm';
+import { AppException } from '../common/app.exception.js';
+import { isUniqueViolation } from '../common/database-errors.js';
+import { newId } from '../common/ids.js';
+import type { Locale } from '../i18n/locales.js';
+import { User } from './user.entity.js';
+
+export interface NewUser {
+  actorId: string;
+  /** Already normalized: trimmed, lower-cased. */
+  email: string;
+  passwordHash: string;
+  locale: Locale;
+}
+
+@Injectable()
+export class UsersService {
+  constructor(
+    @InjectRepository(User) private readonly users: Repository<User>,
+  ) {}
+
+  /** Inside the caller's transaction. A taken email is a 409. */
+  async create(input: NewUser, manager: EntityManager): Promise<User> {
+    const user = manager.create(User, {
+      id: newId(),
+      ...input,
+      emailVerifiedAt: null,
+      disabledAt: null,
+    });
+    try {
+      await manager.insert(User, user);
+    } catch (error) {
+      if (isUniqueViolation(error, 'users_email_key')) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'EMAIL_TAKEN',
+          'errors.auth.emailTaken',
+        );
+      }
+      throw error;
+    }
+    delete user.passwordHash;
+    return user;
+  }
+
+  /** The account and its password hash, for sign-in only. */
+  async findCredentials(
+    email: string,
+  ): Promise<{ user: User; passwordHash: string } | null> {
+    const user = await this.users
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email })
+      .getOne();
+    if (!user?.passwordHash) return null;
+    const { passwordHash } = user;
+    delete user.passwordHash;
+    return { user, passwordHash };
+  }
+
+  findById(id: string): Promise<User | null> {
+    return this.users.findOneBy({ id });
+  }
+
+  /** The account, unless it is disabled: what authentication loads on every request. */
+  /** With its actor: what authentication puts on the request. */
+  findActiveById(id: string): Promise<User | null> {
+    return this.users.findOne({
+      where: { id, disabledAt: IsNull() },
+      relations: { actor: true },
+    });
+  }
+
+  async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.users.update({ id }, { passwordHash });
+  }
+}

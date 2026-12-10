@@ -1,132 +1,76 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Pletyvo backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS API and ActivityPub server of Pletyvo. Licensed under AGPL-3.0-only.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Running your own server
 
-## Description
+The Docker image (`Dockerfile`), a production Compose file (`deploy/compose.yaml`) and the guide to running an instance are in [docs/self-hosting](../../docs/self-hosting/index.md).
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+## Development
 
 ```bash
-$ pnpm install
+pnpm install
+cp .env.example .env   # then fill in the empty values
+pnpm db:up             # Postgres and Redis from compose-dev.yaml
+pnpm start:dev
 ```
 
-## Compile and run the project
+## Configuration
+
+Environment variables, from `.env` in development (copy `.env.example`). `src/config/env.schema.ts` checks them with Zod on startup; with a missing or malformed value the app exits and names each problem. `KEY=` with nothing after it is the same as leaving the variable out. Durations are `<number><ms|s|m|h|d>`, such as `15m` or `7d`.
+
+<!-- #region config -->
+<!-- Included in docs/self-hosting/configuration.md (VitePress): keep this table self-contained. -->
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `development`, `production` or `test`. Production logs JSON and requires https. |
+| `PORT` | `3000` | Port the HTTP server listens on. |
+| `DB_HOST` | required | Postgres host. |
+| `DB_PORT` | `5432` | Postgres port. |
+| `DB_USER` | required | Postgres user. |
+| `DB_PASSWORD` | required | Postgres password. |
+| `DB_NAME` | required | Postgres database. |
+| `DB_SSL` | `false` | TLS to Postgres: set `true` when the database is reached over a network you don't control. |
+| `DB_RUN_MIGRATIONS` | `true` | Apply pending migrations when the app starts, which suits development. In production set `false` and migrate as a release step before the new version starts (the `migrate` service in `deploy/compose.yaml`), so instances never race to migrate and a failed migration stops the release. |
+| `REDIS_URL` | required | Redis, for federation: its cache (remote actors' keys and documents, activities already handled) and its queue of activities to deliver and to process. `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS. |
+| `REDIS_PREFIX` | `pletyvo:` | Put before every Redis key, so several instances can share one Redis. |
+| `INSTANCE_DOMAIN` | required | The host federated addresses use (`@name@INSTANCE_DOMAIN`). Never change it once the instance federates. |
+| `INSTANCE_URL` | required | Public origin of the instance. Its host must equal `INSTANCE_DOMAIN`; https in production. Over https the refresh cookie is `__Secure-rt` with Secure, over http `rt`. |
+| `INSTANCE_NAME` | required | Name of the instance, shown to people and other servers. |
+| `JWT_ACCESS_KEY` | required | HS256 key that signs access tokens, at least 32 bytes: `openssl rand -base64 32`. Never commit one. A new key voids the access tokens issued so far; clients get fresh ones with their refresh cookie. |
+| `ACCESS_TOKEN_TTL` | `15m` | Lifetime of an access token. |
+| `REFRESH_TOKEN_TTL` | `7d` | Lifetime of one refresh token; every refresh replaces it. |
+| `REFRESH_FAMILY_TTL` | `30d` | Lifetime of a sign-in, however often it refreshes. Then the user signs in again. |
+| `FRONTEND_ORIGIN` | required | Origin of the web app: the only one CORS allows (with credentials), and, with `INSTANCE_URL`, the only one that may use the refresh cookie. It must be on the same site as `INSTANCE_URL` (`app.example.org` and `example.org`), or browsers won't send that SameSite=Strict cookie. |
+| `TRUST_PROXY` | none | The reverse proxies in front of the app, whose `X-Forwarded-For` then gives the client's address (rate limits count per address): how many there are (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`, comma-separated. Leave it unset when clients connect directly: then anyone could forge the header. |
+| `MEDIA_STORAGE` | `local` | Where uploaded media is stored: `local` (`MEDIA_DIR`) or `s3`, any S3-compatible store (AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...) set up with the `S3_*` variables. |
+| `MEDIA_DIR` | `./var/media` | The directory local storage writes to. With `deploy/compose.yaml`, keep the default: the container is read-only except for the `media` volume at `/app/var/media`, so another path needs its own writable volume mounted there. |
+| `MEDIA_PUBLIC_URL` | none | Base URL where the stored files are publicly readable: a CDN, an R2 custom domain or `r2.dev` address, a public bucket, or a web server over `MEDIA_DIR`. Media links then point to `{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`. Keys are laid out as Mastodon's, `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file; let the public read files but not list the bucket. Unset: the app serves media itself at `{INSTANCE_URL}/media/{key}`, which works with a private bucket. https in production. |
+| `S3_ENDPOINT` | AWS | With `s3`: the endpoint of an S3-compatible store, such as `https://<account>.r2.cloudflarestorage.com` or `http://localhost:9000` (MinIO). Unset for AWS S3. |
+| `S3_REGION` | `us-east-1` | With `s3`: `auto` for R2, the bucket's region on AWS. |
+| `S3_BUCKET` | required with `s3` | The bucket. |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | required with `s3` | A key pair allowed to read, write and delete in the bucket, and nothing more. Never commit one. |
+| `S3_FORCE_PATH_STYLE` | `false` | With `s3`: `true` for `https://endpoint/bucket/key` addressing, which MinIO and most self-hosted stores need. |
+| `S3_PREFIX` | none | With `s3`: a folder for every key (`pletyvo/`; the trailing slash is added), when the bucket holds other things too. |
+| `DEFAULT_LOCALE` | `uk` | Language (`en` or `uk`) for requests that ask for none of them. |
+
+<!-- #endregion config -->
+
+The TypeORM CLI (`pnpm migration:run`, ...) and the test setup read only `NODE_ENV` and `DB_*` (`dbEnvSchema`), so migrations run without the app's secrets.
+
+## API
+
+The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0), generated from the controllers and their Zod schemas. After changing a route or what it answers, run `pnpm openapi` and commit the file: `pnpm test:e2e` fails while it is out of date.
+
+## Federation
+
+ActivityPub, WebFinger and NodeInfo are served by [Fedify](https://fedify.dev) at the instance's root, at the addresses in [docs/urls.md](docs/urls.md), outside the client API. Other servers see what an anonymous visitor sees, less what stays on a wall: every group, people whose profile is open to everyone, and the `public` posts of those people only. A `public` post on a group's wall by someone whose profile is for signed-in people is shown to anonymous visitors of the web app, but never federated. Remote people can follow the local people and groups other servers see (accepted at once), and get their new public posts. Fedify keeps its cache and its queue of activities to deliver in Redis (`REDIS_URL`); the queue runs in the app's process.
+
+## Tests and lint
 
 ```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
+pnpm lint
+pnpm test        # unit tests
+pnpm test:e2e    # e2e tests (need Postgres and Redis from `pnpm db:up`)
 ```
-
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).

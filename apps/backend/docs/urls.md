@@ -1,0 +1,90 @@
+# Canonical URLs
+
+Every local person, group and post has a public address that other servers
+store as its ActivityPub id. **These addresses never change** once a server
+federates: changing one breaks every follow, reply and mention that points at
+it. Choose `INSTANCE_DOMAIN` and `INSTANCE_URL` before the first account is
+created.
+
+All of them are built by `InstanceUrls` (`src/instance/instance-urls.ts`) from
+`INSTANCE_URL` and `INSTANCE_DOMAIN`. Nothing else in the code assembles them
+by hand.
+
+In the table, `{base}` is `INSTANCE_URL` (`https://example.org`) and `{domain}`
+is `INSTANCE_DOMAIN` (`example.org`).
+
+| What | Address |
+| --- | --- |
+| Person (ActivityPub id) | `{base}/users/{username}` |
+| Person's handle | `@{username}@{domain}` (WebFinger `acct:{username}@{domain}`) |
+| Group (ActivityPub id) | `{base}/groups/{slug}` |
+| Group's handle | `@{slug}@{domain}` (WebFinger `acct:{slug}@{domain}`) |
+| Post | `{base}/posts/{id}`, `id` is the post's UUIDv7 |
+| Actor's inbox | `{base}/users/{username}/inbox`, `{base}/groups/{slug}/inbox` |
+| Actor's outbox | `{base}/users/{username}/outbox`, `{base}/groups/{slug}/outbox` |
+| Actor's followers | `{base}/users/{username}/followers`, `{base}/groups/{slug}/followers` |
+| Actor's following | `{base}/users/{username}/following`, `{base}/groups/{slug}/following` |
+| Shared inbox | `{base}/inbox` |
+| WebFinger | `{base}/.well-known/webfinger` |
+| NodeInfo discovery | `{base}/.well-known/nodeinfo` |
+| NodeInfo document | `{base}/nodeinfo/2.1` |
+
+These paths are served at the root, outside the client API's `/api/v1`, by
+Fedify (`src/federation/`), whose middleware `configureApp()` mounts ahead of
+Nest's. For Fedify, a local actor's identifier is its path below `{base}`
+(`users/{username}`, `groups/{slug}`), so people and groups share its one
+actor route, `/{+identifier}`.
+
+A post's address doesn't depend on its author or wall, so it stays the same
+wherever the post is shown.
+
+## Keys
+
+Each local actor has two key pairs (`actor_keys`), RSA-2048 first and
+Ed25519 second. The actor document publishes them under ids that are
+fragments of its address, fixed like the address:
+
+| Id | Key | Used for |
+| --- | --- | --- |
+| `{actor}#main-key` | RSA | `publicKey`: HTTP Signatures (and Linked Data Signatures) |
+| `{actor}#multikey-1` | RSA | `assertionMethod` |
+| `{actor}#multikey-2` | Ed25519 | `assertionMethod`: Object Integrity Proofs (FEP-8b32) |
+
+`{actor}` is the actor's id (`{base}/users/{username}` or
+`{base}/groups/{slug}`). Fedify numbers the keys by position, so the RSA pair
+must stay first and the Ed25519 one second.
+
+## In a browser
+
+ActivityPub clients ask for `application/activity+json` or
+`application/ld+json`. Anything else (a browser) is redirected (302) to the
+web app, which may change: `{base}/users/{username}` to
+`{FRONTEND_ORIGIN}/u/{username}`, `{base}/groups/{slug}` to
+`{FRONTEND_ORIGIN}/g/{slug}`, `{base}/posts/{id}` to `{FRONTEND_ORIGIN}/p/{id}`.
+Actors and posts give their own address as `url`, so links from other
+servers follow wherever the web app moves.
+
+## Names
+
+Usernames and group slugs share one namespace, because a WebFinger lookup
+(`acct:name@domain`) doesn't say whether it is looking for a person or a group.
+A name taken by a person can't be a group's slug, and the other way round.
+
+- Pattern: `^[a-z0-9_]{3,30}$`. Input is trimmed and lower-cased first, so
+  `Ivan_K` becomes `ivan_k`.
+- Reserved names (routes, roles and words that could impersonate the server)
+  are refused: the list is `RESERVED_NAMES` in `src/instance/local-name.ts`.
+- A name can't be changed after it is created: it is part of the address.
+
+Remote actors (from other servers) keep the names their servers gave them, and
+are identified by their ActivityPub id, not by their name.
+
+## Not canonical
+
+Media URLs and the web client's pages may change: other servers receive them
+as links inside objects, not as ids. A picture's files are stored
+under keys laid out as Mastodon's, `{kind}/{id in folders of three}/{variant}/{token}.webp`
+(`avatars`, `covers` or `post_images`; `full` or `small`; 64 random bits), so
+an id alone finds nothing. The app serves a file at `{base}/media/{key}`; with
+`MEDIA_PUBLIC_URL` set, links point to `{MEDIA_PUBLIC_URL}/{S3_PREFIX}{key}`
+instead, and the app's route keeps working.

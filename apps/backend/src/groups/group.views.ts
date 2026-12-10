@@ -1,0 +1,116 @@
+import { z } from 'zod';
+import { imageSchema } from '../media/media.views.js';
+import { actorSummarySchema } from '../profiles/profile.views.js';
+import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
+import {
+  GROUP_POST_POLICIES,
+  GROUP_ROLES,
+  JOIN_POLICIES,
+  MEMBER_STATUSES,
+} from './group-options.js';
+
+/** Where the viewer stands with a group. */
+export const membershipSchema = z
+  .object({
+    role: z.enum(GROUP_ROLES),
+    status: z
+      .enum(MEMBER_STATUSES)
+      .describe(
+        'active: a member. pending: asked to join. invited: invited by the group. banned: kept out.',
+      ),
+    joinedAt: z.date().nullable().describe('When they became a member.'),
+  })
+  .meta({ id: 'Membership' });
+export type MembershipView = z.infer<typeof membershipSchema>;
+
+const viewerMembership = membershipSchema
+  .nullable()
+  .describe("The viewer's own; null when signed out or never in touch.");
+
+/** A group in lists: search results, the user's groups. */
+export const groupSummarySchema = z
+  .object({
+    slug: z.string(),
+    handle: z.string().describe('`@slug@domain`.'),
+    url: z.string().describe("The group's federated address."),
+    name: z.string(),
+    description: z.string().nullable(),
+    topics: z.array(z.string()),
+    joinPolicy: z.enum(JOIN_POLICIES),
+    avatar: imageSchema.nullable(),
+    counts: z.object({ members: z.number().int() }),
+    membership: viewerMembership,
+  })
+  .meta({ id: 'GroupSummary' });
+export type GroupSummary = z.infer<typeof groupSummarySchema>;
+
+/** A group's page, for one viewer. */
+export const groupViewSchema = z
+  .object({
+    slug: z.string(),
+    handle: z.string().describe('`@slug@domain`.'),
+    url: z.string().describe("The group's federated address."),
+    name: z.string(),
+    description: z.string().nullable().describe('Plain text with line breaks.'),
+    topics: z.array(z.string()),
+    joinPolicy: z.enum(JOIN_POLICIES),
+    postPolicy: z.enum(GROUP_POST_POLICIES),
+    appearance: z.object({
+      accent: z.enum(ACCENTS),
+      coverPattern: z.enum(COVER_PATTERNS),
+      avatar: imageSchema.nullable(),
+      cover: imageSchema.nullable(),
+    }),
+    counts: z.object({
+      members: z.number().int(),
+      posts: z.number().int().describe('Counted as the viewer sees them.'),
+    }),
+    membership: viewerMembership,
+    permissions: z
+      .object({
+        edit: z.boolean().describe('Change the group (admins and owners).'),
+        post: z.boolean().describe('Post on its wall.'),
+        moderate: z
+          .boolean()
+          .describe(
+            'Approve requests, invite, ban, delete posts (moderators and up).',
+          ),
+      })
+      .describe('What the viewer may do.'),
+    createdAt: z.date(),
+  })
+  .meta({ id: 'Group' });
+export type GroupView = z.infer<typeof groupViewSchema>;
+
+export const groupPageSchema = z
+  .object({
+    items: z.array(groupSummarySchema),
+    nextCursor: z
+      .uuid()
+      .nullable()
+      .describe('Pass as `cursor` for the next page; null on the last one.'),
+  })
+  .meta({ id: 'GroupPage' });
+export type GroupPage = z.infer<typeof groupPageSchema>;
+
+/** Someone in a group's lists: a member, a request, an invitation or a ban. */
+export const memberViewSchema = z
+  .object({
+    actor: actorSummarySchema,
+    role: z.enum(GROUP_ROLES),
+    status: z.enum(MEMBER_STATUSES),
+    joinedAt: z.date().nullable(),
+  })
+  .meta({ id: 'GroupMember' });
+export type MemberView = z.infer<typeof memberViewSchema>;
+
+export const memberPageSchema = z
+  .object({
+    items: z.array(memberViewSchema).describe('In the order they came.'),
+    nextCursor: z
+      .uuid()
+      .nullable()
+      .describe('Pass as `cursor` for the next page; null on the last one.'),
+  })
+  .meta({ id: 'GroupMemberPage' });
+export type MemberPage = z.infer<typeof memberPageSchema>;

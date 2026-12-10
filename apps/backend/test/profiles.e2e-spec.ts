@@ -1,0 +1,224 @@
+import { ActivityLog } from '../src/common/activity-log.js';
+import { createTestApp, registerUser, type TestApp } from './support/app.js';
+
+describe('Profiles (e2e)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const http = () => t.http();
+
+  it('lets the owner fill in the profile, with text made safe', async () => {
+    const { account, auth } = await registerUser(t);
+
+    const res = await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({
+        displayName: ' Олена\nКовальчук ',
+        summary: 'Перший рядок\r\n\r\n\r\n‮другий <b>жирний</b>',
+        links: [{ label: 'Сайт', url: 'https://example.org' }],
+        location: 'Київ',
+        birthDate: '1990-05-01',
+        birthDateVisibility: 'signed_in',
+        accent: 'oak',
+        coverPattern: 'stripes',
+        layout: { sections: ['wall', 'about'] },
+      })
+      .expect(200);
+
+    expect(res.body).toMatchObject({
+      username: account.username,
+      handle: `@${account.username}@${new URL(res.body.url).host}`,
+      displayName: 'Олена Ковальчук',
+      summary: 'Перший рядок\n\nдругий <b>жирний</b>',
+      links: [{ label: 'Сайт', url: 'https://example.org/' }],
+      location: 'Київ',
+      birthDate: '1990-05-01',
+      birthDateVisibility: 'signed_in',
+      appearance: {
+        accent: 'oak',
+        coverPattern: 'stripes',
+        layout: { sections: ['wall', 'about'] },
+        avatar: null,
+        cover: null,
+      },
+      isOwner: true,
+    });
+    expect(
+      (await http().get('/api/v1/profiles/me').set(auth).expect(200)).body,
+    ).toEqual(res.body);
+
+    // Clearing optional fields.
+    const cleared = await http()
+      .patch(`/api/v1/profiles/${account.username.toUpperCase()}`)
+      .set(auth)
+      .send({ location: '', birthDate: null, links: [] })
+      .expect(200);
+    expect(cleared.body).toMatchObject({
+      location: null,
+      birthDate: null,
+      links: [],
+    });
+  });
+
+  it("refuses to edit someone else's profile", async () => {
+    const owner = await registerUser(t);
+    const other = await registerUser(t);
+    const res = await http()
+      .patch(`/api/v1/profiles/${owner.account.username}`)
+      .set(other.auth)
+      .send({ displayName: 'Not yours' })
+      .expect(403);
+    expect(res.body.errorCode).toBe('FORBIDDEN');
+    await http()
+      .patch('/api/v1/profiles/me')
+      .send({ displayName: 'Guest' })
+      .expect(401);
+  });
+
+  it('refuses an accent that is not on the palette, and a username change', async () => {
+    const { auth } = await registerUser(t);
+    const res = await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .set('Accept-Language', 'en')
+      .send({ accent: '#ff00ff', username: 'renamed' })
+      .expect(400);
+    expect(res.body.errorCode).toBe('VALIDATION_FAILED');
+    expect(res.body.issues).toEqual(
+      expect.arrayContaining([
+        { path: 'accent', message: 'Choose one of the allowed values.' },
+        { path: 'username', message: "This field isn't expected here." },
+      ]),
+    );
+  });
+
+  it('refuses links that are not web addresses, too many links, and an empty change', async () => {
+    const { auth } = await registerUser(t);
+    const patch = (body: object) =>
+      http()
+        .patch('/api/v1/profiles/me')
+        .set(auth)
+        .set('Accept-Language', 'uk')
+        .send(body)
+        .expect(400);
+
+    const script = await patch({
+      links: [{ label: 'x', url: 'javascript:alert(1)' }],
+    });
+    expect(script.body.issues).toEqual([
+      {
+        path: 'links.0.url',
+        message: 'Введіть адресу, що починається з http:// або https://.',
+      },
+    ]);
+    const link = { label: 'x', url: 'https://example.org' };
+    const many = await patch({ links: [link, link, link, link, link] });
+    expect(many.body.issues).toEqual([
+      { path: 'links', message: 'Щонайбільше 4 елементи.' },
+    ]);
+    const empty = await patch({});
+    expect(empty.body.issues).toEqual([
+      { path: '', message: 'Змініть хоча б одне поле.' },
+    ]);
+    const future = await patch({ birthDate: '2999-01-01' });
+    expect(future.body.issues[0].path).toBe('birthDate');
+  });
+
+  it('shows guests the public fields only, and a hidden profile not at all', async () => {
+    const owner = await registerUser(t);
+    const viewer = await registerUser(t);
+    const url = `/api/v1/profiles/${owner.account.username}`;
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(owner.auth)
+      .send({
+        displayName: 'Owner',
+        birthDate: '1990-05-01',
+        birthDateVisibility: 'signed_in',
+      })
+      .expect(200);
+
+    const asGuest = (await http().get(url).expect(200)).body;
+    expect(asGuest).toMatchObject({ displayName: 'Owner', isOwner: false });
+    expect(asGuest).not.toHaveProperty('birthDate');
+    expect(asGuest).not.toHaveProperty('birthDateVisibility');
+    expect(JSON.stringify(asGuest)).not.toContain(owner.account.email);
+
+    const asViewer = (await http().get(url).set(viewer.auth).expect(200)).body;
+    expect(asViewer).toMatchObject({ birthDate: '1990-05-01', isOwner: false });
+    expect(asViewer).not.toHaveProperty('birthDateVisibility');
+
+    await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(owner.auth)
+      .send({ profileVisibility: 'signed_in' })
+      .expect(200);
+    const hidden = await http().get(url).expect(404);
+    const missing = await http()
+      .get('/api/v1/profiles/no_such_person')
+      .expect(404);
+    expect(hidden.body).toEqual(missing.body);
+    expect(hidden.body.errorCode).toBe('PROFILE_NOT_FOUND');
+    await http().get(url).set(viewer.auth).expect(200);
+  });
+
+  it('keeps privacy settings and the account language', async () => {
+    const { auth } = await registerUser(t);
+    const settings = () =>
+      http().get('/api/v1/profiles/me/settings').set(auth).expect(200);
+
+    expect((await settings()).body).toEqual({
+      profileVisibility: 'everyone',
+      wallPolicy: 'owner_only',
+      locale: 'uk',
+    });
+    const updated = await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(auth)
+      .send({ wallPolicy: 'signed_in', locale: 'en' })
+      .expect(200);
+    expect(updated.body).toEqual({
+      profileVisibility: 'everyone',
+      wallPolicy: 'signed_in',
+      locale: 'en',
+    });
+    expect((await settings()).body).toEqual(updated.body);
+    expect(
+      (await http().get('/api/v1/auth/me').set(auth).expect(200)).body.locale,
+    ).toBe('en');
+
+    await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(auth)
+      .send({ wallPolicy: 'everyone' })
+      .expect(400);
+  });
+
+  it('logs profile changes with ids only', async () => {
+    const { account, auth } = await registerUser(t);
+    const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({ displayName: 'Logged' })
+      .expect(200);
+
+    expect(record).toHaveBeenCalledWith('profile.updated', {
+      userId: expect.any(String),
+      actorId: expect.any(String),
+    });
+    expect(JSON.stringify(record.mock.calls)).not.toMatch(
+      /Logged|example\.com/,
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toContain(account.username);
+    record.mockRestore();
+  });
+});

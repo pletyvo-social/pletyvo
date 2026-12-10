@@ -1,10 +1,20 @@
 packages:
   - apps/*
   - packages/*
+  - docs
 
-# Security fixes for transitive dev deps (Dependabot). Remove once
-# @nestjs/cli / @nestjs/mau ship versions with patched dependencies.
+# Security fix for a transitive dev dependency (Dependabot). Remove once
+# @nestjs/cli ships a version with a patched minimatch.
 overrides:
-  "undici@<6.29.1": ^6.29.1
-  "tmp@<0.2.6": ^0.2.6
   "minimatch@>=11.0.6 <11.0.10": ^11.0.10
+  # GHSA advisory for @opentelemetry/core <2.8.0, pinned at 2.7.1 by the
+  # @opentelemetry/sdk-metrics that @fedify/fedify 2.4.6 pins (nothing is
+  # exported: Pletyvo sets up no OpenTelemetry). Remove once Fedify updates it.
+  "@opentelemetry/core@<2.8.0": ^2.8.0
+
+# Never run install scripts that report to third parties. @scarf/scarf comes
+# with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.
+allowBuilds:
+  "@scarf/scarf": false
+  # esbuild (through VitePress in docs/) checks its platform binary on install.
+  esbuild: true
