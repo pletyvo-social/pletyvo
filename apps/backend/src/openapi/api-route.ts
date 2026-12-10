@@ -29,10 +29,13 @@ export interface ApiRouteOptions {
     headers?: Record<string, { description: string }>;
   };
   /**
-   * By status. Added for every route: 401 from `access`, and 429. Routes
-   * with a body or parameters get 400 when the document is built.
+   * By status. Added for every route: 401 from `access`, and 429 unless
+   * `rateLimited` is false. Routes with a body or parameters get 400 when the
+   * document is built.
    */
   errors?: Partial<Record<HttpStatus, ErrorCodes>>;
+  /** False for a route under `@SkipThrottle()`: no 429 documented. */
+  rateLimited?: boolean;
 }
 
 const tokenErrors: ErrorCodes = {
@@ -55,6 +58,7 @@ export function ApiRoute({
   access = 'signed-in',
   response,
   errors = {},
+  rateLimited: limited = true,
 }: ApiRouteOptions): MethodDecorator {
   const status = response.status ?? HttpStatus.OK;
   const allErrors: Partial<Record<HttpStatus, ErrorCodes>> = {
@@ -65,7 +69,7 @@ export function ApiRoute({
         ...errors[HttpStatus.UNAUTHORIZED],
       },
     }),
-    [HttpStatus.TOO_MANY_REQUESTS]: rateLimited,
+    ...(limited && { [HttpStatus.TOO_MANY_REQUESTS]: rateLimited }),
   };
   const security: Record<string, string[]>[] = {
     'signed-in': [{ [BEARER_AUTH]: [] }],

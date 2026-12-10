@@ -36,53 +36,17 @@ paths:
       security: []
       responses:
         "200":
-          description: The Health Check is successful
+          description: The server can serve.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: "#/components/schemas/TerminusHealthCheckResult"
-                properties:
-                  status:
-                    enum:
-                      - ok
-                      - degraded
-                    example: ok
-                  error:
-                    example: {}
-                  details:
-                    example:
-                      database:
-                        status: up
-                        responseTime: 12
+                $ref: "#/components/schemas/Health"
         "503":
-          description: The Health Check is not successful
+          description: "- `SERVICE_UNAVAILABLE`: The database did not answer, or the server is shutting down."
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: "#/components/schemas/TerminusHealthCheckResult"
-                properties:
-                  status:
-                    enum:
-                      - error
-                      - shutting_down
-                    example: error
-                  error:
-                    example:
-                      redis:
-                        status: down
-                        message: Could not connect
-                        responseTime: 3005
-                  details:
-                    example:
-                      database:
-                        status: up
-                        responseTime: 12
-                      redis:
-                        status: down
-                        message: Could not connect
-                        responseTime: 3005
+                $ref: "#/components/schemas/Error"
   /api/v1/auth/register:
     post:
       summary: Create an account and sign in
@@ -1099,84 +1063,56 @@ components:
       bearerFormat: JWT
       type: http
   schemas:
-    TerminusHealthIndicatorResult:
+    Health:
       type: object
       properties:
         status:
           type: string
           enum:
-            - up
-            - degraded
-            - down
-          description: The status of this health indicator
-        responseTime:
-          type: number
-          description: Time the health indicator took to respond, in ms
-        cachedResponse:
-          type: boolean
-          description: Whether this result was served from the cache
-      required:
-        - status
-    TerminusHealthCheckResult:
-      type: object
-      properties:
-        status:
-          type: string
-          enum:
-            - error
             - ok
-            - degraded
-            - shutting_down
-          example: ok
         info:
           type: object
           additionalProperties:
-            allOf:
-              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
-              - type: object
-                additionalProperties: true
-          example:
-            database:
-              status: up
-              responseTime: 12
-          nullable: true
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
         error:
           type: object
           additionalProperties:
-            allOf:
-              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
-              - type: object
-                additionalProperties: true
-          example: {}
-          nullable: true
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
+          description: "Empty: nothing failed."
         details:
           type: object
           additionalProperties:
-            allOf:
-              - $ref: "#/components/schemas/TerminusHealthIndicatorResult"
-              - type: object
-                additionalProperties: true
-          example:
-            database:
-              status: up
-              responseTime: 12
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                  - up
+            required:
+              - status
+            additionalProperties: {}
       required:
         - status
+        - info
+        - error
         - details
-    AccessToken:
-      type: object
-      properties:
-        accessToken:
-          type: string
-          description: "JWT for `Authorization: Bearer`. Keep it in memory, not in storage."
-        expiresIn:
-          type: integer
-          description: Seconds until it expires.
-      required:
-        - accessToken
-        - expiresIn
       additionalProperties: false
-      description: The refresh token comes separately, in the HttpOnly refresh cookie.
     Error:
       type: object
       properties:
@@ -1211,6 +1147,20 @@ components:
         - path
         - message
       additionalProperties: false
+    AccessToken:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`. Keep it in memory, not in storage."
+        expiresIn:
+          type: integer
+          description: Seconds until it expires.
+      required:
+        - accessToken
+        - expiresIn
+      additionalProperties: false
+      description: The refresh token comes separately, in the HttpOnly refresh cookie.
     Me:
       type: object
       properties:

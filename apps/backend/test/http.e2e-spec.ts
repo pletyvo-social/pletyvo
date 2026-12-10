@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import { DataSource } from 'typeorm';
 
 describe('HTTP basics (e2e)', () => {
   let app: INestApplication<App>;
@@ -28,6 +29,22 @@ describe('HTTP basics (e2e)', () => {
       status: 'ok',
       info: { database: { status: 'up' } },
     });
+  });
+
+  it('GET /api/v1/health answers 503 in the common error format when the database is down', async () => {
+    const query = vi
+      .spyOn(app.get(DataSource), 'query')
+      .mockRejectedValueOnce(new Error('connection refused'));
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .set('Accept-Language', 'en')
+      .expect(503);
+    expect(res.body).toEqual({
+      statusCode: 503,
+      errorCode: 'SERVICE_UNAVAILABLE',
+      message: expect.any(String),
+    });
+    query.mockRestore();
   });
 
   it('serves the API only under /api/v1', async () => {

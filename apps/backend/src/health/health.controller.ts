@@ -1,14 +1,13 @@
-import { Public } from '@nestjs/authentication';
-import { Controller, Get } from '@nestjs/common';
-import { ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, HttpStatus } from '@nestjs/common';
 import {
   HealthCheck,
   HealthCheckService,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
+import { ApiRoute } from '../openapi/api-route.js';
+import { healthSchema } from './health.views.js';
 
-@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {
@@ -17,15 +16,23 @@ export class HealthController {
     private readonly database: TypeOrmHealthIndicator,
   ) {}
 
-  /** 200 when the database answers, 503 otherwise (and while shutting down). */
-  @ApiOperation({
+  @ApiRoute({
     summary: 'Whether the server can serve',
     description:
       'For load balancers and uptime checks: 200 when the database answers, 503 when it does not or while the server shuts down. Not rate limited.',
-    security: [],
+    access: 'public',
+    rateLimited: false,
+    response: { description: 'The server can serve.', schema: healthSchema },
+    errors: {
+      [HttpStatus.SERVICE_UNAVAILABLE]: {
+        SERVICE_UNAVAILABLE:
+          'The database did not answer, or the server is shutting down.',
+      },
+    },
   })
+  // Terminus's own OpenAPI entry describes a body HttpErrorFilter replaces.
+  @HealthCheck({ swaggerDocumentation: false })
   @Get()
-  @HealthCheck()
   check() {
     return this.health.check([
       () => this.database.pingCheck('database').withTimeout(1000),
