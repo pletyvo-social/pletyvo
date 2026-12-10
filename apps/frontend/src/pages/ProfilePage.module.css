@@ -79,6 +79,8 @@
 
 .bio {
   font-size: 15px;
+  /* The bio is plain text with the line breaks its author typed. */
+  white-space: pre-line;
 }
 
 .actions {

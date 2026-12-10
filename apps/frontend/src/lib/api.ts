@@ -1,4 +1,5 @@
 import i18n from '../i18n'
+import { accessToken, clearSession, signedIn, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
 export type FieldIssue = { path: string; message: string }
@@ -22,28 +23,98 @@ export class ApiError extends Error {
   }
 }
 
+type Options = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  /** Sent as JSON. */
+  body?: unknown
+  /** Sent as multipart/form-data instead (uploads). */
+  form?: FormData
+  /**
+   * Sends the access token, refreshing it first when it has expired, and
+   * once more after a 401. Off for the sign-in routes themselves.
+   */
+  auth?: boolean
+}
+
 /**
  * Calls the backend at `/api/v1{path}`: same origin, so the refresh cookie
- * goes along. Asks for messages in the app's language. Resolves with the
- * JSON body, or undefined for 204; rejects with an `ApiError`.
+ * goes along to `/api/v1/auth/*`. Asks for messages in the app's language.
+ * Resolves with the JSON body, or undefined for 204; rejects with an `ApiError`.
  */
-export async function api<T>(path: string, { method = 'GET', body }: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch(`/api/v1${path}`, {
+export async function api<T>(path: string, { method = 'GET', body, form, auth = true }: Options = {}): Promise<T> {
+  const send = (token: string | null) =>
+    request(path, {
       method,
-      credentials: 'same-origin',
       headers: {
-        Accept: 'application/json',
-        'Accept-Language': i18n.resolvedLanguage ?? 'en',
+        ...(token && { Authorization: `Bearer ${token}` }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+    })
+
+  if (!auth) return read<T>(await send(null))
+
+  const token = accessToken() ?? (await refreshSession())
+  if (!token) throw signedOut()
+  const res = await send(token)
+  if (res.status !== 401) return read<T>(res)
+
+  // Revoked or signed with a key that has since changed: one fresh token, one retry.
+  const fresh = await refreshSession()
+  if (!fresh) throw signedOut()
+  return read<T>(await send(fresh))
+}
+
+let refreshing: Promise<string | null> | null = null
+
+/**
+ * Spends the refresh cookie for a new access token; null when the sign-in
+ * has ended (and `clearSession()` has told the app).
+ *
+ * The server takes a refresh token used twice for a stolen one and ends the
+ * sign-in everywhere, so refreshes never overlap: callers in this tab share
+ * one request, and tabs take turns through a Web Lock, each sending the
+ * cookie the previous one left.
+ */
+export function refreshSession(): Promise<string | null> {
+  const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
+  refreshing ??= (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
+    .then(
+      (access) => {
+        signedIn(access)
+        return access.accessToken
+      },
+      (error: unknown) => {
+        if (error instanceof ApiError && error.code === 'SESSION_ENDED') {
+          clearSession()
+          return null
+        }
+        throw error
+      },
+    )
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
+}
+
+function signedOut() {
+  return new ApiError(401, 'SESSION_ENDED', i18n.t('app.errors.signedOut'))
+}
+
+async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
+  try {
+    return await fetch(`/api/v1${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en', ...init.headers },
     })
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network'))
   }
+}
 
+async function read<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T
   const json: unknown = await res.json().catch(() => null)
   if (res.ok) return json as T

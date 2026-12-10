@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
 import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { TextField } from '../components/TextField'
 import { api, ApiError } from '../lib/api'
 import { useInstance } from '../lib/instance'
+import { returnPath } from '../lib/returnTo'
 import { signedIn, type AccessToken } from '../lib/session'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
@@ -16,6 +17,7 @@ export function LoginPage() {
   const { t } = useTranslation()
   const server = useInstance()
   const navigate = useNavigate()
+  const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const captcha = useCaptcha()
@@ -42,10 +44,11 @@ export function LoginPage() {
     try {
       const access = await api<AccessToken>('/auth/login', {
         method: 'POST',
+        auth: false,
         body: { email: email.trim(), password, captchaToken: captcha.token ?? undefined },
       })
       signedIn(access)
-      void navigate('/feed', { replace: true })
+      void navigate(returnPath(location.state), { replace: true })
     } catch (error) {
       // The server has seen this token: it can't be used again.
       captcha.reset()
@@ -113,7 +116,7 @@ export function LoginPage() {
 
       <hr className={styles.divider} />
       <p className={styles.switch}>
-        {t('auth.login.noAccount')} <Link to="/register">{t('auth.login.toRegister')}</Link>
+        {t('auth.login.noAccount')} <Link to="/register" state={location.state}>{t('auth.login.toRegister')}</Link>
       </p>
     </Card>
   )

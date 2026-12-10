@@ -32,7 +32,7 @@ let request: Promise<InstanceInfo> | null = null
 
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
-  request ??= api<InstanceResponse>('/instance').then(
+  request ??= api<InstanceResponse>('/instance', { auth: false }).then(
     ({ name, domain, registrationOpen, captcha }) => ({ name, host: domain, registrationOpen, captcha, rules: [] }),
     (error: unknown) => {
       request = null

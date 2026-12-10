@@ -1,11 +1,10 @@
 import { createContext, useContext } from 'react'
-import { ME_ID, users, type AvatarColor } from '../mocks/data'
+import type { AvatarColor } from '../mocks/data'
 
 /*
- * The signed-in user's editable profile. Field names and limits follow the
- * backend's `PATCH /api/v1/profiles/me` and `PATCH /api/v1/profiles/me/settings`
- * (apps/backend/src/profiles), so swapping the mock for real calls changes
- * only this file. Until then edits live in memory and reset on reload.
+ * The signed-in user's profile. Field names and limits follow the backend's
+ * `PATCH /api/v1/profiles/me` and `PATCH /api/v1/profiles/me/settings`
+ * (apps/backend/src/profiles); `MyProfileProvider` loads and saves it.
  */
 
 /** Cover colours from the «Затишок» palette; the values are the backend's `accent`. */
@@ -48,6 +47,11 @@ export const LIMITS = {
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 export type MyProfile = {
+  /** Fixed: the federated address is `@username@domain`. */
+  username: string
+  /** `@username@domain`. */
+  handle: string
+  /** Empty until the person sets one: show `nameOf()`. */
   displayName: string
   summary: string
   location: string
@@ -57,29 +61,21 @@ export type MyProfile = {
   links: ProfileLink[]
   accent: Accent
   coverPattern: CoverPattern
-  /** Picture URLs; a local object URL until uploads go to `POST /api/v1/media`. */
+  /** Picture URLs: the server's, or a local preview (`blob:`) while editing. */
   avatarUrl?: string
   coverUrl?: string
   profileVisibility: ProfileVisibility
   wallPolicy: WallPolicy
 }
 
-const me = users[ME_ID]
+/** New pictures to upload on save; a picture removed in the editor is just its URL left unset. */
+export type PictureFiles = Partial<Record<'avatar' | 'cover', File>>
 
-export const initialProfile: MyProfile = {
-  displayName: me.name,
-  summary: me.bio ?? '',
-  location: me.city ?? '',
-  birthDate: '1991-03-14',
-  birthDateVisibility: 'signed_in',
-  links: [{ label: 'Фото трамваїв', url: 'https://example.org/trams' }],
-  accent: 'sand',
-  coverPattern: 'weave',
-  profileVisibility: 'signed_in',
-  wallPolicy: 'signed_in',
+export type MyProfileStore = {
+  profile: MyProfile
+  /** Uploads `files`, then saves what changed; rejects with an `ApiError`. */
+  save: (next: MyProfile, files: PictureFiles) => Promise<void>
 }
-
-export type MyProfileStore = { profile: MyProfile; save: (next: MyProfile) => void }
 
 export const MyProfileContext = createContext<MyProfileStore | null>(null)
 
@@ -87,6 +83,11 @@ export function useMyProfile() {
   const store = useContext(MyProfileContext)
   if (!store) throw new Error('useMyProfile() needs <MyProfileProvider>')
   return store
+}
+
+/** The name to show: the display name, else the username. */
+export function nameOf(profile: Pick<MyProfile, 'displayName' | 'username'>) {
+  return profile.displayName.trim() || profile.username
 }
 
 /** First letter of the name, for the letter avatar. */

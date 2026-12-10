@@ -7,7 +7,7 @@ import { Card, CardTitle } from '../components/Card'
 import { buttonClassName } from '../components/buttonClassName'
 import { Composer } from '../components/Composer'
 import { PostCard } from '../components/PostCard'
-import { ACCENT_TOKEN, initialOf, useMyProfile } from '../lib/myProfile'
+import { ACCENT_TOKEN, initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { ME_ID, type Post, users, wallPosts } from '../mocks/data'
 import page from './Page.module.css'
 import styles from './ProfilePage.module.css'
@@ -37,8 +37,9 @@ export function ProfilePage() {
   const user = isMe
     ? {
         ...mockUser,
-        name: mine.displayName,
-        initial: initialOf(mine.displayName),
+        name: nameOf(mine),
+        handle: mine.handle,
+        initial: initialOf(nameOf(mine)),
         bio: mine.summary,
         city: mine.location,
       }

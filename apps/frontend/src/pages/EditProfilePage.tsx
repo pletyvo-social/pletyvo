@@ -14,12 +14,15 @@ import {
   IMAGE_TYPES,
   initialOf,
   isWebUrl,
+  nameOf,
   LIMITS,
   PROFILE_VISIBILITIES,
   useMyProfile,
   WALL_POLICIES,
   type MyProfile,
+  type PictureFiles,
 } from '../lib/myProfile'
+import { ApiError } from '../lib/api'
 import { ME_ID, users } from '../mocks/data'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
@@ -48,6 +51,10 @@ export function EditProfilePage() {
   const [draft, setDraft] = useState<MyProfile>(profile)
   const [errors, setErrors] = useState<Errors>({})
   const [pictureErrors, setPictureErrors] = useState<Partial<Record<Picture, PictureError>>>({})
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<{ message: string; details: string[] }>()
+  // The picked files, uploaded on save; the draft holds only their previews.
+  const files = useRef<PictureFiles>({})
   const ids = { birthVis: useId(), avatarHint: useId(), coverHint: useId() }
   const avatarInput = useRef<HTMLInputElement>(null)
   const coverInput = useRef<HTMLInputElement>(null)
@@ -74,12 +81,13 @@ export function EditProfilePage() {
         : undefined
     setPictureErrors((p) => ({ ...p, [kind]: error }))
     if (error) return
-    // TODO: POST /api/v1/media { kind } on save; the server strips EXIF and stores WebP.
+    files.current[kind] = file
     set(kind === 'avatar' ? 'avatarUrl' : 'coverUrl', URL.createObjectURL(file))
   }
 
   function removePicture(kind: Picture) {
     setPictureErrors((p) => ({ ...p, [kind]: undefined }))
+    delete files.current[kind]
     set(kind === 'avatar' ? 'avatarUrl' : 'coverUrl', undefined)
   }
 
@@ -103,7 +111,7 @@ export function EditProfilePage() {
     return next
   }
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault()
     const cleaned: MyProfile = {
       ...draft,
@@ -121,9 +129,20 @@ export function EditProfilePage() {
       document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
       return
     }
-    save(cleaned)
-    void navigate('/me')
-    window.scrollTo(0, 0)
+    setSaving(true)
+    setSaveError(undefined)
+    try {
+      await save(cleaned, files.current)
+      void navigate('/me')
+      window.scrollTo(0, 0)
+    } catch (error) {
+      setSaving(false)
+      setSaveError(
+        error instanceof ApiError
+          ? { message: error.message, details: error.issues.map((issue) => issue.message) }
+          : { message: t('app.errors.unexpected'), details: [] },
+      )
+    }
   }
 
   const coverToken = ACCENT_TOKEN[draft.accent]
@@ -133,7 +152,7 @@ export function EditProfilePage() {
   }
 
   return (
-    <form className={`${page.stack} ${styles.page}`} onSubmit={onSubmit} noValidate>
+    <form className={`${page.stack} ${styles.page}`} onSubmit={(e) => void onSubmit(e)} noValidate>
       <div className={styles.heading}>
         <h1 className={styles.title}>{t('profileEdit.title')}</h1>
         <Link to="/me" className={page.secondaryLink}>
@@ -159,7 +178,7 @@ export function EditProfilePage() {
           </div>
           <div className={styles.previewIdentity}>
             <Avatar
-              initial={initialOf(draft.displayName || me.name)}
+              initial={initialOf(nameOf(draft))}
               color={me.avatarColor}
               src={draft.avatarUrl}
               size={96}
@@ -167,8 +186,8 @@ export function EditProfilePage() {
               className={styles.previewAvatar}
             />
             <div className={styles.previewNames}>
-              <b className={styles.previewName}>{draft.displayName || me.name}</b>
-              <span className={styles.muted}>{me.handle}</span>
+              <b className={styles.previewName}>{nameOf(draft)}</b>
+              <span className={styles.muted}>{profile.handle}</span>
             </div>
           </div>
         </div>
@@ -270,7 +289,7 @@ export function EditProfilePage() {
           />
           <TextField
             label={t('profileEdit.address')}
-            value={me.handle}
+            value={profile.handle}
             readOnly
             hint={t('profileEdit.addressHint')}
             className={styles.readOnly}
@@ -420,14 +439,27 @@ export function EditProfilePage() {
         />
       </Card>
 
+      {saveError && (
+        <div className={styles.saveError} role="alert">
+          <p>{saveError.message}</p>
+          {saveError.details.length > 0 && (
+            <ul>
+              {saveError.details.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className={styles.actions}>
         <span className={styles.status} role="status">
-          {dirty ? t('profileEdit.unsaved') : ''}
+          {saving ? t('profileEdit.saving') : dirty ? t('profileEdit.unsaved') : ''}
         </span>
         <Link to="/me" className={styles.cancel}>
           {t('profileEdit.cancel')}
         </Link>
-        <Button type="submit" disabled={!dirty} className={styles.save}>
+        <Button type="submit" disabled={!dirty || saving} className={styles.save}>
           {t('profileEdit.save')}
         </Button>
       </div>

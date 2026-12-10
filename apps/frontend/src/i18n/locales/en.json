@@ -4,8 +4,11 @@
     "home": "Pletyvo, home",
     "errors": {
       "network": "Can't reach the server. Check your connection and try again.",
-      "unexpected": "Something went wrong. Try again."
-    }
+      "unexpected": "Something went wrong. Try again.",
+      "signedOut": "Your session has ended. Sign in again."
+    },
+    "retry": "Try again",
+    "loading": "Loading…"
   },
   "nav": {
     "main": "Main menu",
@@ -144,7 +147,8 @@
         "type": "Only JPG, PNG, WebP or GIF will do.",
         "size": "The file is too large: up to {{mb}} MB."
       }
-    }
+    },
+    "saving": "Saving…"
   },
   "post": {
     "publish": "Publish",

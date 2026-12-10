@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
 import { buttonClassName } from '../components/buttonClassName'
 import { Captcha } from '../components/Captcha'
@@ -10,6 +10,7 @@ import { TextField } from '../components/TextField'
 import { languages, type Language } from '../i18n'
 import { api, ApiError } from '../lib/api'
 import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
+import { returnPath } from '../lib/returnTo'
 import { signedIn, type AccessToken } from '../lib/session'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
@@ -41,6 +42,7 @@ const BODY_FIELDS: readonly string[] = ['username', 'email', 'password']
 function RegisterForm({ server }: { server: InstanceInfo }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
   const captcha = useCaptcha()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -78,6 +80,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
       const language = i18n.resolvedLanguage as Language | undefined
       const access = await api<AccessToken>('/auth/register', {
         method: 'POST',
+        auth: false,
         body: {
           email: email.trim(),
           password,
@@ -87,7 +90,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
         },
       })
       signedIn(access)
-      void navigate('/feed', { replace: true })
+      void navigate(returnPath(location.state), { replace: true })
     } catch (error) {
       // The server has seen this token: it can't be used again.
       captcha.reset()
@@ -218,7 +221,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
 
       <hr className={styles.divider} />
       <p className={styles.switch}>
-        {t('auth.register.haveAccount')} <Link to="/login">{t('auth.register.toLogin')}</Link>
+        {t('auth.register.haveAccount')} <Link to="/login" state={location.state}>{t('auth.register.toLogin')}</Link>
       </p>
     </Card>
   )
@@ -227,6 +230,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
 /** Shown instead of the form when the server's admin has closed sign-ups. */
 function RegistrationClosed({ server }: { server: InstanceInfo }) {
   const { t } = useTranslation()
+  const location = useLocation()
   return (
     <Card as="main" className={styles.card}>
       <span className={styles.closedIcon}>
@@ -258,7 +262,7 @@ function RegistrationClosed({ server }: { server: InstanceInfo }) {
 
       <hr className={styles.divider} />
       <p className={styles.switch}>
-        {t('auth.register.haveAccount')} <Link to="/login">{t('auth.register.toLogin')}</Link>
+        {t('auth.register.haveAccount')} <Link to="/login" state={location.state}>{t('auth.register.toLogin')}</Link>
       </p>
     </Card>
   )

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { initialOf, useMyProfile } from '../lib/myProfile'
+import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { ME_ID, type Post, resolveAuthor, serverOf, users } from '../mocks/data'
 import { useFormatRelative } from '../lib/time'
 import { Avatar } from './Avatar'
@@ -25,7 +25,7 @@ export function PostCard({ post, wallOwnerId, showServer = false, showHandle = t
   // The signed-in user's own posts follow their edited name and picture.
   const isMine = post.author.kind === 'user' && post.author.userId === ME_ID
   const author = isMine
-    ? { ...resolved, name: mine.displayName, initial: initialOf(mine.displayName), src: mine.avatarUrl }
+    ? { ...resolved, name: nameOf(mine), initial: initialOf(nameOf(mine)), src: mine.avatarUrl }
     : { ...resolved, src: undefined }
   const [liked, setLiked] = useState(post.liked ?? false)
   const likes = post.likes + (liked ? 1 : 0)

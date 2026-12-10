@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
+import { RequireSession } from './app/RequireSession'
 import { FeedPage } from './pages/FeedPage'
 import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
@@ -19,31 +20,38 @@ export default function App() {
   const { t } = useTranslation()
   return (
     <ThemeProvider>
-      <MyProfileProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route element={<AuthLayout />}>
-              <Route path="login" element={<LoginPage />} />
-              <Route path="register" element={<RegisterPage />} />
-              <Route path="rules" element={<RulesPage />} />
-            </Route>
-            <Route element={<AppShell />}>
-              <Route index element={<Navigate to="/feed" replace />} />
-              <Route path="feed" element={<FeedPage />} />
-              <Route path="me" element={<ProfilePage key="me" />} />
-              <Route path="me/edit" element={<EditProfilePage />} />
-              <Route path="u/:userId" element={<KeyedProfile />} />
-              <Route path="groups" element={<GroupsPage />} />
-              <Route path="g/:slug" element={<KeyedGroup />} />
-              <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
-              <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
-              <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/feed" replace />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </MyProfileProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<AuthLayout />}>
+            <Route path="login" element={<LoginPage />} />
+            <Route path="register" element={<RegisterPage />} />
+            <Route path="rules" element={<RulesPage />} />
+          </Route>
+          {/* The app needs a sign-in; its pages read the person's own profile. */}
+          <Route
+            element={
+              <RequireSession>
+                <MyProfileProvider>
+                  <AppShell />
+                </MyProfileProvider>
+              </RequireSession>
+            }
+          >
+            <Route index element={<Navigate to="/feed" replace />} />
+            <Route path="feed" element={<FeedPage />} />
+            <Route path="me" element={<ProfilePage key="me" />} />
+            <Route path="me/edit" element={<EditProfilePage />} />
+            <Route path="u/:userId" element={<KeyedProfile />} />
+            <Route path="groups" element={<GroupsPage />} />
+            <Route path="g/:slug" element={<KeyedGroup />} />
+            <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
+            <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
+            <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/feed" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
     </ThemeProvider>
   )
 }

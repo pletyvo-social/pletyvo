@@ -337,6 +337,19 @@
   box-shadow: 0 4px 16px color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 
+.saveError {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-active);
+  border-left: 3px solid var(--color-like);
+  font-size: 13px;
+}
+
+.saveError ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
 .status {
   flex: 1;
   font-size: 13px;

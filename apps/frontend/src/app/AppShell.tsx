@@ -4,7 +4,7 @@ import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
-import { initialOf, useMyProfile } from '../lib/myProfile'
+import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { HOME_SERVER, ME_ID, unreadMessages, users } from '../mocks/data'
 import styles from './AppShell.module.css'
 
@@ -55,7 +55,7 @@ export function AppShell() {
             <span className={styles.server}>{t('header.server', { host: HOME_SERVER })}</span>
             <LanguageSelect className={styles.lang} />
             <Link to="/me" className={styles.account} aria-label={t('header.account')}>
-              <Avatar initial={initialOf(profile.displayName)} color={me.avatarColor} src={profile.avatarUrl} size={32} />
+              <Avatar initial={initialOf(nameOf(profile))} color={me.avatarColor} src={profile.avatarUrl} size={32} />
             </Link>
             <Link to="/search" className={styles.searchButton} aria-label={t('header.search')}>
               <Icon name="search" />
