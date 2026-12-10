@@ -24,10 +24,16 @@ import { FederationService } from './federation.service.js';
  *   group also Announces it to its followers.
  * - edited: Update, to the same followers.
  * - deleted: Delete with a Tombstone, to the same followers.
+ *
+ * A post's changes go out in the order they happened: here one at a time
+ * (a Create read before a deletion can't be queued after its Delete), and in
+ * Fedify's queue with the post as ordering key.
  */
 @Injectable()
 export class FederationDelivery {
   private readonly logger = new Logger('Federation');
+  /** The last delivery of each post still running, for the next to wait on. */
+  private readonly running = new Map<string, Promise<void>>();
 
   constructor(
     private readonly federation: FederationService,
@@ -38,17 +44,32 @@ export class FederationDelivery {
 
   @OnEvent(POST_EVENTS.created)
   created({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'created');
+    return this.inTurn(postId, 'created');
   }
 
   @OnEvent(POST_EVENTS.edited)
   edited({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'edited');
+    return this.inTurn(postId, 'edited');
   }
 
   @OnEvent(POST_EVENTS.deleted)
   deleted({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'deleted');
+    return this.inTurn(postId, 'deleted');
+  }
+
+  /** Delivers after the post's earlier changes (`deliver` never rejects). */
+  private inTurn(
+    postId: string,
+    change: 'created' | 'edited' | 'deleted',
+  ): Promise<void> {
+    const delivery = (this.running.get(postId) ?? Promise.resolve()).then(() =>
+      this.deliver(postId, change),
+    );
+    this.running.set(postId, delivery);
+    void delivery.then(() => {
+      if (this.running.get(postId) === delivery) this.running.delete(postId);
+    });
+    return delivery;
   }
 
   private async deliver(
@@ -72,6 +93,7 @@ export class FederationDelivery {
       if (change === 'deleted') {
         await this.send(
           ctx,
+          post,
           author,
           [...authorFollowers, ...groupFollowers],
           this.posts.delete(ctx, post, author),
@@ -82,6 +104,7 @@ export class FederationDelivery {
       if (change === 'edited') {
         await this.send(
           ctx,
+          post,
           author,
           [...authorFollowers, ...groupFollowers],
           this.posts.update(post, note),
@@ -90,6 +113,7 @@ export class FederationDelivery {
       }
       await this.send(
         ctx,
+        post,
         author,
         authorFollowers,
         this.posts.create(post, note),
@@ -97,6 +121,7 @@ export class FederationDelivery {
       if (group) {
         await this.send(
           ctx,
+          post,
           group,
           groupFollowers,
           this.posts.announce(ctx, group, post, note),
@@ -120,6 +145,7 @@ export class FederationDelivery {
 
   private async send(
     ctx: Context<void>,
+    post: Post,
     sender: FederatedActor,
     followers: RemoteFollower[],
     activity: Activity,
@@ -130,7 +156,7 @@ export class FederationDelivery {
       { identifier: sender.identifier },
       unique(followers).map(toRecipient),
       activity,
-      { preferSharedInbox: true },
+      { preferSharedInbox: true, orderingKey: post.uri },
     );
   }
 }

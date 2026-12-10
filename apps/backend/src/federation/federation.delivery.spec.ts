@@ -1,0 +1,91 @@
+import type { Activity } from '@fedify/vocab';
+import type { FollowsService } from '../follows/follows.service.js';
+import type { Post } from '../posts/post.entity.js';
+import type { FederatedActors } from './federated-actors.service.js';
+import type { FederatedPosts } from './federated-posts.service.js';
+import { FederationDelivery } from './federation.delivery.js';
+import type { FederationService } from './federation.service.js';
+
+const live = {
+  id: 'p1',
+  uri: 'https://pletyvo.test/posts/p1',
+  authorActorId: 'a1',
+  wallActorId: 'a1',
+  deletedAt: null,
+} as Post;
+const deleted = { ...live, deletedAt: new Date() } as Post;
+const author = { identifier: 'olena', actor: { id: 'a1', type: 'person' } };
+const follower = {
+  uri: 'https://remote.test/users/r',
+  inboxUrl: 'https://remote.test/users/r/inbox',
+  sharedInboxUrl: null,
+};
+
+/** The post is live when the first delivery reads it, deleted afterwards. */
+function setUp() {
+  let release!: () => void;
+  const authorLookup = new Promise<void>((resolve) => (release = resolve));
+  const sent: { type: string; orderingKey?: string }[] = [];
+  const ctx = {
+    sendActivity: vi.fn(
+      async (
+        _sender: unknown,
+        _to: unknown,
+        activity: { type: string },
+        options: { orderingKey?: string },
+      ) => {
+        sent.push({ type: activity.type, orderingKey: options.orderingKey });
+      },
+    ),
+  };
+  const posts = {
+    find: vi.fn().mockResolvedValueOnce(live).mockResolvedValue(deleted),
+    notes: vi.fn(async () => [{}]),
+    create: vi.fn(() => ({ type: 'Create' }) as unknown as Activity),
+    update: vi.fn(() => ({ type: 'Update' }) as unknown as Activity),
+    delete: vi.fn(() => ({ type: 'Delete' }) as unknown as Activity),
+    announce: vi.fn(() => ({ type: 'Announce' }) as unknown as Activity),
+  };
+  const actors = {
+    // The first lookup (the Create's) is slow; the Delete's is not.
+    findById: vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        await authorLookup;
+        return author;
+      })
+      .mockResolvedValue(author),
+  };
+  const follows = { remoteFollowers: vi.fn(async () => [follower]) };
+  const delivery = new FederationDelivery(
+    { context: () => ctx } as unknown as FederationService,
+    posts as unknown as FederatedPosts,
+    actors as unknown as FederatedActors,
+    follows as unknown as FollowsService,
+  );
+  return { delivery, sent, release };
+}
+
+describe('FederationDelivery', () => {
+  it("never sends a post's Create after its Delete", async () => {
+    const { delivery, sent, release } = setUp();
+    const created = delivery.created({ postId: live.id });
+    const removed = delivery.deleted({ postId: live.id });
+    // Let the Delete run as far as it can before the Create's lookup ends.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    release();
+    await Promise.all([created, removed]);
+    expect(sent.map((s) => s.type)).toEqual(['Create', 'Delete']);
+  });
+
+  it("orders a post's activities in Fedify's queue by the post", async () => {
+    const { delivery, sent, release } = setUp();
+    release();
+    await delivery.created({ postId: live.id });
+    await delivery.deleted({ postId: live.id });
+    expect(sent).toEqual([
+      { type: 'Create', orderingKey: live.uri },
+      { type: 'Delete', orderingKey: live.uri },
+    ]);
+  });
+});
