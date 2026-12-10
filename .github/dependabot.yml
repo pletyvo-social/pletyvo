@@ -1,0 +1,26 @@
+# Version updates. Security updates come on their own, whatever this says.
+version: 2
+updates:
+  # The whole pnpm workspace (backend and frontend), from the root lockfile.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  # Base images of the backend's Dockerfile (node).
+  - package-ecosystem: docker
+    directory: /apps/backend
+    schedule:
+      interval: weekly

@@ -1,0 +1,121 @@
+name: backend-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/backend/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/backend/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.github/workflows/backend-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/backend
+
+jobs:
+  check:
+    name: lint, typecheck, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # As compose-dev.yaml, on the ports .env.example points at.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: pletyvo
+          POSTGRES_PASSWORD: pletyvo
+          POSTGRES_DB: pletyvo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pletyvo -d pletyvo"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+
+      # pnpm version comes from "packageManager" in the root package.json
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter backend...
+
+      # The dev values; the test setup makes a throwaway JWT_ACCESS_KEY.
+      - name: Configure
+        run: cp .env.example .env
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # Also checks that every migration reverts, and that docs/openapi.yaml
+      # is up to date.
+      - name: E2E and database tests
+        run: pnpm test:e2e
+
+      # migration:generate exits 1 when there's nothing to generate, which is
+      # the good case: judge by what it says.
+      - name: Entities match the migrations
+        run: |
+          pnpm typeorm migration:run
+          pnpm typeorm migration:generate src/database/migrations/drift --dr > drift.log 2>&1 || true
+          cat drift.log
+          grep -q "No changes in database schema were found" drift.log
+
+  image:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build
+        working-directory: .
+        run: docker build -f apps/backend/Dockerfile -t pletyvo-backend:ci .
+
+      # Starts as it would in production, without a database: configuration
+      # is checked first, so a missing variable must stop it with a clear error.
+      - name: Refuses to start without its configuration
+        working-directory: .
+        run: |
+          if docker run --rm pletyvo-backend:ci > run.log 2>&1; then
+            echo "started without configuration" && exit 1
+          fi
+          grep -q "DB_HOST" run.log

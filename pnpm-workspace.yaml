@@ -6,6 +6,10 @@ packages:
 # @nestjs/cli ships a version with a patched minimatch.
 overrides:
   "minimatch@>=11.0.6 <11.0.10": ^11.0.10
+  # GHSA advisory for @opentelemetry/core <2.8.0, pinned at 2.7.1 by the
+  # @opentelemetry/sdk-metrics that @fedify/fedify 2.4.6 pins (nothing is
+  # exported: Pletyvo sets up no OpenTelemetry). Remove once Fedify updates it.
+  "@opentelemetry/core@<2.8.0": ^2.8.0
 
 # Never run install scripts that report to third parties. @scarf/scarf comes
 # with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.
