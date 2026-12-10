@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { initialOf, useMyProfile } from '../lib/myProfile'
+import { cleanPostHtml } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post } from '../lib/posts'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, serverOf, type ActorSummary, type Image } from '../lib/views'
@@ -28,6 +29,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const { profile: mine } = useMyProfile()
   const author = post.author
   const name = actorName(author)
+  const html = useMemo(() => cleanPostHtml(post.content), [post.content])
   // Likes aren't on the server yet: the button only answers in this tab.
   const [liked, setLiked] = useState(false)
   const likes = liked ? 1 : 0
@@ -100,8 +102,8 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         {menu.length > 0 && <Menu items={menu} label={t('post.menu')} />}
       </header>
 
-      {/* The server's HTML from escaped plain text: <p>, <br> and http(s) links only. */}
-      <div className={styles.text} dangerouslySetInnerHTML={{ __html: post.content }} />
+      {/* The server's HTML from escaped plain text, cleaned again: <p>, <br> and http(s) links only. */}
+      <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
 
       {post.media.length > 0 && <Gallery media={post.media} />}
 

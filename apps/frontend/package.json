@@ -14,6 +14,7 @@
     "@fontsource-variable/inter": "^5.3.1",
     "@fontsource/comfortaa": "^5.3.1",
     "@hcaptcha/react-hcaptcha": "^2.2.0",
+    "dompurify": "^3.5.1",
     "i18next": "^27.2.11",
     "i18next-browser-languagedetector": "^8.3.1",
     "react": "^19.3.1",
