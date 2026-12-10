@@ -27,6 +27,32 @@ describe('renderPlainText', () => {
     );
   });
 
+  it.each([
+    [
+      'https://en.wikipedia.org/wiki/Function_(mathematics)',
+      'https://en.wikipedia.org/wiki/Function_(mathematics)',
+      '',
+    ],
+    [
+      '(see https://en.wikipedia.org/wiki/Function_(mathematics)).',
+      'https://en.wikipedia.org/wiki/Function_(mathematics)',
+      ').',
+    ],
+    ['(see https://example.org/a)', 'https://example.org/a', ')'],
+    ['[https://example.org/a[1]]!', 'https://example.org/a[1]', ']!'],
+  ])('keeps brackets the address opened: %j', (text, url, after) => {
+    const link = `<a href="${url}" rel="nofollow noopener noreferrer ugc" target="_blank">${url}</a>`;
+    expect(renderPlainText(text)).toContain(`${link}${after}</p>`);
+  });
+
+  it('trims a long run of punctuation in linear time', () => {
+    // Quadratic, this took seconds.
+    const text = `https://example.org/${'.'.repeat(50_000)}a`;
+    const started = performance.now();
+    renderPlainText(text);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   it('never links other schemes, nor lets a quote end the attribute', () => {
     expect(renderPlainText('javascript:alert(1)')).toBe(
       '<p>javascript:alert(1)</p>',
