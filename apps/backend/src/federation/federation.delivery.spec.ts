@@ -6,14 +6,14 @@ import type { FederatedPosts } from './federated-posts.service.js';
 import { FederationDelivery } from './federation.delivery.js';
 import type { FederationService } from './federation.service.js';
 
-const live = {
+const row = {
   id: 'p1',
   uri: 'https://pletyvo.test/posts/p1',
   authorActorId: 'a1',
   wallActorId: 'a1',
-  deletedAt: null,
-} as Post;
-const deleted = { ...live, deletedAt: new Date() } as Post;
+};
+const live = { ...row, deletedAt: null } as Post;
+const deleted = { ...row, deletedAt: new Date() } as Post;
 const author = { identifier: 'olena', actor: { id: 'a1', type: 'person' } };
 const follower = {
   uri: 'https://remote.test/users/r',
