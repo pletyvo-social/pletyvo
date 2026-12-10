@@ -113,20 +113,27 @@ export class PostsService {
   ): Promise<PostView> {
     const post = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'edit', user, post);
-    await this.posts.update(
-      { id, deletedAt: IsNull() },
-      {
-        contentSource: input.content,
-        contentHtml: renderPlainText(input.content),
-        editedAt: () => 'now()',
-      },
-    );
+    const changes = {
+      contentSource: input.content,
+      contentHtml: renderPlainText(input.content),
+    };
+    // Only a live post changes: deleted since it was read, it's a 404, and
+    // what the edit wrote is the answer, whatever happens to the row next.
+    const { affected, raw } = await this.posts
+      .createQueryBuilder()
+      .update()
+      .set({ ...changes, editedAt: () => 'now()' })
+      .where({ id, deletedAt: IsNull() })
+      .returning('edited_at')
+      .execute();
+    if (!affected) throw postNotFound();
     this.activity.record('post.edited', {
       userId: user.id,
       actorId: user.actorId,
       postId: id,
     });
-    return this.viewOne(await this.posts.findOneByOrFail({ id }), user);
+    const [{ edited_at: editedAt }] = raw as { edited_at: Date }[];
+    return this.viewOne(Object.assign(post, changes, { editedAt }), user);
   }
 
   /**
@@ -136,14 +143,18 @@ export class PostsService {
   async remove(user: User, id: string): Promise<void> {
     const post = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'delete', user, post);
-    await this.db.transaction(async (manager) => {
-      await manager.delete(PostMedia, { postId: id });
-      await manager.update(
+    // Of concurrent deletions, one empties the row; the others find nothing.
+    const deleted = await this.db.transaction(async (manager) => {
+      const { affected } = await manager.update(
         Post,
-        { id },
+        { id, deletedAt: IsNull() },
         { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
       );
+      if (!affected) return false;
+      await manager.delete(PostMedia, { postId: id });
+      return true;
     });
+    if (!deleted) throw postNotFound();
     this.activity.record('post.deleted', {
       userId: user.id,
       actorId: user.actorId,

@@ -1,3 +1,4 @@
+import { AuthorizationService } from '@nestjs/authorization';
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -246,6 +247,47 @@ describe('Posts and walls (e2e)', () => {
     await http().get(`/posts/${id}`).expect(404);
     await http().get(`/api/v1/posts/${id}`).expect(200);
     await http().get('/api/v1/posts/not-a-uuid').expect(400);
+  });
+
+  it('answers 404, and logs nothing, to an edit or deletion that a deletion overtook', async () => {
+    const owner = await registerUser(t);
+    const authorization = t.app.get(AuthorizationService);
+    const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+    const authorize = authorization.authorize.bind(authorization);
+    /** Lets the request pass its checks, then deletes the post under it. */
+    const deleteAfterChecks = (id: string) =>
+      vi
+        .spyOn(authorization, 'authorize')
+        .mockImplementationOnce(async (...args) => {
+          await authorize(...args);
+          await http()
+            .delete(`/api/v1/posts/${id}`)
+            .set(owner.auth)
+            .expect(204);
+        });
+
+    const edited = (await post(owner, 'me', 'First').expect(201)).body;
+    deleteAfterChecks(edited.id);
+    await http()
+      .patch(`/api/v1/posts/${edited.id}`)
+      .set(owner.auth)
+      .send({ content: 'Too late' })
+      .expect(404);
+
+    const deleted = (await post(owner, 'me', 'Second').expect(201)).body;
+    deleteAfterChecks(deleted.id);
+    await http()
+      .delete(`/api/v1/posts/${deleted.id}`)
+      .set(owner.auth)
+      .expect(404);
+
+    expect(record.mock.calls.map(([event]) => event)).toEqual([
+      'post.created',
+      'post.deleted',
+      'post.created',
+      'post.deleted',
+    ]);
+    vi.restoreAllMocks();
   });
 
   it('logs post activity with ids only', async () => {
