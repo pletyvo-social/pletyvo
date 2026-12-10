@@ -1,0 +1,171 @@
+import {
+  type BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { integrateFederation } from '@fedify/express';
+import {
+  type Context,
+  createFederation,
+  type Federation,
+} from '@fedify/fedify';
+import { RedisKvStore, RedisMessageQueue } from '@fedify/redis';
+import type { RequestHandler } from 'express';
+import { Redis } from 'ioredis';
+import { z } from 'zod';
+import type { Env } from '../config/env.schema.js';
+import { configureFederationLogging } from './federation-logging.js';
+import { FederationQueue } from './federation-queue.js';
+import { SOFTWARE } from './software.js';
+
+/** Settings that differ between the running server and the e2e tests. */
+export interface FederationSettings {
+  /**
+   * Fetch from and deliver to private addresses (localhost, 10.0.0.0/8, ...).
+   * Off: other servers can't make this one reach into its own network. The
+   * e2e tests turn it on for the fake remote server they run on localhost.
+   */
+  allowPrivateAddress: boolean;
+}
+
+export const FEDERATION_SETTINGS = Symbol('FEDERATION_SETTINGS');
+
+/**
+ * The paths Fedify answers: WebFinger, NodeInfo, actors and their
+ * collections and inboxes, posts, the shared inbox. Everything else (the
+ * client API, media) goes straight to Nest.
+ */
+const FEDERATION_PATH =
+  /^\/(?:\.well-known\/(?:webfinger|nodeinfo)$|nodeinfo\/|users\/|groups\/|posts\/|inbox$)/;
+
+/**
+ * What an inbox reads of a POST: activities are a few KiB. Fedify reads the
+ * body whole, and Node stops at Content-Length, so a POST must declare one.
+ */
+const MAX_BODY_BYTES = 1024 * 1024;
+const contentLengthSchema = z
+  .string()
+  .regex(/^\d{1,10}$/)
+  .transform(Number)
+  .pipe(z.number().max(MAX_BODY_BYTES));
+
+/**
+ * The Fedify federation: ActivityPub, WebFinger and NodeInfo at the
+ * instance's root (docs/urls.md), with its cache and queue in Redis. Routes
+ * are registered by `FederationRoutes`; this owns the plumbing.
+ */
+@Injectable()
+export class FederationService
+  implements
+    OnModuleInit,
+    OnApplicationBootstrap,
+    BeforeApplicationShutdown,
+    OnApplicationShutdown
+{
+  private readonly logger = new Logger('Federation');
+  readonly federation: Federation<void>;
+  private readonly redis: Redis;
+  private readonly queue: FederationQueue;
+  private readonly base: URL;
+  private readonly stopping = new AbortController();
+  private worker: Promise<void> | undefined;
+
+  constructor(
+    config: ConfigService<Env, true>,
+    @Inject(FEDERATION_SETTINGS) settings: FederationSettings,
+  ) {
+    const url = config.get('REDIS_URL', { infer: true });
+    const prefix = config.get('REDIS_PREFIX', { infer: true });
+    this.base = new URL(config.get('INSTANCE_URL', { infer: true }));
+    // ioredis reconnects by itself; without a listener, each failed attempt
+    // would be an unhandled 'error' event.
+    const connect = () =>
+      new Redis(url).on('error', (error: Error) =>
+        this.logger.warn(`Redis: ${error.message}`),
+      );
+    this.redis = connect();
+    // A queue worker needs connections of its own: one waits for messages.
+    this.queue = new FederationQueue(
+      new RedisMessageQueue(connect, {
+        queueKey: `${prefix}fedify:queue`,
+        lockKey: `${prefix}fedify:lock`,
+        channelKey: `${prefix}fedify:channel`,
+      }),
+    );
+    this.federation = createFederation<void>({
+      kv: new RedisKvStore(this.redis, { keyPrefix: `${prefix}fedify::` }),
+      queue: this.queue,
+      // Started in onApplicationBootstrap, and stopped before Nest closes
+      // the database the queue's work needs.
+      manuallyStartQueue: true,
+      // Addresses are built on INSTANCE_URL, whatever Host a request names.
+      origin: this.base.origin,
+      allowPrivateAddress: settings.allowPrivateAddress,
+      userAgent: { software: `Pletyvo/${SOFTWARE.version}` },
+    });
+  }
+
+  onModuleInit(): void {
+    configureFederationLogging();
+  }
+
+  /** A context outside any request, to send activities. */
+  context(): Context<void> {
+    return this.federation.createContext(this.base, undefined);
+  }
+
+  /**
+   * Express middleware that hands the federation paths to Fedify. Mounted
+   * before Nest's own (configureApp), so Fedify reads the request body as it
+   * came (signatures cover its digest) and its answers carry none of the
+   * client API's headers: no CORS for the web app, no Content-Language. What
+   * Fedify doesn't answer (a browser asking for HTML) goes on to Nest.
+   */
+  middleware(): RequestHandler {
+    const handle = integrateFederation(this.federation, () => undefined);
+    return (req, res, next) => {
+      if (!FEDERATION_PATH.test(req.path)) return next();
+      if (req.method === 'POST') {
+        const length = req.headers['content-length'];
+        if (length === undefined) return void res.status(411).end();
+        if (!contentLengthSchema.safeParse(length).success)
+          return void res.status(413).end();
+      }
+      // Public documents: any web page may read them, without cookies.
+      const open = req.method === 'GET' || req.method === 'HEAD';
+      if (open) res.setHeader('Access-Control-Allow-Origin', '*');
+      return handle(req, res, (error?: unknown) => {
+        if (open) res.removeHeader('Access-Control-Allow-Origin');
+        next(error);
+      });
+    };
+  }
+
+  onApplicationBootstrap(): void {
+    this.worker = this.federation
+      .startQueue(undefined, { signal: this.stopping.signal })
+      .catch((error: unknown) =>
+        this.logger.error(
+          'The federation queue stopped',
+          error instanceof Error ? error.stack : undefined,
+        ),
+      );
+  }
+
+  /** No new tasks, and the running ones finish while the database is open. */
+  async beforeApplicationShutdown(): Promise<void> {
+    this.stopping.abort();
+    await this.worker;
+    await this.queue.drain();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.queue.close();
+    await this.redis.quit();
+  }
+}

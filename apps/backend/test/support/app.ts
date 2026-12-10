@@ -10,6 +10,10 @@ import { configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
 import { Clock } from '../../src/common/clock.js';
 import type { Env } from '../../src/config/env.schema.js';
+import {
+  FEDERATION_SETTINGS,
+  type FederationSettings,
+} from '../../src/federation/federation.service.js';
 
 /** Real time plus an offset that tests move forward. */
 export class FakeClock extends Clock {
@@ -33,6 +37,7 @@ export interface TestApp {
 /**
  * The whole app on this file's database, with a movable clock and cheap
  * password hashing. Rate limits are off unless a test is about them.
+ * Federation may reach private addresses, for fake remote servers.
  */
 export async function createTestApp({
   throttle = false,
@@ -42,7 +47,10 @@ export async function createTestApp({
     .overrideProvider(Clock)
     .useValue(clock)
     .overrideProvider(PasswordHasher)
-    .useValue(new PasswordHasher({ logN: 10 }));
+    .useValue(new PasswordHasher({ logN: 10 }))
+    // The fake remote servers of federation tests run on localhost.
+    .overrideProvider(FEDERATION_SETTINGS)
+    .useValue({ allowPrivateAddress: true } satisfies FederationSettings);
   if (!throttle) {
     builder = builder
       .overrideProvider(ThrottlerGuard)

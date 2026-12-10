@@ -13,6 +13,7 @@ import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
+import { FederationModule } from './federation/federation.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MediaModule } from './media/media.module.js';
@@ -42,6 +43,7 @@ import { UsersModule } from './users/users.module.js';
     ProfilesModule,
     GroupsModule,
     PostsModule,
+    FederationModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

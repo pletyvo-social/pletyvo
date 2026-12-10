@@ -55,6 +55,21 @@ const baseSchema = z.object({
   // TLS to the database: true when it is reached over a network you don't control.
   DB_SSL: unsetIfEmpty(z.stringbool().default(false)),
 
+  // Redis: federation's cache (remote keys and documents, activities already
+  // handled) and its queue of activities to deliver and to process.
+  // `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS.
+  REDIS_URL: unsetIfEmpty(z.url({ protocol: /^rediss?$/ })),
+  // Put before every key, so several instances (or test runs) can share a Redis.
+  REDIS_PREFIX: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[A-Za-z0-9_.:-]{1,64}$/,
+        'expected letters, digits and _ . : -, such as pletyvo:',
+      )
+      .default('pletyvo:'),
+  ),
+
   // The host federation addresses are built on (`@name@INSTANCE_DOMAIN`). Never
   // change it once other servers know the instance: every address would break.
   INSTANCE_DOMAIN: unsetIfEmpty(

@@ -25,6 +25,8 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `DB_PASSWORD` | required | Postgres password. |
 | `DB_NAME` | required | Postgres database. |
 | `DB_SSL` | `false` | TLS to Postgres: set `true` when the database is reached over a network you don't control. |
+| `REDIS_URL` | required | Redis, for federation: its cache (remote actors' keys and documents, activities already handled) and its queue of activities to deliver and to process. `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS. |
+| `REDIS_PREFIX` | `pletyvo:` | Put before every Redis key, so several instances can share one Redis. |
 | `INSTANCE_DOMAIN` | required | The host federated addresses use (`@name@INSTANCE_DOMAIN`). Never change it once the instance federates. |
 | `INSTANCE_URL` | required | Public origin of the instance. Its host must equal `INSTANCE_DOMAIN`; https in production. Over https the refresh cookie is `__Secure-rt` with Secure, over http `rt`. |
 | `INSTANCE_NAME` | required | Name of the instance, shown to people and other servers. |
@@ -44,7 +46,6 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `S3_FORCE_PATH_STYLE` | `false` | With `s3`: `true` for `https://endpoint/bucket/key` addressing, which MinIO and most self-hosted stores need. |
 | `S3_PREFIX` | none | With `s3`: a folder for every key (`pletyvo/`; the trailing slash is added), when the bucket holds other things too. |
 | `DEFAULT_LOCALE` | `uk` | Language (`en` or `uk`) for requests that ask for none of them. |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL` | | Not read yet: kept for the queues and cache to come. |
 
 The TypeORM CLI (`pnpm migration:run`, ...) and the test setup read only `NODE_ENV` and `DB_*` (`dbEnvSchema`), so migrations run without the app's secrets.
 
@@ -57,5 +58,5 @@ The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0
 ```bash
 pnpm lint
 pnpm test        # unit tests
-pnpm test:e2e    # e2e tests (need the database from `pnpm db:up`)
+pnpm test:e2e    # e2e tests (need Postgres and Redis from `pnpm db:up`)
 ```

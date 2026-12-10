@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Application } from 'express';
 import type { Env } from './config/env.schema.js';
+import { FederationService } from './federation/federation.service.js';
 
 /**
  * The client REST API is version 1 of a URI-versioned API: every controller
@@ -57,8 +58,10 @@ export function configureApp<T extends INestApplication>(app: T): T {
   // Behind a reverse proxy, req.ip is the client's only through a trusted one.
   const express: Application = app.getHttpAdapter().getInstance();
   express.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
-  // The web app, with cookies (the refresh token). Federation routes will
-  // need their own, open CORS when they arrive.
+  // Before Nest's body parsers and middleware: ActivityPub, WebFinger and
+  // NodeInfo answered by Fedify, with open CORS (FederationService).
+  app.use(app.get(FederationService).middleware());
+  // The web app, with cookies (the refresh token).
   app.enableCors({
     origin: config.get('FRONTEND_ORIGIN', { infer: true }),
     credentials: true,

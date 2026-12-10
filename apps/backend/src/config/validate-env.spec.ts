@@ -11,6 +11,7 @@ const valid = {
   INSTANCE_NAME: 'Плетиво (dev)',
   JWT_ACCESS_KEY: 'a'.repeat(32),
   FRONTEND_ORIGIN: 'http://localhost:5173',
+  REDIS_URL: 'redis://localhost:6379',
 };
 
 describe('validateEnv', () => {
@@ -46,6 +47,7 @@ describe('validateEnv', () => {
       PORT: 4000,
       DB_PORT: 5432,
       DB_SSL: false,
+      REDIS_PREFIX: 'pletyvo:',
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',

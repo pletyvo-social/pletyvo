@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, inject } from 'vitest';
 import { adminDbEnv, execute } from './database.js';
+import { deleteRedisKeys } from './redis.js';
 
 // Each test file gets its own migrated database, a copy of the run's
 // template, so files running in parallel never see each other's rows.
@@ -25,7 +26,13 @@ process.env.MEDIA_STORAGE = 'local';
 process.env.MEDIA_DIR = mediaDir;
 process.env.MEDIA_PUBLIC_URL = '';
 
+// Federation's cache and queue under a prefix of the file's own, in the
+// Redis from .env: files never take each other's queued activities.
+const redisPrefix = `pletyvo_test:${randomBytes(8).toString('hex')}:`;
+process.env.REDIS_PREFIX = redisPrefix;
+
 afterAll(async () => {
   await execute(admin, `DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
   await rm(mediaDir, { recursive: true, force: true });
+  await deleteRedisKeys(redisPrefix);
 });
