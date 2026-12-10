@@ -70,11 +70,19 @@ export class PostsService {
         wall.rules,
       ))
     ) {
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        'WALL_CLOSED',
-        'errors.posts.wallClosed',
-      );
+      // Outside a group, joining comes first; a member it still refuses
+      // (an admins-only group) or a person's closed wall is just closed.
+      throw wall.rules.type === 'group' && wall.rules.role === null
+        ? new AppException(
+            HttpStatus.FORBIDDEN,
+            'NOT_A_MEMBER',
+            'errors.groups.notAMember',
+          )
+        : new AppException(
+            HttpStatus.FORBIDDEN,
+            'WALL_CLOSED',
+            'errors.posts.wallClosed',
+          );
     }
     const id = newId();
     await this.db.transaction(async (manager) => {

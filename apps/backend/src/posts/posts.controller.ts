@@ -80,7 +80,9 @@ export class WallsController {
       },
       [HttpStatus.FORBIDDEN]: {
         WALL_CLOSED:
-          "The wall's owner doesn't let the user post there, or the user isn't a member (or admin) of the group.",
+          "The wall's owner doesn't let the user post there, or the group lets only its admins post.",
+        NOT_A_MEMBER:
+          "The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).",
       },
       ...WALL_NOT_FOUND,
     },

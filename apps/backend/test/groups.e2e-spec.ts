@@ -535,7 +535,7 @@ describe('Groups (e2e)', () => {
       const { slug } = await createGroup(owner);
 
       const outside = await post(ivan, slug, 'Before joining').expect(403);
-      expect(outside.body.errorCode).toBe('WALL_CLOSED');
+      expect(outside.body.errorCode).toBe('NOT_A_MEMBER');
       await post(null, slug, 'Guest').expect(401);
 
       await join(ivan, slug).expect(200);
@@ -556,7 +556,8 @@ describe('Groups (e2e)', () => {
       ).toEqual({ members: 2, posts: 1 });
 
       await leave(ivan, slug).expect(204);
-      await post(ivan, slug, 'After leaving').expect(403);
+      const left = await post(ivan, slug, 'After leaving').expect(403);
+      expect(left.body.errorCode).toBe('NOT_A_MEMBER');
       // What they wrote stays theirs to change.
       await http()
         .patch(`/api/v1/posts/${created.body.id}`)
@@ -576,7 +577,8 @@ describe('Groups (e2e)', () => {
       const { slug } = await createGroup(owner, { joinPolicy: 'request' });
 
       await join(member, slug).expect(200);
-      await post(member, slug, 'Still pending').expect(403);
+      const pending = await post(member, slug, 'Still pending').expect(403);
+      expect(pending.body.errorCode).toBe('NOT_A_MEMBER');
       await changeMember(owner, slug, member, { status: 'active' }).expect(200);
       await post(member, slug, 'Approved').expect(201);
 
@@ -585,7 +587,8 @@ describe('Groups (e2e)', () => {
         .set(owner.auth)
         .send({ postPolicy: 'admins' })
         .expect(200);
-      await post(member, slug, 'Members can’t').expect(403);
+      const notAdmin = await post(member, slug, 'Members can’t').expect(403);
+      expect(notAdmin.body.errorCode).toBe('WALL_CLOSED');
       await post(owner, slug, 'Owners can').expect(201);
       await changeMember(owner, slug, member, { role: 'admin' }).expect(200);
       await post(member, slug, 'Admins can').expect(201);
