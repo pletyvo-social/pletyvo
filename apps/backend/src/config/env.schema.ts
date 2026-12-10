@@ -13,7 +13,9 @@ const port = z.coerce.number().int().min(1).max(65_535);
 /** An absolute URL with no path, query or trailing slash: `https://example.org`. */
 const origin = z
   .url({ protocol: /^https?$/ })
-  .refine((value) => new URL(value).origin === value, {
+  // Zod runs this after a failed format check too: an address URL can't
+  // parse is already reported, and must not throw here.
+  .refine((value) => !URL.canParse(value) || new URL(value).origin === value, {
     message:
       'expected an origin such as https://example.org (no path or trailing slash)',
   });
@@ -92,6 +94,8 @@ export const dbEnvSchema = baseSchema.pick({
 });
 
 export const envSchema = baseSchema.superRefine((env, ctx) => {
+  // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
+  if (!URL.canParse(env.INSTANCE_URL)) return;
   const url = new URL(env.INSTANCE_URL);
   if (url.host !== env.INSTANCE_DOMAIN) {
     ctx.addIssue({

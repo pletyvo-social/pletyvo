@@ -106,6 +106,18 @@ describe('validateEnv', () => {
     ).toThrow(/FRONTEND_ORIGIN: expected an origin/);
   });
 
+  it('reports a malformed address as a configuration error', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        INSTANCE_URL: 'not a url',
+        FRONTEND_ORIGIN: 'also not',
+      }),
+    ).toThrow(
+      /Invalid environment configuration[\s\S]*INSTANCE_URL: [\s\S]*FRONTEND_ORIGIN: /,
+    );
+  });
+
   it('requires https in production', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
       /INSTANCE_URL: must use https in production/,
