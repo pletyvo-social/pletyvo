@@ -4,6 +4,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Application } from 'express';
 import type { Env } from './config/env.schema.js';
 
 /**
@@ -53,6 +54,9 @@ export function configureApp<T extends INestApplication>(app: T): T {
     }),
   );
   configureRouting(app);
+  // Behind a reverse proxy, req.ip is the client's only through a trusted one.
+  const express: Application = app.getHttpAdapter().getInstance();
+  express.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
   // The web app, with cookies (the refresh token). Federation routes will
   // need their own, open CORS when they arrive.
   app.enableCors({

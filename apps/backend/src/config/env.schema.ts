@@ -20,6 +20,26 @@ const origin = z
       'expected an origin such as https://example.org (no path or trailing slash)',
   });
 
+/** Express's `trust proxy`, bounded: a hop count or a list, never "everyone". */
+const trustProxy = z.union([
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1)),
+  z
+    .string()
+    .transform((value) => value.split(',').map((entry) => entry.trim()))
+    .pipe(
+      z.array(
+        z.union([
+          z.enum(['loopback', 'linklocal', 'uniquelocal']),
+          z.ipv4(),
+          z.ipv6(),
+          z.cidrv4(),
+          z.cidrv6(),
+        ]),
+      ),
+    ),
+  z.literal(false),
+]);
+
 const baseSchema = z.object({
   NODE_ENV: unsetIfEmpty(
     z.enum(['development', 'production', 'test']).default('development'),
@@ -70,6 +90,11 @@ const baseSchema = z.object({
   // The web app's origin: allowed by CORS, with credentials, and the only
   // origin (besides INSTANCE_URL) that may use the refresh cookie.
   FRONTEND_ORIGIN: unsetIfEmpty(origin),
+  // The reverse proxies in front of the app, whose X-Forwarded-For then gives
+  // the client's address (rate limits count per address): how many there are
+  // (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`,
+  // comma-separated. Unset: none, the connection's address is the client's.
+  TRUST_PROXY: unsetIfEmpty(trustProxy.default(false)),
   // Where uploaded media is stored.
   MEDIA_DIR: unsetIfEmpty(z.string().min(1).default('./var/media')),
   // The language for requests that don't ask for a supported one.

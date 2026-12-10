@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import {
+  normalizeIp,
+  ThrottlerGuard,
+  ThrottlerModule,
+} from '@nestjs/throttler';
 
 /**
  * The soft limit for every route: per user when signed in, else per client
@@ -14,13 +18,26 @@ export const DEFAULT_THROTTLE = { ttl: 60_000, limit: 300 };
  */
 export const AUTH_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
 
+/**
+ * Whose count a request adds to: the signed-in user, else the client's
+ * address, IPv6 by its /64 (one household or server), as the guard's own
+ * tracker does. `req.ip` is the client's only behind a trusted proxy
+ * (TRUST_PROXY).
+ */
+export function trackerOf(req: {
+  user?: { id: string } | null;
+  ip?: string;
+}): string {
+  if (req.user) return `user:${req.user.id}`;
+  return `ip:${req.ip ? normalizeIp(req.ip) : 'unknown'}`;
+}
+
 @Module({
   imports: [
     ThrottlerModule.forRoot({
       throttlers: [DEFAULT_THROTTLE],
       // Runs after authentication (imported after it), so req.user is set.
-      getTracker: (req: { user?: { id: string } | null; ip?: string }) =>
-        req.user ? `user:${req.user.id}` : `ip:${req.ip ?? 'unknown'}`,
+      getTracker: trackerOf,
     }),
   ],
   providers: [

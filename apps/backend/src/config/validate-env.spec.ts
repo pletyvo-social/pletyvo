@@ -51,6 +51,7 @@ describe('validateEnv', () => {
       REFRESH_FAMILY_TTL: '30d',
       MEDIA_DIR: './var/media',
       DEFAULT_LOCALE: 'uk',
+      TRUST_PROXY: false,
     });
   });
 
@@ -116,6 +117,19 @@ describe('validateEnv', () => {
     ).toThrow(
       /Invalid environment configuration[\s\S]*INSTANCE_URL: [\s\S]*FRONTEND_ORIGIN: /,
     );
+  });
+
+  it('trusts no proxy unless told, and then a count or a list, never everyone', () => {
+    expect(validateEnv(valid).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(
+      validateEnv({ ...valid, TRUST_PROXY: 'loopback, 10.0.0.0/8, ::1' })
+        .TRUST_PROXY,
+    ).toEqual(['loopback', '10.0.0.0/8', '::1']);
+    for (const TRUST_PROXY of ['true', '0', 'proxy.example', '10.0.0.0/33'])
+      expect(() => validateEnv({ ...valid, TRUST_PROXY })).toThrow(
+        /TRUST_PROXY/,
+      );
   });
 
   it('requires https in production', () => {
