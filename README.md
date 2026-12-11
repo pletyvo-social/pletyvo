@@ -21,6 +21,12 @@
 
 It is a non-commercial, open-source project from Ukraine, built in English and Ukrainian from day one.
 
+## The name
+
+**Плетиво** (*Pletyvo*) is Ukrainian for a weave: threads interlaced into one fabric. The name is a direct metaphor for federation. Independent servers are the threads, and together they make one network.
+
+**How to say it:** PLEH-tih-vo, with the stress on the first syllable (IPA /ˈplɛtɪʋɔ/).
+
 ## Screenshots
 
 <table>
