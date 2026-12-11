@@ -30,3 +30,9 @@ updates:
     directory: /apps/frontend
     schedule:
       interval: weekly
+
+  # Images of the production example (Traefik, CrowdSec, Postgres, Redis).
+  - package-ecosystem: docker-compose
+    directory: /apps/backend/deploy
+    schedule:
+      interval: weekly

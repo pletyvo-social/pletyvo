@@ -1,0 +1,6 @@
+# Traefik's access log, which Traefik writes to the shared traefik-logs volume.
+source: file
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik

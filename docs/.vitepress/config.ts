@@ -78,6 +78,8 @@ function guideSidebar(prefix: string, uk: boolean): DefaultTheme.SidebarItem[] {
       items: [
         { text: (uk ? 'Огляд' : 'Overview') + en, link: `${selfHosting}` },
         { text: (uk ? 'Docker Compose' : 'Install with Docker Compose') + en, link: `${selfHosting}docker` },
+        { text: (uk ? 'Podman Quadlets' : 'Install with Podman Quadlets') + en, link: `${selfHosting}podman` },
+        { text: (uk ? 'Traefik і CrowdSec' : 'Traefik and CrowdSec') + en, link: `${selfHosting}traefik-crowdsec` },
         { text: (uk ? 'Зворотний проксі' : 'Reverse proxy') + en, link: `${selfHosting}reverse-proxy` },
         { text: (uk ? 'Налаштування' : 'Configuration') + en, link: `${selfHosting}configuration` },
         { text: (uk ? 'Зберігання медіа' : 'Media storage') + en, link: `${selfHosting}media-storage` },

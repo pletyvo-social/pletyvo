@@ -1,0 +1,18 @@
+[Unit]
+Description=Pletyvo: web app
+
+[Container]
+ContainerName=pletyvo-web
+# The same release as pletyvo-backend.container.
+Image=ghcr.io/pletyvo-social/pletyvo-frontend:latest
+Network=pletyvo.network
+PublishPort=127.0.0.1:8080:8080
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

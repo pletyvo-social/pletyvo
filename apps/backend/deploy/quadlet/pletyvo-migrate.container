@@ -1,0 +1,28 @@
+# Applies pending migrations, then exits. backend starts only once it has
+# succeeded, so it never runs on a schema it doesn't expect.
+[Unit]
+Description=Pletyvo: database migrations
+Requires=pletyvo-postgres.service
+After=pletyvo-postgres.service
+
+[Container]
+ContainerName=pletyvo-migrate
+# The same release as pletyvo-backend.container.
+Image=ghcr.io/pletyvo-social/pletyvo-backend:latest
+Network=pletyvo.network
+EnvironmentFile=%h/.config/pletyvo/pletyvo.env
+Environment=DB_HOST=pletyvo-postgres DB_PORT=5432 DB_USER=pletyvo DB_NAME=pletyvo
+Environment=REDIS_URL=redis://pletyvo-redis:6379 DB_RUN_MIGRATIONS=false
+Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
+Exec=node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+# Podman 5 starts migrate once Postgres reports healthy (Notify=healthy in
+# pletyvo-postgres.container); Podman 4.9 doesn't wait for that, so wait here.
+ExecStartPre=/bin/sh -c 'until podman exec pletyvo-postgres pg_isready -q -h 127.0.0.1 -U pletyvo -d pletyvo; do sleep 2; done'
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=600

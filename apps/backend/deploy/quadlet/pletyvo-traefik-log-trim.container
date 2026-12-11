@@ -1,0 +1,22 @@
+# Keeps Traefik's access log under MAX_MB (traefik/trim-access-log.sh).
+[Unit]
+Description=Pletyvo: Traefik access log size limit
+
+[Container]
+ContainerName=pletyvo-traefik-log-trim
+Image=docker.io/library/alpine:3.23
+Network=none
+Environment=MAX_MB=100
+Volume=pletyvo-traefik-logs:/var/log/traefik
+Volume=%h/.config/pletyvo/traefik/trim-access-log.sh:/usr/local/bin/trim-access-log.sh:ro,Z
+Exec=sh /usr/local/bin/trim-access-log.sh
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+PodmanArgs=--init
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

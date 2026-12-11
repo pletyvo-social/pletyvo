@@ -1,0 +1,38 @@
+# Reads Traefik's access log, bans addresses that scan or attack the
+# instance, and gives Traefik's bouncer the list. Federation is left out of
+# it (crowdsec/federation-whitelist.yaml).
+[Unit]
+Description=Pletyvo: CrowdSec
+
+[Container]
+ContainerName=pletyvo-crowdsec
+Image=docker.io/crowdsecurity/crowdsec:v1.8.3
+Network=pletyvo.network
+Environment="COLLECTIONS=crowdsecurity/traefik crowdsecurity/whitelist-good-actors"
+# true keeps CrowdSec off its central API: no community blocklist, and no
+# reports of the attacks seen here.
+Environment=DISABLE_ONLINE_API=false
+# Registers Traefik's bouncer with this key at start.
+Secret=pletyvo-crowdsec-bouncer-key,type=env,target=BOUNCER_KEY_traefik
+Volume=%h/.config/pletyvo/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro,Z
+Volume=%h/.config/pletyvo/crowdsec/federation-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/pletyvo-federation-whitelist.yaml:ro,Z
+Volume=pletyvo-crowdsec-config:/etc/crowdsec
+Volume=pletyvo-crowdsec-data:/var/lib/crowdsec/data
+Volume=pletyvo-traefik-logs:/var/log/traefik:ro
+# Its API, for Traefik on the host's network.
+PublishPort=127.0.0.1:8081:8080
+NoNewPrivileges=true
+HealthCmd=cscli lapi status
+HealthInterval=10s
+HealthTimeout=10s
+HealthRetries=6
+HealthStartPeriod=60s
+# Started once healthy, so Traefik (After=) finds its API (Podman 5).
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

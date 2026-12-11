@@ -1,0 +1,26 @@
+[Unit]
+Description=Pletyvo: PostgreSQL
+
+[Container]
+ContainerName=pletyvo-postgres
+Image=docker.io/library/postgres:18-alpine
+Network=pletyvo.network
+Environment=POSTGRES_USER=pletyvo POSTGRES_DB=pletyvo
+Secret=pletyvo-db-password,type=env,target=POSTGRES_PASSWORD
+Volume=pletyvo-postgres-data:/var/lib/postgresql
+# Over TCP, as migrate connects: on a first start the image's setup server
+# answers on the socket only, before the real one listens.
+HealthCmd=pg_isready -h 127.0.0.1 -U pletyvo -d pletyvo
+HealthInterval=5s
+HealthTimeout=5s
+HealthRetries=10
+# The unit counts as started once the database is healthy, so migrate only
+# runs then.
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

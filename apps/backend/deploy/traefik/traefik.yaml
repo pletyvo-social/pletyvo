@@ -1,0 +1,68 @@
+# Traefik's static configuration, for compose.yaml and the Podman Quadlet
+# units alike (docs/self-hosting/traefik-crowdsec.md). The routes are in
+# dynamic.yaml.
+
+entryPoints:
+  web:
+    address: ':80'
+    http:
+      # Everything to HTTPS. Let's Encrypt's HTTP challenge is still answered
+      # here: Traefik serves it ahead of this redirect.
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ':443'
+    http3: {}
+  # The health check only, on this machine.
+  ping:
+    address: '127.0.0.1:8082'
+
+ping:
+  entryPoint: ping
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yaml
+    watch: true
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      # Let's Encrypt no longer sends expiry emails, so none is needed. Add
+      # `email:` to have an address on the account.
+      storage: /certs/acme.json
+      httpChallenge:
+        entryPoint: web
+      # While trying things out, Let's Encrypt's staging server avoids its
+      # rate limits (its certificates aren't trusted by browsers):
+      # caServer: https://acme-staging-v02.api.letsencrypt.org/directory
+
+# What CrowdSec reads. JSON, with the visitor's User-Agent and no other
+# header. The file is kept small by the `traefik-log-trim` service.
+accessLog:
+  filePath: /var/log/traefik/access.log
+  format: json
+  fields:
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+
+log:
+  level: WARN
+
+# The CrowdSec bouncer, downloaded from plugins.traefik.io when Traefik starts.
+experimental:
+  plugins:
+    bouncer:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      version: v1.8.4
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+  # Drops a header such as X_Forwarded_For that some servers read as
+  # X-Forwarded-For, so a visitor can't pass off one of the headers Traefik sets.
+  aliasHeadersStrategy: delete

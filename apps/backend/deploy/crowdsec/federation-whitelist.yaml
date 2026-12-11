@@ -1,0 +1,13 @@
+# Other servers' requests for ActivityPub, WebFinger and NodeInfo, and for
+# pictures, aren't evidence of an attack. A big server fetching many profiles
+# and posts in a burst, or objects that were deleted here (404 and 410),
+# would otherwise look like crawling and probing and get banned. The router
+# names are the ones in traefik/dynamic.yaml; `federation` doesn't go through
+# the bouncer either.
+name: pletyvo/federation-whitelist
+description: 'Leave federation and media requests out of detection'
+filter: "evt.Meta.service == 'http' && evt.Meta.log_type == 'http_access-log'"
+whitelist:
+  reason: 'Pletyvo federation'
+  expression:
+    - evt.Meta.traefik_router_name in ['federation@file', 'media@file']

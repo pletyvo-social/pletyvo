@@ -1,0 +1,83 @@
+# Traefik's routes to the backend and the web app
+# (docs/self-hosting/reverse-proxy.md lists what the backend answers).
+# Values come from Traefik's environment; the defaults fit compose.yaml, and
+# the Podman Quadlet units set their own.
+#
+# Federation (ActivityPub, WebFinger, NodeInfo) goes around the CrowdSec
+# bouncer: another server must never be refused because its address is on a
+# blocklist, or deliveries to this instance stop. CrowdSec also leaves these
+# requests out of its detection (crowdsec/federation-whitelist.yaml).
+
+{{ $domain := env "INSTANCE_DOMAIN" }}
+{{ $backend := env "PLETYVO_BACKEND_URL" | default "http://backend:3000" }}
+{{ $web := env "PLETYVO_WEB_URL" | default "http://web:8080" }}
+{{ $lapi := env "CROWDSEC_LAPI_HOST" | default "crowdsec:8080" }}
+{{ $lapiKey := env "CROWDSEC_BOUNCER_KEY" }}
+
+http:
+  routers:
+    federation:
+      rule: >-
+        Host(`{{ $domain }}`) && (Path(`/inbox`) || PathPrefix(`/users/`) ||
+        PathPrefix(`/groups/`) || PathPrefix(`/posts/`) || PathPrefix(`/nodeinfo/`) ||
+        Path(`/.well-known/webfinger`) || Path(`/.well-known/nodeinfo`))
+      entryPoints: [websecure]
+      service: backend
+      tls:
+        certResolver: letsencrypt
+
+    api:
+      rule: Host(`{{ $domain }}`) && PathPrefix(`/api/`)
+      entryPoints: [websecure]
+      middlewares: [crowdsec]
+      service: backend
+      tls:
+        certResolver: letsencrypt
+
+    # Uploaded pictures (when they aren't served from a bucket): other
+    # servers fetch them too, so CrowdSec doesn't count these requests, but a
+    # banned address is still refused.
+    media:
+      rule: Host(`{{ $domain }}`) && PathPrefix(`/media/`)
+      entryPoints: [websecure]
+      middlewares: [crowdsec]
+      service: backend
+      tls:
+        certResolver: letsencrypt
+
+    web:
+      rule: Host(`{{ $domain }}`)
+      entryPoints: [websecure]
+      middlewares: [crowdsec]
+      service: web
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    # Traefik keeps the Host header and sets X-Forwarded-For to the visitor's
+    # address (dropping one the visitor sent) and X-Forwarded-Proto to https,
+    # as the backend needs.
+    backend:
+      loadBalancer:
+        servers:
+          - url: '{{ $backend }}'
+    web:
+      loadBalancer:
+        servers:
+          - url: '{{ $web }}'
+
+  middlewares:
+    crowdsec:
+      plugin:
+        bouncer:
+          enabled: true
+          # Fetches the list of banned addresses every minute and checks each
+          # request against it locally.
+          crowdsecMode: stream
+          updateIntervalSeconds: 60
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: '{{ $lapi }}'
+          crowdsecLapiKey: '{{ $lapiKey }}'
+          # If CrowdSec can't be reached, let requests through rather than
+          # take the instance down.
+          updateMaxFailure: -1
