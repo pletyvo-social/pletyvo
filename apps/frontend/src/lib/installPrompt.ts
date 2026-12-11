@@ -8,7 +8,8 @@ import { useSyncExternalStore } from 'react'
  * `prompt()` opens the browser's own install dialog. Safari has no such
  * API: on iPhone and iPad the person adds the app through Share → Add to
  * Home Screen, and on a Mac through File → Add to Dock, so for those we show
- * the steps. Other browsers (Firefox on desktop, for one) get no offer.
+ * the steps. Other browsers (Firefox on desktop, for one) and in-app web views
+ * (Facebook, Instagram…), which have no Add to Home Screen, get no offer.
  *
  * Once the person installs or says no, the answer is kept in localStorage
  * and the offer never comes back in this browser.
@@ -40,17 +41,25 @@ export type Environment = {
   canPrompt: boolean
 }
 
+/**
+ * In-app browsers on iOS: their share menu has no Add to Home Screen. A plain
+ * web view says no "Safari/" at all; these apps add their own marker.
+ */
+const IOS_IN_APP = /FBAN|FBAV|Instagram|LinkedInApp|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly|BytedanceWebview|GSA\//
+
 /** The offer for this browser, or null when there's nothing to offer. */
 export function installKind({ userAgent, maxTouchPoints, standalone, canPrompt }: Environment): InstallKind | null {
   if (standalone) return null
   // iPadOS asks for desktop sites, so an iPad says it's a Mac: a Mac has no touch screen.
   const ios = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
-  if (ios) return 'ios'
+  if (ios) return /Safari\//.test(userAgent) && !IOS_IN_APP.test(userAgent) ? 'ios' : null
   if (canPrompt) return /Android/.test(userAgent) ? 'android' : 'desktop'
-  // Safari on macOS 14+ (Safari 17+) adds web apps to the Dock.
+  // Add to Dock needs macOS 14 Sonoma, and the user agent never says which
+  // macOS it is (always 10_15_7). Safari 17 and 18 also run on older macOS,
+  // without the menu item; Safari 26 needs Sonoma or later.
   const otherEngine = /Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(userAgent)
   const safari = userAgent.match(/Version\/(\d+)[\d.]* Safari/)
-  if (/Macintosh/.test(userAgent) && !otherEngine && safari && Number(safari[1]) >= 17) return 'macSafari'
+  if (/Macintosh/.test(userAgent) && !otherEngine && safari && Number(safari[1]) >= 26) return 'macSafari'
   return null
 }
 
@@ -105,6 +114,10 @@ export function listenForInstall(): void {
     deferred = event as BeforeInstallPromptEvent
     changed()
   })
+  // An answer given in another tab closes the offer here too.
+  window.addEventListener('storage', (event) => {
+    if (event.key === INSTALL_CHOICE_KEY || event.key === null) changed()
+  })
   window.addEventListener('appinstalled', () => {
     // Installed from our offer or the browser's own menu: nothing left to offer.
     deferred = null
@@ -138,9 +151,12 @@ export async function installApp(): Promise<void> {
   }
 }
 
-function subscribe(listener: () => void) {
+/** Calls `listener` whenever the offer may have changed. */
+export function subscribeToOffer(listener: () => void): () => void {
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
 /** The offer to show now, or null. */
@@ -155,5 +171,5 @@ export function currentOffer(): InstallKind | null {
 }
 
 export function useInstallOffer(): InstallKind | null {
-  return useSyncExternalStore(subscribe, currentOffer, () => null)
+  return useSyncExternalStore(subscribeToOffer, currentOffer, () => null)
 }

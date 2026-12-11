@@ -9,9 +9,14 @@ const UA = {
   // iPadOS asks for the desktop site and says it's a Mac.
   ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
   macSafari:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+  // Also runs on macOS Ventura, which has no Add to Dock.
+  macSafari18:
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
-  macSafari16:
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
+  iphoneInstagram:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22F76 Instagram 385.0.0.25.83 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 748207467)',
+  iphoneWebView:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
   macChrome:
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
   android:
@@ -42,9 +47,14 @@ describe('installKind', () => {
     expect(installKind(env(UA.ipad, { maxTouchPoints: 5 }))).toBe('ios')
   })
 
-  it('shows the Dock steps in Safari 17+ on a Mac', () => {
+  it('shows the Dock steps in Safari 26+ on a Mac, which needs macOS Sonoma', () => {
     expect(installKind(env(UA.macSafari))).toBe('macSafari')
-    expect(installKind(env(UA.macSafari16))).toBeNull()
+    expect(installKind(env(UA.macSafari18))).toBeNull()
+  })
+
+  it('offers nothing in iOS in-app web views, which have no Add to Home Screen', () => {
+    expect(installKind(env(UA.iphoneInstagram, { maxTouchPoints: 5 }))).toBeNull()
+    expect(installKind(env(UA.iphoneWebView, { maxTouchPoints: 5 }))).toBeNull()
   })
 
   it("offers nothing where the browser can't install it", () => {
@@ -152,6 +162,20 @@ describe('the offer after sign-in', () => {
     window.dispatchEvent(new Event('appinstalled'))
     expect(localStorage.getItem(INSTALL_CHOICE_KEY)).toBe('installed')
     expect(lib.currentOffer()).toBeNull()
+  })
+
+  it('closes when another tab keeps an answer', async () => {
+    const lib = await load()
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(UA.iphone)
+    lib.offerInstall()
+    expect(lib.currentOffer()).toBe('ios')
+    const listener = vi.fn()
+    const unsubscribe = lib.subscribeToOffer(listener)
+    localStorage.setItem(INSTALL_CHOICE_KEY, 'dismissed')
+    window.dispatchEvent(new StorageEvent('storage', { key: INSTALL_CHOICE_KEY, newValue: 'dismissed' }))
+    expect(listener).toHaveBeenCalled()
+    expect(lib.currentOffer()).toBeNull()
+    unsubscribe()
   })
 
   it('shows nothing inside the installed app', async () => {
