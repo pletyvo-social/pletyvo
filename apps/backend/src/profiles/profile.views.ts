@@ -99,3 +99,16 @@ export const profileSettingsViewSchema = z
   })
   .meta({ id: 'ProfileSettings' });
 export type ProfileSettingsView = z.infer<typeof profileSettingsViewSchema>;
+
+/** How far the signed-in user's profile reaches beyond this server. */
+export const profileFederationViewSchema = z
+  .object({
+    remoteServerCount: z
+      .number()
+      .int()
+      .describe(
+        'Other servers with people who follow the user or whom the user follows (accepted follows), each server counted once.',
+      ),
+  })
+  .meta({ id: 'ProfileFederation' });
+export type ProfileFederationView = z.infer<typeof profileFederationViewSchema>;

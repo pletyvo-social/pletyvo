@@ -271,8 +271,10 @@
     "allGroups_one": "All {{count}} group",
     "allGroups_other": "All {{count}} groups",
     "yourServer": "Your server",
-    "yourServerText": "You're on <b>{{host}}</b>. Friends from {{count}} other servers see you just as you see them.",
-    "moveProfile": "Move your profile to another server",
+    "yourServerHost": "You're on <b>{{host}}</b>.",
+    "yourServerFriends_zero": "You can be friends with people on other servers too: they'll see you just as you see them.",
+    "yourServerFriends_one": "Friends from {{count}} other server see you just as you see them.",
+    "yourServerFriends_other": "Friends from {{count}} other servers see you just as you see them.",
     "empty": "Nothing here yet."
   },
   "group": {
@@ -304,7 +306,10 @@
     "title": "Settings",
     "language": "Language",
     "theme": "Palette",
-    "themeHint": "Later you'll be able to build your own palette here."
+    "themeHint": "Later you'll be able to build your own palette here.",
+    "moveProfile": "Move your profile to another server",
+    "moveProfileText": "Later you'll be able to move to another Pletyvo server.",
+    "inProgress": "coming soon"
   },
   "theme": {
     "zatyshok": "Zatyshok (Cosy)"

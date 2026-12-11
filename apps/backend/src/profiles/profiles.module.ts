@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
+import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
@@ -14,6 +15,7 @@ import { ProfilesService } from './profiles.service.js';
   imports: [
     TypeOrmModule.forFeature([Profile, ProfileAppearance, ProfileSettings]),
     ActorsModule,
+    FollowsModule,
     InstanceModule,
     MediaModule,
   ],

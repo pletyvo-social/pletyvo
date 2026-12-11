@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { newId } from '../src/common/ids.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
 describe('Profiles (e2e)', () => {
@@ -300,5 +301,71 @@ describe('Profiles (e2e)', () => {
     );
     expect(JSON.stringify(record.mock.calls)).not.toContain(account.username);
     record.mockRestore();
+  });
+
+  describe('GET /profiles/me/federation', () => {
+    const db = () => t.app.get(DataSource);
+
+    const actorIdOf = async (username: string): Promise<string> => {
+      const [row] = await db().query(
+        `SELECT actor_id FROM users u JOIN actors a ON a.id = u.actor_id
+          WHERE a.username = $1`,
+        [username],
+      );
+      return row.actor_id as string;
+    };
+
+    const remoteActor = async (domain: string): Promise<string> => {
+      const id = newId();
+      const uri = `https://${domain}/users/${id}`;
+      await db().query(
+        `INSERT INTO actors (id, type, username, domain, uri, inbox_url)
+          VALUES ($1, 'person', $2, $3, $4, $5)`,
+        [id, `someone_${id}`, domain, uri, `${uri}/inbox`],
+      );
+      return id;
+    };
+
+    const follow = (
+      follower: string,
+      followed: string,
+      status: 'pending' | 'accepted' = 'accepted',
+    ) =>
+      db().query(
+        `INSERT INTO follows (id, follower_actor_id, followed_actor_id, status)
+          VALUES ($1, $2, $3, $4)`,
+        [newId(), follower, followed, status],
+      );
+
+    const count = async (auth: Record<string, string>) =>
+      (await http().get('/api/v1/profiles/me/federation').set(auth).expect(200))
+        .body;
+
+    it('counts the other servers of the people who follow the user or whom the user follows, each once', async () => {
+      const person = await registerUser(t);
+      const other = await registerUser(t);
+      expect(await count(person.auth)).toEqual({ remoteServerCount: 0 });
+
+      const me = await actorIdOf(person.account.username);
+      const neighbour = await actorIdOf(other.account.username);
+      // Two people on one server: one follows the user, the user follows the other.
+      await follow(await remoteActor('one.example'), me);
+      await follow(me, await remoteActor('one.example'));
+      await follow(await remoteActor('two.example:8443'), me);
+      // A server reached only by a follow the user made.
+      await follow(me, await remoteActor('five.example'));
+      // Not counted: a request not yet accepted, another person's follower,
+      // and someone on this server.
+      await follow(await remoteActor('three.example'), me, 'pending');
+      await follow(await remoteActor('four.example'), neighbour);
+      await follow(neighbour, me);
+
+      expect(await count(person.auth)).toEqual({ remoteServerCount: 3 });
+      expect(await count(other.auth)).toEqual({ remoteServerCount: 1 });
+    });
+
+    it('is for signed-in people only', async () => {
+      await http().get('/api/v1/profiles/me/federation').expect(401);
+    });
   });
 });

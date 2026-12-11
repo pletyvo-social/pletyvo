@@ -15,6 +15,10 @@ Environment=PORT=3000
 Environment=DB_HOST=pletyvo-postgres DB_PORT=5432 DB_USER=pletyvo DB_NAME=pletyvo
 Environment=REDIS_URL=redis://pletyvo-redis:6379 DB_RUN_MIGRATIONS=false
 Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
+# With MEDIA_STORAGE=s3: the bucket's key pair, from Podman secrets
+# (docs/self-hosting/podman.md). Keep them out of pletyvo.env.
+#Secret=pletyvo-s3-access-key-id,type=env,target=S3_ACCESS_KEY_ID
+#Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY
 Volume=pletyvo-media:/app/var/media
 # Caddy (on the host's network) and health checks reach it here.
 PublishPort=127.0.0.1:3000:3000

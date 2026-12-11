@@ -664,6 +664,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me/federation:
+    get:
+      summary: How many other servers the signed-in user is connected to
+      description: 'For "Friends from N other servers see you": people on other servers who follow the user, or whom the user follows.'
+      operationId: profilesFederation
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileFederation"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/profiles/{username}:
     get:
       summary: A person's profile
@@ -2667,6 +2695,15 @@ components:
         - profileVisibility
         - wallPolicy
         - locale
+      additionalProperties: false
+    ProfileFederation:
+      type: object
+      properties:
+        remoteServerCount:
+          type: integer
+          description: Other servers with people who follow the user or whom the user follows (accepted follows), each server counted once.
+      required:
+        - remoteServerCount
       additionalProperties: false
     Group:
       type: object
