@@ -1,0 +1,61 @@
+name: Помилка / Bug report
+description: Щось працює не так / Something isn't working
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Дякуємо, що повідомили! Писати можна українською або англійською.
+        Thanks for reporting! You can write in English or Ukrainian.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Що сталося / What happened
+      description: Коротко опишіть проблему. / Describe the problem in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Як відтворити / Steps to reproduce
+      placeholder: |
+        1. Відкрити… / Open…
+        2. Натиснути… / Click…
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Що мало статися / What you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Де / Where
+      options:
+        - Вебзастосунок у браузері / Web app in a browser
+        - Встановлений застосунок / Installed app
+        - Власний сервер (self-hosting) / Self-hosted server
+        - Федерація з іншими серверами / Federation with other servers
+        - Документація / Documentation
+        - Інше / Other
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Браузер і пристрій / Browser and device
+      placeholder: Firefox 133, Windows 11 / Safari, iPhone 15, iOS 18
+  - type: input
+    id: instance
+    attributes:
+      label: Сервер і версія / Server and version
+      description: Адреса сервера, якщо це важливо, і версія Плетива, якщо знаєте. / The server's address if it matters, and the Pletyvo version if you know it.
+      placeholder: social.example.org, v0.2.1
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Знімки екрана або логи / Screenshots or logs
+      description: Перетягніть сюди зображення або вставте текст помилки. Приберіть паролі, токени та інші особисті дані. / Drag images here or paste the error text. Remove passwords, tokens and other personal data.

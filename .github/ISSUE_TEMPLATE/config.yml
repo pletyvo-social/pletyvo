@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Документація / Documentation
+    url: https://docs.pletyvo.social/
+    about: Як усе влаштовано і як запустити власний сервер. / How Pletyvo works and how to run your own server.

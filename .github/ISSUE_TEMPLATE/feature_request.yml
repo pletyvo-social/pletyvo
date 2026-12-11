@@ -1,0 +1,27 @@
+name: Пропозиція / Feature request
+description: Ідея нової можливості чи покращення / An idea for a new feature or an improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Дякуємо за ідею! Писати можна українською або англійською.
+        Thanks for the idea! You can write in English or Ukrainian.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Яку проблему це розв'яже / What problem does it solve
+      description: Що зараз незручно чи неможливо? / What is awkward or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Як це могло б працювати / How it could work
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Інші варіанти / Alternatives
+      description: Що ще ви розглядали або як обходитеся зараз. / What else you considered, or how you get by today.
