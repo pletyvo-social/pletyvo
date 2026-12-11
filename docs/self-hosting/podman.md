@@ -213,8 +213,17 @@ To check what systemd makes of the units before starting them:
 | `pletyvo.env` | `systemctl --user restart pletyvo-backend` |
 | A `.container` file | `systemctl --user daemon-reload`, then `systemctl --user restart` that unit |
 | `caddy/Caddyfile` | `systemctl --user restart pletyvo-caddy` |
-| A Podman secret | `systemctl --user restart` the units that use it |
+| A Podman secret | `systemctl --user restart` the units that use it, except `pletyvo-db-password`: see below |
 | `DISABLE_ONLINE_API` in `pletyvo-crowdsec.container` | `systemctl --user daemon-reload`, then `systemctl --user restart pletyvo-crowdsec`, then check with `cscli capi status` |
+
+The database keeps the password it was created with, so replacing `pletyvo-db-password` alone locks the backend out. Change it in the database first, then the secret, then restart what uses it:
+
+```bash
+NEW=$(openssl rand -base64 24 | tr -d '\n')
+printf "ALTER ROLE pletyvo PASSWORD '%s';\n" "$NEW" | podman exec -i pletyvo-postgres psql -U pletyvo -d pletyvo
+printf '%s' "$NEW" | podman secret create --replace pletyvo-db-password - && unset NEW
+systemctl --user restart pletyvo-migrate pletyvo-backend
+```
 
 ## When something doesn't start
 
@@ -275,10 +284,11 @@ podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
 ```
 
-To connect the server to the [CrowdSec console](./caddy-crowdsec.md#the-crowdsec-console-optional) (optional), with the enrollment key it gives you, then accept the server there:
+To connect the server to the [CrowdSec console](./caddy-crowdsec.md#the-crowdsec-console-optional) (optional), enroll with the key it gives you, accept the server there, and only then restart CrowdSec:
 
 ```bash
 podman exec pletyvo-crowdsec cscli console enroll <key>
+# accept the server in the console, then:
 systemctl --user restart pletyvo-crowdsec
 ```
 

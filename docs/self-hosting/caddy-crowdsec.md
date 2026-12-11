@@ -51,14 +51,15 @@ docker compose exec crowdsec cscli capi status
 
 ### The CrowdSec console (optional)
 
-The [CrowdSec console](https://app.crowdsec.net/) shows this server's alerts and bans on a web page, and lets you subscribe to more blocklists. Nothing needs it. To connect the server, create an account there, copy the enrollment key it gives you, then:
+The [CrowdSec console](https://app.crowdsec.net/) shows this server's alerts and bans on a web page, and lets you subscribe to more blocklists. Nothing needs it. To connect the server, create an account there and copy the enrollment key it gives you. Then enroll, accept the server in the console, and only then restart CrowdSec, which starts syncing with the console at startup:
 
 ```bash
 docker compose exec crowdsec cscli console enroll <key>
+# accept the server in the console, then:
 docker compose restart crowdsec
 ```
 
-and accept the server in the console. Enrolling needs the central API on, and also shares the bans you add by hand (`cscli decisions add`); `cscli console disable manual` stops that.
+Enrolling needs the central API on, and also shares the bans you add by hand (`cscli decisions add`). To stop that, run `docker compose exec crowdsec cscli console disable manual`, then restart CrowdSec again.
 
 ## The Caddy image
 
