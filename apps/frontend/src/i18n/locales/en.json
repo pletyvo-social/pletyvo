@@ -251,6 +251,11 @@
     "olderFailed": "Couldn't load older posts. Try again",
     "inGroup": "in the group"
   },
+  "verified": {
+    "label": "Verified user",
+    "tooltip": "Verified user, confirmed by the administrators of {{server}}",
+    "tooltipNoServer": "Verified user, confirmed by the administrators of their server"
+  },
   "feed": {
     "title": "Feed",
     "filter": "What to show",
@@ -279,7 +284,7 @@
     "membersTitle": "Members",
     "about": "About",
     "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
-    "moderators": "Moderators: {{names}}",
+    "moderators": "Moderators: <names/>",
     "rules": "Group rules",
     "listTitle": "My groups",
     "notFound": "This group was not found.",

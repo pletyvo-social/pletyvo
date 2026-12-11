@@ -2483,6 +2483,9 @@ components:
         displayName:
           nullable: true
           type: string
+        verified:
+          type: boolean
+          description: Vouched for by the administrators of this server.
         summary:
           nullable: true
           description: '"About me", plain text with line breaks.'
@@ -2594,6 +2597,7 @@ components:
         - handle
         - url
         - displayName
+        - verified
         - summary
         - links
         - location
@@ -2945,6 +2949,9 @@ components:
         displayName:
           nullable: true
           type: string
+        verified:
+          type: boolean
+          description: Vouched for by the administrators of this server; always false for people from other servers.
         url:
           type: string
           description: The actor's federated address.
@@ -2958,6 +2965,7 @@ components:
         - username
         - handle
         - displayName
+        - verified
         - url
         - avatar
       additionalProperties: false

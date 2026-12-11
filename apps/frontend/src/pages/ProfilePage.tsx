@@ -6,12 +6,13 @@ import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
 import { LoadState } from '../components/LoadState'
 import { PostStream } from '../components/PostStream'
+import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
 import { ACCENT_TOKEN, initialOf, useMyProfile } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, type ProfileView } from '../lib/views'
+import { actorName, avatarColorOf, serverOf, type ProfileView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './ProfilePage.module.css'
 
@@ -76,7 +77,10 @@ export function ProfilePage() {
             className={styles.avatar}
           />
           <div className={styles.names}>
-            <h1 className={styles.name}>{name}</h1>
+            <h1 className={styles.name}>
+              {name}
+              {view.verified && <VerifiedBadge server={serverOf(view.handle)} />}
+            </h1>
             <div className={styles.handle}>{view.handle}</div>
             {view.summary && <p className={styles.bio}>{view.summary}</p>}
           </div>

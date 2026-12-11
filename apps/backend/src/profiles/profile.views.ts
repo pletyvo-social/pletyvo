@@ -19,6 +19,11 @@ export const actorSummarySchema = z
     username: z.string().nullable(),
     handle: z.string().nullable().describe('`@username@domain`.'),
     displayName: z.string().nullable(),
+    verified: z
+      .boolean()
+      .describe(
+        'Vouched for by the administrators of this server; always false for people from other servers.',
+      ),
     url: z.string().describe("The actor's federated address."),
     avatar: imageSchema.nullable(),
   })
@@ -32,6 +37,9 @@ export const profileViewSchema = z
     handle: z.string().describe('`@username@domain`.'),
     url: z.string().describe("The actor's federated address."),
     displayName: z.string().nullable(),
+    verified: z
+      .boolean()
+      .describe('Vouched for by the administrators of this server.'),
     summary: z
       .string()
       .nullable()
