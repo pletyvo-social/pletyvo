@@ -11,7 +11,7 @@ Image=docker.io/crowdsecurity/crowdsec:v1.8.3
 # Postgres. Caddy reaches it on the port below.
 Environment="COLLECTIONS=crowdsecurity/caddy crowdsecurity/whitelist-good-actors"
 # true keeps CrowdSec off its central API: bans come only from what it sees
-# here, and nothing about this instance's visitors is sent out. false adds the
+# here, and no addresses are reported to CrowdSec. false adds the
 # community blocklist, and in exchange reports the attacking addresses seen
 # here to CrowdSec.
 Environment=DISABLE_ONLINE_API=true

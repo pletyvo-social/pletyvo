@@ -101,7 +101,12 @@ Restarting `pletyvo-migrate` stops the backend, applies the new release's migrat
 
 ```bash
 journalctl --user -u pletyvo-backend -f
+
+# Current bans, lifting one, and what CrowdSec has read and recognised
 podman exec pletyvo-crowdsec cscli decisions list
+podman exec pletyvo-crowdsec cscli decisions delete --ip 203.0.113.7
+podman exec pletyvo-crowdsec cscli metrics
+
 podman exec -i pletyvo-postgres pg_dump -U pletyvo -Fc pletyvo > pletyvo.dump
 ```
 

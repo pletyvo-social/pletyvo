@@ -29,7 +29,7 @@ In `apps/backend/deploy/.env`:
 | `CROWDSEC_BOUNCER_KEY` | The key Caddy's bouncer uses with CrowdSec. Any random string: `openssl rand -hex 32`. Required with the `proxy` profile: without it CrowdSec never reports healthy and Caddy doesn't start. |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on. 80 and 443 by default; Let's Encrypt still checks the domain on 80 or 443 from outside. |
 | `CROWDSEC_COLLECTIONS` | What CrowdSec installs from [its hub](https://app.crowdsec.net/hub): `crowdsecurity/caddy` (the log parser and the generic HTTP scenarios) and `crowdsecurity/whitelist-good-actors` (search engines and CDNs aren't banned). |
-| `CROWDSEC_DISABLE_ONLINE_API` | `true` by default: CrowdSec bans only on what this server sees, and sends nothing about your visitors anywhere. `false` adds its community blocklist of known attackers, and in exchange reports the addresses that attacked you to CrowdSec's central API. |
+| `CROWDSEC_DISABLE_ONLINE_API` | `true` by default: CrowdSec bans only on what this server sees and reports no addresses to its central API. One lookup still leaves the server: for each address that sets off a scenario, `crowdsecurity/whitelist-good-actors` asks this server's DNS resolver for the address's name, to recognise search engines. `false` adds its community blocklist of known attackers, and in exchange reports the addresses that attacked you to CrowdSec's central API. |
 | `ACCESS_LOG_MAX_MB` | Caddy's access log, which holds visitors' addresses (but not requests for pictures), moves to a new file once it is this big (100 MB by default). One older file is kept, for a week at most. |
 
 Caddy's own settings are in `caddy/Caddyfile`. While you try things out, you can add `acme_ca https://acme-staging-v02.api.letsencrypt.org/directory` to its first block to use Let's Encrypt's staging server and stay clear of its rate limits (browsers then warn about the certificate).
@@ -73,11 +73,12 @@ Addresses on your own private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/1
 
 ## Changing the bouncer key
 
-CrowdSec registers Caddy's key on its first start and keeps it in the `crowdsec-config` volume, so a new `CROWDSEC_BOUNCER_KEY` in `.env` isn't picked up by itself: CrowdSec stops reporting healthy, because it doesn't accept the new key. Remove the old registration, then recreate both containers:
+CrowdSec registers Caddy's key on its first start and keeps it in the `crowdsec-config` volume, so a new `CROWDSEC_BOUNCER_KEY` in `.env` isn't picked up by itself: CrowdSec stops reporting healthy, because it doesn't accept the new key. Stop both containers, remove the old registration, then start them again. Stopping CrowdSec first keeps it from registering the old key once more in between:
 
 ```bash
-docker compose exec crowdsec cscli bouncers delete caddy
-docker compose up -d --force-recreate crowdsec caddy
+docker compose stop caddy crowdsec
+docker compose run --rm --no-deps --entrypoint cscli crowdsec bouncers delete caddy
+docker compose up -d crowdsec caddy
 ```
 
 ## Things to know
