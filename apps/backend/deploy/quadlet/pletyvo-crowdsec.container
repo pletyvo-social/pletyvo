@@ -7,11 +7,14 @@ Description=Pletyvo: CrowdSec
 [Container]
 ContainerName=pletyvo-crowdsec
 Image=docker.io/crowdsecurity/crowdsec:v1.8.3
-Network=pletyvo.network
+# Not on pletyvo.network: it needs nothing there, and keeps off Redis and
+# Postgres. Traefik reaches it on the port below.
 Environment="COLLECTIONS=crowdsecurity/traefik crowdsecurity/whitelist-good-actors"
-# true keeps CrowdSec off its central API: no community blocklist, and no
-# reports of the attacks seen here.
-Environment=DISABLE_ONLINE_API=false
+# true keeps CrowdSec off its central API: bans come only from what it sees
+# here, and nothing about this instance's visitors is sent out. false adds the
+# community blocklist, and in exchange reports the attacking addresses seen
+# here to CrowdSec.
+Environment=DISABLE_ONLINE_API=true
 # Registers Traefik's bouncer with this key at start.
 Secret=pletyvo-crowdsec-bouncer-key,type=env,target=BOUNCER_KEY_traefik
 Volume=%h/.config/pletyvo/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro,Z
@@ -19,10 +22,12 @@ Volume=%h/.config/pletyvo/crowdsec/federation-whitelist.yaml:/etc/crowdsec/parse
 Volume=pletyvo-crowdsec-config:/etc/crowdsec
 Volume=pletyvo-crowdsec-data:/var/lib/crowdsec/data
 Volume=pletyvo-traefik-logs:/var/log/traefik:ro
+Volume=%h/.config/pletyvo/crowdsec/healthcheck.sh:/usr/local/bin/pletyvo-healthcheck.sh:ro,Z
 # Its API, for Traefik on the host's network.
 PublishPort=127.0.0.1:8081:8080
 NoNewPrivileges=true
-HealthCmd=cscli lapi status
+# Healthy once its API accepts Traefik's key (crowdsec/healthcheck.sh).
+HealthCmd=sh /usr/local/bin/pletyvo-healthcheck.sh
 HealthInterval=10s
 HealthTimeout=10s
 HealthRetries=6

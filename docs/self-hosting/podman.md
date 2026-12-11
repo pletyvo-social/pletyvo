@@ -24,6 +24,8 @@ Traefik runs on the host's network because a rootless container on a Podman netw
   sysctl --system
   ```
 
+  This lets every program on the machine, not only Traefik, use ports 80 to 1023. Run the instance on a server of its own, where nobody else starts programs.
+
 - So the services keep running after you log out and start at boot. As root, once:
 
   ```bash
@@ -90,10 +92,11 @@ To check what systemd makes of the units before starting them:
 
 ```bash
 podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest
-systemctl --user restart pletyvo-migrate pletyvo-web
+systemctl --user daemon-reload
+systemctl --user restart pletyvo-migrate pletyvo-backend pletyvo-web
 ```
 
-Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the restart again. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
+Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same three commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
 
 ## Logs, bans and backups
 
@@ -108,4 +111,12 @@ Back up what [Operations](./operations.md#backups) lists (the database, the `ple
 ```bash
 podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
+```
+
+To change the bouncer key, replace the secret, remove CrowdSec's old registration and restart both (as in [Changing the bouncer key](./traefik-crowdsec.md#changing-the-bouncer-key)):
+
+```bash
+openssl rand -hex 32 | podman secret create --replace pletyvo-crowdsec-bouncer-key -
+podman exec pletyvo-crowdsec cscli bouncers delete traefik
+systemctl --user restart pletyvo-crowdsec pletyvo-traefik
 ```

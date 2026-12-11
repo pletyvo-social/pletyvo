@@ -17,8 +17,8 @@ In `apps/backend/deploy/.env`:
 | `CROWDSEC_BOUNCER_KEY` | The key Traefik's bouncer uses with CrowdSec. Any random string: `openssl rand -hex 32`. Required with the `proxy` profile: without it CrowdSec never reports healthy and Traefik doesn't start. |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Traefik listens on. 80 and 443 by default. |
 | `CROWDSEC_COLLECTIONS` | What CrowdSec installs from [its hub](https://app.crowdsec.net/hub): `crowdsecurity/traefik` (the log parser and the generic HTTP scenarios) and `crowdsecurity/whitelist-good-actors` (search engines and CDNs aren't banned). |
-| `CROWDSEC_DISABLE_ONLINE_API` | `false` by default: CrowdSec shares the addresses that attacked you with its central API, and receives its community blocklist of known attackers. `true` keeps it to what this server sees. |
-| `TRAEFIK_LOG_MAX_MB` | Traefik's access log is emptied once it is this big (100 MB by default). It holds visitors' addresses, so it isn't kept longer than CrowdSec needs it. |
+| `CROWDSEC_DISABLE_ONLINE_API` | `true` by default: CrowdSec bans only on what this server sees, and sends nothing about your visitors anywhere. `false` adds its community blocklist of known attackers, and in exchange reports the addresses that attacked you to CrowdSec's central API. |
+| `TRAEFIK_LOG_MAX_MB` | Traefik's access log, which holds visitors' addresses, is emptied once it is this big (100 MB by default). The limit is on size only: on a quiet instance the log can cover weeks or months. |
 
 Traefik's own settings are in `traefik/traefik.yaml` (entry points, Let's Encrypt, the access log) and `traefik/dynamic.yaml` (the routes). While you try things out, uncomment `caServer` in `traefik.yaml` to use Let's Encrypt's staging server and stay clear of its rate limits.
 
@@ -51,9 +51,18 @@ docker compose exec crowdsec cscli metrics
 
 Addresses on your own private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) are never banned.
 
+## Changing the bouncer key
+
+CrowdSec registers Traefik's key on its first start and keeps it in the `crowdsec-config` volume, so a new `CROWDSEC_BOUNCER_KEY` in `.env` isn't picked up by itself: CrowdSec stops reporting healthy, because it doesn't accept the new key. Remove the old registration, then recreate both containers:
+
+```bash
+docker compose exec crowdsec cscli bouncers delete traefik
+docker compose up -d --force-recreate crowdsec traefik
+```
+
 ## Things to know
 
-- **Traefik downloads the bouncer plugin from `plugins.traefik.io` each time it starts.** If that fails, Traefik still starts and federation still works, but the web app and the API answer `404` until the next successful start. `docker compose logs traefik` says so.
+- **Traefik downloads the bouncer plugin from `plugins.traefik.io` each time it starts.** If that fails, Traefik stops and is started again until the download works; until then the instance can't be reached. `docker compose logs traefik` says so.
 - **CrowdSec needs the visitor's real address.** Traefik sees it when it receives connections directly: with Docker Engine as usual, or with [Podman](./podman.md) on the host's network. Don't put the instance behind a proxying CDN (such as Cloudflare with the orange cloud): every visitor would then arrive from the CDN's addresses, and a ban would block the CDN.
 - **HTTP/3** is on: open UDP port 443 too.
 

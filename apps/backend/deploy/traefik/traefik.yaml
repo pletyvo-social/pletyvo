@@ -55,6 +55,10 @@ log:
 
 # The CrowdSec bouncer, downloaded from plugins.traefik.io when Traefik starts.
 experimental:
+  # Traefik exits when the plugin can't be downloaded at start, and is started
+  # again until it can: without it the web app and API would answer 404 with
+  # no retry.
+  abortOnPluginFailure: true
   plugins:
     bouncer:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin

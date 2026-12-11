@@ -2,5 +2,8 @@
 source: file
 filenames:
   - /var/log/traefik/access.log
+# On a first start Traefik hasn't written the file yet: watch its folder, so
+# reading starts once the file appears.
+force_inotify: true
 labels:
   type: traefik
