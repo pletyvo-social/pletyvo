@@ -128,7 +128,7 @@ Environment=ACME_EMAIL=you@example.org
 - `INSTANCE_DOMAIN`: the same domain as in `pletyvo.env`. Left as `social.example.org`, Caddy asks for a certificate for that domain and never gets one.
 - `ACME_EMAIL`: your address for the Let's Encrypt account. Left empty, Caddy doesn't start, and its log says `parsing caddyfile tokens for 'email': wrong argument count`.
 
-That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container`: `false` by default, which adds CrowdSec's community blocklist and in exchange reports the addresses that attacked you; `true` shares nothing ([CrowdSec's central API](./caddy-crowdsec.md#crowdsec-s-central-api)).
+That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container`: `true` by default, which shares nothing; `false` adds CrowdSec's community blocklist and in exchange reports the addresses that attacked you ([how to turn it on](./caddy-crowdsec.md#crowdsec-s-central-api)).
 
 ### Pictures in S3 (optional)
 
@@ -188,8 +188,8 @@ podman exec pletyvo-crowdsec cscli capi status
 
 - `bouncers list` shows `caddy`, with a recent *Last API pull*: Caddy gets the ban list.
 - `metrics` counts the lines read from `/var/log/caddy/access.log` once the site has had visitors: CrowdSec reads Caddy's log.
-- `decisions list` shows the current bans, often none at first. The community blocklist shows only with `--all`; `cscli metrics` counts it under its origin, `CAPI`.
-- `capi status` says CrowdSec reaches its central API (unless `DISABLE_ONLINE_API=true`).
+- `decisions list` shows the current bans, often none at first. With the central API on, the community blocklist shows only with `--all`, and `cscli metrics` counts it under its origin, `CAPI`.
+- `capi status` says whether CrowdSec reaches its central API. With the default `DISABLE_ONLINE_API=true` it reports that no central API is configured, which is expected.
 
 Then check the certificate from outside:
 

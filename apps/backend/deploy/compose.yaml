@@ -186,11 +186,11 @@ services:
     restart: unless-stopped
     environment:
       COLLECTIONS: ${CROWDSEC_COLLECTIONS:-crowdsecurity/caddy crowdsecurity/whitelist-good-actors}
-      # false (the default) connects CrowdSec to its central API: bans also
-      # come from the community blocklist, and in exchange the attacking
-      # addresses seen here are reported to CrowdSec. true keeps it off that
-      # API: bans come only from what it sees here, and nothing is reported.
-      DISABLE_ONLINE_API: ${CROWDSEC_DISABLE_ONLINE_API:-false}
+      # true (the default) keeps CrowdSec off its central API: bans come only
+      # from what it sees here, and nothing is reported. false connects it:
+      # bans also come from the community blocklist, and in exchange the
+      # attacking addresses seen here are reported to CrowdSec.
+      DISABLE_ONLINE_API: ${CROWDSEC_DISABLE_ONLINE_API:-true}
       # Registers Caddy's bouncer with this key at start.
       BOUNCER_KEY_caddy: ${CROWDSEC_BOUNCER_KEY:-}
     volumes:

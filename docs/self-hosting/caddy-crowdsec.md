@@ -29,25 +29,33 @@ In `apps/backend/deploy/.env`:
 | `CROWDSEC_BOUNCER_KEY` | The key Caddy's bouncer uses with CrowdSec. Any random string: `openssl rand -hex 32`. Required with the `proxy` profile: without it CrowdSec never reports healthy and Caddy doesn't start. |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on. 80 and 443 by default; Let's Encrypt still checks the domain on 80 or 443 from outside. |
 | `CROWDSEC_COLLECTIONS` | What CrowdSec installs from [its hub](https://app.crowdsec.net/hub): `crowdsecurity/caddy` (the log parser and the generic HTTP scenarios) and `crowdsecurity/whitelist-good-actors` (search engines and CDNs aren't banned). |
-| `CROWDSEC_DISABLE_ONLINE_API` | `false` by default: CrowdSec uses its central API, which adds the community blocklist and reports the addresses that attacked you. `true` keeps it off that API. See [CrowdSec's central API](#crowdsec-s-central-api). |
+| `CROWDSEC_DISABLE_ONLINE_API` | `true` by default: CrowdSec stays off its central API and shares nothing. `false` turns it on, which adds the community blocklist and reports the addresses that attacked you. See [CrowdSec's central API](#crowdsec-s-central-api). |
 | `ACCESS_LOG_MAX_MB` | Caddy's access log, which holds visitors' addresses (but not requests for pictures), moves to a new file once it is this big (100 MB by default). One older file is kept, for a week at most. |
 
 Caddy's own settings are in `caddy/Caddyfile`. While you try things out, you can add `acme_ca https://acme-staging-v02.api.letsencrypt.org/directory` to its first block to use Let's Encrypt's staging server and stay clear of its rate limits (browsers then warn about the certificate).
 
 ## CrowdSec's central API
 
-By default CrowdSec connects to its central API (`CROWDSEC_DISABLE_ONLINE_API=false`):
+By default CrowdSec stays off its central API (`CROWDSEC_DISABLE_ONLINE_API=true`): it bans only on what this server sees, and shares nothing. One lookup still leaves the server: for each address that sets off a scenario, `crowdsecurity/whitelist-good-actors` asks this server's DNS resolver for the address's name, to recognise search engines.
+
+Turning the central API on is your choice, and gives two things:
 
 - Bans also come from CrowdSec's **community blocklist**: addresses that other CrowdSec installations saw attacking, banned here before they try anything.
 - In exchange, CrowdSec reports what it detects here: the attacking address, the scenario it set off and when. Not your logs, and not requests that set nothing off.
 
-Set `CROWDSEC_DISABLE_ONLINE_API=true` (with Podman: `DISABLE_ONLINE_API=true` in `pletyvo-crowdsec.container`) to share nothing. CrowdSec then bans only on what this server sees. One lookup still leaves the server either way: for each address that sets off a scenario, `crowdsecurity/whitelist-good-actors` asks this server's DNS resolver for the address's name, to recognise search engines. After changing it, restart CrowdSec (`docker compose up -d crowdsec`).
+To turn it on:
 
-To check that CrowdSec reaches its central API:
+1. Set `CROWDSEC_DISABLE_ONLINE_API=false` in `.env` (with Podman: `DISABLE_ONLINE_API=false` in `pletyvo-crowdsec.container`).
+2. Restart CrowdSec: `docker compose up -d crowdsec` (with Podman: `systemctl --user daemon-reload`, then `systemctl --user restart pletyvo-crowdsec`). On first start with the API on, CrowdSec registers with it by itself.
+3. Check that it reaches the API:
 
-```bash
-docker compose exec crowdsec cscli capi status
-```
+   ```bash
+   docker compose exec crowdsec cscli capi status
+   ```
+
+   After a while, `cscli metrics` also counts bans from the origin `CAPI`, and `cscli decisions list --all` lists them.
+
+To turn it off again, set it back to `true` and restart CrowdSec the same way.
 
 ### The CrowdSec console (optional)
 
@@ -59,7 +67,7 @@ docker compose exec crowdsec cscli console enroll <key>
 docker compose restart crowdsec
 ```
 
-Enrolling needs the central API on, and also shares the bans you add by hand (`cscli decisions add`). To stop that, run `docker compose exec crowdsec cscli console disable manual`, then restart CrowdSec again.
+Enrolling needs the central API on (see above), and also shares the bans you add by hand (`cscli decisions add`). To stop that, run `docker compose exec crowdsec cscli console disable manual`, then restart CrowdSec again.
 
 ## The Caddy image
 
