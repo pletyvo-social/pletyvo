@@ -168,8 +168,8 @@ services:
     depends_on:
       crowdsec:
         condition: service_healthy
-    # Only backend, web and CrowdSec: not Redis or Postgres.
-    networks: [edge]
+    # edge: backend and web. crowdsec: CrowdSec's API. Not Redis or Postgres.
+    networks: [edge, crowdsec]
     stop_grace_period: 30s
 
   # Reads Traefik's access log, bans addresses that scan or attack the
@@ -197,7 +197,8 @@ services:
       - ./crowdsec/healthcheck.sh:/usr/local/bin/pletyvo-healthcheck.sh:ro
     security_opt:
       - no-new-privileges:true
-    networks: [edge]
+    # Only Traefik reaches it: not the backend, Redis or Postgres.
+    networks: [crowdsec]
     # Healthy once its API accepts Traefik's key, which needs
     # CROWDSEC_BOUNCER_KEY (crowdsec/healthcheck.sh): Traefik waits for it.
     healthcheck:
@@ -229,6 +230,7 @@ services:
 
 networks:
   edge:
+  crowdsec:
 
 volumes:
   postgres-data:

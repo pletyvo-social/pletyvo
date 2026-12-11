@@ -1,6 +1,10 @@
 # Reverse proxy
 
-The Compose setup comes with Traefik already set up this way ([Traefik and CrowdSec](./traefik-crowdsec.md)). This page is for running a reverse proxy of your own instead: remove `COMPOSE_PROFILES=proxy` from `.env`, so Compose leaves Traefik and CrowdSec out.
+The Compose setup comes with Traefik already set up this way ([Traefik and CrowdSec](./traefik-crowdsec.md)). This page is for running a reverse proxy of your own instead: remove `COMPOSE_PROFILES=proxy` from `.env`, so Compose leaves Traefik and CrowdSec out. If they are already running, stop and remove their containers too, so they free ports 80 and 443 (your data and their volumes stay):
+
+```bash
+docker compose --profile proxy rm --stop --force traefik crowdsec traefik-log-trim
+```
 
 The reverse proxy terminates HTTPS and sends each request either to the backend or to the web app. The backend answers these paths:
 
