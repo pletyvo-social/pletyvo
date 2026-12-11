@@ -6,6 +6,9 @@ import '@fontsource/comfortaa/latin-700.css'
 import './i18n'
 import './index.css'
 import App from './App.tsx'
+import { listenForInstall } from './lib/installPrompt'
+
+listenForInstall()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

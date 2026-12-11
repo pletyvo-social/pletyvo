@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
+import { InstallPrompt } from '../components/InstallPrompt'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
 import { Menu } from '../components/Menu'
@@ -127,6 +128,8 @@ export function AppShell() {
           </NavLink>
         ))}
       </nav>
+
+      <InstallPrompt />
     </div>
   )
 }

@@ -9,6 +9,13 @@
 html {
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
+  /* The scrollbar's room stays when a dialog hides it, so the page doesn't shift. */
+  scrollbar-gutter: stable;
+}
+
+/* The page behind a modal dialog stays still. */
+html:has(dialog:modal) {
+  overflow: hidden;
 }
 
 body {
