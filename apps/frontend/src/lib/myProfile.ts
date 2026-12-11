@@ -53,6 +53,8 @@ export type MyProfile = {
   handle: string
   /** Empty until the person sets one: show `nameOf()`. */
   displayName: string
+  /** Set by the server's administrators, not in the editor. */
+  verified: boolean
   summary: string
   location: string
   /** `YYYY-MM-DD` or empty. */

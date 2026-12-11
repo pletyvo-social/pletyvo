@@ -173,6 +173,44 @@ describe('ActorsService (database)', () => {
     });
   });
 
+  it('lets only local people be verified, and stores new actors unverified', async () => {
+    const person = await actors.createLocal({ type: 'person', name: 'vira' });
+    const group = await actors.createLocal({
+      type: 'group',
+      name: 'verified_club',
+    });
+    const domain = 'verify.example';
+    const remote = await actors.upsertRemote({
+      type: 'person',
+      uri: `https://${domain}/users/vira`,
+      username: 'vira',
+      domain,
+      inboxUrl: `https://${domain}/inbox`,
+      sharedInboxUrl: null,
+      displayName: 'Віра',
+      publicKeyPem: null,
+    });
+    for (const actor of [person, group, remote]) {
+      expect(
+        (await db.getRepository(Actor).findOneByOrFail({ id: actor.id }))
+          .verified,
+      ).toBe(false);
+    }
+
+    const verify = (id: string) =>
+      db.getRepository(Actor).update({ id }, { verified: true });
+    await verify(person.id);
+    expect(
+      (await db.getRepository(Actor).findOneByOrFail({ id: person.id }))
+        .verified,
+    ).toBe(true);
+    for (const id of [group.id, remote.id]) {
+      await expect(verify(id)).rejects.toMatchObject({
+        driverError: { constraint: 'actors_verified_check' },
+      });
+    }
+  });
+
   it('finds a local actor by name, case ignored, and never a remote one', async () => {
     const created = await actors.createLocal({
       type: 'group',

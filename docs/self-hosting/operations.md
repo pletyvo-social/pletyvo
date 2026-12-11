@@ -56,6 +56,30 @@ docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-ex
 
 To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
 
+## Verifying people
+
+A verified person has a check mark after their name. Hovering over it, tapping it or reaching it with the keyboard says that the administrators of your server confirmed them. Pletyvo has no screen for this yet: you set it in the database, by username.
+
+```bash
+# Mark @olena as verified
+docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
+  "UPDATE actors SET verified = true WHERE domain IS NULL AND type = 'person' AND username = 'olena';"
+
+# Take it back
+docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
+  "UPDATE actors SET verified = false WHERE domain IS NULL AND type = 'person' AND username = 'olena';"
+
+# Everyone verified
+docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
+  "SELECT username, display_name FROM actors WHERE verified ORDER BY username;"
+```
+
+With Podman Quadlets, run the same statements with `podman exec -i pletyvo-postgres psql -U pletyvo -d pletyvo -c "..."`.
+
+`UPDATE 1` means it worked; `UPDATE 0` means no local person has that username (usernames are stored in lower case). The change shows the next time a page loads.
+
+Only people from your own server can be verified: the database refuses it for groups and for people from other servers, since ActivityPub carries no verified status that this server could trust. Verification stays on this server; it isn't sent to other servers.
+
 ## Logs
 
 ```bash

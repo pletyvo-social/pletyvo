@@ -46,6 +46,7 @@ erDiagram
     text shared_inbox_url
     text display_name
     text summary
+    boolean verified "local people"
     text public_key_pem "remote actors"
     timestamptz created_at
     timestamptz updated_at
@@ -232,6 +233,7 @@ erDiagram
 | `username`, `domain` | Local: `domain` is `NULL`. Unique per server, case ignored |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id and inboxes; for local actors they are built by `InstanceUrls` and never change |
 | `display_name`, `summary` | Shown name and bio (a group's name and description) |
+| `verified` | A local person this server's administrators vouch for: a check mark after their name. Set by hand ([Operations](/self-hosting/operations#verifying-people)); the database refuses it for groups and remote actors |
 | `public_key_pem` | A remote actor's key, as last fetched |
 
 `actor_keys` holds a local actor's two key pairs, `rsa` (HTTP Signatures) and `ed25519` (Object Integrity Proofs), keyed by `(actor_id, algorithm)`. Fedify numbers keys by position, so the RSA pair stays first. Their public ids are listed in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).

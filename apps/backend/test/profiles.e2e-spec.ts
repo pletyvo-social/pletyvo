@@ -210,6 +210,47 @@ describe('Profiles (e2e)', () => {
       .expect(403);
   });
 
+  it('shows a person as verified only once an administrator sets it in the database', async () => {
+    const { account, auth } = await registerUser(t);
+    const profile = () =>
+      http().get(`/api/v1/profiles/${account.username}`).expect(200);
+    const created = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(auth)
+      .send({ content: 'Привіт' })
+      .expect(201);
+    expect(created.body.author.verified).toBe(false);
+    expect((await profile()).body.verified).toBe(false);
+
+    // People can't verify themselves.
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({ verified: true })
+      .expect(400);
+
+    // The statement the self-hosting guide gives administrators.
+    await t.app
+      .get(DataSource)
+      .query(
+        `UPDATE actors SET verified = true WHERE domain IS NULL AND type = 'person' AND username = $1`,
+        [account.username],
+      );
+
+    expect((await profile()).body.verified).toBe(true);
+    expect(
+      (await http().get('/api/v1/profiles/me').set(auth).expect(200)).body
+        .verified,
+    ).toBe(true);
+    const post = await http()
+      .get(`/api/v1/posts/${created.body.id}`)
+      .expect(200);
+    expect(post.body).toMatchObject({
+      author: { username: account.username, verified: true },
+      wall: { username: account.username, verified: true },
+    });
+  });
+
   it('keeps privacy settings and the account language', async () => {
     const { auth } = await registerUser(t);
     const settings = () =>

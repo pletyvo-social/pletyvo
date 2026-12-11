@@ -6,6 +6,7 @@ import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
+import { VerifiedBadge } from '../components/VerifiedBadge'
 import {
   ACCENT_TOKEN,
   ACCENTS,
@@ -23,7 +24,7 @@ import {
   type PictureFiles,
 } from '../lib/myProfile'
 import { ApiError } from '../lib/api'
-import { avatarColorOf } from '../lib/views'
+import { avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
 import styles from './EditProfilePage.module.css'
@@ -215,7 +216,10 @@ export function EditProfilePage() {
               className={styles.previewAvatar}
             />
             <div className={styles.previewNames}>
-              <b className={styles.previewName}>{nameOf(draft)}</b>
+              <b className={styles.previewName}>
+                {nameOf(draft)}
+                {profile.verified && <VerifiedBadge server={serverOf(profile.handle)} />}
+              </b>
               <span className={styles.muted}>{profile.handle}</span>
             </div>
           </div>

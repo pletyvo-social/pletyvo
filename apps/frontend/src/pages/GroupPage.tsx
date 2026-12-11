@@ -7,6 +7,7 @@ import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
 import { LoadState } from '../components/LoadState'
 import { PostStream } from '../components/PostStream'
+import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
 import { initialOf } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
@@ -51,7 +52,7 @@ export function GroupPage() {
   const view = loaded.data
   const status = view.membership?.status
   const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
-  const moderators = memberList.filter((m) => m.role !== 'member').map((m) => actorName(m.actor))
+  const moderators = memberList.filter((m) => m.role !== 'member').map((m) => m.actor)
 
   async function join() {
     setJoining(true)
@@ -160,7 +161,24 @@ export function GroupPage() {
             <Trans i18nKey="group.groupServer" values={{ host: serverOf(view.handle) }} components={{ b: <b /> }} />
           </p>
           {moderators.length > 0 && (
-            <p className={page.mutedText}>{t('group.moderators', { names: moderators.join(', ') })}</p>
+            <p className={page.mutedText}>
+              <Trans
+                i18nKey="group.moderators"
+                components={{
+                  names: (
+                    <>
+                      {moderators.map((actor, n) => (
+                        <span key={actor.id}>
+                          {n > 0 && ', '}
+                          {actorName(actor)}
+                          {actor.verified && <VerifiedBadge server={serverOf(actor.handle)} />}
+                        </span>
+                      ))}
+                    </>
+                  ),
+                }}
+              />
+            </p>
           )}
           <Link to="#" className={styles.small}>
             {t('group.rules')}

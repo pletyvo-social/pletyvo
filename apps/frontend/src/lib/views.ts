@@ -25,6 +25,8 @@ export type ActorSummary = {
   /** `@username@domain`. */
   handle: string | null
   displayName: string | null
+  /** Vouched for by the administrators of their server (this one: remote people are never verified). */
+  verified: boolean
   /** The federated address. */
   url: string
   avatar: Image | null
@@ -36,6 +38,8 @@ export type ProfileView = {
   handle: string
   url: string
   displayName: string | null
+  /** Vouched for by this server's administrators. */
+  verified: boolean
   summary: string | null
   links: ProfileLink[]
   location: string | null

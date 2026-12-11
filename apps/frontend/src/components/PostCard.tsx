@@ -11,6 +11,7 @@ import { Card } from './Card'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
+import { VerifiedBadge } from './VerifiedBadge'
 import styles from './PostCard.module.css'
 
 type Props = {
@@ -70,6 +71,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
             <ActorLink actor={author} className={styles.author}>
               {name}
             </ActorLink>
+            {author.verified && <VerifiedBadge server={serverOf(author.handle)} />}
             {note && <span className={styles.note}> {note}</span>}
             {shownWall && (
               <>
@@ -81,6 +83,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
                 <ActorLink actor={shownWall} className={styles.author}>
                   {actorName(shownWall)}
                 </ActorLink>
+                {shownWall.verified && <VerifiedBadge server={serverOf(shownWall.handle)} />}
               </>
             )}
           </div>

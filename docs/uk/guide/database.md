@@ -46,6 +46,7 @@ erDiagram
     text shared_inbox_url
     text display_name
     text summary
+    boolean verified "local people"
     text public_key_pem "remote actors"
     timestamptz created_at
     timestamptz updated_at
@@ -232,6 +233,7 @@ erDiagram
 | `username`, `domain` | У локальних `domain` — `NULL`. Унікальні в межах сервера, без урахування регістру |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id та inbox'и; для локальних акторів їх будує `InstanceUrls`, і вони ніколи не змінюються |
 | `display_name`, `summary` | Показуване ім'я і біо (для групи — назва й опис) |
+| `verified` | Локальна людина, яку підтвердила адміністрація цього сервера: галочка біля імені. Ставиться вручну ([Обслуговування](/self-hosting/operations#verifying-people)); для груп і віддалених акторів база її не дозволяє |
 | `public_key_pem` | Ключ віддаленого актора, як його востаннє отримано |
 
 `actor_keys` тримає дві пари ключів локального актора, `rsa` (HTTP Signatures) і `ed25519` (Object Integrity Proofs), з ключем `(actor_id, algorithm)`. Fedify нумерує ключі за позицією, тож RSA-пара лишається першою. Їхні публічні id — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).

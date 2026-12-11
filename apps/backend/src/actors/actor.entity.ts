@@ -25,6 +25,10 @@ import type { ActorType } from './actor-type.js';
   'actors_local_username_check',
   `"domain" IS NOT NULL OR ("username" IS NOT NULL AND "username" ~ '^[a-z0-9_]{3,30}$')`,
 )
+@Check(
+  'actors_verified_check',
+  `NOT "verified" OR ("domain" IS NULL AND "type" = 'person')`,
+)
 @Unique('actors_uri_key', ['uri'])
 // UNIQUE (lower(username), coalesce(domain, '')): one name per server, case
 // ignored. coalesce, because NULL domains (local actors) would never collide.
@@ -59,6 +63,13 @@ export class Actor {
 
   @Column('text', { nullable: true })
   summary: string | null;
+
+  /**
+   * A local person this server's administrators vouch for. Set by hand in
+   * the database for now; never true for remote actors or groups.
+   */
+  @Column('boolean', { default: false })
+  verified: boolean;
 
   /** RSA public key (SPKI PEM) for HTTP Signatures. */
   @Column('text', { name: 'public_key_pem', nullable: true })
