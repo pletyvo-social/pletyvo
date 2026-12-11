@@ -71,6 +71,27 @@ export class FollowsService {
   }
 
   /**
+   * How many other servers the actor is connected to: the distinct servers of
+   * the remote actors that follow it or that it follows (accepted follows).
+   */
+  async remoteServerCount(actorId: string): Promise<number> {
+    const row = await this.follows.manager
+      .createQueryBuilder(Actor, 'actor')
+      .select('COUNT(DISTINCT actor.domain)', 'count')
+      .innerJoin(
+        Follow,
+        'follow',
+        `(follow.followerActorId = actor.id AND follow.followedActorId = :actorId)
+          OR (follow.followedActorId = actor.id AND follow.followerActorId = :actorId)`,
+        { actorId },
+      )
+      .where('actor.domain IS NOT NULL')
+      .andWhere('follow.status = :status', { status: 'accepted' })
+      .getRawOne<{ count: string }>();
+    return Number(row?.count ?? 0);
+  }
+
+  /**
    * The followers on other servers of any of these actors, each once: whom
    * to deliver their activities to.
    */
