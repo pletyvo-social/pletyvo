@@ -311,13 +311,15 @@ describe('Profiles (e2e)', () => {
       await follow(await remoteActor('one.example'), me);
       await follow(me, await remoteActor('one.example'));
       await follow(await remoteActor('two.example:8443'), me);
+      // A server reached only by a follow the user made.
+      await follow(me, await remoteActor('five.example'));
       // Not counted: a request not yet accepted, another person's follower,
       // and someone on this server.
       await follow(await remoteActor('three.example'), me, 'pending');
       await follow(await remoteActor('four.example'), neighbour);
       await follow(neighbour, me);
 
-      expect(await count(person.auth)).toEqual({ remoteServerCount: 2 });
+      expect(await count(person.auth)).toEqual({ remoteServerCount: 3 });
       expect(await count(other.auth)).toEqual({ remoteServerCount: 1 });
     });
 
