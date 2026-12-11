@@ -15,23 +15,71 @@ Caddy runs on the host's network because a rootless container on a Podman networ
 
 ## What you need
 
-- Podman 4.9 or newer (5.x recommended), with systemd. Run everything below as the user that will own the instance, not as root.
-- Rootless containers may not bind ports below 1024 unless the system allows it. As root, once:
+- A Linux server with systemd and Podman 4.9 or newer (5.x recommended): check with `podman --version`.
+- A domain whose `A` or `AAAA` record points at the server.
+- Ports 80 and 443 (TCP) open to the internet, in the server's firewall and the hosting provider's, and 443/UDP as well for HTTP/3.
+
+## 1. Prepare the server
+
+Once, as an administrator (with `sudo`).
+
+### A user for the instance
+
+The containers run as an ordinary user of their own, here `pletyvo`:
+
+```bash
+sudo useradd --create-home --shell /bin/bash pletyvo
+sudo loginctl enable-linger pletyvo
+grep pletyvo /etc/subuid /etc/subgid
+```
+
+- `enable-linger` starts the user's systemd at boot and keeps it running while nobody is logged in. Without it the services stop when you log out and don't start after a reboot.
+- `grep` should print a line from each file: the user IDs that rootless containers use. `useradd` adds them on most distributions. If it prints nothing, add a range that no other line in those files uses, for example `sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 pletyvo`.
+
+### Ports 80 and 443
+
+Rootless containers may not bind ports below 1024 unless the system allows it:
+
+```bash
+sudo tee /etc/sysctl.d/90-pletyvo.conf <<'EOF'
+net.ipv4.ip_unprivileged_port_start=80
+# Optional, for HTTP/3: bigger UDP buffers. Without them Caddy logs
+# "failed to sufficiently increase receive buffer size".
+net.core.rmem_max=7500000
+net.core.wmem_max=7500000
+EOF
+sudo sysctl --system
+```
+
+`sudo echo ... > /etc/sysctl.d/...` doesn't work: the redirect runs as you, not as root, hence `tee`.
+
+The first line lets every program on the machine, not only Caddy, use ports 80 to 1023. Run the instance on a server of its own, where nobody else starts programs.
+
+### Working as that user
+
+Everything from here on runs as `pletyvo`, in a session of its own: `systemctl --user` and rootless Podman need the user's runtime directory, `/run/user/<uid>`, which `su` and `sudo -u` don't set up. Pick one way in:
+
+- Log in over SSH as `pletyvo` (with your public key in `/home/pletyvo/.ssh/authorized_keys`).
+- `sudo machinectl shell pletyvo@`, which needs the `systemd-container` package.
+- `sudo -iu pletyvo`, then, in the shell it opens:
 
   ```bash
-  echo 'net.ipv4.ip_unprivileged_port_start=80' > /etc/sysctl.d/90-pletyvo.conf
-  sysctl --system
+  export XDG_RUNTIME_DIR=/run/user/$(id -u)
   ```
 
-  This lets every program on the machine, not only Caddy, use ports 80 to 1023. Run the instance on a server of its own, where nobody else starts programs.
+  Type it as a command of its own once that shell is open, not on the same line as `sudo`. To have it set every time: `echo 'export XDG_RUNTIME_DIR=/run/user/$(id -u)' >> ~/.bashrc`.
 
-- So the services keep running after you log out and start at boot. As root, once:
+Check:
 
-  ```bash
-  loginctl enable-linger <user>
-  ```
+```bash
+systemctl --user is-system-running
+```
 
-## 1. Copy the files
+It prints `running` (or `degraded`). `Failed to connect to user scope bus via local transport` means the session isn't set up: log in one of the ways above, and check that lingering is on (`loginctl show-user pletyvo --property=Linger`).
+
+Every `systemctl` and `journalctl` command below takes `--user`. Without it they address the system's services, and `systemctl` answers `Access denied`.
+
+## 2. Copy the files
 
 ```bash
 git clone https://github.com/pletyvo-social/pletyvo.git
@@ -43,7 +91,16 @@ cp -r caddy crowdsec ~/.config/pletyvo/
 cp .env.example ~/.config/pletyvo/pletyvo.env
 ```
 
-## 2. Fill in the settings
+From now on the copies under `~/.config` are what runs: edit those, not the repository's files.
+
+## 3. Fill in the settings
+
+The settings live in two places:
+
+- `~/.config/pletyvo/pletyvo.env`: the backend's.
+- `~/.config/containers/systemd/pletyvo/*.container`: Caddy's and CrowdSec's. Caddy doesn't read `pletyvo.env`, which holds the backend's secrets.
+
+### Secrets
 
 The database password and CrowdSec's key are Podman secrets, kept out of the settings file:
 
@@ -52,40 +109,124 @@ openssl rand -base64 24 | tr -d '\n' | podman secret create pletyvo-db-password 
 openssl rand -hex 32 | tr -d '\n' | podman secret create pletyvo-crowdsec-bouncer-key -
 ```
 
+### The backend
+
 Edit `~/.config/pletyvo/pletyvo.env` as in [Install with Docker Compose](./docker.md#_2-fill-in-the-settings), except:
 
 - leave `DB_PASSWORD` and `CROWDSEC_BOUNCER_KEY` empty: the secrets above set them;
-- `PLETYVO_VERSION`, `COMPOSE_PROFILES` and the port and CrowdSec settings below them are for Compose only.
+- `PLETYVO_VERSION`, `BACKEND_PORT`, `WEB_PORT` and everything from `COMPOSE_PROFILES` down (`ACME_EMAIL`, the ports, CrowdSec's and the access log's settings) are for Compose only. The Quadlets ignore them.
 
-Then, in `~/.config/containers/systemd/pletyvo/`:
+### Caddy
 
-- `pletyvo-caddy.container`: set `INSTANCE_DOMAIN=` to the same domain as in `pletyvo.env`, and `ACME_EMAIL=` to your address for the Let's Encrypt account. That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)).
-- To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four.
+In `~/.config/containers/systemd/pletyvo/pletyvo-caddy.container`, set both:
 
-## 3. Start it
+```ini
+Environment=INSTANCE_DOMAIN=social.example.org
+Environment=ACME_EMAIL=you@example.org
+```
+
+- `INSTANCE_DOMAIN`: the same domain as in `pletyvo.env`. Left as `social.example.org`, Caddy asks for a certificate for that domain and never gets one.
+- `ACME_EMAIL`: your address for the Let's Encrypt account. Left empty, Caddy doesn't start, and its log says `parsing caddyfile tokens for 'email': wrong argument count`.
+
+That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container` ([Settings](./caddy-crowdsec.md#settings) explains it).
+
+### Pictures in S3 (optional)
+
+By default pictures go to the `pletyvo-media` volume. To keep them in an S3-compatible bucket instead ([Media storage](./media-storage.md)), put the key pair in Podman secrets. `read -rs` asks for the value without showing it or keeping it in the shell's history: paste it and press Enter.
+
+```bash
+read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-s3-access-key-id - && unset KEY
+read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-s3-secret-access-key - && unset KEY
+```
+
+In `pletyvo-backend.container`, remove the `#` in front of the two `Secret=pletyvo-s3-…` lines. The rest isn't secret and goes in `pletyvo.env`, for example for Cloudflare R2:
+
+```ini
+MEDIA_STORAGE=s3
+S3_BUCKET=pletyvo-media
+S3_REGION=auto
+S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+# Optional: a public bucket or a CDN in front of it
+# MEDIA_PUBLIC_URL=https://media.example.org
+```
+
+Don't also set `S3_ACCESS_KEY_ID` or `S3_SECRET_ACCESS_KEY` in `pletyvo.env`: keep one place for each value. To change the key later, run the same commands with `podman secret create --replace` and restart the backend.
+
+### Release
+
+To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four.
+
+## 4. Start it
 
 ```bash
 systemctl --user daemon-reload
 systemctl --user start pletyvo-postgres pletyvo-redis pletyvo-backend pletyvo-web pletyvo-crowdsec pletyvo-caddy
 ```
 
-The first start pulls the images, which takes a while. Caddy's image (`pletyvo-caddy`, Caddy with CrowdSec's bouncer) is published with each release; if it isn't there yet, build it once from the repository with `podman build -t ghcr.io/pletyvo-social/pletyvo-caddy:latest caddy` in `apps/backend/deploy`. Starting `pletyvo-backend` runs `pletyvo-migrate` first. The units have an `[Install]` section, so they start again at boot.
+`daemon-reload` turns the `.container` files into services: run it again after every change to them. The order on the `start` line doesn't matter, each unit waits for the ones it needs: starting `pletyvo-backend` runs `pletyvo-migrate` first, which waits for Postgres. The units have an `[Install]` section, so they start again at boot, with no `systemctl enable`.
+
+The first start pulls the images, which takes a while. Caddy's image (`pletyvo-caddy`, Caddy with CrowdSec's bouncer) is published with each release; if it isn't there yet, build it once from the repository with `podman build -t ghcr.io/pletyvo-social/pletyvo-caddy:latest caddy` in `apps/backend/deploy`.
 
 Check that everything runs:
 
 ```bash
-systemctl --user status 'pletyvo-*'
+systemctl --user list-units 'pletyvo-*'
 curl http://127.0.0.1:3000/api/v1/health
 curl http://127.0.0.1:8080/healthz
 ```
 
-Then register an account and look yourself up from outside, as in [Install with Docker Compose](./docker.md#_4-make-it-reachable).
+Every unit is `active`; `pletyvo-migrate` is `active (exited)`, as a step that runs once should be. If one is `failed` or keeps restarting, see [When something doesn't start](#when-something-doesn-t-start).
+
+Then check the certificate from outside:
+
+```bash
+curl -I https://social.example.org
+journalctl --user -u pletyvo-caddy -o cat | grep -i 'certificate obtained'
+```
+
+Register an account and look yourself up, as in [Install with Docker Compose](./docker.md#_4-make-it-reachable).
 
 To check what systemd makes of the units before starting them:
 
 ```bash
 /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
 ```
+
+## Changing settings
+
+| After changing | Run |
+| --- | --- |
+| `pletyvo.env` | `systemctl --user restart pletyvo-backend` |
+| A `.container` file | `systemctl --user daemon-reload`, then `systemctl --user restart` that unit |
+| `caddy/Caddyfile` | `systemctl --user restart pletyvo-caddy` |
+| A Podman secret | `systemctl --user restart` the units that use it |
+
+## When something doesn't start
+
+A unit's log, without the container labels Podman adds to every line (`-o cat`):
+
+```bash
+journalctl --user -u pletyvo-caddy -n 50 --no-pager -o cat
+journalctl --user -u pletyvo-backend --since "10 min ago" --no-pager -o cat
+```
+
+A unit that fails several times in a row is given up on: `systemctl --user status` says `Start request repeated too quickly`, and it stays `failed` after you fix the cause. Clear that and start it again:
+
+```bash
+systemctl --user reset-failed pletyvo-caddy
+systemctl --user restart pletyvo-caddy
+```
+
+| What you see | What it means |
+| --- | --- |
+| `Failed to connect to user scope bus via local transport` | The shell has no user session: see [Working as that user](#working-as-that-user). |
+| `Access denied` from `systemctl` | `--user` is missing. |
+| Caddy: `parsing caddyfile tokens for 'email': wrong argument count` | `ACME_EMAIL` is empty in `pletyvo-caddy.container`. Set it, then `daemon-reload`, `reset-failed` and `restart`. |
+| Caddy: `permission denied` on port 80 or 443 | `net.ipv4.ip_unprivileged_port_start` isn't applied: see [Ports 80 and 443](#ports-80-and-443). |
+| Caddy keeps retrying the certificate | The domain doesn't point at the server yet, or ports 80 and 443 are closed. Its log says which. |
+| Caddy: `failed to sufficiently increase receive buffer size` | Harmless, HTTP/3 only. The `net.core` lines in [Ports 80 and 443](#ports-80-and-443) remove it. |
+| The backend restarts over and over | Its log names the setting it rejects: usually one missing or wrong in `pletyvo.env`, or `MEDIA_STORAGE=s3` without the S3 secrets. |
+| The backend stays stopped after an upgrade | A migration failed: `journalctl --user -u pletyvo-migrate -o cat` says why ([Upgrading](#upgrading)). |
 
 ## Upgrading
 
@@ -95,12 +236,14 @@ systemctl --user daemon-reload
 systemctl --user restart pletyvo-migrate pletyvo-backend pletyvo-web pletyvo-caddy
 ```
 
-Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
+Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate -o cat` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
+
+A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`) and carry over what changed, keeping your own settings.
 
 ## Logs, bans and backups
 
 ```bash
-journalctl --user -u pletyvo-backend -f
+journalctl --user -u pletyvo-backend -f -o cat
 
 # Current bans, lifting one, and what CrowdSec has read and recognised
 podman exec pletyvo-crowdsec cscli decisions list

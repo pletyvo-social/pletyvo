@@ -17,8 +17,9 @@ ContainerName=pletyvo-caddy
 # each release.
 Image=ghcr.io/pletyvo-social/pletyvo-caddy:latest
 Network=host
-# The domain of INSTANCE_DOMAIN in pletyvo.env, and your address for the
-# Let's Encrypt account (required).
+# Set both here: Caddy doesn't read pletyvo.env. The domain of
+# INSTANCE_DOMAIN in pletyvo.env, and your address for the Let's Encrypt
+# account (required: left empty, Caddy doesn't start).
 Environment=INSTANCE_DOMAIN=social.example.org
 Environment=ACME_EMAIL=
 Environment=PLETYVO_BACKEND_UPSTREAM=127.0.0.1:3000
