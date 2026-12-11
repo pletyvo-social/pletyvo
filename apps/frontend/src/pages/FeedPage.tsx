@@ -34,9 +34,10 @@ export function FeedPage() {
     federation.loaded.status === 'ready' ? (
       t('feed.yourServerFriends', { count: federation.loaded.data.remoteServerCount })
     ) : federation.loaded.status === 'loading' ? (
-      // Holds the sentence's place while the count loads, so the card doesn't grow.
+      // Holds the place of the longest sentence, the one for no servers, while
+      // the count loads, so the card doesn't grow when it arrives.
       <span className={styles.pending} aria-hidden="true">
-        {t('feed.yourServerFriends', { count: 5 })}
+        {t('feed.yourServerFriends', { count: 0 })}
       </span>
     ) : null
 
