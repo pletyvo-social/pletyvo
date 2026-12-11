@@ -24,7 +24,7 @@ In `apps/backend/deploy/.env`:
 
 | Setting | What it does |
 | --- | --- |
-| `INSTANCE_DOMAIN` | The domain Caddy serves and gets the certificate for. |
+| `INSTANCE_DOMAIN` | The domain Caddy serves and gets the certificate for. The backend reads the same line, so keep it in `.env` and don't also set it in your shell: Compose would give Caddy the shell's value. |
 | `ACME_EMAIL` | Your address for the Let's Encrypt account behind the certificate. Required with the `proxy` profile: without it Caddy doesn't start. |
 | `CROWDSEC_BOUNCER_KEY` | The key Caddy's bouncer uses with CrowdSec. Any random string: `openssl rand -hex 32`. Required with the `proxy` profile: without it CrowdSec never reports healthy and Caddy doesn't start. |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on. 80 and 443 by default; Let's Encrypt still checks the domain on 80 or 443 from outside. |
@@ -52,7 +52,7 @@ Other servers deliver activities and fetch profiles and posts in bursts, and the
 
 The backend still checks every delivery's signature and applies its own rate limits.
 
-If CrowdSec stops or can't be reached, Caddy lets requests through rather than take the instance down.
+If CrowdSec stops or can't be reached, Caddy lets requests through rather than take the instance down. Bans that Caddy already received stay in force, though, even past their end time, because Caddy drops a ban only when CrowdSec says it has ended. Such an address keeps getting 403 until CrowdSec is back, or until Caddy restarts.
 
 ## Checking and undoing bans
 

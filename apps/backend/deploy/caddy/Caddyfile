@@ -39,7 +39,7 @@
 	# the `route` field).
 	@federation path /inbox /users/* /groups/* /posts/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
 	handle @federation {
-		log_append route federation
+		log_append <route federation
 		reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}
 	}
 
