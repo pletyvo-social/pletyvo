@@ -86,8 +86,8 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - [x] Brand, «Zatyshok» palette and design (desktop and mobile)
 - [x] Frontend: feed, profile with wall, group page, theming via CSS variables, en/uk ([`apps/frontend`](apps/frontend))
 - [x] Installable web app (PWA): manifest, icons, offline app shell
-- [ ] Backend: config, accounts and authentication, profiles, posts and wall, feed, groups, media ([`apps/backend`](apps/backend))
-- [ ] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
+- [x] Backend: config, accounts and authentication, profiles, posts and wall, feed, groups, media ([`apps/backend`](apps/backend))
+- [x] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
 - [ ] Connect the frontend to the API
 - [ ] Self-hosting guide and first public server at pletyvo.net.ua
 
