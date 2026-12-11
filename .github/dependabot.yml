@@ -30,3 +30,15 @@ updates:
     directory: /apps/frontend
     schedule:
       interval: weekly
+
+  # Base images of the Caddy image (caddy/Dockerfile).
+  - package-ecosystem: docker
+    directory: /apps/backend/deploy/caddy
+    schedule:
+      interval: weekly
+
+  # Images of the production example (CrowdSec, Postgres, Redis).
+  - package-ecosystem: docker-compose
+    directory: /apps/backend/deploy
+    schedule:
+      interval: weekly

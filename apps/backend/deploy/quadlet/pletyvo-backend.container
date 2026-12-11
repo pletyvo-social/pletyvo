@@ -1,0 +1,33 @@
+[Unit]
+Description=Pletyvo: backend
+Requires=pletyvo-migrate.service pletyvo-redis.service
+After=pletyvo-migrate.service pletyvo-redis.service
+
+[Container]
+ContainerName=pletyvo-backend
+# latest, or a release's tag (v0.2.0); the same in pletyvo-migrate.container
+# and pletyvo-web.container.
+Image=ghcr.io/pletyvo-social/pletyvo-backend:latest
+Network=pletyvo.network
+EnvironmentFile=%h/.config/pletyvo/pletyvo.env
+# The container listens here whatever the env file says.
+Environment=PORT=3000
+Environment=DB_HOST=pletyvo-postgres DB_PORT=5432 DB_USER=pletyvo DB_NAME=pletyvo
+Environment=REDIS_URL=redis://pletyvo-redis:6379 DB_RUN_MIGRATIONS=false
+Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
+Volume=pletyvo-media:/app/var/media
+# Caddy (on the host's network) and health checks reach it here.
+PublishPort=127.0.0.1:3000:3000
+# Hardening: nothing written outside the media volume and /tmp, no Linux
+# capabilities, no privilege escalation.
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+# Time to finish requests and deliveries in progress on stop.
+PodmanArgs=--stop-timeout=30
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

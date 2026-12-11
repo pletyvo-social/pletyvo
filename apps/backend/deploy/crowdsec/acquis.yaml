@@ -1,0 +1,10 @@
+# Caddy's JSON access log, which Caddy writes to the shared caddy-logs volume.
+source: file
+filenames:
+  - /var/log/caddy/access.log
+# On a first start Caddy hasn't written the file yet, and it starts a new one
+# when the log grows past ACCESS_LOG_MAX_MB: watch the folder, so reading
+# carries on with each new file.
+force_inotify: true
+labels:
+  type: caddy

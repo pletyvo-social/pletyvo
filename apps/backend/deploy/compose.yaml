@@ -1,6 +1,11 @@
 # A Pletyvo instance in production: Postgres, Redis, a one-off migration
-# step, the API and the web app. Put a reverse proxy with TLS in front of
-# ports 3000 (backend) and 8080 (web app): see docs/self-hosting/.
+# step, the API and the web app, and in front of them Caddy (HTTPS with
+# Let's Encrypt) with CrowdSec, which bans addresses that attack the
+# instance: see docs/self-hosting/.
+#
+# Caddy and CrowdSec are the `proxy` profile, on when .env has
+# COMPOSE_PROFILES=proxy (as .env.example does). Without it, put your own
+# reverse proxy with TLS in front of ports 3000 (backend) and 8080 (web app).
 #
 # The images are the ones each release publishes on the GitHub Container
 # Registry, both at PLETYVO_VERSION: latest, or a release's tag.
@@ -98,10 +103,13 @@ services:
         condition: service_healthy
     volumes:
       - media:/app/var/media
-    # Only the reverse proxy on this machine reaches it; change to "3000:3000"
-    # if the proxy runs elsewhere.
+    # Caddy reaches it over the Compose network. This port is for a reverse
+    # proxy of your own on this machine, and for health checks; change to
+    # "3000:3000" if your proxy runs elsewhere.
     ports:
       - '127.0.0.1:${BACKEND_PORT:-3000}:3000'
+    # edge: where Caddy reaches it. Redis and Postgres stay off that network.
+    networks: [default, edge]
     # Time to finish requests and deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
 
@@ -117,11 +125,103 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # As backend: only the reverse proxy on this machine reaches it.
+    # As backend: Caddy, or a reverse proxy on this machine.
     ports:
       - '127.0.0.1:${WEB_PORT:-8080}:8080'
+    networks: [default, edge]
+
+  # HTTPS for INSTANCE_DOMAIN, with a certificate from Let's Encrypt that
+  # Caddy gets and renews on its own, and the routes to backend and web
+  # (caddy/Caddyfile). The image is Caddy with CrowdSec's bouncer built in
+  # (caddy/Dockerfile): pulled with each release, or built here if missing.
+  caddy:
+    image: ghcr.io/pletyvo-social/pletyvo-caddy:${PLETYVO_VERSION:-latest}
+    build: ./caddy
+    profiles: [proxy]
+    restart: unless-stopped
+    environment:
+      INSTANCE_DOMAIN: ${INSTANCE_DOMAIN:?set INSTANCE_DOMAIN in .env}
+      # Required: without it Caddy doesn't start (its log says so).
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
+      ACCESS_LOG_MAX_MB: ${ACCESS_LOG_MAX_MB:-100}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      # HTTP/3
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the Let's Encrypt account.
+      - caddy-data:/data
+      - caddy-logs:/var/log/caddy
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2020/']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      crowdsec:
+        condition: service_healthy
+    # edge: backend and web. crowdsec: CrowdSec's API. Not Redis or Postgres.
+    networks: [edge, crowdsec]
+    stop_grace_period: 30s
+
+  # Reads Caddy's access log, bans addresses that scan or attack the
+  # instance, and gives Caddy's bouncer the list. Federation is left out of
+  # it (crowdsec/federation-whitelist.yaml).
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    profiles: [proxy]
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: ${CROWDSEC_COLLECTIONS:-crowdsecurity/caddy crowdsecurity/whitelist-good-actors}
+      # true (the default) keeps CrowdSec off its central API: bans come only
+      # from what it sees here, and no addresses are reported to CrowdSec.
+      # false adds the community blocklist, and in exchange reports the
+      # attacking addresses seen here to CrowdSec.
+      DISABLE_ONLINE_API: ${CROWDSEC_DISABLE_ONLINE_API:-true}
+      # Registers Caddy's bouncer with this key at start.
+      BOUNCER_KEY_caddy: ${CROWDSEC_BOUNCER_KEY:-}
+    volumes:
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/caddy.yaml:ro
+      - ./crowdsec/federation-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/pletyvo-federation-whitelist.yaml:ro
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - caddy-logs:/var/log/caddy:ro
+      - ./crowdsec/healthcheck.sh:/usr/local/bin/pletyvo-healthcheck.sh:ro
+    security_opt:
+      - no-new-privileges:true
+    # Only Caddy reaches it: not the backend, Redis or Postgres.
+    networks: [crowdsec]
+    # Healthy once its API accepts Caddy's key, which needs
+    # CROWDSEC_BOUNCER_KEY (crowdsec/healthcheck.sh): Caddy waits for it.
+    healthcheck:
+      test: ['CMD', 'sh', '/usr/local/bin/pletyvo-healthcheck.sh']
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+
+networks:
+  edge:
+  crowdsec:
 
 volumes:
   postgres-data:
   redis-data:
   media:
+  caddy-data:
+  caddy-logs:
+  crowdsec-config:
+  crowdsec-data:

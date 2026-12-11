@@ -1,0 +1,4 @@
+# The network Pletyvo's containers talk over. They find each other by
+# container name (pletyvo-postgres, pletyvo-redis, ...).
+[Network]
+NetworkName=pletyvo

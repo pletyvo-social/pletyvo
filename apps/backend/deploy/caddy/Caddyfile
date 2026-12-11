@@ -1,0 +1,78 @@
+# Caddy in front of Pletyvo: HTTPS for INSTANCE_DOMAIN, with a certificate
+# that Caddy gets from Let's Encrypt and renews on its own, HTTP → HTTPS,
+# and the routes to the backend and the web app. CrowdSec's bouncer answers
+# 403 to banned addresses, except on federation routes.
+#
+# The same file serves Docker Compose and the Podman Quadlets: what differs
+# between them comes from the environment ({$NAME:default}).
+{
+	# No admin API: nothing needs to change the config at runtime, and on the
+	# host's network (Quadlets) it would be open to every local user.
+	admin off
+	persist_config off
+
+	# The address of the account at Let's Encrypt (ACME_EMAIL).
+	email {$ACME_EMAIL}
+
+	crowdsec {
+		api_url {$CROWDSEC_API_URL:http://crowdsec:8080}
+		api_key {$CROWDSEC_BOUNCER_KEY}
+		ticker_interval 60s
+	}
+}
+
+{$INSTANCE_DOMAIN} {
+	# JSON access log for CrowdSec. Caddy starts a new file past
+	# ACCESS_LOG_MAX_MB and keeps one older file, for a week at most.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size {$ACCESS_LOG_MAX_MB:100}MiB
+			roll_keep 1
+			roll_keep_for 168h
+		}
+		format json
+	}
+
+	# ActivityPub, WebFinger and NodeInfo: other servers deliver and fetch in
+	# bursts, and ask for deleted objects. Never behind the bouncer, and left
+	# out of CrowdSec's detection (crowdsec/federation-whitelist.yaml reads
+	# the `route` field).
+	@federation path /inbox /users/* /groups/* /posts/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
+	handle @federation {
+		log_append <route federation
+		reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}
+	}
+
+	# Pictures: behind the bouncer, and not logged at all. Their paths are the
+	# links to the files, private posts' pictures included, and a page with
+	# many of them would look like crawling.
+	handle /media/* {
+		log_skip
+		route {
+			crowdsec
+			reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}
+		}
+	}
+
+	handle /api/* {
+		log_append route api
+		route {
+			crowdsec
+			reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}
+		}
+	}
+
+	handle {
+		log_append route web
+		route {
+			crowdsec
+			reverse_proxy {$PLETYVO_WEB_UPSTREAM:web:8080}
+		}
+	}
+}
+
+# Health check, on the loopback interface only.
+http://127.0.0.1:{$CADDY_HEALTH_PORT:2020} {
+	bind 127.0.0.1
+	respond "ok"
+}

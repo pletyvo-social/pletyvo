@@ -1,0 +1,47 @@
+# HTTPS for the instance's domain, with a certificate from Let's Encrypt that
+# Caddy gets and renews on its own, and the routes to the backend and the web
+# app (caddy/Caddyfile, the same file as for Docker Compose).
+#
+# On the host's network: a rootless container on a Podman network sees every
+# visitor as the same internal address, and CrowdSec needs the real ones.
+# Binding ports 80 and 443 rootless needs net.ipv4.ip_unprivileged_port_start=80
+# (docs/self-hosting/podman.md).
+[Unit]
+Description=Pletyvo: Caddy
+Wants=pletyvo-crowdsec.service pletyvo-backend.service pletyvo-web.service
+After=pletyvo-crowdsec.service
+
+[Container]
+ContainerName=pletyvo-caddy
+# Caddy with CrowdSec's bouncer built in (caddy/Dockerfile), published with
+# each release.
+Image=ghcr.io/pletyvo-social/pletyvo-caddy:latest
+Network=host
+# The domain of INSTANCE_DOMAIN in pletyvo.env, and your address for the
+# Let's Encrypt account (required).
+Environment=INSTANCE_DOMAIN=social.example.org
+Environment=ACME_EMAIL=
+Environment=PLETYVO_BACKEND_UPSTREAM=127.0.0.1:3000
+Environment=PLETYVO_WEB_UPSTREAM=127.0.0.1:8080
+Environment=CROWDSEC_API_URL=http://127.0.0.1:8081
+Secret=pletyvo-crowdsec-bouncer-key,type=env,target=CROWDSEC_BOUNCER_KEY
+Volume=%h/.config/pletyvo/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+# Certificates and the Let's Encrypt account.
+Volume=pletyvo-caddy-data:/data
+Volume=pletyvo-caddy-logs:/var/log/caddy
+ReadOnly=true
+Tmpfs=/config
+DropCapability=ALL
+AddCapability=NET_BIND_SERVICE
+NoNewPrivileges=true
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:2020/
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=3
+PodmanArgs=--stop-timeout=30
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

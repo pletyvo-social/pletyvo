@@ -1,0 +1,21 @@
+[Unit]
+Description=Pletyvo: Redis
+
+[Container]
+ContainerName=pletyvo-redis
+Image=docker.io/library/redis:8-alpine
+Network=pletyvo.network
+# The federation queue lives here: keep it across restarts (append-only file).
+Exec=redis-server --appendonly yes --save 60 1000
+Volume=pletyvo-redis-data:/data
+HealthCmd=redis-cli ping
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=10
+Notify=healthy
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

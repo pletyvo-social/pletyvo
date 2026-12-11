@@ -1,0 +1,43 @@
+# Reads Caddy's access log, bans addresses that scan or attack the
+# instance, and gives Caddy's bouncer the list. Federation is left out of
+# it (crowdsec/federation-whitelist.yaml).
+[Unit]
+Description=Pletyvo: CrowdSec
+
+[Container]
+ContainerName=pletyvo-crowdsec
+Image=docker.io/crowdsecurity/crowdsec:v1.8.3
+# Not on pletyvo.network: it needs nothing there, and keeps off Redis and
+# Postgres. Caddy reaches it on the port below.
+Environment="COLLECTIONS=crowdsecurity/caddy crowdsecurity/whitelist-good-actors"
+# true keeps CrowdSec off its central API: bans come only from what it sees
+# here, and no addresses are reported to CrowdSec. false adds the
+# community blocklist, and in exchange reports the attacking addresses seen
+# here to CrowdSec.
+Environment=DISABLE_ONLINE_API=true
+# Registers Caddy's bouncer with this key at start.
+Secret=pletyvo-crowdsec-bouncer-key,type=env,target=BOUNCER_KEY_caddy
+Volume=%h/.config/pletyvo/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/caddy.yaml:ro,Z
+Volume=%h/.config/pletyvo/crowdsec/federation-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/pletyvo-federation-whitelist.yaml:ro,Z
+Volume=pletyvo-crowdsec-config:/etc/crowdsec
+Volume=pletyvo-crowdsec-data:/var/lib/crowdsec/data
+Volume=pletyvo-caddy-logs:/var/log/caddy:ro
+Volume=%h/.config/pletyvo/crowdsec/healthcheck.sh:/usr/local/bin/pletyvo-healthcheck.sh:ro,Z
+# Its API, for Caddy on the host's network.
+PublishPort=127.0.0.1:8081:8080
+NoNewPrivileges=true
+# Healthy once its API accepts Caddy's key (crowdsec/healthcheck.sh).
+HealthCmd=sh /usr/local/bin/pletyvo-healthcheck.sh
+HealthInterval=10s
+HealthTimeout=10s
+HealthRetries=6
+HealthStartPeriod=60s
+# Started once healthy, so Caddy (After=) finds its API (Podman 5).
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
