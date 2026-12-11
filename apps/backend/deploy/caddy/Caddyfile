@@ -11,7 +11,9 @@
 	admin off
 	persist_config off
 
-	# The address of the account at Let's Encrypt (ACME_EMAIL).
+	# The address of the account at Let's Encrypt (ACME_EMAIL), required.
+	# "wrong argument count" for 'email' here means it is empty: set it in
+	# .env (Compose) or in pletyvo-caddy.container (Podman).
 	email {$ACME_EMAIL}
 
 	crowdsec {
