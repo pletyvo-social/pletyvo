@@ -20,11 +20,14 @@ import {
   usernameParamSchema,
 } from './profile.schemas.js';
 import {
+  type ProfileFederationView,
+  profileFederationViewSchema,
   type ProfileSettingsView,
   profileSettingsViewSchema,
   type ProfileView,
   profileViewSchema,
 } from './profile.views.js';
+import { FollowsService } from '../follows/follows.service.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { ProfilesService } from './profiles.service.js';
 
@@ -37,7 +40,10 @@ const usernameOf = (context: ExecutionContext): string =>
 /** People's profiles. `me` stands for the signed-in user. */
 @Controller('profiles')
 export class ProfilesController {
-  constructor(private readonly profiles: ProfilesService) {}
+  constructor(
+    private readonly profiles: ProfilesService,
+    private readonly follows: FollowsService,
+  ) {}
 
   @ApiRoute({
     summary: "The signed-in user's own profile",
@@ -61,6 +67,23 @@ export class ProfilesController {
   @Get('me/settings')
   settings(@CurrentUser() user: User): Promise<ProfileSettingsView> {
     return this.profiles.settings(user);
+  }
+
+  @ApiRoute({
+    summary: 'How many other servers the signed-in user is connected to',
+    description:
+      'For "Friends from N other servers see you": people on other servers who follow the user, or whom the user follows.',
+    response: {
+      description: 'The count.',
+      schema: profileFederationViewSchema,
+    },
+  })
+  @Can.Anyone()
+  @Get('me/federation')
+  async federation(@CurrentUser() user: User): Promise<ProfileFederationView> {
+    return {
+      remoteServerCount: await this.follows.remoteServerCount(user.actorId),
+    };
   }
 
   @ApiRoute({
