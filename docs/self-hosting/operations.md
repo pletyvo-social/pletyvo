@@ -25,7 +25,7 @@ Back up three things:
 - **The `media` volume** holds the uploaded pictures (with S3 storage, the bucket holds them instead).
 - **`.env`** holds the secrets.
 
-The `traefik-certs` volume holds the TLS certificate; without it Traefik simply asks Let's Encrypt for a new one. CrowdSec's volumes hold its bans and settings, which it rebuilds too.
+The `caddy-data` volume holds the TLS certificate; without it Caddy simply asks Let's Encrypt for a new one. CrowdSec's volumes hold its bans and settings, which it rebuilds too.
 
 Redis holds a cache and the queue of activities waiting to be delivered to other servers. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
 
@@ -60,7 +60,7 @@ To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis
 
 ```bash
 docker compose logs -f backend
-docker compose logs -f traefik crowdsec
+docker compose logs -f caddy crowdsec
 ```
 
 The backend logs one JSON object per line. Activity records (`"context":"Activity"`) carry ids only, never emails, names, addresses or post text.

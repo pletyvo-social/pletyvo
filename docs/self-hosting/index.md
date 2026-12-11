@@ -14,7 +14,7 @@ Pletyvo isn't ready for real communities yet: the backend's first version is sti
 | Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
 | PostgreSQL 18 | Accounts, profiles, posts, groups, follows, the actors' keys | The official `postgres` image |
 | Redis 8 | Federation's cache and its queue of activities to deliver | The official `redis` image |
-| Traefik | HTTPS, and splitting requests between the backend and the web app | The official `traefik` image, or a reverse proxy of your own (Caddy, nginx or any other) |
+| Caddy | HTTPS with a certificate it gets and renews on its own, and splitting requests between the backend and the web app | `pletyvo-caddy`, Caddy with CrowdSec's bouncer, published with each release; or a reverse proxy of your own (nginx or any other) |
 | CrowdSec | Bans addresses that scan or attack the instance, never other servers' federation requests | The official `crowdsecurity/crowdsec` image |
 
 Pictures are stored on a Docker volume, or in any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2): see [Media storage](./media-storage.md).
@@ -32,6 +32,6 @@ People's addresses are built from the domain (`@olena@social.example.org`), and 
 ## Next steps
 
 1. [Install with Docker Compose](./docker.md), or [with Podman Quadlets](./podman.md)
-2. [Traefik and CrowdSec](./traefik-crowdsec.md), or [your own reverse proxy](./reverse-proxy.md)
+2. [Caddy and CrowdSec](./caddy-crowdsec.md), or [your own reverse proxy](./reverse-proxy.md)
 3. [Configuration reference](./configuration.md)
 4. [Upgrades, backups and logs](./operations.md)

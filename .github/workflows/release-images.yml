@@ -1,12 +1,14 @@
 name: release-images
 
-# When a release is published, builds the backend's and the web app's images
-# from the release's tag, side by side, for amd64 and arm64, and pushes them
-# to the GitHub Container Registry under the same tag:
-# ghcr.io/<owner>/pletyvo-backend:v0.2.0 and ghcr.io/<owner>/pletyvo-frontend:v0.2.0.
+# When a release is published, builds the backend's, the web app's and Caddy's
+# images from the release's tag, side by side, for amd64 and arm64, and pushes
+# them to the GitHub Container Registry under the same tag:
+# ghcr.io/<owner>/pletyvo-backend:v0.2.0, ghcr.io/<owner>/pletyvo-frontend:v0.2.0
+# and ghcr.io/<owner>/pletyvo-caddy:v0.2.0 (Caddy with CrowdSec's bouncer, for
+# apps/backend/deploy).
 #
-# :latest follows the repository's latest release, for both images at once,
-# and only once both are pushed: the two latest are always the same release.
+# :latest follows the repository's latest release, for all images at once,
+# and only once all are pushed: the latest tags are always the same release.
 # A prerelease, or a fix to an older version published after a newer one,
 # leaves it where it is. Re-run the workflow to push a release again.
 on:
@@ -32,9 +34,17 @@ jobs:
       matrix:
         include:
           - app: backend
+            context: .
+            file: apps/backend/Dockerfile
             description: "Pletyvo's backend: the API, federation and media, on port 3000"
           - app: frontend
+            context: .
+            file: apps/frontend/Dockerfile
             description: "Pletyvo's web app, served by nginx on port 8080"
+          - app: caddy
+            context: apps/backend/deploy/caddy
+            file: apps/backend/deploy/caddy/Dockerfile
+            description: "Caddy with CrowdSec's bouncer, in front of a Pletyvo instance"
     steps:
       # Images are tagged with the release's version. Any other tag, latest
       # above all, would write a tag that only the latest job may move.
@@ -59,7 +69,8 @@ jobs:
           password: ${{ github.token }}
 
       # The backend installs sharp's native binaries for each platform, so its
-      # arm64 build runs under QEMU. The web app's build doesn't need it.
+      # arm64 build runs under QEMU. The web app's and Caddy's builds don't
+      # need it.
       - uses: docker/setup-qemu-action@v4
         if: matrix.app == 'backend'
         with:
@@ -75,8 +86,8 @@ jobs:
       - name: Build and push ${{ github.event.release.tag_name }}
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: apps/${{ matrix.app }}/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:${{ env.TAG }}
@@ -120,7 +131,7 @@ jobs:
             echo "\`latest\` stays: the latest release is $latest." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          for app in backend frontend; do
+          for app in backend frontend caddy; do
             image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-$app"
             docker buildx imagetools create --tag "$image:latest" "$image:$TAG"
           done

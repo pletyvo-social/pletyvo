@@ -1,9 +1,17 @@
 # Reverse proxy
 
-The Compose setup comes with Traefik already set up this way ([Traefik and CrowdSec](./traefik-crowdsec.md)). This page is for running a reverse proxy of your own instead: remove `COMPOSE_PROFILES=proxy` from `.env`, so Compose leaves Traefik and CrowdSec out. If they are already running, stop and remove their containers too, so they free ports 80 and 443 (your data and their volumes stay):
+The Compose setup comes with Caddy already set up this way ([Caddy and CrowdSec](./caddy-crowdsec.md)), Let's Encrypt certificate included. This page is for running a reverse proxy of your own instead: remove `COMPOSE_PROFILES=proxy` from `.env`, so Compose leaves Caddy and CrowdSec out. If they are already running, stop and remove their containers too, so they free ports 80 and 443 (your data and their volumes stay):
 
 ```bash
-docker compose --profile proxy rm --stop --force traefik crowdsec traefik-log-trim
+docker compose --profile proxy rm --stop --force caddy crowdsec
+```
+
+With [Podman Quadlets](./podman.md), stop Caddy and CrowdSec and remove their units, so they don't start again at boot:
+
+```bash
+systemctl --user stop pletyvo-caddy pletyvo-crowdsec
+rm ~/.config/containers/systemd/pletyvo/pletyvo-caddy.container ~/.config/containers/systemd/pletyvo/pletyvo-crowdsec.container
+systemctl --user daemon-reload
 ```
 
 The reverse proxy terminates HTTPS and sends each request either to the backend or to the web app. The backend answers these paths:

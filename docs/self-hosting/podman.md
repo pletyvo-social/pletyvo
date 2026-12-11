@@ -1,6 +1,6 @@
 # Install with Podman Quadlets
 
-Instead of Docker Compose, the instance can run as rootless [Podman](https://podman.io/) containers that systemd starts and restarts: [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) units, in `apps/backend/deploy/quadlet/`. They run the same containers as `compose.yaml`, [Traefik and CrowdSec](./traefik-crowdsec.md) included, under an ordinary user.
+Instead of Docker Compose, the instance can run as rootless [Podman](https://podman.io/) containers that systemd starts and restarts: [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) units, in `apps/backend/deploy/quadlet/`. They run the same containers as `compose.yaml`, [Caddy and CrowdSec](./caddy-crowdsec.md) included, under an ordinary user.
 
 | Unit | What it runs |
 | --- | --- |
@@ -9,10 +9,9 @@ Instead of Docker Compose, the instance can run as rootless [Podman](https://pod
 | `pletyvo-migrate.container` | The migrations, once Postgres is ready; the backend starts only after they succeed |
 | `pletyvo-backend.container`, `pletyvo-web.container` | The backend and the web app, published on `127.0.0.1:3000` and `127.0.0.1:8080` |
 | `pletyvo-crowdsec.container` | CrowdSec, its API on `127.0.0.1:8081` |
-| `pletyvo-traefik.container` | Traefik, on the host's network |
-| `pletyvo-traefik-log-trim.container` | Keeps Traefik's access log small |
+| `pletyvo-caddy.container` | Caddy, on the host's network: HTTPS with a Let's Encrypt certificate it gets and renews on its own |
 
-Traefik runs on the host's network because a rootless container on a Podman network sees every visitor as the same internal address, and CrowdSec needs the real ones. It reads its routes from a file (`traefik/dynamic.yaml`), not from the Podman socket, so no container gets access to Podman itself.
+Caddy runs on the host's network because a rootless container on a Podman network sees every visitor as the same internal address, and CrowdSec needs the real ones. It reads its routes from `caddy/Caddyfile`, the same file as for Compose, and needs no access to Podman itself. Its admin API is off, so nothing on the machine can change its settings while it runs.
 
 ## What you need
 
@@ -24,7 +23,7 @@ Traefik runs on the host's network because a rootless container on a Podman netw
   sysctl --system
   ```
 
-  This lets every program on the machine, not only Traefik, use ports 80 to 1023. Run the instance on a server of its own, where nobody else starts programs.
+  This lets every program on the machine, not only Caddy, use ports 80 to 1023. Run the instance on a server of its own, where nobody else starts programs.
 
 - So the services keep running after you log out and start at boot. As root, once:
 
@@ -40,7 +39,7 @@ cd pletyvo/apps/backend/deploy
 
 mkdir -p ~/.config/containers/systemd/pletyvo ~/.config/pletyvo
 cp quadlet/* ~/.config/containers/systemd/pletyvo/
-cp -r traefik crowdsec ~/.config/pletyvo/
+cp -r caddy crowdsec ~/.config/pletyvo/
 cp .env.example ~/.config/pletyvo/pletyvo.env
 ```
 
@@ -60,17 +59,17 @@ Edit `~/.config/pletyvo/pletyvo.env` as in [Install with Docker Compose](./docke
 
 Then, in `~/.config/containers/systemd/pletyvo/`:
 
-- `pletyvo-traefik.container`: set `INSTANCE_DOMAIN=` to the same domain as in `pletyvo.env`.
-- To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container` and `pletyvo-web.container`, the same in all three.
+- `pletyvo-caddy.container`: set `INSTANCE_DOMAIN=` to the same domain as in `pletyvo.env`, and `ACME_EMAIL=` to your address for the Let's Encrypt account. That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)).
+- To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four.
 
 ## 3. Start it
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user start pletyvo-postgres pletyvo-redis pletyvo-backend pletyvo-web pletyvo-crowdsec pletyvo-traefik pletyvo-traefik-log-trim
+systemctl --user start pletyvo-postgres pletyvo-redis pletyvo-backend pletyvo-web pletyvo-crowdsec pletyvo-caddy
 ```
 
-The first start pulls the images, which takes a while. Starting `pletyvo-backend` runs `pletyvo-migrate` first. The units have an `[Install]` section, so they start again at boot.
+The first start pulls the images, which takes a while. Caddy's image (`pletyvo-caddy`, Caddy with CrowdSec's bouncer) is published with each release; if it isn't there yet, build it once from the repository with `podman build -t ghcr.io/pletyvo-social/pletyvo-caddy:latest caddy` in `apps/backend/deploy`. Starting `pletyvo-backend` runs `pletyvo-migrate` first. The units have an `[Install]` section, so they start again at boot.
 
 Check that everything runs:
 
@@ -91,12 +90,12 @@ To check what systemd makes of the units before starting them:
 ## Upgrading
 
 ```bash
-podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest
+podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest ghcr.io/pletyvo-social/pletyvo-caddy:latest
 systemctl --user daemon-reload
-systemctl --user restart pletyvo-migrate pletyvo-backend pletyvo-web
+systemctl --user restart pletyvo-migrate pletyvo-backend pletyvo-web pletyvo-caddy
 ```
 
-Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same three commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
+Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
 
 ## Logs, bans and backups
 
@@ -113,10 +112,10 @@ podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
 ```
 
-To change the bouncer key, replace the secret, remove CrowdSec's old registration and restart both (as in [Changing the bouncer key](./traefik-crowdsec.md#changing-the-bouncer-key)):
+To change the bouncer key, replace the secret, remove CrowdSec's old registration and restart both (as in [Changing the bouncer key](./caddy-crowdsec.md#changing-the-bouncer-key)):
 
 ```bash
 openssl rand -hex 32 | podman secret create --replace pletyvo-crowdsec-bouncer-key -
-podman exec pletyvo-crowdsec cscli bouncers delete traefik
-systemctl --user restart pletyvo-crowdsec pletyvo-traefik
+podman exec pletyvo-crowdsec cscli bouncers delete caddy
+systemctl --user restart pletyvo-crowdsec pletyvo-caddy
 ```

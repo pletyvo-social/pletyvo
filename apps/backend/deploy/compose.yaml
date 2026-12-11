@@ -1,9 +1,9 @@
 # A Pletyvo instance in production: Postgres, Redis, a one-off migration
-# step, the API and the web app, and in front of them Traefik (HTTPS with
+# step, the API and the web app, and in front of them Caddy (HTTPS with
 # Let's Encrypt) with CrowdSec, which bans addresses that attack the
 # instance: see docs/self-hosting/.
 #
-# Traefik and CrowdSec are the `proxy` profile, on when .env has
+# Caddy and CrowdSec are the `proxy` profile, on when .env has
 # COMPOSE_PROFILES=proxy (as .env.example does). Without it, put your own
 # reverse proxy with TLS in front of ports 3000 (backend) and 8080 (web app).
 #
@@ -103,12 +103,12 @@ services:
         condition: service_healthy
     volumes:
       - media:/app/var/media
-    # Traefik reaches it over the Compose network. This port is for a reverse
+    # Caddy reaches it over the Compose network. This port is for a reverse
     # proxy of your own on this machine, and for health checks; change to
     # "3000:3000" if your proxy runs elsewhere.
     ports:
       - '127.0.0.1:${BACKEND_PORT:-3000}:3000'
-    # edge: where Traefik reaches it. Redis and Postgres stay off that network.
+    # edge: where Caddy reaches it. Redis and Postgres stay off that network.
     networks: [default, edge]
     # Time to finish requests and deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
@@ -125,35 +125,40 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # As backend: Traefik, or a reverse proxy on this machine.
+    # As backend: Caddy, or a reverse proxy on this machine.
     ports:
       - '127.0.0.1:${WEB_PORT:-8080}:8080'
     networks: [default, edge]
 
-  # HTTPS for INSTANCE_DOMAIN, and the routes to backend and web
-  # (traefik/traefik.yaml, traefik/dynamic.yaml).
-  traefik:
-    image: traefik:v3.8
+  # HTTPS for INSTANCE_DOMAIN, with a certificate from Let's Encrypt that
+  # Caddy gets and renews on its own, and the routes to backend and web
+  # (caddy/Caddyfile). The image is Caddy with CrowdSec's bouncer built in
+  # (caddy/Dockerfile): pulled with each release, or built here if missing.
+  caddy:
+    image: ghcr.io/pletyvo-social/pletyvo-caddy:${PLETYVO_VERSION:-latest}
+    build: ./caddy
     profiles: [proxy]
     restart: unless-stopped
     environment:
       INSTANCE_DOMAIN: ${INSTANCE_DOMAIN:?set INSTANCE_DOMAIN in .env}
+      # Required: without it Caddy doesn't start (its log says so).
+      ACME_EMAIL: ${ACME_EMAIL:-}
       CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
+      ACCESS_LOG_MAX_MB: ${ACCESS_LOG_MAX_MB:-100}
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'
       # HTTP/3
       - '${HTTPS_PORT:-443}:443/udp'
     volumes:
-      - ./traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro
-      - ./traefik/dynamic.yaml:/etc/traefik/dynamic.yaml:ro
-      - traefik-certs:/certs
-      - traefik-logs:/var/log/traefik
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the Let's Encrypt account.
+      - caddy-data:/data
+      - caddy-logs:/var/log/caddy
     read_only: true
     tmpfs:
       - /tmp
-      # Where the bouncer plugin is downloaded to at each start.
-      - /plugins-storage
+      - /config
     cap_drop:
       - ALL
     cap_add:
@@ -161,7 +166,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ['CMD', 'traefik', 'healthcheck']
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2020/']
       interval: 10s
       timeout: 5s
       retries: 3
@@ -172,61 +177,41 @@ services:
     networks: [edge, crowdsec]
     stop_grace_period: 30s
 
-  # Reads Traefik's access log, bans addresses that scan or attack the
-  # instance, and gives Traefik's bouncer the list. Federation is left out of
+  # Reads Caddy's access log, bans addresses that scan or attack the
+  # instance, and gives Caddy's bouncer the list. Federation is left out of
   # it (crowdsec/federation-whitelist.yaml).
   crowdsec:
     image: crowdsecurity/crowdsec:v1.8.3
     profiles: [proxy]
     restart: unless-stopped
     environment:
-      COLLECTIONS: ${CROWDSEC_COLLECTIONS:-crowdsecurity/traefik crowdsecurity/whitelist-good-actors}
+      COLLECTIONS: ${CROWDSEC_COLLECTIONS:-crowdsecurity/caddy crowdsecurity/whitelist-good-actors}
       # true (the default) keeps CrowdSec off its central API: bans come only
       # from what it sees here, and nothing about this instance's visitors is
       # sent out. false adds the community blocklist, and in exchange reports
       # the attacking addresses seen here to CrowdSec.
       DISABLE_ONLINE_API: ${CROWDSEC_DISABLE_ONLINE_API:-true}
-      # Registers Traefik's bouncer with this key at start.
-      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:-}
+      # Registers Caddy's bouncer with this key at start.
+      BOUNCER_KEY_caddy: ${CROWDSEC_BOUNCER_KEY:-}
     volumes:
-      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/caddy.yaml:ro
       - ./crowdsec/federation-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/pletyvo-federation-whitelist.yaml:ro
       - crowdsec-config:/etc/crowdsec
       - crowdsec-data:/var/lib/crowdsec/data
-      - traefik-logs:/var/log/traefik:ro
+      - caddy-logs:/var/log/caddy:ro
       - ./crowdsec/healthcheck.sh:/usr/local/bin/pletyvo-healthcheck.sh:ro
     security_opt:
       - no-new-privileges:true
-    # Only Traefik reaches it: not the backend, Redis or Postgres.
+    # Only Caddy reaches it: not the backend, Redis or Postgres.
     networks: [crowdsec]
-    # Healthy once its API accepts Traefik's key, which needs
-    # CROWDSEC_BOUNCER_KEY (crowdsec/healthcheck.sh): Traefik waits for it.
+    # Healthy once its API accepts Caddy's key, which needs
+    # CROWDSEC_BOUNCER_KEY (crowdsec/healthcheck.sh): Caddy waits for it.
     healthcheck:
       test: ['CMD', 'sh', '/usr/local/bin/pletyvo-healthcheck.sh']
       interval: 10s
       timeout: 10s
       retries: 6
       start_period: 60s
-
-  # Keeps Traefik's access log under TRAEFIK_LOG_MAX_MB
-  # (traefik/trim-access-log.sh).
-  traefik-log-trim:
-    image: alpine:3.23
-    profiles: [proxy]
-    restart: unless-stopped
-    environment:
-      MAX_MB: ${TRAEFIK_LOG_MAX_MB:-100}
-    command: ['sh', '/usr/local/bin/trim-access-log.sh']
-    volumes:
-      - ./traefik/trim-access-log.sh:/usr/local/bin/trim-access-log.sh:ro
-      - traefik-logs:/var/log/traefik
-    network_mode: none
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    init: true
 
 networks:
   edge:
@@ -236,7 +221,7 @@ volumes:
   postgres-data:
   redis-data:
   media:
-  traefik-certs:
-  traefik-logs:
+  caddy-data:
+  caddy-logs:
   crowdsec-config:
   crowdsec-data:

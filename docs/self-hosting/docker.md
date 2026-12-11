@@ -1,6 +1,6 @@
 # Install with Docker Compose
 
-The repository has a ready Compose file, `apps/backend/deploy/compose.yaml`. It runs PostgreSQL, Redis, a one-off migration step, the backend and the web app, and in front of them [Traefik and CrowdSec](./traefik-crowdsec.md): HTTPS with a Let's Encrypt certificate, and bans for addresses that attack the instance. Postgres and Redis aren't published outside Docker; the backend listens only on `127.0.0.1:3000` and the web app on `127.0.0.1:8080`, for Traefik or a reverse proxy of your own.
+The repository has a ready Compose file, `apps/backend/deploy/compose.yaml`. It runs PostgreSQL, Redis, a one-off migration step, the backend and the web app, and in front of them [Caddy and CrowdSec](./caddy-crowdsec.md): HTTPS with a Let's Encrypt certificate that Caddy gets and renews on its own, and bans for addresses that attack the instance. Postgres and Redis aren't published outside Docker; the backend listens only on `127.0.0.1:3000` and the web app on `127.0.0.1:8080`, for Caddy or a reverse proxy of your own.
 
 To run it with Podman and systemd instead, see [Install with Podman Quadlets](./podman.md).
 
@@ -25,7 +25,7 @@ Edit `.env`:
 - `FRONTEND_ORIGIN`: where the web app runs. That is usually the same as `INSTANCE_URL`.
 - `INSTANCE_NAME`: the name people and other servers see.
 - `PLETYVO_VERSION`: the release to run, for the backend and the web app alike. `latest` follows each new release when you [upgrade](./operations.md#upgrading); a release's tag, such as `v0.1.0`, stays on it until you change it.
-- `CROWDSEC_BOUNCER_KEY`: a new random key, from `openssl rand -hex 32`. Traefik's settings are described in [Traefik and CrowdSec](./traefik-crowdsec.md#settings). To use your own reverse proxy instead of Traefik, remove the `COMPOSE_PROFILES=proxy` line.
+- `CROWDSEC_BOUNCER_KEY`: a new random key, from `openssl rand -hex 32`. `ACME_EMAIL`: your address for the Let's Encrypt account. Caddy's settings are described in [Caddy and CrowdSec](./caddy-crowdsec.md#settings). To use your own reverse proxy instead of Caddy, remove the `COMPOSE_PROFILES=proxy` line.
 
 Every other setting is described in the [configuration reference](./configuration.md). Keep `.env` private: it holds the instance's secrets, and git ignores it.
 
@@ -41,9 +41,9 @@ Compose pulls the images from the GitHub Container Registry, then:
 2. runs `migrate`, which creates or updates the database schema and exits;
 3. starts `backend` once the migrations have succeeded;
 4. starts `web`, the web app;
-5. starts CrowdSec, then Traefik once CrowdSec is ready, and `traefik-log-trim`.
+5. starts CrowdSec, then Caddy once CrowdSec is ready (building Caddy's image first if no release has published it yet).
 
-Traefik asks Let's Encrypt for the certificate as soon as it starts, so `INSTANCE_DOMAIN` must already point at the server.
+Caddy asks Let's Encrypt for the certificate as soon as it starts, so `INSTANCE_DOMAIN` must already point at the server, with ports 80 and 443 open.
 
 Check that everything runs:
 
@@ -57,7 +57,7 @@ curl http://127.0.0.1:8080/healthz
 
 ## 4. Make it reachable
 
-With Traefik, the instance is already on `https://` and your domain. Without it, set up your [reverse proxy](./reverse-proxy.md) with HTTPS first. Then register an account and look yourself up from outside:
+With Caddy, the instance is already on `https://` and your domain. Without it, set up your [reverse proxy](./reverse-proxy.md) with HTTPS first. Then register an account and look yourself up from outside:
 
 ```bash
 curl "https://social.example.org/.well-known/webfinger?resource=acct:yourname@social.example.org"

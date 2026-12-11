@@ -119,3 +119,27 @@ jobs:
             echo "started without configuration" && exit 1
           fi
           grep -q "DB_HOST" run.log
+
+  # The Caddy image of apps/backend/deploy (CrowdSec's bouncer built in):
+  # it builds, the bouncer is in it, and the Caddyfile is valid.
+  caddy:
+    name: caddy image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        working-directory: apps/backend/deploy
+        run: docker build -t pletyvo-caddy:ci caddy
+
+      - name: Has the bouncer, and the Caddyfile is valid
+        working-directory: apps/backend/deploy
+        run: |
+          docker run --rm pletyvo-caddy:ci caddy list-modules | grep -qx http.handlers.crowdsec
+          docker run --rm \
+            -e INSTANCE_DOMAIN=social.example.org \
+            -e ACME_EMAIL=admin@example.org \
+            -e CROWDSEC_BOUNCER_KEY=ci \
+            -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            pletyvo-caddy:ci caddy validate --config /etc/caddy/Caddyfile
