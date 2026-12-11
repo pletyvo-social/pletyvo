@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
 import { languages, type Language } from '../i18n'
 import { api, ApiError } from '../lib/api'
+import { offerInstall } from '../lib/installPrompt'
 import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
 import { returnPath } from '../lib/returnTo'
 import { signedIn, type AccessToken } from '../lib/session'
@@ -90,6 +91,8 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
         },
       })
       signedIn(access)
+      // The app opens with the offer to install it, unless they've answered it before.
+      offerInstall()
       void navigate(returnPath(location.state), { replace: true })
     } catch (error) {
       // The server has seen this token: it can't be used again.

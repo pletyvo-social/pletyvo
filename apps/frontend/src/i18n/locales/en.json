@@ -34,6 +34,32 @@
     "signOut": "Sign out",
     "signOutFailed": "Couldn't sign out."
   },
+  "install": {
+    "noThanks": "No, thanks",
+    "done": "Done",
+    "android": {
+      "title": "Add Pletyvo to your home screen?",
+      "text": "It will open like any app, full screen, without the browser around it.",
+      "action": "Add"
+    },
+    "desktop": {
+      "title": "Install Pletyvo on this computer?",
+      "text": "It gets its own window and an icon among your apps.",
+      "action": "Install"
+    },
+    "ios": {
+      "title": "Add Pletyvo to your Home Screen",
+      "text": "It will open like any app, full screen, without the browser around it.",
+      "step1": "Tap <share></share> <b>Share</b>. In Safari on iOS 26 it's under <more></more>.",
+      "step2": "Choose <b>Add to Home Screen</b>. If you don't see it, scroll down the list.",
+      "step3": "Tap <b>Add</b>."
+    },
+    "macSafari": {
+      "title": "Add Pletyvo to the Dock?",
+      "text": "It gets its own window, like any app.",
+      "step": "In Safari's menu bar, choose <b>File → Add to Dock…</b>, then <b>Add</b>."
+    }
+  },
   "colors": {
     "sand": "Sand",
     "oak": "Oak",
