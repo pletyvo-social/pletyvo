@@ -40,6 +40,12 @@ export function SettingsPage() {
         </fieldset>
         <p className={page.mutedText}>{t('settings.themeHint')}</p>
       </Card>
+      <Card>
+        <CardTitle>
+          {t('settings.moveProfile')} <span className={styles.badge}>{t('settings.inProgress')}</span>
+        </CardTitle>
+        <p className={page.mutedText}>{t('settings.moveProfileText')}</p>
+      </Card>
     </main>
   )
 }

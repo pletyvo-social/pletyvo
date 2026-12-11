@@ -11,11 +11,16 @@ import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
 import { avatarColorOf, serverOf, type GroupSummary, type Page } from '../lib/views'
-import { federatedServerCount } from '../mocks/data'
 import page from './Page.module.css'
 import styles from './FeedPage.module.css'
 
 type Tab = 'all' | 'friends' | 'groups'
+
+/** `GET /api/v1/profiles/me/federation`. */
+type Federation = {
+  /** Other servers with people who follow the user or whom the user follows. */
+  remoteServerCount: number
+}
 
 export function FeedPage() {
   const { t } = useTranslation()
@@ -24,6 +29,16 @@ export function FeedPage() {
   // The user's own wall and their groups' walls, newest first.
   const feed = usePosts('/feed')
   const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
+  const federation = useResource<Federation>('/profiles/me/federation')
+  const serverFriends =
+    federation.loaded.status === 'ready' ? (
+      t('feed.yourServerFriends', { count: federation.loaded.data.remoteServerCount })
+    ) : federation.loaded.status === 'loading' ? (
+      // Holds the sentence's place while the count loads, so the card doesn't grow.
+      <span className={styles.pending} aria-hidden="true">
+        {t('feed.yourServerFriends', { count: 5 })}
+      </span>
+    ) : null
 
   return (
     <div className={page.withAside}>
@@ -93,14 +108,12 @@ export function FeedPage() {
           <CardTitle>{t('feed.yourServer')}</CardTitle>
           <p className={page.mutedText}>
             <Trans
-              i18nKey="feed.yourServerText"
-              values={{ host: serverOf(mine.handle), count: federatedServerCount }}
+              i18nKey="feed.yourServerHost"
+              values={{ host: serverOf(mine.handle) }}
               components={{ b: <b /> }}
-            />
+            />{' '}
+            {serverFriends}
           </p>
-          <Link to="/settings" className={styles.small}>
-            {t('feed.moveProfile')}
-          </Link>
         </Card>
       </aside>
     </div>
