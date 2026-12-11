@@ -128,7 +128,7 @@ Environment=ACME_EMAIL=you@example.org
 - `INSTANCE_DOMAIN`: the same domain as in `pletyvo.env`. Left as `social.example.org`, Caddy asks for a certificate for that domain and never gets one.
 - `ACME_EMAIL`: your address for the Let's Encrypt account. Left empty, Caddy doesn't start, and its log says `parsing caddyfile tokens for 'email': wrong argument count`.
 
-That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container` ([Settings](./caddy-crowdsec.md#settings) explains it).
+That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container`: `false` by default, which adds CrowdSec's community blocklist and in exchange reports the addresses that attacked you; `true` shares nothing ([CrowdSec's central API](./caddy-crowdsec.md#crowdsec-s-central-api)).
 
 ### Pictures in S3 (optional)
 
@@ -177,6 +177,20 @@ curl http://127.0.0.1:8080/healthz
 
 Every unit is `active`; `pletyvo-migrate` is `active (exited)`, as a step that runs once should be. If one is `failed` or keeps restarting, see [When something doesn't start](#when-something-doesn-t-start).
 
+Then CrowdSec:
+
+```bash
+podman exec pletyvo-crowdsec cscli bouncers list
+podman exec pletyvo-crowdsec cscli metrics
+podman exec pletyvo-crowdsec cscli decisions list
+podman exec pletyvo-crowdsec cscli capi status
+```
+
+- `bouncers list` shows `caddy`, with a recent *Last API pull*: Caddy gets the ban list.
+- `metrics` counts the lines read from `/var/log/caddy/access.log` once the site has had visitors: CrowdSec reads Caddy's log.
+- `decisions list` shows the current bans, often none at first. The community blocklist shows only with `--all`; `cscli metrics` counts it under its origin, `CAPI`.
+- `capi status` says CrowdSec reaches its central API (unless `DISABLE_ONLINE_API=true`).
+
 Then check the certificate from outside:
 
 ```bash
@@ -200,6 +214,7 @@ To check what systemd makes of the units before starting them:
 | A `.container` file | `systemctl --user daemon-reload`, then `systemctl --user restart` that unit |
 | `caddy/Caddyfile` | `systemctl --user restart pletyvo-caddy` |
 | A Podman secret | `systemctl --user restart` the units that use it |
+| `DISABLE_ONLINE_API` in `pletyvo-crowdsec.container` | `systemctl --user daemon-reload`, then `systemctl --user restart pletyvo-crowdsec`, then check with `cscli capi status` |
 
 ## When something doesn't start
 
@@ -258,6 +273,13 @@ Back up what [Operations](./operations.md#backups) lists (the database, the `ple
 ```bash
 podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
+```
+
+To connect the server to the [CrowdSec console](./caddy-crowdsec.md#the-crowdsec-console-optional) (optional), with the enrollment key it gives you, then accept the server there:
+
+```bash
+podman exec pletyvo-crowdsec cscli console enroll <key>
+systemctl --user restart pletyvo-crowdsec
 ```
 
 To change the bouncer key, replace the secret, remove CrowdSec's old registration and restart both (as in [Changing the bouncer key](./caddy-crowdsec.md#changing-the-bouncer-key)):

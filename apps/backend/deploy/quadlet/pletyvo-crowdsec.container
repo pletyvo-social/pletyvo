@@ -10,11 +10,12 @@ Image=docker.io/crowdsecurity/crowdsec:v1.8.3
 # Not on pletyvo.network: it needs nothing there, and keeps off Redis and
 # Postgres. Caddy reaches it on the port below.
 Environment="COLLECTIONS=crowdsecurity/caddy crowdsecurity/whitelist-good-actors"
-# true keeps CrowdSec off its central API: bans come only from what it sees
-# here, and no addresses are reported to CrowdSec. false adds the
-# community blocklist, and in exchange reports the attacking addresses seen
-# here to CrowdSec.
-Environment=DISABLE_ONLINE_API=true
+# false (the default) connects CrowdSec to its central API: bans also come
+# from the community blocklist, and in exchange the attacking addresses seen
+# here are reported to CrowdSec. true keeps it off that API: bans come only
+# from what it sees here, and nothing is reported
+# (docs/self-hosting/caddy-crowdsec.md#crowdsec-s-central-api).
+Environment=DISABLE_ONLINE_API=false
 # Registers Caddy's bouncer with this key at start.
 Secret=pletyvo-crowdsec-bouncer-key,type=env,target=BOUNCER_KEY_caddy
 Volume=%h/.config/pletyvo/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/caddy.yaml:ro,Z

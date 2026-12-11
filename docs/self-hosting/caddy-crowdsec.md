@@ -29,10 +29,36 @@ In `apps/backend/deploy/.env`:
 | `CROWDSEC_BOUNCER_KEY` | The key Caddy's bouncer uses with CrowdSec. Any random string: `openssl rand -hex 32`. Required with the `proxy` profile: without it CrowdSec never reports healthy and Caddy doesn't start. |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on. 80 and 443 by default; Let's Encrypt still checks the domain on 80 or 443 from outside. |
 | `CROWDSEC_COLLECTIONS` | What CrowdSec installs from [its hub](https://app.crowdsec.net/hub): `crowdsecurity/caddy` (the log parser and the generic HTTP scenarios) and `crowdsecurity/whitelist-good-actors` (search engines and CDNs aren't banned). |
-| `CROWDSEC_DISABLE_ONLINE_API` | `true` by default: CrowdSec bans only on what this server sees and reports no addresses to its central API. One lookup still leaves the server: for each address that sets off a scenario, `crowdsecurity/whitelist-good-actors` asks this server's DNS resolver for the address's name, to recognise search engines. `false` adds its community blocklist of known attackers, and in exchange reports the addresses that attacked you to CrowdSec's central API. |
+| `CROWDSEC_DISABLE_ONLINE_API` | `false` by default: CrowdSec uses its central API, which adds the community blocklist and reports the addresses that attacked you. `true` keeps it off that API. See [CrowdSec's central API](#crowdsec-s-central-api). |
 | `ACCESS_LOG_MAX_MB` | Caddy's access log, which holds visitors' addresses (but not requests for pictures), moves to a new file once it is this big (100 MB by default). One older file is kept, for a week at most. |
 
 Caddy's own settings are in `caddy/Caddyfile`. While you try things out, you can add `acme_ca https://acme-staging-v02.api.letsencrypt.org/directory` to its first block to use Let's Encrypt's staging server and stay clear of its rate limits (browsers then warn about the certificate).
+
+## CrowdSec's central API
+
+By default CrowdSec connects to its central API (`CROWDSEC_DISABLE_ONLINE_API=false`):
+
+- Bans also come from CrowdSec's **community blocklist**: addresses that other CrowdSec installations saw attacking, banned here before they try anything.
+- In exchange, CrowdSec reports what it detects here: the attacking address, the scenario it set off and when. Not your logs, and not requests that set nothing off.
+
+Set `CROWDSEC_DISABLE_ONLINE_API=true` (with Podman: `DISABLE_ONLINE_API=true` in `pletyvo-crowdsec.container`) to share nothing. CrowdSec then bans only on what this server sees. One lookup still leaves the server either way: for each address that sets off a scenario, `crowdsecurity/whitelist-good-actors` asks this server's DNS resolver for the address's name, to recognise search engines. After changing it, restart CrowdSec (`docker compose up -d crowdsec`).
+
+To check that CrowdSec reaches its central API:
+
+```bash
+docker compose exec crowdsec cscli capi status
+```
+
+### The CrowdSec console (optional)
+
+The [CrowdSec console](https://app.crowdsec.net/) shows this server's alerts and bans on a web page, and lets you subscribe to more blocklists. Nothing needs it. To connect the server, create an account there, copy the enrollment key it gives you, then:
+
+```bash
+docker compose exec crowdsec cscli console enroll <key>
+docker compose restart crowdsec
+```
+
+and accept the server in the console. Enrolling needs the central API on, and also shares the bans you add by hand (`cscli decisions add`); `cscli console disable manual` stops that.
 
 ## The Caddy image
 
@@ -67,6 +93,9 @@ docker compose exec crowdsec cscli decisions delete --ip 203.0.113.7
 
 # What CrowdSec has read and recognised
 docker compose exec crowdsec cscli metrics
+
+# Caddy's bouncer, and when it last fetched the list
+docker compose exec crowdsec cscli bouncers list
 ```
 
 Addresses on your own private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) are never banned.
