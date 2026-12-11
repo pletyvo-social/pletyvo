@@ -4,8 +4,13 @@ import { Link, useParams } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
+import { buttonClassName } from '../components/buttonClassName'
 import { Composer } from '../components/Composer'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
+import { Menu } from '../components/Menu'
+import { PhotoButton } from '../components/PhotoButton'
 import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
@@ -29,6 +34,7 @@ export function GroupPage() {
   const posts = usePosts(`/walls/${path}/posts`)
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
+  const [leaving, setLeaving] = useState(false)
   const recount = (by: number) => group.update((g) => ({ ...g, counts: { ...g.counts, posts: g.counts.posts + by } }))
 
   const { loaded } = group
@@ -69,21 +75,47 @@ export function GroupPage() {
     }
   }
 
+  async function leave() {
+    setLeaving(false)
+    setJoining(true)
+    setJoinError('')
+    try {
+      await api(`/groups/${path}/leave`, { method: 'POST' })
+      group.retry()
+      members.retry()
+    } catch (failure) {
+      setJoinError(errorText(failure))
+    } finally {
+      setJoining(false)
+    }
+  }
+
   return (
     <div className={page.withAside}>
       <main className={page.stack}>
         <Card padded={false} className={styles.hero}>
-          <div className={styles.cover} />
+          <div className={styles.cover}>
+            {view.appearance.cover && (
+              <PhotoButton image={view.appearance.cover} label={t('photo.openCover')} className={styles.coverButton}>
+                <img src={view.appearance.cover.url} alt="" className={styles.coverImage} />
+              </PhotoButton>
+            )}
+          </div>
           <div className={styles.identity}>
-            <Avatar
-              initial={initialOf(view.name)}
-              color={avatarColorOf(view.handle)}
-              src={view.appearance.avatar?.url}
-              size={104}
-              shape="square"
-              ring
+            <PhotoButton
+              image={view.appearance.avatar}
+              label={t('photo.openAvatar', { name: view.name })}
               className={styles.avatar}
-            />
+            >
+              <Avatar
+                initial={initialOf(view.name)}
+                color={avatarColorOf(view.handle)}
+                src={view.appearance.avatar?.url}
+                size={104}
+                shape="square"
+                ring
+              />
+            </PhotoButton>
             <div className={styles.names}>
               <h1 className={styles.name}>{view.name}</h1>
               <div className={styles.sub}>
@@ -91,14 +123,24 @@ export function GroupPage() {
                 {t('group.members', { count: view.counts.members })}
               </div>
             </div>
-            {status === 'active' ? (
-              <Button className={styles.join} disabled>
-                {t('group.joined')}
-              </Button>
-            ) : status === 'pending' ? (
-              <Button className={styles.join} disabled>
-                {t('group.requested')}
-              </Button>
+            {status === 'active' || status === 'pending' ? (
+              <div className={styles.join}>
+                <Menu
+                  label={t('group.membershipMenu')}
+                  buttonClassName={buttonClassName('secondary')}
+                  trigger={
+                    <>
+                      <Icon name={status === 'active' ? 'check' : 'clock'} size={18} />
+                      {status === 'active' ? t('group.joined') : t('group.requested')}
+                    </>
+                  }
+                  items={[
+                    status === 'active'
+                      ? { id: 'leave', label: t('group.leave'), icon: 'signOut', onSelect: () => setLeaving(true) }
+                      : { id: 'cancel', label: t('group.cancelRequest'), icon: 'close', onSelect: () => void leave() },
+                  ]}
+                />
+              </div>
             ) : status !== 'banned' && (view.joinPolicy !== 'invite' || status === 'invited') ? (
               <Button className={styles.join} disabled={joining} onClick={() => void join()}>
                 {view.joinPolicy === 'request' && status !== 'invited' ? t('group.askToJoin') : t('group.join')}
@@ -106,6 +148,15 @@ export function GroupPage() {
             ) : null}
           </div>
           {view.description && <p className={styles.description}>{view.description}</p>}
+          <ConfirmDialog
+            open={leaving}
+            title={t('group.leaveTitle', { name: view.name })}
+            confirmLabel={t('group.leaveConfirm')}
+            onConfirm={() => void leave()}
+            onCancel={() => setLeaving(false)}
+          >
+            <p>{view.joinPolicy === 'open' ? t('group.leaveBodyOpen') : t('group.leaveBodyClosed')}</p>
+          </ConfirmDialog>
           {joinError && (
             <p role="alert" className={styles.joinError}>
               {joinError}

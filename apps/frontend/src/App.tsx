@@ -4,6 +4,7 @@ import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
 import { RequireSession } from './app/RequireSession'
 import { FeedPage } from './pages/FeedPage'
+import { FriendsPage } from './pages/FriendsPage'
 import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
@@ -44,7 +45,7 @@ export default function App() {
             <Route path="u/:username" element={<KeyedProfile />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
-            <Route path="friends" element={<PlaceholderPage title={t('nav.friends')} />} />
+            <Route path="friends" element={<FriendsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
             <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
             <Route path="settings" element={<SettingsPage />} />

@@ -50,6 +50,12 @@
     "membershipExists": "This person is already a member, has asked to join, is invited or is banned.",
     "statusConflict": "This doesn't apply to the member's current status."
   },
+  "friends": {
+    "notFriends": "You and this person aren't friends.",
+    "requestNotFound": "There's no friend request between you.",
+    "self": "That's your own address.",
+    "remoteUnsupported": "For now, you can only add people from this server as friends."
+  },
   "media": {
     "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
     "invalidImage": "This image can't be read, or it has too many pixels.",

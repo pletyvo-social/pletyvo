@@ -1,0 +1,116 @@
+.title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.add {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.add > button {
+  margin-top: 26px;
+  min-height: 42px;
+}
+
+.addField {
+  flex: 1;
+  min-width: 0;
+}
+
+.done {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.row + .row {
+  border-top: 1px solid var(--color-border);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.name {
+  font-weight: 600;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.empty {
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--color-text);
+}
+
+@media (max-width: 599px) {
+  .title {
+    padding: 0 var(--space-4);
+  }
+
+  .add {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .add > button {
+    margin-top: 0;
+  }
+
+  .row {
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .actions {
+    width: 100%;
+    padding-left: 60px;
+  }
+}

@@ -1,0 +1,156 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import { ApiRoute } from '../openapi/api-route.js';
+import type { User } from '../users/user.entity.js';
+import {
+  friendParamSchema,
+  type FriendRequestInput,
+  friendRequestSchema,
+  type FriendRequestsQuery,
+  friendRequestsQuerySchema,
+  type FriendsQuery,
+  friendsQuerySchema,
+} from './friend.schemas.js';
+import {
+  type FriendPage,
+  friendPageSchema,
+  type FriendView,
+  friendViewSchema,
+} from './friend.views.js';
+import { FriendsService } from './friends.service.js';
+
+const PERSON_NOT_FOUND = {
+  PROFILE_NOT_FOUND:
+    'No local person by that name, or their profile is hidden from the user.',
+};
+const REQUEST_NOT_FOUND = {
+  FRIEND_REQUEST_NOT_FOUND: 'No request between the user and this person.',
+};
+
+/**
+ * The signed-in user's friends: people who follow each other, between
+ * people of this server for now.
+ */
+@Controller('friends')
+export class FriendsController {
+  constructor(private readonly friends: FriendsService) {}
+
+  @ApiRoute({
+    summary: "The signed-in user's friends",
+    response: { description: 'A page of friends.', schema: friendPageSchema },
+  })
+  @Can.Anyone()
+  @Get()
+  list(
+    @Query({ schema: friendsQuerySchema }) query: FriendsQuery,
+    @CurrentUser() user: User,
+  ): Promise<FriendPage> {
+    return this.friends.friends(user, query);
+  }
+
+  @ApiRoute({
+    summary: 'Friend requests',
+    description:
+      'Those the signed-in user got (`incoming`) or sent and still waits on (`outgoing`).',
+    response: { description: 'A page of requests.', schema: friendPageSchema },
+  })
+  @Can.Anyone()
+  @Get('requests')
+  requests(
+    @Query({ schema: friendRequestsQuerySchema }) query: FriendRequestsQuery,
+    @CurrentUser() user: User,
+  ): Promise<FriendPage> {
+    return this.friends.requests(user, query);
+  }
+
+  @ApiRoute({
+    summary: 'Ask someone to be friends',
+    description:
+      'If they already asked the user, they become friends at once. Asking again changes nothing. Only people on this server for now.',
+    response: {
+      description: 'Where they stand now: `requested` or `friends`.',
+      schema: friendViewSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: PERSON_NOT_FOUND,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        FRIEND_SELF: 'The address is the user’s own.',
+        REMOTE_FRIENDS_UNSUPPORTED:
+          'The address is on another server, which friends can’t reach yet.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post('requests')
+  request(
+    @Body({ schema: friendRequestSchema }) input: FriendRequestInput,
+    @CurrentUser() user: User,
+  ): Promise<FriendView> {
+    return this.friends.request(user, input.address);
+  }
+
+  @ApiRoute({
+    summary: 'Accept a friend request',
+    description: 'Accepting one already accepted changes nothing.',
+    response: { description: 'The new friend.', schema: friendViewSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },
+    },
+  })
+  @Can.Anyone()
+  @Post('requests/:person/accept')
+  accept(
+    @Param('person', { schema: friendParamSchema }) person: string,
+    @CurrentUser() user: User,
+  ): Promise<FriendView> {
+    return this.friends.accept(user, person);
+  }
+
+  @ApiRoute({
+    summary: 'Take back or turn down a friend request',
+    description:
+      "Takes back the user's request to the person, or turns down the person's request to the user. They aren't told.",
+    response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },
+    },
+  })
+  @Can.Anyone()
+  @Delete('requests/:person')
+  dropRequest(
+    @Param('person', { schema: friendParamSchema }) person: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.friends.dropRequest(user, person);
+  }
+
+  @ApiRoute({
+    summary: 'Stop being friends',
+    description: "Neither follows the other any more. They aren't told.",
+    response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...PERSON_NOT_FOUND,
+        NOT_FRIENDS: 'The user and this person aren’t friends.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Delete(':person')
+  unfriend(
+    @Param('person', { schema: friendParamSchema }) person: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.friends.unfriend(user, person);
+  }
+}

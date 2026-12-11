@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ACTOR_TYPES } from '../actors/actor-type.js';
+import { FRIENDSHIPS } from '../follows/follows.service.js';
 import { LOCALES } from '../i18n/locales.js';
 import { imageSchema } from '../media/media.views.js';
 import {
@@ -71,6 +72,12 @@ export const profileViewSchema = z
       groups: z.number().int().describe('Groups they are an active member of.'),
     }),
     isOwner: z.boolean(),
+    friendship: z
+      .enum(FRIENDSHIPS)
+      .optional()
+      .describe(
+        'Where the viewer and this person stand: none, friends, requested (the viewer asked) or incoming (they asked the viewer). Left out for the owner and when signed out.',
+      ),
     permissions: z
       .object({
         post: z

@@ -1733,6 +1733,332 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/friends:
+    get:
+      summary: The signed-in user's friends
+      operationId: friendsList
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of friends.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/requests:
+    get:
+      summary: Friend requests
+      description: Those the signed-in user got (`incoming`) or sent and still waits on (`outgoing`).
+      operationId: friendsRequests
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: direction
+          required: false
+          in: query
+          description: "incoming: people who asked the user. outgoing: people the user asked."
+          schema:
+            default: incoming
+            type: string
+            enum:
+              - incoming
+              - outgoing
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Ask someone to be friends
+      description: If they already asked the user, they become friends at once. Asking again changes nothing. Only people on this server for now.
+      operationId: friendsRequest
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                address:
+                  type: string
+                  minLength: 1
+                  maxLength: 320
+                  description: "Whom to ask: a username (`olena`) or address (`@olena@example.org`)."
+              required:
+                - address
+              additionalProperties: false
+      responses:
+        "200":
+          description: "Where they stand now: `requested` or `friends`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Friend"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `FRIEND_SELF`: The address is the user’s own.
+            - `REMOTE_FRIENDS_UNSUPPORTED`: The address is on another server, which friends can’t reach yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/requests/{person}/accept:
+    post:
+      summary: Accept a friend request
+      description: Accepting one already accepted changes nothing.
+      operationId: friendsAccept
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: person
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The new friend.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Friend"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `FRIEND_REQUEST_NOT_FOUND`: No request between the user and this person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/requests/{person}:
+    delete:
+      summary: Take back or turn down a friend request
+      description: Takes back the user's request to the person, or turns down the person's request to the user. They aren't told.
+      operationId: friendsDropRequest
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: person
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `FRIEND_REQUEST_NOT_FOUND`: No request between the user and this person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/{person}:
+    delete:
+      summary: Stop being friends
+      description: Neither follows the other any more. They aren't told.
+      operationId: friendsUnfriend
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: person
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `NOT_FRIENDS`: The user and this person aren’t friends.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/walls/{wall}/posts:
     get:
       summary: A wall's posts
@@ -2607,6 +2933,14 @@ components:
           additionalProperties: false
         isOwner:
           type: boolean
+        friendship:
+          description: "Where the viewer and this person stand: none, friends, requested (the viewer asked) or incoming (they asked the viewer). Left out for the owner and when signed out."
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
         permissions:
           type: object
           properties:
@@ -3005,6 +3339,45 @@ components:
         - verified
         - url
         - avatar
+      additionalProperties: false
+    FriendPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Friend"
+          description: The latest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Friend:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+          description: "none: nothing between them. friends: friends. requested: the user asked and waits for an answer. incoming: they asked the user."
+        since:
+          description: When they became friends, or when the request was made.
+          type: string
+          format: date-time
+      required:
+        - actor
+        - friendship
+        - since
       additionalProperties: false
     PostPage:
       type: object

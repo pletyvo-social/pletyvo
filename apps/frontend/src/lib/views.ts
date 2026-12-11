@@ -55,8 +55,19 @@ export type ProfileView = {
   }
   counts: { posts: number; groups: number }
   isOwner: boolean
+  /** Where the viewer and this person stand; left out on the viewer's own profile. */
+  friendship?: Friendship
   permissions: { post: boolean }
 }
+
+/**
+ * Where the viewer and another person stand: `requested` when the viewer
+ * asked, `incoming` when the other person did.
+ */
+export type Friendship = 'none' | 'friends' | 'requested' | 'incoming'
+
+/** `Friend`: someone in the user's friends or requests. */
+export type FriendView = { actor: ActorSummary; friendship: Friendship; since: string }
 
 export type GroupRole = 'member' | 'moderator' | 'admin' | 'owner'
 export type JoinPolicy = 'open' | 'request' | 'invite'

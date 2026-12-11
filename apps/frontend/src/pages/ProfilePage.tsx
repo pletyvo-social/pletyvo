@@ -4,7 +4,9 @@ import { Avatar } from '../components/Avatar'
 import { buttonClassName } from '../components/buttonClassName'
 import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
+import { FriendButton } from '../components/FriendButton'
 import { LoadState } from '../components/LoadState'
+import { PhotoButton } from '../components/PhotoButton'
 import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
@@ -65,17 +67,16 @@ export function ProfilePage() {
           data-pattern={cover ? 'none' : coverPattern}
           style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
         >
-          {cover && <img src={cover.url} alt="" className={styles.coverImage} />}
+          {cover && (
+            <PhotoButton image={cover} label={t('photo.openCover')} className={styles.coverButton}>
+              <img src={cover.url} alt="" className={styles.coverImage} />
+            </PhotoButton>
+          )}
         </div>
         <div className={styles.identity}>
-          <Avatar
-            initial={initialOf(name)}
-            color={avatarColorOf(view.handle)}
-            src={avatar?.url}
-            size={128}
-            ring
-            className={styles.avatar}
-          />
+          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} className={styles.avatar}>
+            <Avatar initial={initialOf(name)} color={avatarColorOf(view.handle)} src={avatar?.url} size={128} ring />
+          </PhotoButton>
           <div className={styles.names}>
             <h1 className={styles.name}>
               {name}
@@ -92,6 +93,16 @@ export function ProfilePage() {
               <Link to="/me/edit" className={buttonClassName('primary')}>
                 {t('profile.edit')}
               </Link>
+            </div>
+          )}
+          {!isMe && view.friendship && (
+            <div className={styles.actions}>
+              <FriendButton
+                handle={view.handle}
+                name={name}
+                friendship={view.friendship}
+                onChange={(friendship) => profile.update((p) => ({ ...p, friendship }))}
+              />
             </div>
           )}
         </div>

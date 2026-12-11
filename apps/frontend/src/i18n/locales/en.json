@@ -300,6 +300,67 @@
       "open": "open group",
       "request": "join by request",
       "invite": "invite only"
+    },
+    "membershipMenu": "Group membership",
+    "leave": "Leave the group",
+    "cancelRequest": "Cancel the request",
+    "leaveTitle": "Leave “{{name}}”?",
+    "leaveConfirm": "Leave",
+    "leaveBodyOpen": "You can come back any time: the group is open.",
+    "leaveBodyClosed": "To come back, you'll need to ask again or be invited."
+  },
+  "photo": {
+    "title": "Photo",
+    "counter": "{{n}} of {{count}}",
+    "original": "Original",
+    "close": "Close",
+    "previous": "Previous photo",
+    "next": "Next photo",
+    "openAvatar": "Open photo: {{name}}",
+    "openCover": "Open cover"
+  },
+  "friends": {
+    "title": "Friends",
+    "tabsLabel": "Show",
+    "tabs": {
+      "friends": "Friends",
+      "incoming": "Requests",
+      "outgoing": "Sent"
+    },
+    "add": "Add friend",
+    "requested": "Request sent",
+    "requestedMenu": "Your friend request",
+    "cancelRequest": "Cancel request",
+    "accept": "Accept",
+    "decline": "Decline",
+    "areFriends": "Friends",
+    "friendsMenu": "Friendship",
+    "rowMenu": "Actions: {{name}}",
+    "remove": "Remove from friends",
+    "removeTitle": "Remove {{name}} from friends?",
+    "removeConfirm": "Remove",
+    "removeBody": "You'll no longer be friends. You can send a request again later.",
+    "more": "Show more",
+    "addTitle": "Add a friend",
+    "addressLabel": "Their address",
+    "addressPlaceholder": "olena or @olena@server",
+    "yourAddress": "Your address: {{handle}}. Share it so people can add you.",
+    "send": "Send request",
+    "sent": "Request sent: {{name}}.",
+    "nowFriends": "{{name}} is now your friend.",
+    "empty": {
+      "friends": {
+        "title": "No friends yet",
+        "body": "Enter someone's address above and send a request."
+      },
+      "incoming": {
+        "title": "No new requests",
+        "body": "When someone wants to be friends, their request shows up here."
+      },
+      "outgoing": {
+        "title": "No sent requests",
+        "body": "Requests that haven't been answered yet show up here."
+      }
     }
   },
   "settings": {
