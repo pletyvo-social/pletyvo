@@ -312,13 +312,15 @@
   "photo": {
     "title": "Photo",
     "counter": "{{n}} of {{count}}",
-    "original": "Original",
     "close": "Close",
     "previous": "Previous photo",
     "next": "Next photo",
     "openAvatar": "Open photo: {{name}}",
     "openCover": "Open cover",
-    "failed": "Couldn't load the full-size photo."
+    "failed": "Couldn't load the full-size photo.",
+    "download": "Download",
+    "thumbnails": "All photos",
+    "swipeHint": "Swipe sideways. Pull down to close."
   },
   "friends": {
     "title": "Friends",

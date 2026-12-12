@@ -25,3 +25,16 @@ export function cleanPostHtml(content: string): string {
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   })
 }
+
+/**
+ * `content` as plain text, for where HTML has no place (the photo viewer's
+ * caption): one line per paragraph or line break, links as their text.
+ */
+export function postPlainText(content: string): string {
+  const root = document.createElement('div')
+  root.innerHTML = purify.sanitize(content, { ALLOWED_TAGS: ['p', 'br'], ALLOWED_ATTR: [], KEEP_CONTENT: true })
+  for (const br of root.querySelectorAll('br')) br.replaceWith('\n')
+  const paragraphs = root.querySelectorAll('p')
+  const text = paragraphs.length > 0 ? [...paragraphs].map((p) => p.textContent ?? '').join('\n') : (root.textContent ?? '')
+  return text.trim()
+}
