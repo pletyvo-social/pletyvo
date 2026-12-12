@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import {
+  fetchShown,
   loadRecent,
   notificationsChanged,
   notificationsNow,
@@ -9,6 +10,7 @@ import {
   refreshCount,
   requestAnswered,
   withMarks,
+  withShown,
 } from './notifications'
 import { clearSession } from './session'
 import type { NotificationView, Page } from './views'
@@ -124,6 +126,14 @@ describe('the notification store', () => {
     expect(ids()).toBe('failed')
   })
 
+  it("counts each change, bell or no bell, so the page's list knows to read its lines again", async () => {
+    const before = notificationsNow().changes
+    apiMock.mockResolvedValueOnce({ count: 1 })
+    await notificationsChanged()
+    expect(notificationsNow().changes).toBe(before + 1)
+    expect(ids()).toBe('idle')
+  })
+
   it('keeps the lines shown when reading them again fails, and reads them again at the next change', async () => {
     apiMock.mockResolvedValueOnce(page(view('01')))
     await loadRecent()
@@ -216,5 +226,59 @@ describe('withMarks', () => {
       view('02', { friendship: 'none' }),
       view('01', { friendship: 'incoming' }),
     ])
+  })
+})
+
+describe('fetchShown', () => {
+  const twenty = Array.from({ length: 20 }, (_, i) => view(String(40 - i).padStart(2, '0')))
+
+  it('reads the lines shown again down to the last one, in one read with room for new ones', async () => {
+    // 40..21 shown, more below; since then 41 came, 30 went, and 22 joined by someone is 42 now.
+    const now = [view('42'), view('41'), ...twenty.filter((item) => !['30', '22'].includes(item.id)), view('20'), view('19')]
+    apiMock.mockResolvedValueOnce({ items: now.slice(0, 30), nextCursor: '13' })
+
+    const fresh = await fetchShown('friends', { items: twenty, nextCursor: '21' })
+
+    expect(apiMock).toHaveBeenCalledTimes(1)
+    expect(apiMock).toHaveBeenCalledWith('/notifications?limit=30&types=friend_request%2Cfriend_accepted')
+    expect(fresh.map((item) => item.id)).toEqual(now.filter((item) => item.id >= '21').map((item) => item.id))
+  })
+
+  it('reads on past a full page, at most as many as the server sends at once, until the last one shown', async () => {
+    const shown = Array.from({ length: 60 }, (_, i) => view(String(160 - i)))
+    apiMock
+      .mockResolvedValueOnce({ items: [view('170'), ...shown.slice(0, 49)], nextCursor: '112' })
+      .mockResolvedValueOnce({ items: [...shown.slice(49), view('100')], nextCursor: '100' })
+
+    const fresh = await fetchShown('all', { items: shown, nextCursor: '101' })
+
+    expect(apiMock.mock.calls.map(([path]) => path)).toEqual(['/notifications?limit=50', '/notifications?limit=50&cursor=112'])
+    expect(fresh.map((item) => item.id)).toEqual(['170', ...shown.map((item) => item.id)])
+  })
+
+  it('reads to the end when the list shows every line', async () => {
+    apiMock.mockResolvedValueOnce(page(view('03'), view('01')))
+
+    const fresh = await fetchShown('all', page(view('02'), view('01')))
+
+    expect(apiMock).toHaveBeenCalledWith('/notifications?limit=12')
+    expect(fresh.map((item) => item.id)).toEqual(['03', '01'])
+  })
+})
+
+describe('withShown', () => {
+  it('puts the lines read again in place of the ones shown down to where they were read', () => {
+    expect(withShown({ items: [view('03'), view('02')], nextCursor: '02' }, [view('04'), view('02')], '02')).toEqual({
+      items: [view('04'), view('02')],
+      nextCursor: '02',
+    })
+  })
+
+  it('keeps older lines a "Show more" added meanwhile, and where the next one starts', () => {
+    const shown = { items: [view('03'), view('02'), view('01'), view('00')], nextCursor: '00' }
+    expect(withShown(shown, [view('04'), view('03')], '02')).toEqual({
+      items: [view('04'), view('03'), view('01'), view('00')],
+      nextCursor: '00',
+    })
   })
 })

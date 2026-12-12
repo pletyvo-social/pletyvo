@@ -11,10 +11,13 @@ import { useMyProfile } from '../lib/myProfile'
 import {
   dismissNotification,
   fetchNotifications,
+  fetchShown,
   type NotificationTab,
+  notificationsNow,
   readAllNotifications,
   useNotifications,
   withMarks,
+  withShown,
 } from '../lib/notifications'
 import type { NotificationView, Page } from '../lib/views'
 import page from './Page.module.css'
@@ -30,21 +33,50 @@ function useNotificationList(tab: NotificationTab) {
   const [attempt, setAttempt] = useState(0)
   const key = `${tab}#${attempt}`
   // `load` numbers each first-page load: `key` comes back when the user returns to a tab, `load` never does.
-  const [state, setState] = useState<{ key: string; load: number; list: List }>({ key: '', load: 0, list: { status: 'loading' } })
+  // `seen`: the store's `changes` when the lines shown were read.
+  const [state, setState] = useState<{ key: string; load: number; seen: number; list: List }>({
+    key: '',
+    load: 0,
+    seen: 0,
+    list: { status: 'loading' },
+  })
   // The latest first-page load: a "Show more" begun under an earlier one drops its answer.
   const loads = useRef(0)
+  // The load whose lines are being read again (0 for none): one read at a time, the changes meanwhile wait for it.
+  const rereading = useRef(0)
+  const { changes } = useNotifications()
 
   useEffect(() => {
     const load = ++loads.current
+    const seen = notificationsNow().changes
     let live = true
     fetchNotifications({ tab }).then(
-      (first) => live && setState({ key, load, list: { status: 'ready', page: first, more: 'idle' } }),
-      (error: unknown) => live && setState({ key, load, list: { status: 'failed', error } }),
+      (first) => live && setState({ key, load, seen, list: { status: 'ready', page: first, more: 'idle' } }),
+      (error: unknown) => live && setState({ key, load, seen, list: { status: 'failed', error } }),
     )
     return () => {
       live = false
     }
   }, [tab, key])
+
+  // Lines came or went since the ones shown were read (one withdrawn, read in a tab
+  // that was hidden): read them again, down to the last one shown, new ones on top.
+  useEffect(() => {
+    const { load, seen, list: shown } = state
+    if (shown.status !== 'ready' || load !== loads.current || seen === changes || rereading.current === load) return
+    rereading.current = load
+    const downTo = shown.page.nextCursor
+    // A failure waits for the next change (the minute poll while offline).
+    const settle = (fresh: NotificationView[] | null) => {
+      if (rereading.current === load) rereading.current = 0
+      setState((s) =>
+        s.load === load && s.list.status === 'ready'
+          ? { ...s, seen: changes, list: fresh ? { ...s.list, page: withShown(s.list.page, fresh, downTo) } : s.list }
+          : s,
+      )
+    }
+    fetchShown(tab, shown.page).then(settle, () => settle(null))
+  }, [state, changes, tab])
 
   const list: List = state.key === key ? state.list : { status: 'loading' }
 

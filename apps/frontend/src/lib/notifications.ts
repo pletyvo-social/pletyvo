@@ -88,6 +88,43 @@ export function fetchNotifications({
   return api<Page<NotificationView>>(`/notifications?${query}`)
 }
 
+/** The most lines the server sends in one page. */
+const MAX_LIMIT = 50
+
+/** Room for lines that came since, so one read usually does. */
+const ROOM = 10
+
+/**
+ * The lines a list shows, read again: from the top down to its last one
+ * (`page.nextCursor`), or to the end when it shows them all. Lines that
+ * came since are on top (a line someone joins moves there too, with a new
+ * id); lines that went aren't there.
+ */
+export async function fetchShown(tab: NotificationTab, page: Page<NotificationView>): Promise<NotificationView[]> {
+  const downTo = page.nextCursor
+  const limit = Math.min(MAX_LIMIT, page.items.length + ROOM)
+  const items: NotificationView[] = []
+  let cursor: string | null = null
+  for (;;) {
+    const next = await fetchNotifications({ tab, cursor, limit })
+    items.push(...next.items)
+    const last = next.items.at(-1)
+    if (!next.nextCursor || !last || (downTo !== null && last.id <= downTo)) break
+    cursor = next.nextCursor
+  }
+  return downTo === null ? items : items.filter((item) => item.id >= downTo)
+}
+
+/**
+ * `page` with the lines down to `downTo` (its `nextCursor` when `fresh` was
+ * asked for) replaced by `fresh`. Older lines a "Show more" added meanwhile
+ * stay, and so does where the next one starts.
+ */
+export function withShown(page: Page<NotificationView>, fresh: NotificationView[], downTo: string | null): Page<NotificationView> {
+  const older = downTo === null ? [] : page.items.filter((item) => item.id < downTo)
+  return { items: [...fresh, ...older], nextCursor: page.nextCursor }
+}
+
 /** The bell's lines: this many of the latest. */
 const RECENT = 15
 
@@ -133,17 +170,24 @@ export function withMarks(items: NotificationView[], marks: Marks): Notification
     })
 }
 
-type Snapshot = { count: number | null; recent: Recent; marks: Marks }
+type Snapshot = {
+  count: number | null
+  recent: Recent
+  marks: Marks
+  /** How many times lines came or went (`notificationsChanged`): a list read at a lower number may show old ones. */
+  changes: number
+}
 
 /** The bell's lines as the server sent them: `snapshot.recent` has the marks on. */
 let loaded: Recent = { status: 'idle' }
 let marks = NO_MARKS
-let snapshot: Snapshot = { count: null, recent: loaded, marks }
+let changes = 0
+let snapshot: Snapshot = { count: null, recent: loaded, marks, changes }
 const listeners = new Set<() => void>()
 
 function publish({ count = snapshot.count }: { count?: number | null } = {}) {
   const recent: Recent = loaded.status === 'ready' ? { status: 'ready', items: withMarks(loaded.items, marks) } : loaded
-  snapshot = { count, recent, marks }
+  snapshot = { count, recent, marks, changes }
   for (const listener of listeners) listener()
 }
 
@@ -239,9 +283,12 @@ export async function dismissNotification(view: NotificationView): Promise<void>
  * while): the count, and the bell's lines when it has them or is reading
  * them (that answer may predate the change; the new read drops it). Not
  * before the bell opens or after a failure: there are no lines to correct,
- * and the bell reads them when it opens.
+ * and the bell reads them when it opens. `changes` goes up, so a list the
+ * page shows reads its lines again too.
  */
 export async function notificationsChanged(): Promise<void> {
+  changes += 1
+  publish()
   if (loaded.status === 'ready' || loaded.status === 'loading') void loadRecent()
   await refreshCount()
 }
