@@ -89,6 +89,11 @@
   background: var(--color-surface-muted);
 }
 
+.action[aria-expanded='true'] {
+  color: var(--color-text);
+  background: var(--color-active);
+}
+
 .like {
   color: var(--color-like);
 }

@@ -52,12 +52,27 @@ export class PostPolicy {
     );
   }
 
+  /**
+   * Commenting on a post the user can read: on a person's wall, anyone
+   * signed in; on a group's, its active members (`role`).
+   */
+  comment(
+    _user: User,
+    wallType: 'person' | 'group',
+    role: GroupRole | null,
+  ): boolean {
+    return wallType === 'person' || role !== null;
+  }
+
   /** Only the author changes what they wrote. */
   edit(user: User, post: PostRecord): boolean {
     return user.actorId === post.authorActorId;
   }
 
-  /** The author, the owner of the wall it's on, or the group's moderators and up. */
+  /**
+   * The author, the owner of the wall it's on, or the group's moderators and
+   * up. The same for a comment: it sits on its post's wall.
+   */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }

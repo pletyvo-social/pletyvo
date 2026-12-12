@@ -21,6 +21,23 @@ describe('ActivityLog', () => {
     });
   });
 
+  it('keeps a comment id', () => {
+    const log = vi
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    new ActivityLog().record('comment.created', {
+      userId: 'u1',
+      postId: 'p1',
+      commentId: 'c1',
+    });
+    expect(log).toHaveBeenCalledWith({
+      event: 'comment.created',
+      userId: 'u1',
+      postId: 'p1',
+      commentId: 'c1',
+    });
+  });
+
   it('drops anything that is not an id, even when the types are bypassed', () => {
     const log = vi
       .spyOn(Logger.prototype, 'log')
