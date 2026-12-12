@@ -10,15 +10,17 @@ import { MediaStorage } from './media-storage.js';
 /** Rows deleted per transaction. */
 const BATCH = 100;
 
-/** Attached nowhere: no post shows it, no profile or group has it as avatar or cover. */
+/** Attached nowhere: no post or album shows it, no profile or group has it as avatar or cover. */
 const UNATTACHED = `
   NOT EXISTS (SELECT 1 FROM "post_media" "pm" WHERE "pm"."media_id" = "media"."id")
+  AND NOT EXISTS (SELECT 1 FROM "album_photos" "ap" WHERE "ap"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."avatar_media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")`;
 
 /**
  * Every hour, deletes uploads older than a day that are attached nowhere:
- * ones never used, and ones a deleted post or a new avatar left behind.
+ * ones never used, and ones a deleted post or album or a new avatar left
+ * behind.
  *
  * Attaching locks the picture (`MediaService.claim`, FOR SHARE). Here rows
  * are locked first (FOR UPDATE SKIP LOCKED: one being attached is skipped),

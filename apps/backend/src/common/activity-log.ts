@@ -33,6 +33,12 @@ export type ActivityEvent =
   | 'friend.request_withdrawn'
   | 'friend.removed'
   | 'media.uploaded'
+  | 'album.created'
+  | 'album.updated'
+  | 'album.deleted'
+  | 'album.photos_added'
+  | 'album.photo_updated'
+  | 'album.photo_removed'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
   | 'federation.unfollowed';
@@ -49,6 +55,7 @@ export interface ActivityIds {
   targetActorId?: string;
   postId?: string;
   mediaId?: string;
+  albumId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
 }
@@ -84,6 +91,7 @@ const ACTIVITY_ID_KEYS = [
   'targetActorId',
   'postId',
   'mediaId',
+  'albumId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];
 

@@ -4,6 +4,8 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
+import { AlbumPhoto } from '../albums/album-photo.entity.js';
+import { postPhotos } from '../albums/post-photos.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
@@ -228,26 +230,41 @@ export class ProfilesService {
   ): Promise<ProfileView> {
     const settings = await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
-    const [profile, appearance, groups, friends, posts, friendship] =
-      await Promise.all([
-        this.profiles.findOneBy({ actorId: actor.id }),
-        this.appearances.findOneBy({ actorId: actor.id }),
+    const [
+      profile,
+      appearance,
+      groups,
+      friends,
+      posts,
+      albumPhotos,
+      postPhotoCount,
+      friendship,
+    ] = await Promise.all([
+      this.profiles.findOneBy({ actorId: actor.id }),
+      this.appearances.findOneBy({ actorId: actor.id }),
+      this.db
+        .getRepository(GroupMember)
+        .countBy({ memberActorId: actor.id, status: 'active' }),
+      this.follows.friendCount(actor.id),
+      whereVisible(
         this.db
-          .getRepository(GroupMember)
-          .countBy({ memberActorId: actor.id, status: 'active' }),
-        this.follows.friendCount(actor.id),
-        whereVisible(
-          this.db
-            .getRepository(Post)
-            .createQueryBuilder('post')
-            .where('post.wallActorId = :wall', { wall: actor.id }),
-          'post',
-          viewer?.actorId ?? null,
-        ).getCount(),
-        viewer && !isOwner
-          ? this.follows.friendship(viewer.actorId, actor.id)
-          : undefined,
-      ]);
+          .getRepository(Post)
+          .createQueryBuilder('post')
+          .where('post.wallActorId = :wall', { wall: actor.id }),
+        'post',
+        viewer?.actorId ?? null,
+      ).getCount(),
+      this.db
+        .getRepository(AlbumPhoto)
+        .createQueryBuilder('photo')
+        .innerJoin('photo.album', 'album')
+        .where('album.ownerActorId = :owner', { owner: actor.id })
+        .getCount(),
+      postPhotos(this.db, actor.id, viewer?.actorId ?? null).getCount(),
+      viewer && !isOwner
+        ? this.follows.friendship(viewer.actorId, actor.id)
+        : undefined,
+    ]);
     if (!profile || !appearance) throw notFound();
     const images = await this.media.images([
       appearance.avatarMediaId,
@@ -282,7 +299,12 @@ export class ProfilesService {
         avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
         cover: images.get(appearance.coverMediaId ?? '') ?? null,
       },
-      counts: { posts, groups, friends },
+      counts: {
+        posts,
+        groups,
+        friends,
+        photos: albumPhotos + postPhotoCount,
+      },
       isOwner,
       ...(friendship && { friendship }),
       permissions: {

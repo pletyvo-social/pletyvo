@@ -2092,6 +2092,600 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}/albums:
+    get:
+      summary: A person's photo albums
+      description: For whoever may see the profile. Also counts and previews the pictures of their own posts on their wall that the viewer may read.
+      operationId: profilePhotosList
+      tags:
+        - ProfilePhotos
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The albums.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}/photos:
+    get:
+      summary: The pictures of a person's own posts
+      description: Those on their own wall that the viewer may read, a page of posts at a time, newest first.
+      operationId: profilePhotosPostPhotos
+      tags:
+        - ProfilePhotos
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page; each has up to ten photos.
+          schema:
+            default: 10
+            type: integer
+            minimum: 1
+            maximum: 20
+      responses:
+        "200":
+          description: A page of photos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPhotoPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/albums:
+    post:
+      summary: Make an album
+      description: Empty at first. Up to 100 per person.
+      operationId: albumsCreate
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  maxLength: 100
+                  description: The album’s name.
+                  type: string
+                description:
+                  nullable: true
+                  maxLength: 500
+                  description: A few words about the album; empty or `null` clears it.
+                  type: string
+              required:
+                - title
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `TOO_MANY_ALBUMS`: The user already has 100 albums."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/albums/{id}:
+    get:
+      summary: An album and its photos
+      operationId: albumsGet
+      tags:
+        - Albums
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change an album
+      description: The owner only. Only the fields sent change.
+      operationId: albumsUpdate
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  maxLength: 100
+                  description: The album’s name.
+                  type: string
+                description:
+                  nullable: true
+                  maxLength: 500
+                  description: A few words about the album; empty or `null` clears it.
+                  type: string
+                coverMediaId:
+                  description: "A photo of this album to show for it; `null`: its newest photo."
+                  nullable: true
+                  type: string
+                  format: uuid
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The album now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `coverMediaId` is not a photo of this album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It’s someone else’s album."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete an album
+      description: "The owner only. Its photos are deleted with it: attached nowhere, the media cleanup removes them."
+      operationId: albumsRemove
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It’s someone else’s album."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/albums/{id}/photos:
+    post:
+      summary: Add photos to an album
+      description: The owner only. Upload each first (`POST /media`, kind `post_image`); up to 20 at a time and 200 in an album. They go after the album's other photos, in the order sent.
+      operationId: albumsAddPhotos
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mediaIds:
+                  minItems: 1
+                  maxItems: 20
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  description: Pictures the user uploaded as `post_image` and hasn’t put anywhere yet, in order.
+              required:
+                - mediaIds
+              additionalProperties: false
+      responses:
+        "200":
+          description: The album now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` the user uploaded, or it is already in a post or an album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It’s someone else’s album."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `ALBUM_FULL`: The album would have more than 200 photos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/albums/{id}/photos/{photoId}:
+    patch:
+      summary: Change a photo's caption
+      description: The owner only.
+      operationId: albumsUpdatePhoto
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+        - name: photoId
+          required: true
+          in: path
+          description: "The photo: the id of its picture (`Image.id`)."
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                caption:
+                  nullable: true
+                  maxLength: 500
+                  description: Shown under the photo; empty or `null` clears it.
+                  type: string
+              required:
+                - caption
+              additionalProperties: false
+      responses:
+        "200":
+          description: The album now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It’s someone else’s album."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user.
+            - `PHOTO_NOT_FOUND`: The photo isn’t in this album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a photo from an album
+      description: The owner only. Attached nowhere then, the picture is removed by the media cleanup.
+      operationId: albumsRemovePhoto
+      tags:
+        - Albums
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The album id.
+          schema:
+            type: string
+            format: uuid
+        - name: photoId
+          required: true
+          in: path
+          description: "The photo: the id of its picture (`Image.id`)."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It’s someone else’s album."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user.
+            - `PHOTO_NOT_FOUND`: The photo isn’t in this album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/walls/{wall}/posts:
     get:
       summary: A wall's posts
@@ -2973,10 +3567,14 @@ components:
             friends:
               type: integer
               description: People they follow who follow them back.
+            photos:
+              type: integer
+              description: In their albums, plus the pictures of their own posts on their wall that the viewer may read.
           required:
             - posts
             - groups
             - friends
+            - photos
           additionalProperties: false
         isOwner:
           type: boolean
@@ -3427,6 +4025,192 @@ components:
         - actor
         - friendship
         - since
+      additionalProperties: false
+    AlbumList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlbumSummary"
+          description: Recently changed first.
+        fromPosts:
+          type: object
+          properties:
+            photoCount:
+              type: integer
+            previews:
+              type: array
+              items:
+                $ref: "#/components/schemas/Image"
+          required:
+            - photoCount
+            - previews
+          additionalProperties: false
+          description: Pictures in the person’s own posts on their wall that the viewer may see.
+        canCreate:
+          type: boolean
+          description: Whether the viewer may add an album here.
+      required:
+        - items
+        - fromPosts
+        - canCreate
+      additionalProperties: false
+    AlbumSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          nullable: true
+          type: string
+        cover:
+          nullable: true
+          description: The photo chosen for it, else its newest; null when empty.
+          allOf:
+            - $ref: "#/components/schemas/Image"
+        previews:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: "Up to three photos for a preview: the cover first."
+        photoCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          description: When the album or its photos last changed.
+          type: string
+          format: date-time
+      required:
+        - id
+        - title
+        - description
+        - cover
+        - previews
+        - photoCount
+        - createdAt
+        - updatedAt
+      additionalProperties: false
+    PostPhotoPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PostPhoto"
+          description: Newest post first, in order.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    PostPhoto:
+      type: object
+      properties:
+        image:
+          $ref: "#/components/schemas/Image"
+        postId:
+          type: string
+          format: uuid
+        createdAt:
+          description: When the post was written.
+          type: string
+          format: date-time
+      required:
+        - image
+        - postId
+        - createdAt
+      additionalProperties: false
+    Album:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          nullable: true
+          type: string
+        cover:
+          nullable: true
+          description: The photo chosen for it, else its newest; null when empty.
+          allOf:
+            - $ref: "#/components/schemas/Image"
+        previews:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: "Up to three photos for a preview: the cover first."
+        photoCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          description: When the album or its photos last changed.
+          type: string
+          format: date-time
+        owner:
+          type: object
+          properties:
+            username:
+              type: string
+            handle:
+              type: string
+            displayName:
+              nullable: true
+              type: string
+          required:
+            - username
+            - handle
+            - displayName
+          additionalProperties: false
+        isOwner:
+          type: boolean
+          description: Whether the viewer may change it.
+        photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlbumPhoto"
+          description: All of them, oldest first.
+      required:
+        - id
+        - title
+        - description
+        - cover
+        - previews
+        - photoCount
+        - createdAt
+        - updatedAt
+        - owner
+        - isOwner
+        - photos
+      additionalProperties: false
+    AlbumPhoto:
+      type: object
+      properties:
+        image:
+          $ref: "#/components/schemas/Image"
+        caption:
+          nullable: true
+          type: string
+        addedAt:
+          type: string
+          format: date-time
+      required:
+        - image
+        - caption
+        - addedAt
       additionalProperties: false
     PostPage:
       type: object
