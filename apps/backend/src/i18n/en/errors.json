@@ -57,6 +57,9 @@
     "self": "That's your own address.",
     "remoteUnsupported": "For now, you can only add people from this server as friends."
   },
+  "notifications": {
+    "notFound": "This notification doesn't exist."
+  },
   "media": {
     "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
     "invalidImage": "This image can't be read, or it has too many pixels.",

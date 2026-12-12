@@ -1,0 +1,22 @@
+/**
+ * Emitted (`@nestjs/event-emitter`) once a change to a membership is
+ * committed, for whatever acts on it later: notifications tell the people.
+ */
+export const GROUP_EVENTS = {
+  /** A moderator invited someone. */
+  invited: 'group.invited',
+  /** Someone asked to join. */
+  joinRequested: 'group.join_requested',
+  /** A moderator approved a request to join. */
+  approved: 'group.approved',
+} as const;
+
+export interface GroupEvent {
+  groupId: string;
+  /** The membership row. */
+  membershipId: string;
+  /** Who did it: the moderator, or who asked to join. */
+  actorId: string;
+  /** Whose membership it is. */
+  memberActorId: string;
+}

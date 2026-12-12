@@ -2464,6 +2464,325 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/notifications:
+    get:
+      summary: The signed-in user's notifications
+      description: Likes and reposts of one post show as one line, with up to three of the people; everything else as a line of its own.
+      operationId: notificationsList
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Groups per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: types
+          required: false
+          in: query
+          description: Only these types, comma-separated (`friend_request,friend_accepted`). Leave out for all.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/unread-count:
+    get:
+      summary: How many notifications are unread
+      operationId: notificationsUnreadCount
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadNotificationCount"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/settings:
+    get:
+      summary: Notification settings
+      operationId: notificationsSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The user's settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change notification settings
+      description: A type turned off gets no new notifications, in the list or pushed; those already there stay.
+      operationId: notificationsUpdateSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mutedTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - friend_request
+                      - friend_accepted
+                      - comment
+                      - reply
+                      - like
+                      - repost
+                      - mention
+                      - wall_post
+                      - group_invite
+                      - group_join_request
+                      - group_join_approved
+                  description: Types the user gets no notifications of; [] for all of them.
+              required:
+                - mutedTypes
+              additionalProperties: false
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/read-all:
+    post:
+      summary: Mark all notifications as read
+      description: Up to the newest one the user saw, so one that arrived meanwhile stays unread.
+      operationId: notificationsReadAll
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upTo:
+                  type: string
+                  format: uuid
+                  description: "The newest notification the user saw: it and everything before it is read, what came after stays unread."
+              required:
+                - upTo
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}/read:
+    post:
+      summary: Mark a notification as read
+      description: "With the rest of its group (likes of one post, ...) up to it: what came after stays unread."
+      operationId: notificationsRead
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}:
+    delete:
+      summary: Dismiss a notification
+      description: Removes it from the list, with the rest of its group up to it.
+      operationId: notificationsDismiss
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /users/{username}:
     get:
       summary: A person’s address, in a browser
@@ -3481,4 +3800,129 @@ components:
         - createdAt
         - editedAt
         - permissions
+      additionalProperties: false
+    NotificationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+          description: The latest first, by their latest notification.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The group's latest notification. Reading or dismissing it reads or dismisses the group, up to it.
+        type:
+          type: string
+          enum:
+            - friend_request
+            - friend_accepted
+            - comment
+            - reply
+            - like
+            - repost
+            - mention
+            - wall_post
+            - group_invite
+            - group_join_request
+            - group_join_approved
+        actors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorSummary"
+          description: "Who did it: up to three, the latest first."
+        actorCount:
+          type: integer
+          description: How many people did it, the ones not in `actors` too.
+        post:
+          nullable: true
+          description: The post it is about, if any.
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+          required:
+            - id
+            - excerpt
+          additionalProperties: false
+        group:
+          nullable: true
+          description: The group, for the group types.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          nullable: true
+          description: For friend requests and accepted ones, where the user and the person stand now (a request answered meanwhile shows it).
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+        read:
+          type: boolean
+        createdAt:
+          description: When the latest of the group happened.
+          type: string
+          format: date-time
+      required:
+        - id
+        - type
+        - actors
+        - actorCount
+        - post
+        - group
+        - friendship
+        - read
+        - createdAt
+      additionalProperties: false
+    UnreadNotificationCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          maximum: 100
+          description: Unread lines of the list (a group counts once), at most 100.
+      required:
+        - count
+      additionalProperties: false
+    NotificationSettings:
+      type: object
+      properties:
+        mutedTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - friend_request
+              - friend_accepted
+              - comment
+              - reply
+              - like
+              - repost
+              - mention
+              - wall_post
+              - group_invite
+              - group_join_request
+              - group_join_approved
+          description: Types the user gets no notifications of.
+      required:
+        - mutedTypes
       additionalProperties: false

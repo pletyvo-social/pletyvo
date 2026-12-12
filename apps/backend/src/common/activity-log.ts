@@ -33,6 +33,7 @@ export type ActivityEvent =
   | 'friend.request_withdrawn'
   | 'friend.removed'
   | 'media.uploaded'
+  | 'notification.settings_updated'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
   | 'federation.unfollowed';

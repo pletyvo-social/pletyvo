@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -17,6 +18,7 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
+import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import { GroupMember } from './group-member.entity.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
@@ -55,6 +57,7 @@ export class GroupMembersService {
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -114,6 +117,14 @@ export class GroupMembersService {
       };
     });
     if (event) this.record(event, user, actor.id);
+    if (event === 'group.join_requested') {
+      this.emit(GROUP_EVENTS.joinRequested, {
+        groupId: actor.id,
+        membershipId: row.id,
+        actorId: user.actorId,
+        memberActorId: user.actorId,
+      });
+    }
     return membershipView(row);
   }
 
@@ -236,6 +247,12 @@ export class GroupMembersService {
       return manager.findOneByOrFail(GroupMember, { id });
     });
     this.record('group.member_invited', user, actor.id, person.id);
+    this.emit(GROUP_EVENTS.invited, {
+      groupId: actor.id,
+      membershipId: row.id,
+      actorId: user.actorId,
+      memberActorId: person.id,
+    });
     const [view] = await this.views([row]);
     return view;
   }
@@ -301,6 +318,14 @@ export class GroupMembersService {
       return target;
     });
     for (const event of events) this.record(event, user, actor.id, person.id);
+    if (events.includes('group.member_approved')) {
+      this.emit(GROUP_EVENTS.approved, {
+        groupId: actor.id,
+        membershipId: row.id,
+        actorId: user.actorId,
+        memberActorId: person.id,
+      });
+    }
     const [view] = await this.views([row]);
     return view;
   }
@@ -389,6 +414,14 @@ export class GroupMembersService {
       status: row.status,
       joinedAt: row.joinedAt,
     }));
+  }
+
+  /** After the change is committed; listeners run on their own (notifications). */
+  private emit(
+    name: (typeof GROUP_EVENTS)[keyof typeof GROUP_EVENTS],
+    event: GroupEvent,
+  ): void {
+    this.events.emit(name, event);
   }
 
   private record(
