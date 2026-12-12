@@ -293,6 +293,9 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                     value={message}
                     maxLength={FRIEND_MESSAGE_MAX}
                     rows={2}
+                    // The note was taken on Send: anything typed while it goes would be lost.
+                    // Read-only rather than disabled, so focus stays here and the text stays readable.
+                    readOnly={busy}
                     onChange={(e) => setMessage(e.target.value)}
                     aside={
                       // Hidden from screen readers: inside the live box it would be read out on every keystroke.

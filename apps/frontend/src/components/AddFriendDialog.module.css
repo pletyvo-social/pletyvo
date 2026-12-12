@@ -185,6 +185,11 @@
   color: var(--color-link);
 }
 
+/* The note while its request is on the way, as in the comment box. */
+.person textarea:read-only {
+  color: var(--color-text-muted);
+}
+
 .message {
   margin: 0;
   padding: var(--space-2) var(--space-3);
