@@ -295,7 +295,8 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                     rows={2}
                     onChange={(e) => setMessage(e.target.value)}
                     aside={
-                      <span className={styles.muted}>
+                      // Hidden from screen readers: inside the live box it would be read out on every keystroke.
+                      <span className={styles.muted} aria-hidden="true">
                         {t('friends.messageCount', { count: message.length, max: FRIEND_MESSAGE_MAX })}
                       </span>
                     }
