@@ -181,7 +181,7 @@ export async function refreshCount(): Promise<void> {
   }
 }
 
-/** Reads the bell's lines. */
+/** Reads the bell's lines. Reading them again and failing keeps the ones shown (offline: old lines, not an error). */
 export async function loadRecent(): Promise<void> {
   const asked = ++recentAsked
   if (loaded.status !== 'ready') {
@@ -193,7 +193,7 @@ export async function loadRecent(): Promise<void> {
     if (asked !== recentAsked) return
     loaded = { status: 'ready', items: page.items }
   } catch (error) {
-    if (asked !== recentAsked) return
+    if (asked !== recentAsked || loaded.status === 'ready') return
     loaded = { status: 'failed', error }
   }
   publish()

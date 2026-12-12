@@ -8,7 +8,7 @@ import { accessToken } from './session'
  * read with fetch, since EventSource can't send the token in a header (and
  * a token in the address would land in proxies' logs). The server ends the
  * stream when the token expires; the next one goes with a fresh token. While
- * there's no stream, the count is asked for once a minute.
+ * there's no stream, the count and the bell's lines are asked for once a minute.
  */
 
 export type SseEvent = { event: string; data: string }
@@ -43,104 +43,108 @@ export function nextAttempt(attempt: number, { failed, livedMs }: { failed: bool
   return failed || livedMs < SHORT_MS ? attempt + 1 : 0
 }
 
-/** How often the count is asked for while there's no stream and the tab is in view. */
+/** How often the count and the bell's lines are asked for while there's no stream and the tab is in view. */
 const POLL_MS = 60_000
 
 /**
  * Keeps the bell live while the app is open: a stream while the tab is in
  * view (closed when it's hidden, so background tabs hold no connection),
- * and the count asked for when the tab comes back and once a minute while
- * there's no stream.
+ * the count asked for when the tab comes back, and the count and the bell's
+ * lines once a minute while there's no stream.
  */
 export function useLiveNotifications(): void {
-  useEffect(() => {
-    let stopped = false
-    let connected = false
-    let attempt = 0
-    let abort: AbortController | null = null
-    let retry: ReturnType<typeof setTimeout> | undefined
+  useEffect(startLiveNotifications, [])
+}
 
-    const visible = () => document.visibilityState === 'visible'
+/** What `useLiveNotifications` does, outside React; the returned function stops it. */
+export function startLiveNotifications(): () => void {
+  let stopped = false
+  let connected = false
+  let attempt = 0
+  let abort: AbortController | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
 
-    async function connect() {
-      clearTimeout(retry)
-      if (stopped || abort || !visible()) return
-      const controller = new AbortController()
-      abort = controller
-      let failed = false
-      let opened = 0
-      try {
-        const token = accessToken() ?? (await refreshSession())
-        if (!token) return // Signed out: RequireSession takes over.
-        const res = await fetch('/api/v1/notifications/stream', {
-          headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-          credentials: 'same-origin',
-          signal: controller.signal,
-        })
-        if (res.status === 401) await refreshSession()
-        if (!res.ok || !res.body) throw new Error(`The stream answered ${res.status}`)
-        connected = true
-        opened = Date.now()
-        // What came or went while there was no stream: the count, and the
-        // bell's lines if it holds them.
-        void notificationsChanged()
-        await read(res.body)
-      } catch {
-        if (controller.signal.aborted) return
-        failed = true
-      } finally {
-        connected = false
-        if (abort === controller) abort = null
-      }
-      // Ended by the server (the token expired) or failed: again, after a while if it failed.
-      attempt = nextAttempt(attempt, { failed, livedMs: opened ? Date.now() - opened : 0 })
-      if (!stopped && visible()) retry = setTimeout(() => void connect(), attempt === 0 ? 0 : retryDelay(attempt - 1))
-    }
+  const visible = () => document.visibilityState === 'visible'
 
-    async function read(body: ReadableStream<Uint8Array>) {
-      const reader = body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) return
-        const { events, rest } = parseSse(buffer + decoder.decode(value, { stream: true }))
-        buffer = rest
-        for (const { event, data } of events) {
-          if (event === 'notification' || event === 'removed') void notificationsChanged()
-          else if (event === 'read') void readElsewhere(JSON.parse(data) as { id?: string; upTo?: string })
-        }
-      }
-    }
-
-    function disconnect() {
-      clearTimeout(retry)
-      abort?.abort()
-      abort = null
+  async function connect() {
+    clearTimeout(retry)
+    if (stopped || abort || !visible()) return
+    const controller = new AbortController()
+    abort = controller
+    let failed = false
+    let opened = 0
+    try {
+      const token = accessToken() ?? (await refreshSession())
+      if (!token) return // Signed out: RequireSession takes over.
+      const res = await fetch('/api/v1/notifications/stream', {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+        credentials: 'same-origin',
+        signal: controller.signal,
+      })
+      if (res.status === 401) await refreshSession()
+      if (!res.ok || !res.body) throw new Error(`The stream answered ${res.status}`)
+      connected = true
+      opened = Date.now()
+      // What came or went while there was no stream: the count, and the
+      // bell's lines if it holds them.
+      void notificationsChanged()
+      await read(res.body)
+    } catch {
+      if (controller.signal.aborted) return
+      failed = true
+    } finally {
       connected = false
+      if (abort === controller) abort = null
     }
+    // Ended by the server (the token expired) or failed: again, after a while if it failed.
+    attempt = nextAttempt(attempt, { failed, livedMs: opened ? Date.now() - opened : 0 })
+    if (!stopped && visible()) retry = setTimeout(() => void connect(), attempt === 0 ? 0 : retryDelay(attempt - 1))
+  }
 
-    function onVisibility() {
-      if (visible()) {
-        void refreshCount()
-        void connect()
-      } else {
-        disconnect()
+  async function read(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      const { events, rest } = parseSse(buffer + decoder.decode(value, { stream: true }))
+      buffer = rest
+      for (const { event, data } of events) {
+        if (event === 'notification' || event === 'removed') void notificationsChanged()
+        else if (event === 'read') void readElsewhere(JSON.parse(data) as { id?: string; upTo?: string })
       }
     }
+  }
 
-    const poll = setInterval(() => {
-      if (visible() && !connected) void refreshCount()
-    }, POLL_MS)
-    document.addEventListener('visibilitychange', onVisibility)
-    void refreshCount()
-    void connect()
+  function disconnect() {
+    clearTimeout(retry)
+    abort?.abort()
+    abort = null
+    connected = false
+  }
 
-    return () => {
-      stopped = true
-      clearInterval(poll)
-      document.removeEventListener('visibilitychange', onVisibility)
+  function onVisibility() {
+    if (visible()) {
+      void refreshCount()
+      void connect()
+    } else {
       disconnect()
     }
-  }, [])
+  }
+
+  // The lines too, not only the count: a bell left open would keep old ones as the count grows.
+  const poll = setInterval(() => {
+    if (visible() && !connected) void notificationsChanged()
+  }, POLL_MS)
+  document.addEventListener('visibilitychange', onVisibility)
+  void refreshCount()
+  void connect()
+
+  return () => {
+    stopped = true
+    clearInterval(poll)
+    document.removeEventListener('visibilitychange', onVisibility)
+    disconnect()
+  }
 }

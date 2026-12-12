@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isAppPath } from './appPath'
-import { nextAttempt, parseSse, retryDelay } from './liveNotifications'
+import { nextAttempt, parseSse, retryDelay, startLiveNotifications } from './liveNotifications'
+import { notificationsChanged, refreshCount } from './notifications'
+
+vi.mock('./api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
+vi.mock('./session', () => ({ accessToken: () => 'token' }))
+vi.mock('./notifications', () => ({
+  notificationsChanged: vi.fn(() => Promise.resolve()),
+  readElsewhere: vi.fn(() => Promise.resolve()),
+  refreshCount: vi.fn(() => Promise.resolve()),
+}))
 
 describe('parseSse', () => {
   it('reads whole events, and keeps an unfinished one for later', () => {
@@ -37,6 +46,42 @@ describe('nextAttempt', () => {
   it('counts a stream the server ended at once as a failure, so it never spins', () => {
     expect(nextAttempt(0, { failed: false, livedMs: 200 })).toBe(1)
     expect(nextAttempt(4, { failed: false, livedMs: 200 })).toBe(5)
+  })
+})
+
+describe('startLiveNotifications', () => {
+  let stop = () => {}
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(notificationsChanged).mockClear()
+    vi.mocked(refreshCount).mockClear()
+  })
+
+  afterEach(() => {
+    stop()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it("asks for the bell's lines with the count once a minute while there's no stream", async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(60_000 - 1)
+    expect(refreshCount).toHaveBeenCalledTimes(1)
+    expect(notificationsChanged).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(notificationsChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for nothing more while the stream is open: it says what changed', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 200 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(0)
+    // Once, as the stream opened.
+    expect(notificationsChanged).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(notificationsChanged).toHaveBeenCalledTimes(1)
   })
 })
 

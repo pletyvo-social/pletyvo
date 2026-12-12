@@ -124,6 +124,23 @@ describe('the notification store', () => {
     expect(ids()).toBe('failed')
   })
 
+  it('keeps the lines shown when reading them again fails, and reads them again at the next change', async () => {
+    apiMock.mockResolvedValueOnce(page(view('01')))
+    await loadRecent()
+    apiMock.mockRejectedValueOnce(new Error('offline'))
+    await loadRecent()
+    expect(ids()).toEqual([['01', false]])
+
+    apiMock.mockResolvedValueOnce(page(view('02'), view('01'))).mockResolvedValueOnce({ count: 2 })
+    await notificationsChanged()
+    await vi.waitFor(() =>
+      expect(ids()).toEqual([
+        ['02', false],
+        ['01', false],
+      ]),
+    )
+  })
+
   it('shows a line unread again when reading it fails, so a second click tries again', async () => {
     apiMock.mockResolvedValueOnce(page(view('01')))
     await loadRecent()
