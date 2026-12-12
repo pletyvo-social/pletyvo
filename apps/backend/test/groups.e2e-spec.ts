@@ -627,7 +627,11 @@ describe('Groups (e2e)', () => {
         .get(`/api/v1/posts/${id}`)
         .set(moderator.auth)
         .expect(200);
-      expect(seen.body.permissions).toEqual({ edit: false, delete: true });
+      expect(seen.body.permissions).toEqual({
+        edit: false,
+        delete: true,
+        comment: true,
+      });
       const page = await http()
         .get(`/api/v1/walls/${slug}/posts`)
         .set(member.auth)
@@ -635,6 +639,7 @@ describe('Groups (e2e)', () => {
       expect(page.body.items[0].permissions).toEqual({
         edit: false,
         delete: false,
+        comment: true,
       });
 
       await http()

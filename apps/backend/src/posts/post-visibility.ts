@@ -34,3 +34,14 @@ export function whereVisible<T extends ObjectLiteral>(
     }),
   );
 }
+
+/**
+ * Limits a query on posts (`alias`) to posts proper, without the comments
+ * under them: walls, feeds, counts and federation show those only.
+ */
+export function whereTopLevel<T extends ObjectLiteral>(
+  query: SelectQueryBuilder<T>,
+  alias: string,
+): SelectQueryBuilder<T> {
+  return query.andWhere(`${alias}.replyToPostId IS NULL`);
+}
