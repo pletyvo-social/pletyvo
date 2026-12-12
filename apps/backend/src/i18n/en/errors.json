@@ -64,5 +64,9 @@
     "fileRequired": "Attach an image in the \"file\" field.",
     "invalidMedia": "Some of these pictures don't exist, aren't yours, or don't fit here.",
     "notFound": "This picture doesn't exist."
+  },
+  "search": {
+    "notFound": "Nobody has that name on that server.",
+    "serverUnreachable": "That server isn't answering. Try again later."
   }
 }

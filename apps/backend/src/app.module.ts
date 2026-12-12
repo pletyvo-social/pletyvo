@@ -24,6 +24,7 @@ import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
+import { SearchModule } from './search/search.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -50,6 +51,7 @@ import { UsersModule } from './users/users.module.js';
     FriendsModule,
     PostsModule,
     FederationModule,
+    SearchModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

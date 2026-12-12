@@ -57,11 +57,19 @@ export function AppShell() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Logo />
-          <form className={styles.search} role="search" onSubmit={(e) => e.preventDefault()}>
+          <form
+            className={styles.search}
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const q = new FormData(e.currentTarget).get('q')?.toString().trim()
+              void navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search')
+            }}
+          >
             <label htmlFor="global-search" className="visually-hidden">
               {t('header.search')}
             </label>
-            <input id="global-search" type="search" placeholder={t('header.searchPlaceholder')} />
+            <input id="global-search" name="q" type="search" placeholder={t('header.searchPlaceholder')} enterKeyHint="search" />
           </form>
           <div className={styles.headerEnd}>
             <span className={styles.server}>{t('header.server', { host: serverOf(profile.handle) })}</span>

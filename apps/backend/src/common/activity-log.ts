@@ -38,7 +38,9 @@ export type ActivityEvent =
   | 'media.uploaded'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
-  | 'federation.unfollowed';
+  | 'federation.unfollowed'
+  // A user looked up a person or group on another server by address.
+  | 'federation.actor_looked_up';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,
