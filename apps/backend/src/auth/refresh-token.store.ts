@@ -171,6 +171,21 @@ export class PostgresRefreshTokenStore implements RefreshTokenStore {
     return row?.family_id;
   }
 
+  /** Whether a sign-in still goes on: not revoked, and not past its end. */
+  async isFamilyActive(familyId: string, now: Date): Promise<boolean> {
+    const [row] = await this.db.query<{ active: boolean }[]>(
+      `SELECT EXISTS (
+         SELECT 1 FROM refresh_tokens t
+         WHERE t.family_id = $1 AND t.family_expires_at > $2
+           AND NOT EXISTS (
+             SELECT 1 FROM refresh_token_family_revocations r WHERE r.family_id = t.family_id
+           )
+       ) AS active`,
+      [familyId, now],
+    );
+    return row.active;
+  }
+
   /**
    * Revokes one of the user's families. `false` when the user has no such
    * family (someone else's id included), or it is already revoked.

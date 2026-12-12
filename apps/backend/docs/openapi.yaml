@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications."
       operationId: instanceGet
       tags:
         - Instance
@@ -2818,6 +2818,157 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/auth/push-subscription:
+    post:
+      summary: Push notifications to this browser
+      description: "What `pushManager.subscribe()` gave, with the server's `push.publicKey` from `GET /instance`. One per sign-in (the refresh cookie's): a new one replaces it, and it ends when the sign-in does. Each new notification is then pushed: who did what and where it leads, never what anyone wrote."
+      operationId: pushSubscriptionsSubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+                keys:
+                  type: object
+                  properties:
+                    p256dh:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{87}$
+                      description: The browser's public key.
+                    auth:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{22}$
+                      description: The browser's authentication secret.
+                  required:
+                    - p256dh
+                    - auth
+                  additionalProperties: false
+                expirationTime:
+                  description: As the browser gives it; not used.
+                  nullable: true
+                  type: number
+              required:
+                - endpoint
+                - keys
+              additionalProperties: false
+      responses:
+        "204":
+          description: Subscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: |-
+            - `UNAUTHORIZED`: The access token is missing, expired or invalid.
+            - `SESSION_ENDED`: No refresh cookie, or its sign-in has ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PUSH_DISABLED`: Push is off on this server (no VAPID keys)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PUSH_ENDPOINT_UNSUPPORTED`: The endpoint isn't at a browser's push service this server sends to."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Stop pushing notifications to this browser
+      description: Unsubscribing an endpoint that is gone already changes nothing.
+      operationId: pushSubscriptionsUnsubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+              required:
+                - endpoint
+              additionalProperties: false
+      responses:
+        "204":
+          description: Unsubscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /users/{username}:
     get:
       summary: A person’s address, in a browser
@@ -3063,11 +3214,23 @@ components:
             - provider
             - siteKey
           additionalProperties: false
+        push:
+          nullable: true
+          description: Set when the server can push notifications to closed browsers; null when push is off.
+          type: object
+          properties:
+            publicKey:
+              type: string
+              description: "The server's VAPID public key (base64url): `applicationServerKey` for `pushManager.subscribe()`."
+          required:
+            - publicKey
+          additionalProperties: false
       required:
         - name
         - domain
         - registrationOpen
         - captcha
+        - push
       additionalProperties: false
     Media:
       type: object

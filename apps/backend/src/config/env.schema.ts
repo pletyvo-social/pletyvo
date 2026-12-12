@@ -182,6 +182,40 @@ const baseSchema = z.object({
   HCAPTCHA_SITE_KEY: unsetIfEmpty(z.guid().optional()),
   // The account's secret, for siteverify. Never commit one.
   HCAPTCHA_SECRET: unsetIfEmpty(z.string().trim().min(1).optional()),
+
+  // Web Push (notifications in a closed browser): off unless both are set.
+  // A P-256 key pair, base64url, made once with
+  // `npx web-push generate-vapid-keys`. The public key goes to browsers
+  // (`GET /api/v1/instance`); changing the pair ends every subscription.
+  VAPID_PUBLIC_KEY: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^B[A-Za-z0-9_-]{86}$/,
+        'expected an 87-character base64url P-256 public key',
+      )
+      .optional(),
+  ),
+  // Never commit a real one.
+  VAPID_PRIVATE_KEY: unsetIfEmpty(
+    z
+      .string()
+      .regex(
+        /^[A-Za-z0-9_-]{43}$/,
+        'expected a 43-character base64url P-256 private key',
+      )
+      .optional(),
+  ),
+  // Who push services contact about this server: `mailto:admin@example.org`
+  // or an https address. INSTANCE_URL when unset.
+  VAPID_SUBJECT: unsetIfEmpty(
+    z
+      .union([
+        z.string().regex(/^mailto:\S+@\S+$/),
+        z.url({ protocol: /^https?$/ }),
+      ])
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof baseSchema>;
@@ -205,6 +239,7 @@ export const dbEnvSchema = baseSchema.pick({
 export const envSchema = baseSchema.superRefine((env, ctx) => {
   checkMedia(env, ctx);
   checkCaptcha(env, ctx);
+  checkVapid(env, ctx);
   // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
   if (!URL.canParse(env.INSTANCE_URL)) return;
   const url = new URL(env.INSTANCE_URL);
@@ -229,6 +264,23 @@ function checkCaptcha(env: Env, ctx: z.RefinementCtx): void {
   const pair = [
     ['HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET'],
     ['HCAPTCHA_SECRET', 'HCAPTCHA_SITE_KEY'],
+  ] as const;
+  for (const [present, missing] of pair) {
+    if (env[present] && !env[missing]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `is required with ${present}`,
+      });
+    }
+  }
+}
+
+/** The VAPID keys come as a pair, as hCaptcha's do. */
+function checkVapid(env: Env, ctx: z.RefinementCtx): void {
+  const pair = [
+    ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY'],
+    ['VAPID_PRIVATE_KEY', 'VAPID_PUBLIC_KEY'],
   ] as const;
   for (const [present, missing] of pair) {
     if (env[present] && !env[missing]) {

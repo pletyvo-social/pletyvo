@@ -7,6 +7,7 @@ import { newId } from '../common/ids.js';
 import type { User } from '../users/user.entity.js';
 import { UsersService } from '../users/users.service.js';
 import { Notification } from './notification.entity.js';
+import { PushSubscription } from './push-subscription.entity.js';
 import { NotificationsCleanup } from './notifications.cleanup.js';
 import { NotificationsService } from './notifications.service.js';
 
@@ -88,6 +89,44 @@ describe('NotificationsCleanup (database)', () => {
     await app.get(NotificationsCleanup).run();
 
     expect(await idsOf(owner)).toEqual([oldUnread, recentRead]);
+  });
+
+  it('deletes push subscriptions whose sign-in has ended', async () => {
+    const owner = await person();
+    const live = newId();
+    const now = Date.now();
+    await db.query(
+      `INSERT INTO refresh_tokens (token_hash, family_id, user_id, created_at, expires_at, family_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        `hash-${live}`,
+        live,
+        owner.id,
+        new Date(now),
+        new Date(now + DAY),
+        new Date(now + 30 * DAY),
+      ],
+    );
+    const subscription = (family: string) => ({
+      id: newId(),
+      userId: owner.id,
+      sessionFamilyId: family,
+      endpoint: `https://fcm.googleapis.com/fcm/send/${family}`,
+      p256dh: 'key',
+      auth: 'secret',
+    });
+    const kept = subscription(live);
+    await db
+      .getRepository(PushSubscription)
+      .insert([kept, subscription('ended-long-ago')]);
+
+    await app.get(NotificationsCleanup).run();
+
+    expect(
+      (
+        await db.getRepository(PushSubscription).findBy({ userId: owner.id })
+      ).map((row) => row.id),
+    ).toEqual([kept.id]);
   });
 
   it('keeps at most the latest 500 of each person', async () => {

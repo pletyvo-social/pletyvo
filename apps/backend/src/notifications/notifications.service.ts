@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
@@ -45,6 +46,16 @@ export interface NotifyInput {
   sourceKey: string;
   /** The activity's id, when it came from another server. */
   activityUri?: string | null;
+}
+
+/**
+ * Emitted once a notification is written, for what tells the person
+ * elsewhere: Web Push queues it for their browsers.
+ */
+export const NOTIFICATION_EVENTS = { created: 'notification.created' } as const;
+export interface NotificationEvent {
+  userId: string;
+  notificationId: string;
 }
 
 /** A row is unread past the person's marker and not opened on its own. */
@@ -102,6 +113,7 @@ export class NotificationsService {
     private readonly profiles: ProfilesService,
     private readonly activity: ActivityLog,
     private readonly live: NotificationStream,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -149,6 +161,10 @@ export class NotificationsService {
       .execute();
     if ((raw as unknown[]).length === 0) return null;
     await this.live.publish(recipient.id, { event: 'notification', id });
+    this.events.emit(NOTIFICATION_EVENTS.created, {
+      userId: recipient.id,
+      notificationId: id,
+    } satisfies NotificationEvent);
     return id;
   }
 
@@ -191,6 +207,14 @@ export class NotificationsService {
 
   /** The line of the list `id` is in now, or null when it's gone. */
   async viewOf(user: User, id: string): Promise<NotificationView | null> {
+    return (await this.lineOf(user, id))?.view ?? null;
+  }
+
+  /** `viewOf()`, with the key of its group. */
+  async lineOf(
+    user: User,
+    id: string,
+  ): Promise<{ view: NotificationView; groupKey: string } | null> {
     const row = await this.notifications.findOne({
       select: { groupKey: true },
       where: { id, recipientUserId: user.id },
@@ -203,7 +227,7 @@ export class NotificationsService {
       limit: 1,
     });
     const [view] = await this.views(user, latest);
-    return view ?? null;
+    return view ? { view, groupKey: row.groupKey } : null;
   }
 
   /**

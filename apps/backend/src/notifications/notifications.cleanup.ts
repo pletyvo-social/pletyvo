@@ -13,8 +13,9 @@ const KEPT_PER_PERSON = 500;
 /**
  * Once a day keeps the lists light: deletes read notifications older than
  * 90 days (opened, or under the "read up to" marker), and everything past
- * each person's latest 500. Safe to run on every instance at once: it only
- * deletes.
+ * each person's latest 500. Also drops the push subscriptions of sign-ins
+ * that have ended (sending skips them already). Safe to run on every
+ * instance at once: it only deletes.
  */
 @Injectable()
 export class NotificationsCleanup {
@@ -55,6 +56,27 @@ export class NotificationsCleanup {
        SELECT count(*)::int AS deleted FROM deleted`,
       [KEPT_PER_PERSON],
     );
-    this.logger.log('Old notifications deleted', { old, extra });
+    const [{ deleted: subscriptions }] = await this.db.query<
+      { deleted: number }[]
+    >(
+      `WITH deleted AS (
+         DELETE FROM push_subscriptions p
+         WHERE NOT EXISTS (
+           SELECT 1 FROM refresh_tokens t
+           WHERE t.family_id = p.session_family_id AND t.family_expires_at > $1
+             AND NOT EXISTS (
+               SELECT 1 FROM refresh_token_family_revocations r WHERE r.family_id = t.family_id
+             )
+         )
+         RETURNING 1
+       )
+       SELECT count(*)::int AS deleted FROM deleted`,
+      [new Date(this.clock.now())],
+    );
+    this.logger.log('Old notifications deleted', {
+      old,
+      extra,
+      subscriptions,
+    });
   }
 }

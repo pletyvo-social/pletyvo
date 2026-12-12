@@ -37,6 +37,7 @@
     "@logtape/logtape": "^2.4.3",
     "@nestjs/authentication": "^1.0.0",
     "@nestjs/authorization": "^1.0.0",
+    "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
@@ -50,12 +51,14 @@
     "@nestjs/throttler": "^6.8.0",
     "@nestjs/typeorm": "^12.0.3",
     "blurhash": "^2.0.5",
+    "bullmq": "^6.7.13",
     "ioredis": "^6.1.1",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "sharp": "^0.35.6",
     "typeorm": "^1.1.4",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

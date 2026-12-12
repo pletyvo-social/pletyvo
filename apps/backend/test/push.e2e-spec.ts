@@ -1,0 +1,218 @@
+import { DataSource } from 'typeorm';
+import { RefreshCookie } from '../src/auth/refresh-cookie.js';
+import { PushSubscription } from '../src/notifications/push-subscription.entity.js';
+import {
+  createTestApp,
+  newAccount,
+  registerUser,
+  type TestApp,
+} from './support/app.js';
+import { FakeBrowser, FakePushService } from './support/push.js';
+
+type Person = Awaited<ReturnType<typeof registerUser>>;
+
+// A throwaway pair, made for these tests only.
+const VAPID = {
+  publicKey:
+    'BPFUBKQ0H9-ph7CxLe2K0hLna9i9CkJzzvOL1G0tGK_24oDp_3PuFnX3aNo5RgdePLDhb3_e-vc9kSL2FDcFO_8',
+  privateKey: 'ZPVAiWnyjKnU90wkuw6QAWiEJP965LmZmP-AZOvFbeA',
+  subject: 'mailto:admin@example.org',
+};
+
+describe('Web Push (e2e)', () => {
+  let t: TestApp;
+  let off: TestApp;
+  const service = new FakePushService();
+  let browsers = 0;
+
+  beforeAll(async () => {
+    await service.start();
+    t = await createTestApp({ vapid: VAPID });
+    off = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await Promise.all([t.app.close(), off.app.close()]);
+    await service.stop();
+  });
+
+  const http = () => t.http();
+  const name = (person: Person) => person.account.username;
+  const register = () =>
+    registerUser(t, { ...newAccount(), locale: 'en' } as ReturnType<
+      typeof newAccount
+    >);
+  const browser = () => {
+    browsers += 1;
+    return new FakeBrowser(`${service.base}/push/${browsers}`);
+  };
+  /** The refresh cookie: a subscription belongs to that sign-in. */
+  const cookie = (app: TestApp, person: Person) =>
+    `${app.app.get(RefreshCookie).name}=${person.refresh}`;
+  const subscribe = (person: Person, device: FakeBrowser, app = t) =>
+    app
+      .http()
+      .post('/api/v1/auth/push-subscription')
+      .set(person.auth)
+      .set('Origin', app.origin)
+      .set('Cookie', cookie(app, person))
+      .send(device.subscription());
+  const askFriend = (from: Person, to: Person) =>
+    http()
+      .post('/api/v1/friends/requests')
+      .set(from.auth)
+      .send({ address: name(to) })
+      .expect(200);
+  const pathOf = (device: FakeBrowser) => new URL(device.endpoint).pathname;
+  const subscriptions = () => t.app.get(DataSource).getRepository(PushSubscription);
+  const eventually = <T>(check: () => T | Promise<T>) =>
+    vi.waitFor(check, { timeout: 5000, interval: 50 });
+
+  it('gives the web app the public key, or null with push off', async () => {
+    const on = await http().get('/api/v1/instance').expect(200);
+    expect(on.body.push).toEqual({ publicKey: VAPID.publicKey });
+    const without = await off.http().get('/api/v1/instance').expect(200);
+    expect(without.body.push).toBeNull();
+  });
+
+  it('sends a new notification to the browser, encrypted, without what was written', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+
+    await askFriend(olena, ivan);
+    const [request] = await eventually(() => {
+      const got = service.to(pathOf(device));
+      expect(got).toHaveLength(1);
+      return got;
+    });
+    expect(request.headers).toMatchObject({
+      ttl: '86400',
+      urgency: 'high',
+      'content-encoding': 'aes128gcm',
+      topic: expect.stringMatching(/^[A-Za-z0-9_-]{1,32}$/),
+      authorization: expect.stringMatching(/^vapid t=.+, k=/),
+    });
+    expect(device.decrypt(request.body)).toEqual({
+      id: expect.any(String),
+      type: 'friend_request',
+      title: name(olena),
+      body: 'wants to be friends',
+      url: `/u/${name(olena)}`,
+      tag: expect.any(String),
+      unread: 1,
+    });
+  });
+
+  it('writes in the language of the person it is for', async () => {
+    const olena = await register();
+    const ivan = await registerUser(t, {
+      ...newAccount(),
+      locale: 'uk',
+    } as ReturnType<typeof newAccount>);
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    await askFriend(olena, ivan);
+    const [request] = await eventually(() => {
+      const got = service.to(pathOf(device));
+      expect(got).toHaveLength(1);
+      return got;
+    });
+    expect(device.decrypt(request.body)).toMatchObject({
+      body: 'хоче дружити з вами',
+    });
+  });
+
+  it('drops a subscription the push service no longer knows', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    service.status = 410;
+    try {
+      await askFriend(olena, ivan);
+      await eventually(async () =>
+        expect(
+          await subscriptions().countBy({ endpoint: device.endpoint }),
+        ).toBe(0),
+      );
+    } finally {
+      service.status = 201;
+    }
+  });
+
+  it('sends nothing once that sign-in has ended, and forgets the browser', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    await http()
+      .post('/api/v1/auth/logout')
+      .set('Origin', t.origin)
+      .set('Cookie', cookie(t, ivan))
+      .expect(204);
+
+    await askFriend(olena, ivan);
+    await eventually(async () =>
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        0,
+      ),
+    );
+    expect(service.to(pathOf(device))).toEqual([]);
+  });
+
+  it('sends nothing after the browser unsubscribes', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    await http()
+      .delete('/api/v1/auth/push-subscription')
+      .set(ivan.auth)
+      .set('Origin', t.origin)
+      .send({ endpoint: device.endpoint })
+      .expect(204);
+    expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+      0,
+    );
+    // A request that is pushed elsewhere shows the job ran.
+    const other = browser();
+    const petro = await register();
+    await subscribe(petro, other).expect(204);
+    await askFriend(olena, ivan);
+    await askFriend(olena, petro);
+    await eventually(() => expect(service.to(pathOf(other))).toHaveLength(1));
+    expect(service.to(pathOf(device))).toEqual([]);
+  });
+
+  it('takes a subscription only with the sign-in, with push on, to an http(s) address', async () => {
+    const ivan = await register();
+    const device = browser();
+    const noCookie = await http()
+      .post('/api/v1/auth/push-subscription')
+      .set(ivan.auth)
+      .set('Origin', t.origin)
+      .send(device.subscription())
+      .expect(401);
+    expect(noCookie.body.errorCode).toBe('SESSION_ENDED');
+
+    const offPerson = await registerUser(off);
+    const disabled = await subscribe(offPerson, device, off).expect(404);
+    expect(disabled.body.errorCode).toBe('PUSH_DISABLED');
+
+    const bad = await subscribe(
+      ivan,
+      new FakeBrowser('ftp://push.example.org/1'),
+    ).expect(422);
+    expect(bad.body.errorCode).toBe('PUSH_ENDPOINT_UNSUPPORTED');
+
+    await http()
+      .post('/api/v1/auth/push-subscription')
+      .set(ivan.auth)
+      .set('Origin', t.origin)
+      .set('Cookie', cookie(t, ivan))
+      .send({ endpoint: device.endpoint, keys: { p256dh: 'x', auth: 'y' } })
+      .expect(400);
+  });
+});

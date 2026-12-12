@@ -1,0 +1,244 @@
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { OnEvent } from '@nestjs/event-emitter';
+import { I18nService } from '@nestjs/i18n';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import type { Queue } from 'bullmq';
+import { DataSource, IsNull, Repository } from 'typeorm';
+import { PostgresRefreshTokenStore } from '../auth/refresh-token.store.js';
+import { ActivityLog } from '../common/activity-log.js';
+import { AppException } from '../common/app.exception.js';
+import { Clock } from '../common/clock.js';
+import { newId } from '../common/ids.js';
+import { User } from '../users/user.entity.js';
+import type { NotificationType } from './notification-types.js';
+import type { NotificationView } from './notification.views.js';
+import {
+  NOTIFICATION_EVENTS,
+  type NotificationEvent,
+  NotificationsService,
+} from './notifications.service.js';
+import { actorName, pathOf, type PushMessage } from './push-message.js';
+import { PushSubscription } from './push-subscription.entity.js';
+import type { PushSubscriptionInput } from './push-subscription.schemas.js';
+import { topicOf, WebPushService } from './web-push.service.js';
+
+export const PUSH_QUEUE = 'push';
+
+/** One notification for one browser. */
+export interface PushJob {
+  notificationId: string;
+  subscriptionId: string;
+}
+
+/** Failed sends in a row after which a subscription is dropped. */
+const MAX_FAILURES = 5;
+
+/** Pushed with `Urgency: high`: someone waits for an answer. */
+const URGENT: ReadonlySet<NotificationType> = new Set(['friend_request']);
+
+/** Thrown for the queue to try again later. */
+class PushRetry extends Error {}
+
+/**
+ * Browsers' Web Push subscriptions, one per sign-in, and sending them each
+ * new notification through a queue in Redis: the request that caused it
+ * never waits on a push service.
+ */
+@Injectable()
+export class PushSubscriptionsService {
+  private readonly logger = new Logger('Notifications');
+
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @InjectRepository(PushSubscription)
+    private readonly subscriptions: Repository<PushSubscription>,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectQueue(PUSH_QUEUE) private readonly queue: Queue<PushJob>,
+    private readonly webPush: WebPushService,
+    private readonly notifications: NotificationsService,
+    private readonly sessions: PostgresRefreshTokenStore,
+    private readonly i18n: I18nService,
+    private readonly clock: Clock,
+    private readonly activity: ActivityLog,
+  ) {}
+
+  /**
+   * This sign-in's browser takes push: replaces what the sign-in or the
+   * browser had subscribed before.
+   */
+  async subscribe(
+    user: User,
+    familyId: string | undefined,
+    input: PushSubscriptionInput,
+  ): Promise<void> {
+    if (!this.webPush.enabled)
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'PUSH_DISABLED',
+        'errors.notifications.pushDisabled',
+      );
+    if (
+      !familyId ||
+      !(await this.sessions.isFamilyActive(
+        familyId,
+        new Date(this.clock.now()),
+      ))
+    )
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_ENDED',
+        'errors.auth.sessionEnded',
+      );
+    if (!this.webPush.acceptsEndpoint(input.endpoint))
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'PUSH_ENDPOINT_UNSUPPORTED',
+        'errors.notifications.pushEndpointUnsupported',
+      );
+    await this.db.transaction(async (manager) => {
+      await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PushSubscription)
+        .where('endpoint = :endpoint OR session_family_id = :familyId', {
+          endpoint: input.endpoint,
+          familyId,
+        })
+        .execute();
+      await manager.insert(PushSubscription, {
+        id: newId(),
+        userId: user.id,
+        sessionFamilyId: familyId,
+        endpoint: input.endpoint,
+        p256dh: input.keys.p256dh,
+        auth: input.keys.auth,
+      });
+    });
+    this.activity.record('push.subscribed', {
+      userId: user.id,
+      sessionId: familyId,
+    });
+  }
+
+  /** The browser stops taking push (turned off here, or signing out). */
+  async unsubscribe(user: User, endpoint: string): Promise<void> {
+    const { affected } = await this.subscriptions.delete({
+      userId: user.id,
+      endpoint,
+    });
+    if (affected)
+      this.activity.record('push.unsubscribed', { userId: user.id });
+  }
+
+  /** Queues a new notification for each of the person's browsers. Never throws. */
+  @OnEvent(NOTIFICATION_EVENTS.created)
+  async enqueue({ userId, notificationId }: NotificationEvent): Promise<void> {
+    if (!this.webPush.enabled) return;
+    try {
+      const targets = await this.subscriptions.find({
+        select: { id: true },
+        where: { userId },
+      });
+      if (targets.length === 0) return;
+      await this.queue.addBulk(
+        targets.map(({ id: subscriptionId }) => ({
+          name: 'push',
+          data: { notificationId, subscriptionId },
+          // Queued once, however often this runs.
+          opts: { jobId: `${notificationId}_${subscriptionId}` },
+        })),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Queueing a push failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Sends one queued push. Nothing goes to a sign-in that has ended or an
+   * account that's disabled (the subscription is dropped then), nor for a
+   * notification read or gone meanwhile. Throws to be tried again later.
+   */
+  async deliver({ notificationId, subscriptionId }: PushJob): Promise<void> {
+    const target = await this.subscriptions.findOneBy({ id: subscriptionId });
+    if (!target) return;
+    const user = await this.users.findOneBy({
+      id: target.userId,
+      disabledAt: IsNull(),
+    });
+    if (
+      !user ||
+      !(await this.sessions.isFamilyActive(
+        target.sessionFamilyId,
+        new Date(this.clock.now()),
+      ))
+    ) {
+      await this.subscriptions.delete({ id: target.id });
+      return;
+    }
+    const line = await this.notifications.lineOf(user, notificationId);
+    if (!line || line.view.read) return;
+    const message = await this.message(user, line.view, line.groupKey);
+    const outcome = await this.webPush.send(target, JSON.stringify(message), {
+      topic: topicOf(line.groupKey),
+      urgent: URGENT.has(line.view.type),
+    });
+    if (outcome === 'sent') {
+      await this.subscriptions.update(
+        { id: target.id },
+        { lastSuccessAt: () => 'now()', failureCount: 0 },
+      );
+      return;
+    }
+    if (outcome === 'gone') {
+      await this.subscriptions.delete({ id: target.id });
+      return;
+    }
+    if (target.failureCount + 1 >= MAX_FAILURES) {
+      await this.subscriptions.delete({ id: target.id });
+      return;
+    }
+    await this.subscriptions.increment({ id: target.id }, 'failureCount', 1);
+    if (outcome === 'retry')
+      throw new PushRetry('The push service will take it later');
+  }
+
+  /** In the person's language: who in the title, what in the body. */
+  private async message(
+    user: User,
+    view: NotificationView,
+    groupKey: string,
+  ): Promise<PushMessage> {
+    const locale = user.locale;
+    const first = view.actors[0];
+    const name = first ? actorName(first) : '?';
+    const group = view.group ? actorName(view.group) : '';
+    const others = view.actorCount - 1;
+    const title =
+      view.type === 'group_join_approved'
+        ? group
+        : others > 0
+          ? this.i18n.translate('notifications.push.others', {
+              locale,
+              args: { name, count: others },
+            })
+          : name;
+    const body = this.i18n.translate(`notifications.push.body.${view.type}`, {
+      locale,
+      args: { group },
+    });
+    const { count } = await this.notifications.unreadCount(user);
+    return {
+      id: view.id,
+      type: view.type,
+      title: String(title),
+      body: String(body),
+      url: pathOf(view, user.actorId),
+      tag: groupKey,
+      unread: count,
+    };
+  }
+}

@@ -34,6 +34,9 @@ export type ActivityEvent =
   | 'friend.removed'
   | 'media.uploaded'
   | 'notification.settings_updated'
+  // A browser took Web Push for a sign-in, or stopped.
+  | 'push.subscribed'
+  | 'push.unsubscribed'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
   | 'federation.unfollowed';

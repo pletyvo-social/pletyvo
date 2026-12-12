@@ -1,6 +1,8 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { AuthModule } from '../auth/auth.module.js';
 import { ClockModule } from '../common/clock.js';
 import { Follow } from '../follows/follow.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
@@ -14,6 +16,14 @@ import { NotificationStream } from './notification-stream.js';
 import { NotificationsCleanup } from './notifications.cleanup.js';
 import { NotificationsController } from './notifications.controller.js';
 import { NotificationsService } from './notifications.service.js';
+import { PushProcessor } from './push.processor.js';
+import { PushSubscription } from './push-subscription.entity.js';
+import { PushSubscriptionsController } from './push-subscriptions.controller.js';
+import {
+  PUSH_QUEUE,
+  PushSubscriptionsService,
+} from './push-subscriptions.service.js';
+import { WebPushModule } from './web-push.module.js';
 
 /**
  * Notifications: written from other modules' events, never called by them,
@@ -29,16 +39,31 @@ import { NotificationsService } from './notifications.service.js';
       Post,
       Follow,
       GroupMember,
+      PushSubscription,
     ]),
+    BullModule.registerQueue({
+      name: PUSH_QUEUE,
+      defaultJobOptions: {
+        // About 30 s, 1, 2, 4 and 8 minutes apart: a push service down a while.
+        attempts: 6,
+        backoff: { type: 'exponential', delay: 30_000 },
+        removeOnComplete: true,
+        removeOnFail: { age: 7 * 24 * 60 * 60 },
+      },
+    }),
+    AuthModule,
+    WebPushModule,
     ProfilesModule,
     ClockModule,
   ],
-  controllers: [NotificationsController],
+  controllers: [NotificationsController, PushSubscriptionsController],
   providers: [
     NotificationsService,
     NotificationListeners,
     NotificationsCleanup,
     NotificationStream,
+    PushSubscriptionsService,
+    PushProcessor,
   ],
   exports: [NotificationsService],
 })
