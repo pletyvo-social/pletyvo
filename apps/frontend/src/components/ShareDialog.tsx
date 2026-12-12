@@ -84,6 +84,8 @@ export function ShareDialog({ open, post, preview, onClose, onShared }: Props) {
       className={styles.dialog}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // Escape in a dialog inside this one (the preview's photo viewer) is that dialog's.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         close()
       }}

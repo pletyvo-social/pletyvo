@@ -135,6 +135,28 @@ describe('ShareDialog', () => {
     expect(audience().value).toBe('public')
   })
 
+  it('stays open when Escape closes a dialog inside the preview', () => {
+    act(() =>
+      root.render(
+        createElement(ShareDialog, {
+          open: true,
+          post,
+          preview: createElement('dialog', { 'data-viewer': '' }, 'Photo'),
+          onClose,
+          onShared,
+        }),
+      ),
+    )
+    act(() => {
+      host.querySelector('[data-viewer]')!.dispatchEvent(new Event('cancel', { cancelable: true }))
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    act(() => {
+      host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }))
+    })
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('sends no words when none were written', () => {
     submit()
     expect(sharePost).toHaveBeenCalledWith('p1', { content: null, visibility: 'public' })
