@@ -16,12 +16,16 @@ import { useLiveNotifications } from '../lib/liveNotifications'
 import { notificationsChanged, useNotifications } from '../lib/notifications'
 import { loadInstance } from '../lib/instance'
 import { disablePush, syncPush } from '../lib/push'
+import { settleWithin } from '../lib/settleWithin'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
 import styles from './AppShell.module.css'
 
 /** Group pages (/g/…) belong to the "Groups" section. */
 const SECTION_ALIASES: Record<string, string> = { '/groups': '/g/' }
+
+/** How long signing out waits for this device's push to be turned off. */
+const PUSH_CLEANUP_MS = 3000
 
 export function AppShell() {
   const { t } = useTranslation()
@@ -116,10 +120,10 @@ export function AppShell() {
                   onSelect: () => {
                     setSignOutError('')
                     // This device stops getting the person's notifications first,
-                    // while there's still a token. Signed out, `RequireSession`
-                    // takes every tab to /login.
-                    disablePush()
-                      .catch(() => undefined)
+                    // while there's still a token, but a stalled request doesn't
+                    // keep it signed in. Signed out, `RequireSession` takes every
+                    // tab to /login.
+                    settleWithin(disablePush(), PUSH_CLEANUP_MS)
                       .then(() => signOut())
                       .catch((error: unknown) => setSignOutError(errorText(error)))
                   },
