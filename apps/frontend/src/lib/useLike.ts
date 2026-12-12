@@ -10,16 +10,29 @@ import { setLiked, type Likes } from './posts'
 export function useLike(id: string, initial: Likes) {
   const [view, setView] = useState(initial)
   const [failed, setFailed] = useState(false)
+  const [seen, setSeen] = useState(id)
   const sync = useRef<LikeSync | null>(null)
 
+  // Another post or comment starts over (React redoes this render at once).
+  if (seen !== id) {
+    setSeen(id)
+    setView(initial)
+    setFailed(false)
+  }
+
   useEffect(() => {
+    // What an old post's requests still report is dropped; a refetched
+    // one keeps what the viewer did.
+    let current = true
     sync.current = createLikeSync({
       initial,
       send: (liked) => setLiked(id, liked),
-      onChange: setView,
-      onError: () => setFailed(true),
+      onChange: (next) => current && setView(next),
+      onError: () => current && setFailed(true),
     })
-    // Only a different post or comment starts over; a refetched one keeps what the viewer did.
+    return () => {
+      current = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 

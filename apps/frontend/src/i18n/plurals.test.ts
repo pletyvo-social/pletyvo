@@ -37,3 +37,20 @@ describe('"N characters left" under a comment', () => {
     expect(left('en', 37)).toBe('37 characters left')
   })
 })
+
+describe('"N likes" on a post or comment', () => {
+  const likes = (lng: 'uk' | 'en', count: number) => i18n.getFixedT(lng)('post.likes', { count })
+
+  it('takes the Ukrainian forms for one, few and many', () => {
+    expect(likes('uk', 1)).toBe('1 вподобання')
+    expect(likes('uk', 3)).toBe('3 вподобання')
+    expect(likes('uk', 5)).toBe('5 вподобань')
+    expect(likes('uk', 0)).toBe('0 вподобань')
+    expect(likes('uk', 21)).toBe('21 вподобання')
+  })
+
+  it('takes the English forms', () => {
+    expect(likes('en', 1)).toBe('1 like')
+    expect(likes('en', 2)).toBe('2 likes')
+  })
+})
