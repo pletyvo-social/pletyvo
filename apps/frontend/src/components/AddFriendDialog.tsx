@@ -59,7 +59,11 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
+    if (open && !dialog.open) {
+      dialog.showModal()
+      // showModal() would focus the Close button, but the address is what the user types first.
+      inputRef.current?.focus()
+    }
     if (!open && dialog.open) dialog.close()
   }, [open])
 
@@ -203,7 +207,6 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              autoFocus
               aria-describedby={`${inputId}-state`}
             />
             {address && (
