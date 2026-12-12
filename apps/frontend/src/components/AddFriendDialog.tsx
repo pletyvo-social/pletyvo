@@ -42,6 +42,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
   const titleId = useId()
   const introId = useId()
   const inputId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [address, setAddress] = useState('')
   // The answer for one address (and try): what is shown is worked out from it below.
   const [answer, setAnswer] = useState<{ key: string; lookup: Lookup } | null>(null)
@@ -186,6 +187,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
               {t('friends.addTitle')}
             </label>
             <input
+              ref={inputRef}
               id={inputId}
               type="text"
               inputMode="email"
@@ -211,7 +213,10 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                 aria-label={t('friends.clear')}
                 onClick={() => {
                   setAddress('')
+                  setSendError('')
                   setMessage('')
+                  // This button goes away with the address, so focus would be lost.
+                  inputRef.current?.focus()
                 }}
               >
                 <Icon name="close" size={18} />
