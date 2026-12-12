@@ -50,8 +50,9 @@ jobs:
         run: |
           release="$RUNNER_TEMP/release.json"
           version=$(jq -r .version "$release")
-          jq --arg sha "$(git rev-parse main)" \
-            '{tag_name: .version, name: .version, body: .notes, target_commitish: $sha, draft: true}' \
+          # The target is the branch, not a commit: publishing tags main as
+          # it is then, and the draft never shows a bare commit as its target.
+          jq '{tag_name: .version, name: .version, body: .notes, target_commitish: "main", draft: true}' \
             "$release" > "$RUNNER_TEMP/payload.json"
 
           draft=$(gh api "repos/$REPO/releases?per_page=100" \
