@@ -13,7 +13,7 @@ export type PostPolicy = GroupView['postPolicy']
 export const POST_POLICIES: readonly PostPolicy[] = ['members', 'admins']
 
 /** The backend's MAX_GROUP_NAME_LENGTH, MAX_GROUP_TOPICS and the description's limit. */
-export const GROUP_LIMITS = { name: 80, description: 2000, topics: 5, topicLength: 30, slugMin: 3, slugMax: 30 } as const
+export const GROUP_LIMITS = { name: 80, description: 2000, rules: 5000, topics: 5, topicLength: 30, slugMin: 3, slugMax: 30 } as const
 
 /** A slug shares the usernames' pattern (`LOCAL_NAME_PATTERN`). */
 export const SLUG_PATTERN = /^[a-z0-9_]{3,30}$/
@@ -26,6 +26,7 @@ export type NewGroup = {
   slug: string
   name: string
   description?: string
+  rules?: string
   topics: string[]
   joinPolicy: JoinPolicy
   postPolicy: PostPolicy
@@ -35,6 +36,18 @@ export type NewGroup = {
 
 export function createGroup(group: NewGroup): Promise<GroupView> {
   return api<GroupView>('/groups', { method: 'POST', body: group })
+}
+
+/** `PATCH /api/v1/groups/:slug`: only what changes; `null` clears. */
+export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules'>> & {
+  description?: string | null
+  rules?: string | null
+  avatarMediaId?: string | null
+  coverMediaId?: string | null
+}
+
+export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {
+  return api<GroupView>(`/groups/${encodeURIComponent(slug)}`, { method: 'PATCH', body: change })
 }
 
 /** The address that lists groups with one topic. */

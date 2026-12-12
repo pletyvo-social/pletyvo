@@ -353,7 +353,8 @@
       "banned": "You can't join this group."
     },
     "allMembers": "All members",
-    "created": "Created {{date}}"
+    "created": "Created {{date}}",
+    "rules": "Group rules"
   },
   "groupList": {
     "title": "Groups",
@@ -404,6 +405,9 @@
     "slugHint": "Latin letters, digits and _ (3 to 30). The address can't change: people on other servers find the group by it.",
     "description": "Description",
     "descriptionPlaceholder": "What the group is about, who it's for, how often you meet",
+    "rules": "Rules",
+    "rulesPlaceholder": "1. Stay on topic.\n2. Be kind to each other.",
+    "rulesHint": "Everyone sees them on the group page. You can add them later.",
     "topics": "Topics",
     "addTopic": "Add a topic",
     "removeTopic": "Remove the topic “{{topic}}”",
@@ -436,7 +440,7 @@
       }
     },
     "coverColor": "Cover colour",
-    "picturesLater": "The group's photo and cover can't be added yet.",
+    "picturesLater": "You can add the group's photo and cover in its settings once it's created.",
     "cancel": "Cancel",
     "submit": "Create group",
     "creating": "Creating…",
@@ -452,6 +456,18 @@
       "topicFormat": "A topic is one word of letters and digits, with _ or - allowed, up to 30 characters.",
       "topicsMax": "No more than 5 topics."
     }
+  },
+  "groupSettings": {
+    "title": "Group settings",
+    "slugFixed": "The group's address can't change: other servers find the group by it.",
+    "pictures": "Picture and cover",
+    "avatar": "Picture",
+    "avatarHint": "A square image: JPEG, PNG, WebP or GIF.",
+    "cover": "Cover",
+    "coverHint": "A wide image above the group name. Without one, the colour and pattern show.",
+    "save": "Save",
+    "saving": "Saving…",
+    "notAllowed": "Only the admins and owners of a group can change it."
   },
   "photo": {
     "title": "Photo",

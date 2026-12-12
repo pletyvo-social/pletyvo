@@ -184,6 +184,32 @@ describe('Groups (e2e)', () => {
     });
   });
 
+  it('keeps the rules members agree to, as plain text', async () => {
+    const owner = await registerUser(t);
+    const { slug } = await createGroup(owner, {
+      rules: '  1. Be kind.\n2. No ads.  ',
+    });
+    const view = () => http().get(`/api/v1/groups/${slug}`).set(owner.auth);
+    expect((await view().expect(200)).body.rules).toBe(
+      '1. Be kind.\n2. No ads.',
+    );
+
+    const edit = (rules: unknown) =>
+      http().patch(`/api/v1/groups/${slug}`).set(owner.auth).send({ rules });
+    await edit('x'.repeat(5001)).expect(400);
+    expect((await edit('Only one rule.').expect(200)).body.rules).toBe(
+      'Only one rule.',
+    );
+    expect((await edit('   ').expect(200)).body.rules).toBeNull();
+    await createGroup(owner).then(async ({ slug: other }) => {
+      const res = await http()
+        .get(`/api/v1/groups/${other}`)
+        .set(owner.auth)
+        .expect(200);
+      expect(res.body.rules).toBeNull();
+    });
+  });
+
   it('finds groups by name, slug and topic, page by page', async () => {
     const owner = await registerUser(t);
     const tag = `t${process.pid}`;

@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -13,6 +13,7 @@ import {
   cleanSlug,
   createGroup,
   GROUP_LIMITS,
+  type GroupChange,
   isValidTopic,
   JOIN_POLICIES,
   normalizeTopic,
@@ -20,39 +21,73 @@ import {
   type PostPolicy,
   SLUG_PATTERN,
   suggestSlug,
+  updateGroup,
 } from '../lib/groups'
-import { ACCENT_TOKEN, ACCENTS, type Accent, COVER_PATTERNS, type CoverPattern, initialOf, useMyProfile } from '../lib/myProfile'
-import { avatarColorOf, type JoinPolicy, serverOf } from '../lib/views'
+import { uploadImage } from '../lib/media'
+import {
+  ACCENT_TOKEN,
+  ACCENTS,
+  type Accent,
+  COVER_PATTERNS,
+  type CoverPattern,
+  IMAGE_TYPES,
+  initialOf,
+  LIMITS,
+  useMyProfile,
+} from '../lib/myProfile'
+import { avatarColorOf, type GroupView, type JoinPolicy, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './CreateGroupPage.module.css'
 
 const ACCENT_NAME = { sand: 'sand', oak: 'oak', grey_wood: 'greyWood', beige: 'beige' } as const
 const JOIN_ICON: Record<JoinPolicy, IconName> = { open: 'globe', request: 'shield', invite: 'lock' }
 
-type Field = 'name' | 'slug' | 'description' | 'topics'
+type Field = 'name' | 'slug' | 'description' | 'rules' | 'topics'
+const FIELDS: readonly Field[] = ['name', 'slug', 'description', 'rules', 'topics']
+
+type Picture = 'avatar' | 'cover'
+/** A picture as the form holds it: the group's own, a new file, or none. */
+type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
 
 /** `/groups/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {
+  return <GroupForm />
+}
+
+/**
+ * A group's form: empty for a new group, or the group's settings, where the
+ * slug stays as it is and the pictures can change.
+ */
+export function GroupForm({ group }: { group?: GroupView }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { profile } = useMyProfile()
-  const host = serverOf(profile.handle) ?? ''
+  const host = serverOf(group?.handle ?? profile.handle) ?? ''
   const topicId = useId()
   const topicInput = useRef<HTMLInputElement>(null)
+  const avatarInput = useRef<HTMLInputElement>(null)
+  const coverInput = useRef<HTMLInputElement>(null)
+  const editing = group !== undefined
+  const back = group ? `/g/${group.slug}` : '/groups'
 
-  const [name, setName] = useState('')
-  const [slug, setSlug] = useState('')
+  const [name, setName] = useState(group?.name ?? '')
+  const [slug, setSlug] = useState(group?.slug ?? '')
   // The slug follows the name until the person types one of their own.
-  const [slugEdited, setSlugEdited] = useState(false)
-  const [description, setDescription] = useState('')
-  const [topics, setTopics] = useState<string[]>([])
+  const [slugEdited, setSlugEdited] = useState(editing)
+  const [description, setDescription] = useState(group?.description ?? '')
+  const [rules, setRules] = useState(group?.rules ?? '')
+  const [topics, setTopics] = useState<string[]>(group?.topics ?? [])
   const [topicDraft, setTopicDraft] = useState('')
-  const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>('open')
-  const [postPolicy, setPostPolicy] = useState<PostPolicy>('members')
-  const [accent, setAccent] = useState<Accent>('oak')
-  const [coverPattern, setCoverPattern] = useState<CoverPattern>('weave')
+  const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>(group?.joinPolicy ?? 'open')
+  const [postPolicy, setPostPolicy] = useState<PostPolicy>(group?.postPolicy ?? 'members')
+  const [accent, setAccent] = useState<Accent>(group?.appearance.accent ?? 'oak')
+  const [coverPattern, setCoverPattern] = useState<CoverPattern>(group?.appearance.coverPattern ?? 'weave')
+  const [pictures, setPictures] = useState<Record<Picture, PictureState>>({
+    avatar: { url: group?.appearance.avatar?.url ?? null },
+    cover: { url: group?.appearance.cover?.url ?? null },
+  })
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,6 +97,38 @@ export function CreateGroupPage() {
     return e && (e.server ?? t(`groupCreate.errors.${e.key}` as 'groupCreate.errors.nameRequired'))
   }
   const clearError = (field: Field) => setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
+
+  // Previews of picked files, let go when replaced or when the form closes.
+  const previews = useRef(new Set<string>())
+  useEffect(() => {
+    const urls = previews.current
+    return () => urls.forEach((url) => URL.revokeObjectURL(url))
+  }, [])
+  function dropPreview(url: string | null) {
+    if (url && previews.current.delete(url)) URL.revokeObjectURL(url)
+  }
+
+  function pickPicture(kind: Picture, e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // choosing the same file again still fires change
+    if (!file) return
+    const error = !IMAGE_TYPES.includes(file.type) ? 'type' : file.size > LIMITS.uploadBytes ? 'size' : undefined
+    if (error) return setPictures((p) => ({ ...p, [kind]: { ...p[kind], error } }))
+    dropPreview(pictures[kind].url)
+    const url = URL.createObjectURL(file)
+    previews.current.add(url)
+    setPictures((p) => ({ ...p, [kind]: { url, file } }))
+  }
+
+  function removePicture(kind: Picture) {
+    dropPreview(pictures[kind].url)
+    setPictures((p) => ({ ...p, [kind]: { url: null } }))
+  }
+
+  const pictureError = (kind: Picture) => {
+    const key = pictures[kind].error
+    return key && t(`profileEdit.errors.picture.${key}`, { mb: LIMITS.uploadBytes / 1024 / 1024 })
+  }
 
   function changeName(value: string) {
     setName(value)
@@ -119,6 +186,7 @@ export function CreateGroupPage() {
   function check(): Errors {
     const found: Errors = {}
     if (name.trim() === '') found.name = { key: 'nameRequired' }
+    if (editing) return found
     if (slug.length < GROUP_LIMITS.slugMin) found.slug = { key: slug === '' ? 'slugRequired' : 'slugShort' }
     else if (!SLUG_PATTERN.test(slug)) found.slug = { key: 'slugFormat' }
     return found
@@ -143,21 +211,51 @@ export function CreateGroupPage() {
     }
     setBusy(true)
     try {
-      const group = await createGroup({
+      if (group) {
+        await updateGroup(group.slug, await changes(group, allTopics))
+        navigate(back, { replace: true })
+        return
+      }
+      const created = await createGroup({
         slug,
         name: name.trim(),
         description: description.trim() || undefined,
+        rules: rules.trim() || undefined,
         topics: allTopics.slice(0, GROUP_LIMITS.topics),
         joinPolicy,
         postPolicy,
         accent,
         coverPattern,
       })
-      navigate(`/g/${group.slug}`, { replace: true })
+      navigate(`/g/${created.slug}`, { replace: true })
     } catch (failure) {
       setBusy(false)
       showError(failure)
     }
+  }
+
+  /** What differs from the group as it was; new pictures are uploaded first. */
+  async function changes(was: GroupView, allTopics: string[]): Promise<GroupChange> {
+    const change: GroupChange = {}
+    const text = (value: string) => value.trim() || null
+    if (name.trim() !== was.name) change.name = name.trim()
+    if (text(description) !== was.description) change.description = text(description)
+    if (text(rules) !== was.rules) change.rules = text(rules)
+    const nextTopics = allTopics.slice(0, GROUP_LIMITS.topics)
+    if (nextTopics.join('\n') !== was.topics.join('\n')) change.topics = nextTopics
+    if (joinPolicy !== was.joinPolicy) change.joinPolicy = joinPolicy
+    if (postPolicy !== was.postPolicy) change.postPolicy = postPolicy
+    if (accent !== was.appearance.accent) change.accent = accent
+    if (coverPattern !== was.appearance.coverPattern) change.coverPattern = coverPattern
+    const [avatarId, coverId] = await Promise.all([
+      pictures.avatar.file && uploadImage('avatar', pictures.avatar.file),
+      pictures.cover.file && uploadImage('cover', pictures.cover.file),
+    ])
+    if (avatarId) change.avatarMediaId = avatarId
+    else if (!pictures.avatar.url && was.appearance.avatar) change.avatarMediaId = null
+    if (coverId) change.coverMediaId = coverId
+    else if (!pictures.cover.url && was.appearance.cover) change.coverMediaId = null
+    return change
   }
 
   function showError(failure: unknown) {
@@ -170,7 +268,7 @@ export function CreateGroupPage() {
       const found: Errors = {}
       for (const issue of failure.issues) {
         const field = issue.path.split('.')[0] as Field
-        if (['name', 'slug', 'description', 'topics'].includes(field)) found[field] ??= { server: issue.message }
+        if (FIELDS.includes(field)) found[field] ??= { server: issue.message }
       }
       if (Object.keys(found).length > 0) {
         setErrors(found)
@@ -192,11 +290,11 @@ export function CreateGroupPage() {
     <div className={page.withAside}>
       <main className={page.stack}>
         <div className={styles.heading}>
-          <Link to="/groups" className={styles.back}>
+          <Link to={back} className={styles.back}>
             <Icon name="chevronLeft" size={16} />
-            {t('groupCreate.back')}
+            {group ? group.name : t('groupCreate.back')}
           </Link>
-          <h1 className={styles.title}>{t('groupCreate.title')}</h1>
+          <h1 className={styles.title}>{group ? t('groupSettings.title') : t('groupCreate.title')}</h1>
         </div>
 
         <Card as="form" className={styles.form} onSubmit={(e: FormEvent) => void submit(e)} noValidate aria-busy={busy || undefined}>
@@ -213,6 +311,13 @@ export function CreateGroupPage() {
             required
           />
 
+          {group ? (
+            <div className={styles.field}>
+              <span className={styles.label}>{t('groupCreate.slug')}</span>
+              <span className={styles.fixed}>{group.handle}</span>
+              <p className={styles.hint}>{t('groupSettings.slugFixed')}</p>
+            </div>
+          ) : (
           <TextField
             label={t('groupCreate.slug')}
             name="slug"
@@ -230,6 +335,7 @@ export function CreateGroupPage() {
             error={errorOf('slug')}
             required
           />
+          )}
 
           <TextAreaField
             label={t('groupCreate.description')}
@@ -248,6 +354,26 @@ export function CreateGroupPage() {
               </span>
             }
             error={errorOf('description')}
+          />
+
+          <TextAreaField
+            label={t('groupCreate.rules')}
+            name="rules"
+            rows={4}
+            maxLength={GROUP_LIMITS.rules}
+            placeholder={t('groupCreate.rulesPlaceholder')}
+            value={rules}
+            onChange={(e) => {
+              setRules(e.target.value)
+              clearError('rules')
+            }}
+            aside={
+              <span className={styles.counter}>
+                {rules.length} / {GROUP_LIMITS.rules}
+              </span>
+            }
+            hint={t('groupCreate.rulesHint')}
+            error={errorOf('rules')}
           />
 
           <div className={styles.field}>
@@ -386,8 +512,48 @@ export function CreateGroupPage() {
                 </label>
               ))}
             </div>
-            <p className={styles.hint}>{t('groupCreate.picturesLater')}</p>
+            {!group && <p className={styles.hint}>{t('groupCreate.picturesLater')}</p>}
           </fieldset>
+
+          {group && (
+            <fieldset className={styles.fieldset}>
+              <legend className={styles.legend}>{t('groupSettings.pictures')}</legend>
+              <div className={styles.pictures}>
+                {(['avatar', 'cover'] as const).map((kind) => (
+                  <div key={kind} className={styles.picture}>
+                    <b>{t(`groupSettings.${kind}`)}</b>
+                    <p className={styles.hint}>{t(`groupSettings.${kind}Hint`)}</p>
+                    <div className={styles.pictureButtons}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => (kind === 'avatar' ? avatarInput : coverInput).current?.click()}
+                      >
+                        {pictures[kind].url ? t('profileEdit.change') : t('profileEdit.upload')}
+                      </Button>
+                      {pictures[kind].url && (
+                        <Button variant="secondary" size="sm" onClick={() => removePicture(kind)}>
+                          {t('profileEdit.remove')}
+                        </Button>
+                      )}
+                    </div>
+                    {pictureError(kind) && (
+                      <p role="alert" className={styles.error}>
+                        {pictureError(kind)}
+                      </p>
+                    )}
+                    <input
+                      ref={kind === 'avatar' ? avatarInput : coverInput}
+                      type="file"
+                      accept={IMAGE_TYPES.join(',')}
+                      hidden
+                      onChange={(e) => pickPicture(kind, e)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           {formError && (
             <p role="alert" className={styles.error}>
@@ -396,11 +562,17 @@ export function CreateGroupPage() {
           )}
 
           <div className={styles.actions}>
-            <Link to="/groups" className={styles.cancel}>
+            <Link to={back} className={styles.cancel}>
               {t('groupCreate.cancel')}
             </Link>
             <Button type="submit" disabled={busy}>
-              {busy ? t('groupCreate.creating') : t('groupCreate.submit')}
+              {group
+                ? busy
+                  ? t('groupSettings.saving')
+                  : t('groupSettings.save')
+                : busy
+                  ? t('groupCreate.creating')
+                  : t('groupCreate.submit')}
             </Button>
           </div>
         </Card>
@@ -411,18 +583,26 @@ export function CreateGroupPage() {
           <h2 className={styles.previewTitle}>{t('groupCreate.previewTitle')}</h2>
           <div
             className={`${cover.patterned} ${styles.previewCover}`}
-            data-pattern={coverPattern}
+            data-pattern={pictures.cover.url ? 'none' : coverPattern}
             style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
-          />
+          >
+            {pictures.cover.url && <img src={pictures.cover.url} alt="" className={styles.previewCoverImage} />}
+          </div>
           <div className={styles.previewIdentity}>
-            <Avatar initial={initialOf(shownName)} color={avatarColorOf(handle)} size={48} shape="square" />
+            <Avatar
+              initial={initialOf(shownName)}
+              color={avatarColorOf(handle)}
+              src={pictures.avatar.url ?? undefined}
+              size={48}
+              shape="square"
+            />
             <div className={styles.previewNames}>
               <b className={styles.previewName}>{shownName}</b>
               <span className={styles.previewHandle}>{handle}</span>
             </div>
           </div>
           <p className={styles.previewMeta}>
-            {t('group.members', { count: 1 })} · {t(`group.joinPolicy.${joinPolicy}`)}
+            {t('group.members', { count: group?.counts.members ?? 1 })} · {t(`group.joinPolicy.${joinPolicy}`)}
           </p>
           {(topics.length > 0 || description.trim()) && (
             <div className={styles.previewBody}>
@@ -437,10 +617,12 @@ export function CreateGroupPage() {
             </div>
           )}
         </Card>
-        <Card>
-          <CardTitle>{t('groupCreate.nextTitle')}</CardTitle>
-          <p className={page.mutedText}>{t('groupCreate.nextBody')}</p>
-        </Card>
+        {!group && (
+          <Card>
+            <CardTitle>{t('groupCreate.nextTitle')}</CardTitle>
+            <p className={page.mutedText}>{t('groupCreate.nextBody')}</p>
+          </Card>
+        )}
       </aside>
     </div>
   )

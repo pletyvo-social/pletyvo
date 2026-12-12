@@ -96,6 +96,7 @@ export type GroupSummary = GroupBase & { accent: Accent; coverPattern: CoverPatt
 
 /** `Group`: a group's page, for the viewer. */
 export type GroupView = GroupBase & {
+  rules: string | null
   postPolicy: 'members' | 'admins'
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }

@@ -104,6 +104,11 @@
   font-size: 13px;
 }
 
+.rules {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .joinPair {
   display: flex;
   flex-wrap: wrap;

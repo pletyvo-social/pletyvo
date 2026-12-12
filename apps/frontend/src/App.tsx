@@ -8,6 +8,7 @@ import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
 import { GroupMembersPage } from './pages/GroupMembersPage'
 import { GroupPage } from './pages/GroupPage'
+import { GroupSettingsPage } from './pages/GroupSettingsPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyProfileProvider } from './lib/MyProfileProvider'
@@ -51,6 +52,7 @@ export default function App() {
             <Route path="groups/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
+            <Route path="g/:slug/settings" element={<KeyedGroupSettings />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
@@ -78,4 +80,9 @@ function KeyedGroup() {
 function KeyedGroupMembers() {
   const { slug } = useParams()
   return <GroupMembersPage key={slug} />
+}
+
+function KeyedGroupSettings() {
+  const { slug } = useParams()
+  return <GroupSettingsPage key={slug} />
 }

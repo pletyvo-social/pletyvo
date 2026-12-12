@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
@@ -29,6 +29,7 @@ const MEMBERS_SHOWN = 12
 
 export function GroupPage() {
   const { t, i18n } = useTranslation()
+  const navigate = useNavigate()
   const { slug = '' } = useParams()
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
@@ -158,6 +159,16 @@ export function GroupPage() {
                     </>
                   }
                   items={[
+                    ...(view.permissions.edit
+                      ? [
+                          {
+                            id: 'settings',
+                            label: t('groupSettings.title'),
+                            icon: 'settings' as const,
+                            onSelect: () => void navigate(`/g/${slug}/settings`),
+                          },
+                        ]
+                      : []),
                     status === 'active'
                       ? { id: 'leave', label: t('group.leave'), icon: 'signOut', onSelect: () => setLeaving(true) }
                       : { id: 'cancel', label: t('group.cancelRequest'), icon: 'close', onSelect: () => void leave('pending') },
@@ -297,6 +308,12 @@ export function GroupPage() {
             })}
           </p>
         </Card>
+        {view.rules && (
+          <Card>
+            <CardTitle>{t('group.rules')}</CardTitle>
+            <p className={`${page.mutedText} ${styles.rules}`}>{view.rules}</p>
+          </Card>
+        )}
       </aside>
     </div>
   )
