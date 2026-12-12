@@ -9,6 +9,7 @@ import { PostgresRefreshTokenStore } from '../auth/refresh-token.store.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
+import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { User } from '../users/user.entity.js';
 import type { NotificationType } from './notification-types.js';
@@ -100,34 +101,49 @@ export class PushSubscriptionsService {
         'PUSH_ENDPOINT_UNSUPPORTED',
         'errors.notifications.pushEndpointUnsupported',
       );
-    // The app sends it again at each start: the same one changes nothing.
-    const same = await this.subscriptions.existsBy({
+    const binding = {
       userId: user.id,
       sessionFamilyId: familyId,
       endpoint: input.endpoint,
       p256dh: input.keys.p256dh,
       auth: input.keys.auth,
-    });
-    if (same) return;
-    await this.db.transaction(async (manager) => {
-      await manager
-        .createQueryBuilder()
-        .delete()
-        .from(PushSubscription)
-        .where('endpoint = :endpoint OR session_family_id = :familyId', {
-          endpoint: input.endpoint,
-          familyId,
-        })
-        .execute();
-      await manager.insert(PushSubscription, {
-        id: newId(),
-        userId: user.id,
-        sessionFamilyId: familyId,
-        endpoint: input.endpoint,
-        p256dh: input.keys.p256dh,
-        auth: input.keys.auth,
-      });
-    });
+    };
+    // Tabs opening together send it at once: they can all find none here
+    // and all insert. The first one stores it, the others break a unique
+    // key then and look once more, finding the first one's.
+    for (let attempt = 1; ; attempt++) {
+      // The app sends it again at each start: the same one changes nothing.
+      if (await this.subscriptions.existsBy(binding)) return;
+      try {
+        await this.db.transaction(async (manager) => {
+          await manager
+            .createQueryBuilder()
+            .delete()
+            .from(PushSubscription)
+            .where(
+              '(endpoint = :endpoint OR session_family_id = :sessionFamilyId)',
+            )
+            // Stored meanwhile by another request: kept, not replaced.
+            .andWhere(
+              'NOT (user_id = :userId AND endpoint = :endpoint AND session_family_id = :sessionFamilyId AND p256dh = :p256dh AND auth = :auth)',
+            )
+            .setParameters(binding)
+            .execute();
+          await manager.insert(PushSubscription, { id: newId(), ...binding });
+        });
+        break;
+      } catch (error) {
+        if (
+          attempt > 1 ||
+          !isUniqueViolation(
+            error,
+            'push_subscriptions_endpoint_key',
+            'push_subscriptions_session_family_id_key',
+          )
+        )
+          throw error;
+      }
+    }
     this.activity.record('push.subscribed', {
       userId: user.id,
       sessionId: familyId,

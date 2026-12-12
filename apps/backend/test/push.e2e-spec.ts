@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
+import { ActivityLog } from '../src/common/activity-log.js';
 import { Notification } from '../src/notifications/notification.entity.js';
 import { PushSubscription } from '../src/notifications/push-subscription.entity.js';
 import { PushSubscriptionsService } from '../src/notifications/push-subscriptions.service.js';
@@ -152,6 +153,53 @@ describe('Web Push (e2e)', () => {
     expect(await subscriptions().findBy({ endpoint: device.endpoint })).toEqual(
       [expect.objectContaining({ id: first.id })],
     );
+  });
+
+  it('keeps one subscription when several tabs send it at once', async () => {
+    const ivan = await register();
+    const device = browser();
+    const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+    try {
+      const answers = await Promise.all(
+        Array.from({ length: 5 }, () => subscribe(ivan, device)),
+      );
+      expect(answers.map(({ status }) => status)).toEqual(Array(5).fill(204));
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        1,
+      );
+      expect(
+        record.mock.calls.filter(([event]) => event === 'push.subscribed'),
+      ).toHaveLength(1);
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it('replaces what the sign-in or the browser had subscribed before', async () => {
+    const ivan = await register();
+    const olena = await register();
+    const first = browser();
+    await subscribe(ivan, first).expect(204);
+    const { userId } = await subscriptions().findOneByOrFail({
+      endpoint: first.endpoint,
+    });
+    // New keys for the same address, then a new address for the sign-in.
+    const rekeyed = new FakeBrowser(first.endpoint);
+    await subscribe(ivan, rekeyed).expect(204);
+    expect(await subscriptions().findBy({ userId })).toEqual([
+      expect.objectContaining({ p256dh: rekeyed.subscription().keys.p256dh }),
+    ]);
+    const second = browser();
+    await subscribe(ivan, second).expect(204);
+    expect(await subscriptions().findBy({ userId })).toEqual([
+      expect.objectContaining({ endpoint: second.endpoint }),
+    ]);
+    // Someone else signs in on that browser.
+    await subscribe(olena, second).expect(204);
+    expect(await subscriptions().findBy({ endpoint: second.endpoint })).toEqual(
+      [expect.objectContaining({ userId: expect.not.stringMatching(userId) })],
+    );
+    expect(await subscriptions().countBy({ userId })).toBe(0);
   });
 
   it('drops a subscription the push service no longer knows', async () => {
