@@ -14,6 +14,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
+import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -47,7 +48,7 @@ export default function App() {
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
-            <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
+            <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />
           </Route>

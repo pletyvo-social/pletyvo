@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { pageOf } from './usePaged'
 import type { Post } from './posts'
 import type { Page } from './views'
 
 const PAGE_SIZE = 20
+
 
 type State = {
   key: string
@@ -23,7 +25,7 @@ export type PostStream = Omit<State, 'key' | 'cursor'> & {
   remove: (post: Post) => void
 }
 
-/** A wall's or the feed's posts, newest first, a page at a time: `/feed`, `/walls/me/posts`. */
+/** A wall's or the feed's posts, newest first, a page at a time: `/feed`, `/walls/me/posts`, `/search/posts?q=…`. */
 export function usePosts(path: string): PostStream {
   const [attempt, setAttempt] = useState(0)
   const key = `${path}#${attempt}`
@@ -31,7 +33,7 @@ export function usePosts(path: string): PostStream {
 
   useEffect(() => {
     let live = true
-    api<Page<Post>>(`${path}?limit=${PAGE_SIZE}`).then(
+    api<Page<Post>>(pageOf(path, PAGE_SIZE)).then(
       (page) => {
         if (live) setState({ key, status: 'ready', posts: page.items, cursor: page.nextCursor, more: page.nextCursor ? 'idle' : 'done' })
       },
@@ -51,7 +53,7 @@ export function usePosts(path: string): PostStream {
     const cursor = current.cursor
     if (current.status !== 'ready' || !cursor || current.more === 'loading') return
     change((s) => ({ ...s, more: 'loading' }))
-    api<Page<Post>>(`${path}?limit=${PAGE_SIZE}&cursor=${cursor}`).then(
+    api<Page<Post>>(pageOf(path, PAGE_SIZE, cursor)).then(
       (page) =>
         change((s) => ({
           ...s,
