@@ -44,7 +44,7 @@ export function FriendButton({ handle, name, friendship, onChange }: Props) {
   const accept = () => run(async () => (await acceptFriend(handle)).friendship)
   const drop = () =>
     run(async () => {
-      await dropFriendRequest(handle)
+      await dropFriendRequest(handle, friendship === 'incoming' ? 'incoming' : 'outgoing')
       return 'none'
     })
   const end = () =>

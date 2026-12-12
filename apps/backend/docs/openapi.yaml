@@ -94,7 +94,7 @@ paths:
                     - avatar
                     - cover
                     - post_image
-                  description: "What it is for, which decides its sizes: avatar (400×400), cover (1500×500), post_image (up to 2048)."
+                  description: "What it is for, which decides its sizes: avatar (up to 1200, uncropped; 96×96 small), cover (1500×500), post_image (up to 2048)."
                 altText:
                   description: Describes the picture for people who can’t see it.
                   nullable: true
@@ -1366,6 +1366,16 @@ paths:
             type: string
             minLength: 1
             maxLength: 320
+        - name: expect
+          required: false
+          in: query
+          description: "The membership the user saw: active to leave, pending to take back a request, invited to turn down an invitation. If it has changed since (a request approved meanwhile), nothing is left and the answer is 409 MEMBERSHIP_CHANGED. Leave out to leave whatever there is."
+          schema:
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
       responses:
         "204":
           description: Left.
@@ -1390,7 +1400,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "- `LAST_OWNER`: The user is the only owner."
+          description: |-
+            - `LAST_OWNER`: The user is the only owner.
+            - `MEMBERSHIP_CHANGED`: The membership is no longer the one in `expect` (a request approved meanwhile).
           content:
             application/json:
               schema:
@@ -1968,7 +1980,7 @@ paths:
   /api/v1/friends/requests/{person}:
     delete:
       summary: Take back or turn down a friend request
-      description: Takes back the user's request to the person, or turns down the person's request to the user. They aren't told.
+      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.
       operationId: friendsDropRequest
       tags:
         - Friends
@@ -1983,6 +1995,15 @@ paths:
             type: string
             minLength: 1
             maxLength: 320
+        - name: direction
+          required: false
+          in: query
+          description: "incoming: turn down their request. outgoing: take back the user’s. Leave out for whichever there is."
+          schema:
+            type: string
+            enum:
+              - incoming
+              - outgoing
       responses:
         "204":
           description: Done.

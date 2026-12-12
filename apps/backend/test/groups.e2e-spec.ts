@@ -305,6 +305,21 @@ describe('Groups (e2e)', () => {
     await join(petro, slug).expect(200);
     // Taking a request back is leaving.
     await leave(petro, slug).expect(204);
+
+    // A request approved meanwhile isn't taken back as one.
+    await join(petro, slug).expect(200);
+    await changeMember(owner, slug, petro, { status: 'active' }).expect(200);
+    await http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .query({ expect: 'pending' })
+      .set(petro.auth)
+      .expect(409)
+      .expect((res) => expect(res.body.errorCode).toBe('MEMBERSHIP_CHANGED'));
+    await http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .query({ expect: 'active' })
+      .set(petro.auth)
+      .expect(204);
   });
 
   it('lets only invited people into an invitation-only group', async () => {

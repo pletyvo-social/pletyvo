@@ -65,9 +65,10 @@ export function GroupPage() {
     setJoinError('')
     try {
       await api(`/groups/${path}/join`, { method: 'POST' })
-      // Membership decides the composer and the members list: read both again.
+      // Membership decides the composer, the members list and which posts show: read them again.
       group.retry()
       members.retry()
+      posts.retry()
     } catch (failure) {
       setJoinError(errorText(failure))
     } finally {
@@ -75,16 +76,24 @@ export function GroupPage() {
     }
   }
 
-  async function leave() {
+  /**
+   * Leaves the group, or takes back a request. `expect` is the membership the
+   * user saw: a request approved meanwhile isn't left by "Cancel request".
+   */
+  async function leave(expect: 'active' | 'pending') {
+    if (joining) return
     setLeaving(false)
     setJoining(true)
     setJoinError('')
     try {
-      await api(`/groups/${path}/leave`, { method: 'POST' })
+      await api(`/groups/${path}/leave?expect=${expect}`, { method: 'POST' })
       group.retry()
       members.retry()
+      posts.retry()
     } catch (failure) {
       setJoinError(errorText(failure))
+      // The membership changed under the user: show it as it is now.
+      group.retry()
     } finally {
       setJoining(false)
     }
@@ -96,7 +105,7 @@ export function GroupPage() {
         <Card padded={false} className={styles.hero}>
           <div className={styles.cover}>
             {view.appearance.cover && (
-              <PhotoButton image={view.appearance.cover} label={t('photo.openCover')} className={styles.coverButton}>
+              <PhotoButton image={view.appearance.cover} label={t('photo.openCover')} className={styles.coverButton} insetFocus>
                 <img src={view.appearance.cover.url} alt="" className={styles.coverImage} />
               </PhotoButton>
             )}
@@ -105,7 +114,7 @@ export function GroupPage() {
             <PhotoButton
               image={view.appearance.avatar}
               label={t('photo.openAvatar', { name: view.name })}
-              className={styles.avatar}
+              className={styles.avatarSpot}
             >
               <Avatar
                 initial={initialOf(view.name)}
@@ -114,6 +123,7 @@ export function GroupPage() {
                 size={104}
                 shape="square"
                 ring
+                className={styles.avatar}
               />
             </PhotoButton>
             <div className={styles.names}>
@@ -137,7 +147,7 @@ export function GroupPage() {
                   items={[
                     status === 'active'
                       ? { id: 'leave', label: t('group.leave'), icon: 'signOut', onSelect: () => setLeaving(true) }
-                      : { id: 'cancel', label: t('group.cancelRequest'), icon: 'close', onSelect: () => void leave() },
+                      : { id: 'cancel', label: t('group.cancelRequest'), icon: 'close', onSelect: () => void leave('pending') },
                   ]}
                 />
               </div>
@@ -152,7 +162,7 @@ export function GroupPage() {
             open={leaving}
             title={t('group.leaveTitle', { name: view.name })}
             confirmLabel={t('group.leaveConfirm')}
-            onConfirm={() => void leave()}
+            onConfirm={() => void leave('active')}
             onCancel={() => setLeaving(false)}
           >
             <p>{view.joinPolicy === 'open' ? t('group.leaveBodyOpen') : t('group.leaveBodyClosed')}</p>

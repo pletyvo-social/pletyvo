@@ -13,6 +13,8 @@ import { Can } from '@nestjs/authorization';
 import { ApiRoute } from '../openapi/api-route.js';
 import type { User } from '../users/user.entity.js';
 import {
+  type DropRequestQuery,
+  dropRequestQuerySchema,
   friendParamSchema,
   type FriendRequestInput,
   friendRequestSchema,
@@ -119,7 +121,7 @@ export class FriendsController {
   @ApiRoute({
     summary: 'Take back or turn down a friend request',
     description:
-      "Takes back the user's request to the person, or turns down the person's request to the user. They aren't told.",
+      "Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },
@@ -129,9 +131,10 @@ export class FriendsController {
   @Delete('requests/:person')
   dropRequest(
     @Param('person', { schema: friendParamSchema }) person: string,
+    @Query({ schema: dropRequestQuerySchema }) query: DropRequestQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
-    return this.friends.dropRequest(user, person);
+    return this.friends.dropRequest(user, person, query.direction);
   }
 
   @ApiRoute({

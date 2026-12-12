@@ -68,14 +68,21 @@ export function ProfilePage() {
           style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
         >
           {cover && (
-            <PhotoButton image={cover} label={t('photo.openCover')} className={styles.coverButton}>
+            <PhotoButton image={cover} label={t('photo.openCover')} className={styles.coverButton} insetFocus>
               <img src={cover.url} alt="" className={styles.coverImage} />
             </PhotoButton>
           )}
         </div>
         <div className={styles.identity}>
-          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} className={styles.avatar}>
-            <Avatar initial={initialOf(name)} color={avatarColorOf(view.handle)} src={avatar?.url} size={128} ring />
+          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} className={styles.avatarSpot}>
+            <Avatar
+              initial={initialOf(name)}
+              color={avatarColorOf(view.handle)}
+              src={avatar?.url}
+              size={128}
+              ring
+              className={styles.avatar}
+            />
           </PhotoButton>
           <div className={styles.names}>
             <h1 className={styles.name}>

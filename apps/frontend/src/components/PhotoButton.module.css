@@ -17,3 +17,7 @@
   outline: 2px solid var(--color-focus, var(--color-link));
   outline-offset: 3px;
 }
+
+.insetFocus:focus-visible {
+  outline-offset: -4px;
+}

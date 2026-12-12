@@ -92,7 +92,13 @@ export function PhotoViewer({ viewing, onChange }: Props) {
             <h2 id={titleId} className={styles.title}>
               {count > 1 ? t('photo.counter', { n: index + 1, count }) : t('photo.title')}
             </h2>
-            <a href={photo.url} target="_blank" rel="noopener" className={styles.barButton}>
+            <a
+              href={photo.url}
+              target="_blank"
+              rel="noopener"
+              className={styles.barButton}
+              aria-label={t('photo.original')}
+            >
               <Icon name="external" size={18} />
               <span className={styles.barLabel}>{t('photo.original')}</span>
             </a>
@@ -129,23 +135,52 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   )
 }
 
-/** The full picture, over its small copy until it has loaded. Never cropped. */
+/**
+ * The full picture, over its small copy until it has loaded. Never cropped.
+ * If the full one can't load, the small one shows sharp, with a way to try again.
+ */
 function Picture({ photo }: { photo: Photo }) {
-  const [loaded, setLoaded] = useState(false)
+  const { t } = useTranslation()
+  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const size = photo.width && photo.height ? { width: photo.width, height: photo.height } : {}
   return (
     <div className={styles.frame} data-backdrop>
-      {photo.smallUrl && !loaded && (
-        <img src={photo.smallUrl} alt="" className={`${styles.image} ${styles.placeholder}`} {...size} />
+      {photo.smallUrl && state !== 'loaded' && (
+        <img
+          src={photo.smallUrl}
+          alt={state === 'failed' ? (photo.altText ?? '') : ''}
+          className={state === 'failed' ? styles.image : `${styles.image} ${styles.placeholder}`}
+          {...size}
+        />
       )}
-      <img
-        src={photo.url}
-        alt={photo.altText ?? ''}
-        className={styles.image}
-        data-loaded={loaded}
-        onLoad={() => setLoaded(true)}
-        {...size}
-      />
+      {state !== 'failed' && (
+        <img
+          key={attempt}
+          src={photo.url}
+          alt={photo.altText ?? ''}
+          className={styles.image}
+          data-loaded={state === 'loaded'}
+          onLoad={() => setState('loaded')}
+          onError={() => setState('failed')}
+          {...size}
+        />
+      )}
+      {state === 'failed' && (
+        <div className={styles.failed} role="alert">
+          <p>{t('photo.failed')}</p>
+          <button
+            type="button"
+            className={styles.retry}
+            onClick={() => {
+              setState('loading')
+              setAttempt((n) => n + 1)
+            }}
+          >
+            {t('app.retry')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

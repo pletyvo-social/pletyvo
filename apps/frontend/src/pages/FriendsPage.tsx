@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -31,10 +31,14 @@ type List = { status: 'loading' } | { status: 'failed'; error: unknown } | { sta
 function useFriendList(tab: Tab, version: number) {
   const [state, setState] = useState<{ key: string; list: List }>({ key: '', list: { status: 'loading' } })
   const [attempt, setAttempt] = useState(0)
+  const [extra, setExtra] = useState<{ key: string; busy: boolean; error: unknown }>({ key: '', busy: false, error: null })
+  // Counts every fresh load, so a late "Show more" from an earlier one is dropped.
+  const generation = useRef(0)
   const key = `${tab}#${version}#${attempt}`
 
   useEffect(() => {
     let live = true
+    generation.current += 1
     api<Page<FriendView>>(PATHS[tab]).then(
       (page) => live && setState({ key, list: { status: 'ready', page } }),
       (error: unknown) => live && setState({ key, list: { status: 'failed', error } }),
@@ -45,22 +49,48 @@ function useFriendList(tab: Tab, version: number) {
   }, [tab, key])
 
   const list: List = state.key === key ? state.list : { status: 'loading' }
+  const loadingMore = extra.key === key && extra.busy
+  const moreError = extra.key === key ? extra.error : null
+
+  /** Reads the page after the last one, and adds it to what is shown now. */
+  async function more() {
+    if (list.status !== 'ready' || !list.page.nextCursor || loadingMore) return
+    const at = generation.current
+    const forKey = key
+    setExtra({ key: forKey, busy: true, error: null })
+    try {
+      const next = await api<Page<FriendView>>(`${PATHS[tab]}&cursor=${list.page.nextCursor}`)
+      if (generation.current !== at) return
+      setState((s) => {
+        if (s.key !== forKey || s.list.status !== 'ready') return s
+        const shown = new Set(s.list.page.items.map((f) => f.actor.id))
+        const items = [...s.list.page.items, ...next.items.filter((f) => !shown.has(f.actor.id))]
+        return { key: forKey, list: { status: 'ready', page: { items, nextCursor: next.nextCursor } } }
+      })
+      setExtra({ key: forKey, busy: false, error: null })
+    } catch (error) {
+      if (generation.current === at) setExtra({ key: forKey, busy: false, error })
+    }
+  }
+
   return {
     list,
+    loadingMore,
+    moreError,
     retry: () => setAttempt((n) => n + 1),
-    /** Reads the page after the last one, and adds it. */
-    more: async () => {
-      if (list.status !== 'ready' || !list.page.nextCursor) return
-      const next = await api<Page<FriendView>>(`${PATHS[tab]}&cursor=${list.page.nextCursor}`)
-      setState({ key, list: { status: 'ready', page: { items: [...list.page.items, ...next.items], nextCursor: next.nextCursor } } })
-    },
-    /** Takes someone out of the list (accepted, declined, removed). */
-    drop: (id: string) =>
+    more,
+    /**
+     * Takes someone out of the list (accepted, declined, removed). When that
+     * was the last one shown and the server has more, reads the next page.
+     */
+    drop: (id: string) => {
       setState((s) =>
         s.list.status === 'ready'
           ? { ...s, list: { status: 'ready', page: { ...s.list.page, items: s.list.page.items.filter((f) => f.actor.id !== id) } } }
           : s,
-      ),
+      )
+      if (list.status === 'ready' && list.page.nextCursor && list.page.items.every((f) => f.actor.id === id)) void more()
+    },
   }
 }
 
@@ -119,7 +149,7 @@ export function FriendsPage() {
           message={people.list.status === 'failed' ? errorText(people.list.error) : undefined}
           onRetry={people.retry}
         />
-      ) : people.list.page.items.length === 0 ? (
+      ) : people.list.page.items.length === 0 && !people.list.page.nextCursor ? (
         <Card className={styles.empty}>
           <Icon name={tab === 'friends' ? 'userPlus' : 'clock'} size={28} />
           <p className={styles.emptyTitle}>{t(`friends.empty.${tab}.title`)}</p>
@@ -167,7 +197,7 @@ export function FriendsPage() {
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend)))}
+                          onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), tab))}
                         >
                           {t('friends.decline')}
                         </Button>
@@ -177,7 +207,7 @@ export function FriendsPage() {
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend)))}
+                        onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), tab))}
                       >
                         {t('friends.cancelRequest')}
                       </Button>
@@ -202,8 +232,13 @@ export function FriendsPage() {
           </ul>
           {people.list.page.nextCursor && (
             <div className={styles.more}>
-              <Button variant="secondary" onClick={() => void people.more()}>
-                {t('friends.more')}
+              {people.moreError ? (
+                <span role="alert" className={styles.error}>
+                  {errorText(people.moreError)}
+                </span>
+              ) : null}
+              <Button variant="secondary" disabled={people.loadingMore} onClick={() => void people.more()}>
+                {people.moreError ? t('app.retry') : t('friends.more')}
               </Button>
             </div>
           )}

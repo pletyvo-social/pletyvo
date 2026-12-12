@@ -317,7 +317,8 @@
     "previous": "Previous photo",
     "next": "Next photo",
     "openAvatar": "Open photo: {{name}}",
-    "openCover": "Open cover"
+    "openCover": "Open cover",
+    "failed": "Couldn't load the full-size photo."
   },
   "friends": {
     "title": "Friends",

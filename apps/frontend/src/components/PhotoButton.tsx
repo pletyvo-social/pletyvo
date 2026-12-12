@@ -10,17 +10,19 @@ type Props = {
   label: string
   children: ReactNode
   className?: string
+  /** Draws the focus ring inside: for a cover, whose box clips anything outside it. */
+  insetFocus?: boolean
 }
 
 /** Makes an avatar or a cover open at full size in the photo viewer. */
-export function PhotoButton({ image, label, children, className }: Props) {
+export function PhotoButton({ image, label, children, className, insetFocus = false }: Props) {
   const [viewing, setViewing] = useState<PhotoViewing | null>(null)
   if (!image) return <span className={[styles.plain, className].filter(Boolean).join(' ')}>{children}</span>
   return (
     <>
       <button
         type="button"
-        className={[styles.button, className].filter(Boolean).join(' ')}
+        className={[styles.button, insetFocus && styles.insetFocus, className].filter(Boolean).join(' ')}
         aria-label={label}
         aria-haspopup="dialog"
         onClick={() => setViewing({ photos: [image], index: 0 })}

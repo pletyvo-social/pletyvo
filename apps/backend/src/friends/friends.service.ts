@@ -11,7 +11,11 @@ import { type Friendship, friendshipOf } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
-import type { FriendRequestsQuery, FriendsQuery } from './friend.schemas.js';
+import type {
+  FriendRequestsQuery,
+  FriendsQuery,
+  RequestDirection,
+} from './friend.schemas.js';
 import type { FriendPage, FriendView } from './friend.views.js';
 
 const personNotFound = () =>
@@ -151,16 +155,23 @@ export class FriendsService {
     return this.view(other, 'friends', since);
   }
 
-  /** Takes back the user's request to `handle`, or turns down theirs. */
-  async dropRequest(user: User, handle: string): Promise<void> {
+  /**
+   * Takes back the user's request to `handle` (`outgoing`), or turns down
+   * theirs (`incoming`). With no direction, whichever is there.
+   */
+  async dropRequest(
+    user: User,
+    handle: string,
+    direction?: RequestDirection,
+  ): Promise<void> {
     const other = await this.person(user, handle);
     const event = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.pair(manager, user, other);
-      if (theirs?.status === 'pending') {
+      if (direction !== 'outgoing' && theirs?.status === 'pending') {
         await manager.delete(Follow, { id: theirs.id });
         return 'friend.request_declined' as const;
       }
-      if (mine?.status === 'pending') {
+      if (direction !== 'incoming' && mine?.status === 'pending') {
         await manager.delete(Follow, { id: mine.id });
         return 'friend.request_withdrawn' as const;
       }
@@ -186,37 +197,38 @@ export class FriendsService {
     this.record('friend.removed', user, other);
   }
 
-  /** Both follows accepted; when it happened. */
+  /**
+   * Both follows accepted; when it happened. The two rows are written anew,
+   * so their time-ordered ids say when the friendship began and the list of
+   * friends reads latest first.
+   */
   private async befriend(
     manager: EntityManager,
     user: User,
     other: Actor,
   ): Promise<Date> {
-    await manager.update(
-      Follow,
-      { followerActorId: other.id, followedActorId: user.actorId },
-      { status: 'accepted' },
-    );
-    await manager
-      .createQueryBuilder()
-      .insert()
-      .into(Follow)
-      .values({
-        id: newId(),
-        followerActorId: user.actorId,
-        followedActorId: other.id,
-        status: 'accepted',
-        uri: null,
-      })
-      .orUpdate(
-        ['status', 'updated_at'],
-        ['follower_actor_id', 'followed_actor_id'],
-      )
-      .execute();
-    const row = await manager.findOneByOrFail(Follow, {
+    await manager.delete(Follow, {
       followerActorId: user.actorId,
       followedActorId: other.id,
     });
+    await manager.delete(Follow, {
+      followerActorId: other.id,
+      followedActorId: user.actorId,
+    });
+    const rows = [
+      [user.actorId, other.id],
+      [other.id, user.actorId],
+    ].map(([followerActorId, followedActorId]) =>
+      manager.create(Follow, {
+        id: newId(),
+        followerActorId,
+        followedActorId,
+        status: 'accepted',
+        uri: null,
+      }),
+    );
+    await manager.insert(Follow, rows);
+    const row = await manager.findOneByOrFail(Follow, { id: rows[0].id });
     return row.updatedAt;
   }
 

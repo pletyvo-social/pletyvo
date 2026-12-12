@@ -138,6 +138,17 @@ export const membersQuerySchema = z.object({
 });
 export type MembersQuery = z.infer<typeof membersQuerySchema>;
 
+/** `POST /groups/:slug/leave?expect=`. */
+export const leaveQuerySchema = z.object({
+  expect: z
+    .enum(['active', 'pending', 'invited'])
+    .optional()
+    .describe(
+      'The membership the user saw: active to leave, pending to take back a request, invited to turn down an invitation. If it has changed since (a request approved meanwhile), nothing is left and the answer is 409 MEMBERSHIP_CHANGED. Leave out to leave whatever there is.',
+    ),
+});
+export type LeaveQuery = z.infer<typeof leaveQuerySchema>;
+
 export const inviteSchema = strictObject({
   handle: z
     .string()

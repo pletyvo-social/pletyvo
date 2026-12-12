@@ -20,10 +20,12 @@ export const friendsQuerySchema = z.object({
 });
 export type FriendsQuery = z.infer<typeof friendsQuerySchema>;
 
+const directionSchema = z.enum(['incoming', 'outgoing']);
+export type RequestDirection = z.infer<typeof directionSchema>;
+
 /** `GET /friends/requests?direction=`. */
 export const friendRequestsQuerySchema = z.object({
-  direction: z
-    .enum(['incoming', 'outgoing'])
+  direction: directionSchema
     .default('incoming')
     .describe(
       'incoming: people who asked the user. outgoing: people the user asked.',
@@ -53,3 +55,13 @@ export const friendParamSchema = z
   .describe(
     'The person: a username (`olena`) or handle (`@olena@example.org`).',
   );
+
+/** `DELETE /friends/requests/{person}?direction=`. */
+export const dropRequestQuerySchema = z.object({
+  direction: directionSchema
+    .optional()
+    .describe(
+      'incoming: turn down their request. outgoing: take back the user’s. Leave out for whichever there is.',
+    ),
+});
+export type DropRequestQuery = z.infer<typeof dropRequestQuerySchema>;

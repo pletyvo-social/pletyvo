@@ -32,7 +32,8 @@
   gap: var(--space-5);
 }
 
-.avatar {
+/* Places the avatar over the cover; the size itself is on .avatar, the Avatar's own class. */
+.avatarSpot {
   margin-top: -44px;
   position: relative;
 }
@@ -89,9 +90,12 @@
     gap: var(--space-3);
   }
 
+  .avatarSpot {
+    margin-top: -36px;
+  }
+
   .avatar {
     --avatar-size: 72px !important;
-    margin-top: -36px;
     border-width: 3px;
   }
 

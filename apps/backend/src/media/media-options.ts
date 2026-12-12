@@ -6,7 +6,11 @@
 export const MEDIA_KINDS = ['avatar', 'cover', 'post_image'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
-/** The sizes every picture is stored in: `full` to show, `small` for lists and previews. */
+/**
+ * The sizes every picture is stored in: `full` to show, `small` for lists and
+ * previews. An avatar's `full` keeps the whole picture, for the photo viewer;
+ * the page crops it to a circle or square itself.
+ */
 export const MEDIA_VARIANTS = ['full', 'small'] as const;
 export type MediaVariant = (typeof MEDIA_VARIANTS)[number];
 
@@ -19,7 +23,7 @@ interface Size {
 
 export const VARIANTS: Record<MediaKind, Record<MediaVariant, Size>> = {
   avatar: {
-    full: { width: 400, height: 400, fit: 'cover' },
+    full: { width: 1200, height: 1200, fit: 'inside' },
     small: { width: 96, height: 96, fit: 'cover' },
   },
   cover: {

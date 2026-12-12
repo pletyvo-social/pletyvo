@@ -180,4 +180,38 @@ describe('Friends (e2e)', () => {
       .expect(200);
     expect(anonymous.body).not.toHaveProperty('friendship');
   });
+
+  it('lists friends by when the friendship began, the latest first', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+    // Olena asks Ivan first, Petro second; Petro answers first.
+    await ask(olena, name(ivan)).expect(200);
+    await ask(olena, name(petro)).expect(200);
+    await accept(petro, olena).expect(200);
+    await accept(ivan, olena).expect(200);
+    expect(names(await friends(olena))).toEqual([name(ivan), name(petro)]);
+  });
+
+  it('turns down or takes back only the request the user saw', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    await ask(olena, name(ivan)).expect(200);
+    // Ivan has no outgoing request to Olena: his incoming one stays.
+    await http()
+      .delete(`/api/v1/friends/requests/${name(olena)}`)
+      .query({ direction: 'outgoing' })
+      .set(ivan.auth)
+      .expect(404)
+      .expect((res) =>
+        expect(res.body.errorCode).toBe('FRIEND_REQUEST_NOT_FOUND'),
+      );
+    expect(names(await requests(ivan, 'incoming'))).toEqual([name(olena)]);
+    await http()
+      .delete(`/api/v1/friends/requests/${name(olena)}`)
+      .query({ direction: 'incoming' })
+      .set(ivan.auth)
+      .expect(204);
+    expect(names(await requests(ivan, 'incoming'))).toEqual([]);
+  });
 });
