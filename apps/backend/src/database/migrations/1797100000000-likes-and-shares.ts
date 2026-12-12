@@ -13,7 +13,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * posts_shares_reverted, where older code can't show or federate them; `up`
  * puts back those whose actors are still there, each comment only under its
  * share. Notifications about them go with the rows, and likes with their
- * table; neither comes back. A deleted share stays in posts: older code
+ * table; neither comes back. The `like` notifications go too, as the likes
+ * they tell of no longer exist; the repost ones stay, as shares come back. A deleted share stays in posts: older code
  * reads it as the deleted post it is. While they wait, a trigger deletes
  * what an actor that is removed wrote or has on their wall, so nothing
  * deleted keeps its text. A shared post that older code deletes leaves its
@@ -101,6 +102,9 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(
+      `DELETE FROM "notifications" WHERE "type" = 'like'`,
+    );
     const [{ shares }] = (await queryRunner.query(
       `SELECT EXISTS (
         SELECT 1 FROM "posts" WHERE "shared_post_id" IS NOT NULL AND "deleted_at" IS NULL

@@ -507,6 +507,10 @@ export class NotificationsService {
       this.liveComments(commentIds),
       this.friendships(user.actorId, friendIds),
     ]);
+    const sharedWords = await this.sharedWords(
+      [...posts.values()],
+      user.actorId,
+    );
 
     return page.flatMap((row): NotificationView[] => {
       const group = groups.get(row.group_key)!;
@@ -530,7 +534,9 @@ export class NotificationsService {
           post: post &&
             wall && {
               id: post.id,
-              excerpt: excerptOf(post.contentSource),
+              excerpt:
+                excerptOf(post.contentSource) ||
+                (sharedWords.get(post.id) ?? ''),
               wall,
             },
           comment: comment && {
@@ -562,6 +568,29 @@ export class NotificationsService {
       actorId,
     ).getMany();
     return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /**
+   * For shares without words of their own, the start of the text of the post
+   * they share, when `actorId` may read it: what a like of such a share is about.
+   */
+  private async sharedWords(
+    posts: Post[],
+    actorId: string,
+  ): Promise<Map<string, string>> {
+    const wordless = posts.filter(
+      (post) => post.sharedPostId && !excerptOf(post.contentSource),
+    );
+    const originals = await this.readablePosts(
+      wordless.map((post) => post.sharedPostId!),
+      actorId,
+    );
+    return new Map(
+      wordless.flatMap((post) => {
+        const original = originals.get(post.sharedPostId!);
+        return original ? [[post.id, excerptOf(original.contentSource)]] : [];
+      }),
+    );
   }
 
   /** The comments of these ids that are still there. */

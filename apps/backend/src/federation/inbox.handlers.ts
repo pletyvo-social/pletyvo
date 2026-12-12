@@ -135,6 +135,7 @@ export class InboxHandlers {
             skipUpdateIfNoValuesChanged: true,
           })
           // `old` is the row an update found; none when this inserted.
+          // RETURNING old.* needs PostgreSQL 18.
           .returning('old.post_id IS NULL AS "added"')
           .execute();
         const [row] = raw as { added: boolean }[];

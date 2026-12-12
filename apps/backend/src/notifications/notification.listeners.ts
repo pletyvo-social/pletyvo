@@ -10,6 +10,7 @@ import { GroupMember } from '../groups/group-member.entity.js';
 import type { MemberStatus } from '../groups/group-options.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
+import { whereVisible } from '../posts/post-visibility.js';
 import {
   type LikeEvent,
   POST_EVENTS,
@@ -145,7 +146,10 @@ export class NotificationListeners {
     );
   }
 
-  /** A share tells the author of the post it shares. */
+  /**
+   * A share tells the author of the post it shares, when they may read the
+   * share itself: a friends-only share isn't for them to hear of.
+   */
   @OnEvent(POST_EVENTS.shared)
   postShared({ postId }: PostEvent): Promise<void> {
     return this.safely(async () => {
@@ -156,6 +160,14 @@ export class NotificationListeners {
       if (!share?.sharedPostId) return;
       const original = await this.posts.findOneBy({ id: share.sharedPostId });
       if (!original) return;
+      const readable = await whereVisible(
+        this.posts
+          .createQueryBuilder('post')
+          .where('post.id = :id', { id: postId }),
+        'post',
+        original.authorActorId,
+      ).getExists();
+      if (!readable) return;
       await this.notify(
         {
           type: 'repost',

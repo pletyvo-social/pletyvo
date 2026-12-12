@@ -352,6 +352,42 @@ describe('NotificationsService (database)', () => {
       });
     });
 
+    it('shows the shared post’s words for a like of a wordless share', async () => {
+      const [author, sharer, fan] = await Promise.all([
+        person(),
+        person(),
+        person(),
+      ]);
+      const original = await post(
+        author,
+        author.actorId,
+        'followers',
+        'Слова оригіналу',
+      );
+      const shareId = newId();
+      await db.getRepository(Post).insert({
+        id: shareId,
+        uri: `https://pletyvo.example/posts/${shareId}`,
+        authorActorId: sharer.actorId,
+        wallActorId: sharer.actorId,
+        contentSource: '',
+        contentHtml: '',
+        visibility: 'public',
+        sharedPostId: original,
+      });
+      await like(fan.actorId, sharer, shareId);
+
+      const [own] = (await notifications.list(sharer, { limit: 20 })).items;
+      // The sharer is not the original's reader: no words of it.
+      expect(own.post!.excerpt).toBe('');
+
+      await db
+        .getRepository(Post)
+        .update({ id: original }, { visibility: 'public' });
+      const [open] = (await notifications.list(sharer, { limit: 20 })).items;
+      expect(open.post!.excerpt).toBe('Слова оригіналу');
+    });
+
     it('pages by group, filters by type', async () => {
       const [owner, other] = await Promise.all([person(), person()]);
       const ids: string[] = [];

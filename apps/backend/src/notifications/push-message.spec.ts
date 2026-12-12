@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { NotificationView } from './notification.views.js';
-import { pushBodyKey } from './push-message.js';
+import { pathOf, pushBodyKey } from './push-message.js';
 
 const view = (
   type: NotificationView['type'],
@@ -32,5 +32,22 @@ describe('pushBodyKey', () => {
     }
     expect(bodies('en').like_comment).toBe('liked your comment');
     expect(bodies('en').like).toBe('liked your post');
+  });
+});
+
+describe('pathOf', () => {
+  const actor = { id: 'a', type: 'person', username: 'olena' };
+
+  it('opens the post itself for what is about a post, else the person or group', () => {
+    const post = { id: 'p1', excerpt: '', wall: actor };
+    expect(pathOf({ type: 'like', post, actors: [actor] } as never, 'me')).toBe(
+      '/p/p1',
+    );
+    expect(
+      pathOf(
+        { type: 'friend_request', post: null, actors: [actor] } as never,
+        'me',
+      ),
+    ).toBe('/u/olena');
   });
 });

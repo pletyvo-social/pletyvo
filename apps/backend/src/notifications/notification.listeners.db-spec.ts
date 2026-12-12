@@ -205,6 +205,27 @@ describe('NotificationListeners (database)', () => {
     expect(await rowsOf(author)).toEqual([]);
   });
 
+  it('tells of a share only to one who may read the share itself', async () => {
+    const [author, sharer, friend] = await Promise.all([
+      person(),
+      person(),
+      person(),
+    ]);
+    const original = await post(author);
+    const restricted = await post(sharer, {
+      sharedPostId: original,
+      visibility: 'followers',
+    });
+    await listeners.postShared({ postId: restricted });
+    expect(await rowsOf(author)).toEqual([]);
+
+    const open = await post(friend, { sharedPostId: original });
+    await listeners.postShared({ postId: open });
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({ type: 'repost', sourceKey: `repost:${open}` }),
+    ]);
+  });
+
   it('writes nothing for a share deleted before the listener ran, or of one’s own post', async () => {
     const [author, sharer] = await Promise.all([person(), person()]);
     const original = await post(author);
