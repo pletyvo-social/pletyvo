@@ -53,7 +53,8 @@ function useFriendList(path: string, version: number) {
     busy: false,
     error: null,
   })
-  // Counts every fresh load, so a late "Show more" from an earlier one is dropped.
+  // Numbers every fresh load and reload, so a reload's answer is dropped when another began
+  // meanwhile. "Show more" goes by the number of the rows on screen: a load kept off them doesn't count.
   const generation = useRef(0)
   const key = `${path}#${version}#${attempt}`
   // The list on screen, for a reload asked for outside a render.
@@ -167,16 +168,17 @@ function useFriendList(path: string, version: number) {
     setExtra({ key: forKey, gen: at, busy: true, error: null })
     try {
       const next = await api<Page<FriendView>>(`${path}&cursor=${list.page.nextCursor}`)
-      if (generation.current !== at) return
       setState((s) => {
+        // Only onto the rows it was asked from: a load or reload shown since has its own first page.
         if (s.key !== forKey || s.gen !== at || s.list.status !== 'ready') return s
         const shown = new Set(s.list.page.items.map((f) => f.actor.id))
         const items = [...s.list.page.items, ...next.items.filter((f) => !shown.has(f.actor.id))]
         return { key: forKey, gen: at, list: { status: 'ready', page: { items, nextCursor: next.nextCursor } } }
       })
-      setExtra({ key: forKey, gen: at, busy: false, error: null })
+      // Pressed again on a later load meanwhile: that press's state is its own.
+      setExtra((e) => (e.key === forKey && e.gen === at ? { ...e, busy: false, error: null } : e))
     } catch (error) {
-      if (generation.current === at) setExtra({ key: forKey, gen: at, busy: false, error })
+      setExtra((e) => (e.key === forKey && e.gen === at ? { ...e, busy: false, error } : e))
     }
   }
 

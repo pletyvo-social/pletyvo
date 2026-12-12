@@ -49,6 +49,20 @@ const olena: FriendView = {
   message: 'Hi, it is Olena from the book club',
 }
 
+/** Someone else asking, with no note. */
+const asking = (username: string, displayName: string): FriendView => ({
+  ...olena,
+  actor: {
+    ...olena.actor,
+    id: `id-${username}`,
+    username,
+    handle: `@${username}@pletyvo.test`,
+    displayName,
+    url: `https://pletyvo.test/users/${username}`,
+  },
+  message: null,
+})
+
 const page = (items: FriendView[]): Page<FriendView> => ({ items, nextCursor: null })
 
 /** Takes the oldest request that `matches`. */
@@ -105,9 +119,9 @@ describe('FriendsPage', () => {
   const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)
 
   /** Olena's request on screen from an earlier load, with a fresh load of it still under way. */
-  async function requestsLoadingAgain() {
+  async function requestsLoadingAgain(first = page([olena])) {
     await tab('Requests')
-    await answer(INCOMING, page([olena]))
+    await answer(INCOMING, first)
     await tab('Sent')
     await tab('Requests')
     expect(asked(INCOMING)).toBe(1)
@@ -158,6 +172,27 @@ describe('FriendsPage', () => {
     await tab('Requests')
     await answer(INCOMING, page([]))
     expect(text()).toContain('No new requests')
+  })
+
+  it('still shows more after an accept made while the list loads again, when the read after it fails', async () => {
+    const first = { items: [olena, asking('bohdan', 'Bohdan')], nextCursor: 'next' }
+    await requestsLoadingAgain(first)
+    await click(button('Accept')!)
+    await answer((p) => p.endsWith('/accept'), { ...olena, friendship: 'friends' })
+    await answer(INCOMING, first)
+    await fail(INCOMING)
+    expect(text()).toContain("You're friends now")
+
+    // The next page fails, and can be asked for again.
+    await click(button('Show more')!)
+    await fail(`${INCOMING}&cursor=next`)
+    expect(button('Try again')?.disabled).toBe(false)
+
+    await click(button('Try again')!)
+    await answer(`${INCOMING}&cursor=next`, page([asking('taras', 'Taras')]))
+    expect(text()).toContain('Taras')
+    expect(text()).toContain("You're friends now")
+    expect(button('Show more')).toBeUndefined()
   })
 
   it('keeps a declined request out while the list loads again', async () => {
