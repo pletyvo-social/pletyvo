@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { I18nService } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Context } from '@fedify/fedify';
 import {
@@ -20,15 +22,18 @@ import {
 } from 'typeorm';
 import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
+import type { Env } from '../config/env.schema.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
+import { escapeHtml } from '../posts/render-post.js';
 import { actorIdentifier } from './actor-identifier.js';
 import type { FederatedActor } from './federated-actors.service.js';
 import { OUTBOX_PAGE_SIZE } from './federation-names.js';
 import { toInstant } from './temporal.js';
 
-const postIdSchema = z.uuid();
+/** A post id in one of our addresses, as other servers send it back. */
+export const postIdSchema = z.uuid();
 
 /**
  * Limits a query on posts (`alias`) to those other servers may see, deleted
@@ -73,6 +78,8 @@ export class FederatedPosts {
     private readonly postMedia: Repository<PostMedia>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     private readonly media: MediaService,
+    private readonly i18n: I18nService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /** A post other servers may see, or saw before it was deleted. */
@@ -141,7 +148,10 @@ export class FederatedPosts {
   /** The posts as Notes, in their order. */
   async notes(ctx: Context<void>, posts: Post[]): Promise<Note[]> {
     if (posts.length === 0) return [];
-    const [actors, attached] = await Promise.all([
+    const sharedIds = [
+      ...new Set(posts.flatMap((post) => post.sharedPostId ?? [])),
+    ];
+    const [actors, attached, shared] = await Promise.all([
       this.actors.findBy({
         id: In([
           ...new Set(posts.flatMap((p) => [p.authorActorId, p.wallActorId])),
@@ -151,7 +161,18 @@ export class FederatedPosts {
         where: { postId: In(posts.map((post) => post.id)) },
         order: { position: 'ASC' },
       }),
+      // What shares quote, where other servers may see it.
+      sharedIds.length > 0
+        ? whereFederable(
+            this.posts
+              .createQueryBuilder('post')
+              .where('post.id IN (:...sharedIds)', { sharedIds })
+              .andWhere('post.deletedAt IS NULL'),
+            'post',
+          ).getMany()
+        : [],
     ]);
+    const quotes = new Map(shared.map((post) => [post.id, post.uri]));
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const uriOf = (actorId: string) => {
       const actor = actors.find((a) => a.id === actorId)!;
@@ -171,15 +192,24 @@ export class FederatedPosts {
         post.wallActorId === post.authorActorId
           ? null
           : uriOf(post.wallActorId);
+      const quote = post.sharedPostId && quotes.get(post.sharedPostId);
+      // A live post without words is a share. When what it shares is gone
+      // or hidden from other servers, a line says so rather than an empty
+      // Note; the same line whichever it is, so it tells nothing about why.
+      const content = quote
+        ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
+        : post.contentHtml || this.unavailableHtml();
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
+        // FEP-044f and Misskey's quotes; the RE: line is for servers without.
+        quoteUrl: quote ? new URL(quote) : null,
         to: PUBLIC_COLLECTION,
         ccs: [followersOf(post.authorActorId), ...(wall ? [wall] : [])],
         audience: wall,
         // No contentMap: the post's language isn't known, and documents
         // mustn't change with the Accept-Language of who fetches them.
-        content: post.contentHtml,
+        content,
         url: new URL(post.uri),
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,
@@ -257,6 +287,17 @@ export class FederatedPosts {
       to: PUBLIC_COLLECTION,
       ccs: [ctx.getFollowersUri(author.identifier)],
     });
+  }
+
+  /**
+   * In the instance's language, as documents mustn't change with who
+   * fetches them (and a Note has no reader's language anyway).
+   */
+  private unavailableHtml(): string {
+    const text = this.i18n.translate('federation.sharedPostUnavailable', {
+      locale: this.config.get('DEFAULT_LOCALE', { infer: true }),
+    });
+    return `<p>${escapeHtml(String(text))}</p>`;
   }
 
   private tombstone(post: Post): Tombstone {

@@ -2450,7 +2450,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     patch:
       summary: Edit a post
-      description: The author only. Changes the text; the visibility stays. A comment is edited here too.
+      description: The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.
       operationId: postsUpdate
       tags:
         - Posts
@@ -2472,8 +2472,9 @@ paths:
               type: object
               properties:
                 content:
+                  nullable: true
                   maxLength: 5000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some."
                   type: string
               required:
                 - content
@@ -2490,6 +2491,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
+            - `CONTENT_REQUIRED`: The text is empty, and it is not a share.
           content:
             application/json:
               schema:
@@ -2697,6 +2699,186 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments take none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/like:
+    put:
+      summary: Like a post or a comment
+      description: Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.
+      operationId: postsLike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a like back
+      description: Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.
+      operationId: postsUnlike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/shares:
+    post:
+      summary: Share a post on your wall
+      description: A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.
+      operationId: postsShare
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: The sharer’s own words above the shared post; may be left out.
+                  nullable: true
+                  maxLength: 5000
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_SHAREABLE`: The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.
+            - `WALL_CLOSED`: The user closed their own wall to new posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
           content:
             application/json:
               schema:
@@ -4568,6 +4750,19 @@ components:
           items:
             $ref: "#/components/schemas/Image"
           description: Its pictures, in order.
+        share:
+          nullable: true
+          description: The post this one shares; null when it shares none.
+          type: object
+          properties:
+            post:
+              nullable: true
+              description: Null once that post is deleted, or when the viewer may not read it.
+              allOf:
+                - $ref: "#/components/schemas/SharedPost"
+          required:
+            - post
+          additionalProperties: false
         createdAt:
           type: string
           format: date-time
@@ -4575,6 +4770,8 @@ components:
           nullable: true
           type: string
           format: date-time
+        likes:
+          $ref: "#/components/schemas/Likes"
         comments:
           type: integer
           description: How many comments it has; `GET /posts/{id}/comments` lists them.
@@ -4588,10 +4785,14 @@ components:
             comment:
               type: boolean
               description: "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's."
+            share:
+              type: boolean
+              description: "Whether the viewer may share it on their own wall: a public post, not a comment."
           required:
             - edit
             - delete
             - comment
+            - share
           additionalProperties: false
       required:
         - id
@@ -4602,10 +4803,61 @@ components:
         - text
         - visibility
         - media
+        - share
         - createdAt
         - editedAt
+        - likes
         - comments
         - permissions
+      additionalProperties: false
+    SharedPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        wall:
+          $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: Safe HTML, as a post’s `content`.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - media
+        - createdAt
+        - editedAt
+      additionalProperties: false
+    Likes:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+          description: The viewer likes it; false when signed out.
+      required:
+        - count
+        - liked
       additionalProperties: false
     CommentPage:
       type: object
@@ -4650,6 +4902,8 @@ components:
           nullable: true
           type: string
           format: date-time
+        likes:
+          $ref: "#/components/schemas/Likes"
         permissions:
           type: object
           properties:
@@ -4669,6 +4923,7 @@ components:
         - text
         - createdAt
         - editedAt
+        - likes
         - permissions
       additionalProperties: false
     NotificationPage:
@@ -4719,7 +4974,7 @@ components:
           description: How many people did it, the ones not in `actors` too.
         post:
           nullable: true
-          description: The post it is about, if any.
+          description: The post it is about, if any. For a comment, the post it is on.
           type: object
           properties:
             id:
@@ -4736,6 +4991,21 @@ components:
             - id
             - excerpt
             - wall
+          additionalProperties: false
+        comment:
+          nullable: true
+          description: "The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`."
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+          required:
+            - id
+            - excerpt
           additionalProperties: false
         group:
           nullable: true
@@ -4763,6 +5033,7 @@ components:
         - actors
         - actorCount
         - post
+        - comment
         - group
         - friendship
         - read

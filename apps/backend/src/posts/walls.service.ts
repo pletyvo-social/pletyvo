@@ -1,11 +1,17 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { AuthorizationService } from '@nestjs/authorization';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import { FollowsService } from '../follows/follows.service.js';
 import type { GroupRole } from '../groups/group-options.js';
+import { Group } from '../groups/group.entity.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { ProfileSettings } from '../profiles/profile-settings.entity.js';
+import { ProfilePolicy } from '../profiles/profile.policy.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import type { WallRules } from './post.policy.js';
@@ -35,6 +41,10 @@ export class WallsService {
     private readonly groups: GroupsService,
     private readonly follows: FollowsService,
     private readonly urls: InstanceUrls,
+    private readonly authorization: AuthorizationService,
+    @InjectRepository(Group) private readonly groupRows: Repository<Group>,
+    @InjectRepository(ProfileSettings)
+    private readonly settingsRows: Repository<ProfileSettings>,
   ) {}
 
   /**
@@ -64,6 +74,35 @@ export class WallsService {
   async byActorId(actorId: string, viewer: User | null): Promise<Wall | null> {
     const actor = await this.actors.findById(actorId);
     return actor && this.of(actor, viewer);
+  }
+
+  /**
+   * Of these actors (posts' walls), those whose wall the viewer may see, as
+   * `byActorId` finds each one, in two queries however many there are: a
+   * group's, or a person's whose profile the viewer may see.
+   */
+  async visibleOf(
+    actorIds: readonly string[],
+    viewer: User | null,
+  ): Promise<Set<string>> {
+    const ids = [...new Set(actorIds)];
+    if (ids.length === 0) return new Set();
+    const [groups, people] = await Promise.all([
+      this.groupRows.find({
+        select: { actorId: true },
+        where: { actorId: In(ids) },
+      }),
+      this.settingsRows.findBy({ actorId: In(ids) }),
+    ]);
+    const visible = new Set(groups.map((group) => group.actorId));
+    for (const settings of people) {
+      if (
+        await this.authorization.can(ProfilePolicy, 'view', viewer, settings)
+      ) {
+        visible.add(settings.actorId);
+      }
+    }
+    return visible;
   }
 
   private async of(actor: Actor, viewer: User | null): Promise<Wall | null> {

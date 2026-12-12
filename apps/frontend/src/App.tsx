@@ -16,6 +16,7 @@ import { MyProfileProvider } from './lib/MyProfileProvider'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { PostPage } from './pages/PostPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
@@ -49,6 +50,7 @@ export default function App() {
             <Route path="me" element={<ProfilePage key="me" />} />
             <Route path="me/edit" element={<EditProfilePage />} />
             <Route path="u/:username" element={<KeyedProfile />} />
+            <Route path="p/:id" element={<KeyedPost />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route path="groups/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
@@ -88,4 +90,9 @@ function KeyedGroupMembers() {
 function KeyedGroupSettings() {
   const { slug } = useParams()
   return <GroupSettingsPage key={slug} />
+}
+
+function KeyedPost() {
+  const { id } = useParams()
+  return <PostPage key={id} />
 }

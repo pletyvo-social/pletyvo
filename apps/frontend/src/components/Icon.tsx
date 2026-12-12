@@ -117,6 +117,10 @@ const paths = {
     </>
   ),
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
+  link: (
+    <path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" />
+  ),
+  repost: <path d="M16 3.5L19.5 7 16 10.5M4.5 11.5V10a3 3 0 0 1 3-3h12M8 20.5L4.5 17 8 13.5M19.5 12.5V14a3 3 0 0 1-3 3h-12" />,
 }
 
 export type IconName = keyof typeof paths

@@ -29,7 +29,18 @@ export const notificationSchema = z
         wall: actorSummarySchema.describe('The wall it is on.'),
       })
       .nullable()
-      .describe('The post it is about, if any.'),
+      .describe(
+        'The post it is about, if any. For a comment, the post it is on.',
+      ),
+    comment: z
+      .object({
+        id: z.uuid(),
+        excerpt: z.string().describe('The start of its text.'),
+      })
+      .nullable()
+      .describe(
+        'The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`.',
+      ),
     group: actorSummarySchema
       .nullable()
       .describe('The group, for the group types.'),

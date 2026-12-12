@@ -219,7 +219,9 @@
     "wroteOnWall_female": "wrote on the wall",
     "wroteOnWall": "wrote on the wall",
     "like": "Like",
-    "likes": "{{count}} likes",
+    "likes_one": "{{count}} like",
+    "likes_other": "{{count}} likes",
+    "likeFailed": "Couldn't save your like. Try again.",
     "comments": "Comments {{count}}",
     "share": "Share",
     "menu": "Post actions",
@@ -596,6 +598,9 @@
       "like": "<b>{{name}}</b> liked your post",
       "likeOthers_one": "<b>{{name}}</b> and {{count}} other liked your post",
       "likeOthers_other": "<b>{{name}}</b> and {{count}} others liked your post",
+      "commentLike": "<b>{{name}}</b> liked your comment",
+      "commentLikeOthers_one": "<b>{{name}}</b> and {{count}} other liked your comment",
+      "commentLikeOthers_other": "<b>{{name}}</b> and {{count}} others liked your comment",
       "repost": "<b>{{name}}</b> shared your post",
       "repostOthers_one": "<b>{{name}}</b> and {{count}} other shared your post",
       "repostOthers_other": "<b>{{name}}</b> and {{count}} others shared your post",
@@ -818,5 +823,30 @@
       "here": "This person is on your server.",
       "elsewhere": "Found on {{server}}. Their page opens on that server."
     }
+  },
+  "postPage": {
+    "title": "Post",
+    "notFound": "This post doesn't exist, was deleted, or isn't shown to you.",
+    "toFeed": "Back to the feed"
+  },
+  "share": {
+    "note_male": "shared a post",
+    "note_female": "shared a post",
+    "note": "shared a post",
+    "onWall": "Share on my wall",
+    "copyLink": "Copy link",
+    "copied": "Link copied.",
+    "copyFailed": "Couldn't copy the link.",
+    "done": "Shared on your wall.",
+    "view": "View",
+    "embedLabel": "Shared post",
+    "openEmbed": "Open the shared post, {{time}}",
+    "unavailable": "This post is no longer available.",
+    "title": "Share on your wall",
+    "close": "Close",
+    "textLabel": "Your words",
+    "textPlaceholder": "Add a few words, or share it as it is",
+    "submit": "Share",
+    "notShareable": "This post can't be shared: it isn't public, or it's no longer available."
   }
 }

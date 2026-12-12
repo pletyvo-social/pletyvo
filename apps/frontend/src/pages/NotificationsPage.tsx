@@ -158,19 +158,21 @@ export function NotificationsPage() {
         )}
       </div>
 
-      <FilterTabs<NotificationTab>
-        label={t('notifications.tabsLabel')}
-        value={tab}
-        onChange={(value) => {
-          setError('')
-          setTab(value)
-        }}
-        options={[
-          { value: 'all', label: t('notifications.tabs.all') },
-          { value: 'friends', label: t('notifications.tabs.friends') },
-          { value: 'groups', label: t('notifications.tabs.groups') },
-        ]}
-      />
+      <div className={styles.tabs}>
+        <FilterTabs<NotificationTab>
+          label={t('notifications.tabsLabel')}
+          value={tab}
+          onChange={(value) => {
+            setError('')
+            setTab(value)
+          }}
+          options={[
+            { value: 'all', label: t('notifications.tabs.all') },
+            { value: 'friends', label: t('notifications.tabs.friends') },
+            { value: 'groups', label: t('notifications.tabs.groups') },
+          ]}
+        />
+      </div>
 
       {error && (
         <p role="alert" className={styles.error}>

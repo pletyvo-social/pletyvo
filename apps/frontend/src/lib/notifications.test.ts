@@ -25,6 +25,7 @@ const view = (over: Partial<NotificationView>): NotificationView => ({
   actors: [olena],
   actorCount: 1,
   post: null,
+  comment: null,
   group: null,
   friendship: null,
   read: false,
@@ -80,16 +81,51 @@ describe('notificationMessage', () => {
   })
 })
 
+describe('notificationMessage for a liked comment', () => {
+  const text = (lng: 'uk' | 'en', v: NotificationView) => {
+    const { key, values } = notificationMessage(v)
+    return i18n.getFixedT(lng)(key, values)
+  }
+  const liked = (count: number) =>
+    view({
+      type: 'like',
+      actors: [olena, ivan],
+      actorCount: count,
+      post: { id: 'p', excerpt: 'Допис', wall: cats },
+      comment: { id: 'c', excerpt: 'Коментар' },
+    })
+
+  it('says the comment was liked, with plural forms for the others', () => {
+    expect(text('en', liked(1))).toBe('<b>Олена Коваль</b> liked your comment')
+    expect(text('en', liked(2))).toBe('<b>Олена Коваль</b> and 1 other liked your comment')
+    expect(text('en', liked(4))).toBe('<b>Олена Коваль</b> and 3 others liked your comment')
+    expect(text('uk', liked(1))).toBe('Ваш коментар вподобали: <b>Олена Коваль</b>')
+    expect(text('uk', liked(2))).toBe('Ваш коментар вподобали <b>Олена Коваль</b> та ще 1 людина')
+    expect(text('uk', liked(4))).toBe('Ваш коментар вподобали <b>Олена Коваль</b> та ще 3 людини')
+    expect(text('uk', liked(6))).toBe('Ваш коментар вподобали <b>Олена Коваль</b> та ще 5 людей')
+  })
+
+  it('leaves likes of a post as they were', () => {
+    const post = view({ type: 'like', post: { id: 'p', excerpt: 'Допис', wall: me } })
+    expect(notificationMessage(post).key).toBe('notifications.text.like')
+    expect(text('en', post)).toBe('<b>Олена Коваль</b> liked your post')
+  })
+
+  it('opens the post it is about', () => {
+    expect(notificationPath(liked(1), me.handle!)).toBe(`/p/${liked(1).post!.id}`)
+  })
+})
+
 describe('notificationPath', () => {
-  it('leads to the person, the group, or the wall the post is on', () => {
+  it('leads to the person, the group, or the post', () => {
     expect(notificationPath(view({ type: 'friend_request' }), me.handle!)).toBe('/u/olena')
     expect(notificationPath(view({ type: 'group_invite', group: cats }), me.handle!)).toBe('/g/kyiv_cats')
     expect(
       notificationPath(view({ type: 'wall_post', post: { id: 'p', excerpt: '', wall: me } }), me.handle!),
-    ).toBe('/me')
+    ).toBe('/p/p')
     expect(
       notificationPath(view({ type: 'like', post: { id: 'p', excerpt: '', wall: cats } }), me.handle!),
-    ).toBe('/g/kyiv_cats')
+    ).toBe('/p/p')
   })
 })
 
@@ -119,6 +155,8 @@ describe('SETTING_GROUPS', () => {
       'group_invite',
       'group_join_approved',
       'group_join_request',
+      'like',
+      'repost',
       'wall_post',
     ])
   })

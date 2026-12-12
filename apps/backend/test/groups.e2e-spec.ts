@@ -689,6 +689,7 @@ describe('Groups (e2e)', () => {
         edit: false,
         delete: true,
         comment: true,
+        share: true,
       });
       const page = await http()
         .get(`/api/v1/walls/${slug}/posts`)
@@ -698,6 +699,7 @@ describe('Groups (e2e)', () => {
         edit: false,
         delete: false,
         comment: true,
+        share: true,
       });
 
       await http()

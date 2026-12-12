@@ -10,6 +10,7 @@
       "comment": "commented on your post",
       "reply": "replied to your comment",
       "like": "liked your post",
+      "like_comment": "liked your comment",
       "repost": "shared your post",
       "mention": "mentioned you in a post",
       "wall_post": "wrote on your wall",

@@ -1,4 +1,5 @@
 import type errors from './en/errors.json';
+import type federation from './en/federation.json';
 import type notifications from './en/notifications.json';
 import type validation from './en/validation.json';
 
@@ -9,6 +10,7 @@ import type validation from './en/validation.json';
  */
 export interface Translations {
   errors: typeof errors;
+  federation: typeof federation;
   notifications: typeof notifications;
   validation: typeof validation;
 }

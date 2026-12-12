@@ -24,11 +24,11 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
 
 /**
  * The switches in settings, by kind: the types the server writes today.
- * Comments, likes, reposts and mentions join them with those features.
+ * Comments and mentions join them with those features.
  */
 export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups'; types: NotificationType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
-  { id: 'posts', types: ['wall_post'] },
+  { id: 'posts', types: ['wall_post', 'like', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
 ]
 
@@ -52,7 +52,12 @@ export function badgeText(count: number): string {
 /** Types that show "and N others" when several people did it. */
 const GROUPED: ReadonlySet<NotificationType> = new Set(['like', 'repost'])
 
-type MessageKey = `notifications.text.${NotificationType}` | 'notifications.text.likeOthers' | 'notifications.text.repostOthers'
+type MessageKey =
+  | `notifications.text.${NotificationType}`
+  | 'notifications.text.likeOthers'
+  | 'notifications.text.repostOthers'
+  | 'notifications.text.commentLike'
+  | 'notifications.text.commentLikeOthers'
 
 /** What a line says, for `<Trans i18nKey={key} values={values} components={{ b: <b /> }} />`. */
 export function notificationMessage(view: NotificationView): {
@@ -62,15 +67,21 @@ export function notificationMessage(view: NotificationView): {
   const name = view.actors[0] ? actorName(view.actors[0]) : '?'
   const group = view.group ? actorName(view.group) : ''
   const others = view.actorCount - 1
+  // A like of a comment is about the comment, even though `post` is set too.
+  if (view.type === 'like' && view.comment) {
+    return others > 0
+      ? { key: 'notifications.text.commentLikeOthers', values: { name, group, count: others } }
+      : { key: 'notifications.text.commentLike', values: { name, group } }
+  }
   if (GROUPED.has(view.type) && others > 0) {
     return { key: `notifications.text.${view.type as 'like' | 'repost'}Others`, values: { name, group, count: others } }
   }
   return { key: `notifications.text.${view.type}`, values: { name, group } }
 }
 
-/** Where a line leads: the wall the post is on, the group, or the person. */
+/** Where a line leads: the post itself, the group, or the person. */
 export function notificationPath(view: NotificationView, myHandle: string): string {
-  if (view.post) return actorPath(view.post.wall, myHandle)
+  if (view.post) return `/p/${view.post.id}`
   if (view.group) return actorPath(view.group, myHandle)
   return view.actors[0] ? actorPath(view.actors[0], myHandle) : '/notifications'
 }

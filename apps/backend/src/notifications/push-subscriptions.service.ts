@@ -19,7 +19,12 @@ import {
   type NotificationEvent,
   NotificationsService,
 } from './notifications.service.js';
-import { actorName, pathOf, type PushMessage } from './push-message.js';
+import {
+  actorName,
+  pathOf,
+  pushBodyKey,
+  type PushMessage,
+} from './push-message.js';
 import { PushSubscription } from './push-subscription.entity.js';
 import type { PushSubscriptionInput } from './push-subscription.schemas.js';
 import { topicOf, WebPushService } from './web-push.service.js';
@@ -276,10 +281,13 @@ export class PushSubscriptionsService {
               args: { name, count: others },
             })
           : name;
-    const body = this.i18n.translate(`notifications.push.body.${view.type}`, {
-      locale,
-      args: { group },
-    });
+    const body = this.i18n.translate(
+      `notifications.push.body.${pushBodyKey(view)}`,
+      {
+        locale,
+        args: { group },
+      },
+    );
     const { count } = await this.notifications.unreadCount(user);
     return {
       id: view.id,
