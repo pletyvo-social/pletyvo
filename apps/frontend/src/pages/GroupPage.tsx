@@ -92,8 +92,15 @@ export function GroupPage() {
       posts.retry()
     } catch (failure) {
       setJoinError(errorText(failure))
-      // The membership changed under the user: show it as it is now.
-      group.retry()
+      // The membership changed under the user: show the page as it is now. Any
+      // other refusal (the last owner) changed nothing, so the page and any
+      // unsent post stay as they are.
+      const changed = failure instanceof ApiError && (failure.code === 'MEMBERSHIP_CHANGED' || failure.code === 'NOT_A_MEMBER')
+      if (changed) {
+        group.retry()
+        members.retry()
+        posts.retry()
+      }
     } finally {
       setJoining(false)
     }

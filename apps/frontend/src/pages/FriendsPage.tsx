@@ -29,19 +29,25 @@ type List = { status: 'loading' } | { status: 'failed'; error: unknown } | { sta
 
 /** One tab's people, page after page. */
 function useFriendList(tab: Tab, version: number) {
-  const [state, setState] = useState<{ key: string; list: List }>({ key: '', list: { status: 'loading' } })
+  // `gen` is the load that filled the list: a tab left and opened again gets the same key but a new load.
+  const [state, setState] = useState<{ key: string; gen: number; list: List }>({ key: '', gen: 0, list: { status: 'loading' } })
   const [attempt, setAttempt] = useState(0)
-  const [extra, setExtra] = useState<{ key: string; busy: boolean; error: unknown }>({ key: '', busy: false, error: null })
+  const [extra, setExtra] = useState<{ key: string; gen: number; busy: boolean; error: unknown }>({
+    key: '',
+    gen: 0,
+    busy: false,
+    error: null,
+  })
   // Counts every fresh load, so a late "Show more" from an earlier one is dropped.
   const generation = useRef(0)
   const key = `${tab}#${version}#${attempt}`
 
   useEffect(() => {
     let live = true
-    generation.current += 1
+    const gen = (generation.current += 1)
     api<Page<FriendView>>(PATHS[tab]).then(
-      (page) => live && setState({ key, list: { status: 'ready', page } }),
-      (error: unknown) => live && setState({ key, list: { status: 'failed', error } }),
+      (page) => live && setState({ key, gen, list: { status: 'ready', page } }),
+      (error: unknown) => live && setState({ key, gen, list: { status: 'failed', error } }),
     )
     return () => {
       live = false
@@ -49,27 +55,29 @@ function useFriendList(tab: Tab, version: number) {
   }, [tab, key])
 
   const list: List = state.key === key ? state.list : { status: 'loading' }
-  const loadingMore = extra.key === key && extra.busy
-  const moreError = extra.key === key ? extra.error : null
+  // "Show more" state belongs to the load it was pressed on, not to a later one.
+  const ownExtra = extra.key === key && extra.gen === state.gen
+  const loadingMore = ownExtra && extra.busy
+  const moreError = ownExtra ? extra.error : null
 
   /** Reads the page after the last one, and adds it to what is shown now. */
   async function more() {
     if (list.status !== 'ready' || !list.page.nextCursor || loadingMore) return
-    const at = generation.current
+    const at = state.gen
     const forKey = key
-    setExtra({ key: forKey, busy: true, error: null })
+    setExtra({ key: forKey, gen: at, busy: true, error: null })
     try {
       const next = await api<Page<FriendView>>(`${PATHS[tab]}&cursor=${list.page.nextCursor}`)
       if (generation.current !== at) return
       setState((s) => {
-        if (s.key !== forKey || s.list.status !== 'ready') return s
+        if (s.key !== forKey || s.gen !== at || s.list.status !== 'ready') return s
         const shown = new Set(s.list.page.items.map((f) => f.actor.id))
         const items = [...s.list.page.items, ...next.items.filter((f) => !shown.has(f.actor.id))]
-        return { key: forKey, list: { status: 'ready', page: { items, nextCursor: next.nextCursor } } }
+        return { key: forKey, gen: at, list: { status: 'ready', page: { items, nextCursor: next.nextCursor } } }
       })
-      setExtra({ key: forKey, busy: false, error: null })
+      setExtra({ key: forKey, gen: at, busy: false, error: null })
     } catch (error) {
-      if (generation.current === at) setExtra({ key: forKey, busy: false, error })
+      if (generation.current === at) setExtra({ key: forKey, gen: at, busy: false, error })
     }
   }
 
