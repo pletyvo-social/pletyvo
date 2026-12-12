@@ -129,7 +129,8 @@ export function FriendsPage() {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<FriendView | null>(null)
   const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  // Every row with an answer still on its way, so one row settling doesn't unlock another.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set())
   // Requests accepted here stay in place, marked, until the list is read again.
   const [accepted, setAccepted] = useState<{ load: string; ids: string[] }>({ load: '', ids: [] })
   const acceptedIds = accepted.load === people.loadKey ? accepted.ids : []
@@ -149,7 +150,7 @@ export function FriendsPage() {
   async function act(friend: FriendView, step: () => Promise<unknown>, then: 'drop' | 'accepted') {
     const load = people.loadKey
     setRowError(null)
-    setBusyId(friend.actor.id)
+    setBusyIds((ids) => new Set(ids).add(friend.actor.id))
     try {
       await step()
       if (then === 'drop') people.drop(friend.actor.id)
@@ -159,7 +160,11 @@ export function FriendsPage() {
     } catch (failure) {
       setRowError({ id: friend.actor.id, text: errorText(failure) })
     } finally {
-      setBusyId(null)
+      setBusyIds((ids) => {
+        const rest = new Set(ids)
+        rest.delete(friend.actor.id)
+        return rest
+      })
     }
   }
 
@@ -242,7 +247,7 @@ export function FriendsPage() {
                   const theirServer = serverOf(friend.actor.handle)
                   const remote = theirServer !== undefined && theirServer !== ownServer
                   const nowFriends = acceptedIds.includes(friend.actor.id)
-                  const busy = busyId === friend.actor.id
+                  const busy = busyIds.has(friend.actor.id)
                   return (
                     <li key={friend.actor.id} className={styles.row}>
                       <Avatar
