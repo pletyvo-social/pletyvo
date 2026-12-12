@@ -224,6 +224,23 @@ describe('Likes and shares (e2e)', () => {
       expect(res.status).toBe(404);
       expect(await likesOf([said.id])).toEqual([{ n: 0 }]);
     });
+
+    it('deletes a liked comment and its post at once without a deadlock', async () => {
+      const author = await registerUser(t);
+      const reader = await registerUser(t);
+      const { id } = await post(author, 'me', 'Going soon');
+      const said = await comment(reader, id, 'Under it');
+      await http().put(`/api/v1/posts/${said.id}/like`).set(author.auth);
+
+      // The post's deletion holds the comment's likes; the comment's waits
+      // for the post, rather than holding the comment the post's needs.
+      const res = await whileDeleting(id, () =>
+        http().delete(`/api/v1/posts/${said.id}`).set(reader.auth),
+      );
+      expect(res.status).toBe(404);
+      expect(res.body.errorCode).toBe('POST_NOT_FOUND');
+      expect(await likesOf([said.id])).toEqual([{ n: 0 }]);
+    });
   });
 
   describe('shares', () => {

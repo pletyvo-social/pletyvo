@@ -456,6 +456,13 @@ export class PostsService {
     );
     // Of concurrent deletions, one empties the row; the others find nothing.
     const deleted = await this.db.transaction(async (manager) => {
+      // A comment's post first, as the post's deletion takes them: it
+      // clears the comment's likes, then the comment, and would otherwise
+      // wait for this one while this waits for those likes. Deleted
+      // meanwhile, its comments went with it: nothing is left to delete.
+      if (post.replyToPostId) {
+        await lockLivePost(manager, post.replyToPostId);
+      }
       const { affected } = await manager.update(
         Post,
         { id, deletedAt: IsNull() },
