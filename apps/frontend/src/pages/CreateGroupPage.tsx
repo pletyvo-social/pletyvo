@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -50,6 +50,17 @@ type Picture = 'avatar' | 'cover'
 type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
+
+/** Props for a link that leaves the form: while it saves, leaving would not stop the save, so the link does nothing. */
+function leaving(busy: boolean) {
+  return {
+    'aria-disabled': busy || undefined,
+    tabIndex: busy ? -1 : undefined,
+    onClick: (e: MouseEvent) => {
+      if (busy) e.preventDefault()
+    },
+  }
+}
 
 /** `/g/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {
@@ -332,7 +343,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
     <div className={page.withAside}>
       <main className={page.stack}>
         <div className={styles.heading}>
-          <Link to={back} className={styles.back}>
+          <Link to={back} className={styles.back} {...leaving(busy)}>
             <Icon name="chevronLeft" size={16} />
             {group ? group.name : t('groupCreate.back')}
           </Link>
@@ -604,15 +615,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
           )}
 
           <div className={styles.actions}>
-            <Link
-              to={back}
-              className={styles.cancel}
-              aria-disabled={busy || undefined}
-              tabIndex={busy ? -1 : undefined}
-              onClick={(e) => {
-                if (busy) e.preventDefault()
-              }}
-            >
+            <Link to={back} className={styles.cancel} {...leaving(busy)}>
               {t('groupCreate.cancel')}
             </Link>
             <Button type="submit" disabled={busy}>

@@ -352,21 +352,23 @@ describe('GroupForm in settings', () => {
     expect(field('name').matches(':disabled')).toBe(false)
   })
 
-  it('keeps Cancel from leaving while the save is on its way, and gives it back when saving fails', async () => {
+  it('keeps Cancel and the back link from leaving while the save is on its way, and gives them back when saving fails', async () => {
     let fail!: () => void
     vi.mocked(updateGroup).mockReturnValue(new Promise((_, reject) => (fail = () => reject(new ApiError(500, 'INTERNAL', 'broken')))))
     renderSettings()
-    const cancel = () => [...container.querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent === 'Скасувати')!
-    expect(cancel().getAttribute('aria-disabled')).toBeNull()
+    const link = (text: string) => [...container.querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent === text)!
+    for (const text of ['Скасувати', 'Кіноклуб']) expect(link(text).getAttribute('aria-disabled')).toBeNull()
     type(field('name'), 'Кіноклуб Поділ')
     await submit()
-    expect(cancel().getAttribute('aria-disabled')).toBe('true')
-    expect(cancel().tabIndex).toBe(-1)
-    act(() => cancel().click())
-    expect(container.querySelector('#group-page')).toBeNull()
+    for (const text of ['Скасувати', 'Кіноклуб']) {
+      expect(link(text).getAttribute('aria-disabled')).toBe('true')
+      expect(link(text).tabIndex).toBe(-1)
+      act(() => link(text).click())
+      expect(container.querySelector('#group-page')).toBeNull()
+    }
     await act(async () => fail())
-    expect(cancel().getAttribute('aria-disabled')).toBeNull()
-    act(() => cancel().click())
+    for (const text of ['Скасувати', 'Кіноклуб']) expect(link(text).getAttribute('aria-disabled')).toBeNull()
+    act(() => link('Кіноклуб').click())
     expect(container.querySelector('#group-page')).not.toBeNull()
   })
 })

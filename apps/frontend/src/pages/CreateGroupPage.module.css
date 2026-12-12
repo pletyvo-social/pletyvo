@@ -284,6 +284,7 @@
 }
 
 /* While the form saves, leaving would not stop the save. */
+.back[aria-disabled='true'],
 .cancel[aria-disabled='true'] {
   opacity: 0.6;
   cursor: default;
