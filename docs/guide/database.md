@@ -104,6 +104,8 @@ erDiagram
     uuid actor_id PK, FK
     jsonb links "up to 4"
     text location
+    text music "up to 500"
+    text quote "up to 300"
     date birth_date
     text birth_date_visibility "only_me | signed_in | everyone"
     timestamptz updated_at
@@ -250,8 +252,8 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 
 | Table | Holds |
 | --- | --- |
-| `profiles` | `links` (up to 4, JSON array), `location`, `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (section order). Groups have a row too |
+| `profiles` | `links` (up to 4, JSON array), `location`, `music` (up to 500 characters) and `quote` (up to 300), `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (the page's blocks in order: `about`, `links`, `groups`, `music`, `quote`, `wall`; one left out is hidden). Groups have a row too |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` and `post_media`

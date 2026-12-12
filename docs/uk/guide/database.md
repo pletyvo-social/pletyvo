@@ -104,6 +104,8 @@ erDiagram
     uuid actor_id PK, FK
     jsonb links "up to 4"
     text location
+    text music "up to 500"
+    text quote "up to 300"
     date birth_date
     text birth_date_visibility "only_me | signed_in | everyone"
     timestamptz updated_at
@@ -250,8 +252,8 @@ erDiagram
 
 | Таблиця | Що тримає |
 | --- | --- |
-| `profiles` | `links` (до 4, JSON-масив), `location`, `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (порядок розділів). Групи теж мають рядок |
+| `profiles` | `links` (до 4, JSON-масив), `location`, `music` (до 500 символів) і `quote` (до 300), `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущений блок сховано). Групи теж мають рядок |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` і `post_media`

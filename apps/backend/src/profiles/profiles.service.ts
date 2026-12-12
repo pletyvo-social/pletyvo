@@ -145,6 +145,8 @@ export class ProfilesService {
       summary,
       links,
       location,
+      music,
+      quote,
       birthDate,
       birthDateVisibility,
     } = input;
@@ -164,7 +166,7 @@ export class ProfilesService {
         manager,
         Profile,
         { actorId: actor.id },
-        { links, location, birthDate, birthDateVisibility },
+        { links, location, music, quote, birthDate, birthDateVisibility },
       );
       await updateIfAny(
         manager,
@@ -226,24 +228,26 @@ export class ProfilesService {
   ): Promise<ProfileView> {
     const settings = await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
-    const [profile, appearance, groups, posts, friendship] = await Promise.all([
-      this.profiles.findOneBy({ actorId: actor.id }),
-      this.appearances.findOneBy({ actorId: actor.id }),
-      this.db
-        .getRepository(GroupMember)
-        .countBy({ memberActorId: actor.id, status: 'active' }),
-      whereVisible(
+    const [profile, appearance, groups, friends, posts, friendship] =
+      await Promise.all([
+        this.profiles.findOneBy({ actorId: actor.id }),
+        this.appearances.findOneBy({ actorId: actor.id }),
         this.db
-          .getRepository(Post)
-          .createQueryBuilder('post')
-          .where('post.wallActorId = :wall', { wall: actor.id }),
-        'post',
-        viewer?.actorId ?? null,
-      ).getCount(),
-      viewer && !isOwner
-        ? this.follows.friendship(viewer.actorId, actor.id)
-        : undefined,
-    ]);
+          .getRepository(GroupMember)
+          .countBy({ memberActorId: actor.id, status: 'active' }),
+        this.follows.friendCount(actor.id),
+        whereVisible(
+          this.db
+            .getRepository(Post)
+            .createQueryBuilder('post')
+            .where('post.wallActorId = :wall', { wall: actor.id }),
+          'post',
+          viewer?.actorId ?? null,
+        ).getCount(),
+        viewer && !isOwner
+          ? this.follows.friendship(viewer.actorId, actor.id)
+          : undefined,
+      ]);
     if (!profile || !appearance) throw notFound();
     const images = await this.media.images([
       appearance.avatarMediaId,
@@ -264,6 +268,8 @@ export class ProfilesService {
       summary: actor.summary,
       links: profile.links,
       location: profile.location,
+      music: profile.music,
+      quote: profile.quote,
       ...(birthDateShown && { birthDate: profile.birthDate }),
       ...(isOwner && { birthDateVisibility: profile.birthDateVisibility }),
       appearance: {
@@ -273,7 +279,7 @@ export class ProfilesService {
         avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
         cover: images.get(appearance.coverMediaId ?? '') ?? null,
       },
-      counts: { posts, groups },
+      counts: { posts, groups, friends },
       isOwner,
       ...(friendship && { friendship }),
       permissions: {

@@ -1,5 +1,5 @@
 import type { AvatarColor } from '../components/Avatar'
-import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink } from './myProfile'
+import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink, ProfileSection } from './myProfile'
 
 /*
  * Response bodies of the backend's API (apps/backend/src/**\/*.views.ts),
@@ -43,6 +43,8 @@ export type ProfileView = {
   summary: string | null
   links: ProfileLink[]
   location: string | null
+  music: string | null
+  quote: string | null
   /** Left out when the viewer may not see it. */
   birthDate?: string | null
   /** The owner's choice; the owner only. */
@@ -50,10 +52,12 @@ export type ProfileView = {
   appearance: {
     accent: Accent
     coverPattern: CoverPattern
+    /** Blocks shown, in order. */
+    layout: { sections: ProfileSection[] }
     avatar: Image | null
     cover: Image | null
   }
-  counts: { posts: number; groups: number }
+  counts: { posts: number; groups: number; friends: number }
   isOwner: boolean
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship

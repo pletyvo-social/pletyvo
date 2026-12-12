@@ -129,7 +129,11 @@
     "writeOnWall": "Write on the wall",
     "notFound": "This page was not found.",
     "otherWallPlaceholder": "Leave a post on this wall…",
-    "otherWallClosed": "The owner of this wall doesn’t take posts from others."
+    "otherWallClosed": "The owner of this wall doesn’t take posts from others.",
+    "blocks": {
+      "music": "Music",
+      "quote": "Quote"
+    }
   },
   "profileEdit": {
     "title": "Edit profile",
@@ -205,7 +209,11 @@
         "size": "The file is too large: up to {{mb}} MB."
       }
     },
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "blocks": "Blocks on the page",
+    "blocksHint": "A block shows once you fill it in under “About me”.",
+    "musicPlaceholder": "Bands, artists, genres",
+    "quotePlaceholder": "Words that speak to you"
   },
   "post": {
     "publish": "Publish",
