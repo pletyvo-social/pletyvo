@@ -30,11 +30,19 @@ export function actorPath(actor: ActorSummary, ownActorId: string): string {
   return actor.id === ownActorId ? '/me' : `/u/${actor.username}`;
 }
 
-/** Where a notification leads, as the web app's line leads: the post's wall, the group, or the person. */
+/** Where a notification leads, as the web app's line leads: the post, the group, or the person. */
 export function pathOf(view: NotificationView, ownActorId: string): string {
-  if (view.post) return actorPath(view.post.wall, ownActorId);
+  if (view.post) return `/p/${view.post.id}`;
   if (view.group) return actorPath(view.group, ownActorId);
   return view.actors[0]
     ? actorPath(view.actors[0], ownActorId)
     : '/notifications';
+}
+
+/**
+ * The key, under `notifications.push.body`, of what the push says: a like of
+ * a comment says so, as the post it is on isn't what was liked.
+ */
+export function pushBodyKey(view: NotificationView): string {
+  return view.type === 'like' && view.comment ? 'like_comment' : view.type;
 }

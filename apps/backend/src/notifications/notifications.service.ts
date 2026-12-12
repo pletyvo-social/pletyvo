@@ -99,6 +99,7 @@ interface LatestRow {
   group_key: string;
   type: NotificationType;
   post_id: string | null;
+  comment_id: string | null;
   group_id: string | null;
   created_at: Date;
   /** The wall of `post_id`'s post. */
@@ -203,9 +204,32 @@ export class NotificationsService {
     await this.takeBack('source_key = :sourceKey', { sourceKey });
   }
 
+  /**
+   * Takes back what a like told (`sourceKey`), unless its actor likes the
+   * post or comment again by now. Liked again before this ran, the new
+   * like found the old row and told nothing (a `sourceKey` is told once):
+   * that row is the new like's notification now, so it stays.
+   */
+  async unnotifyLike(
+    sourceKey: string,
+    { postId, actorId }: { postId: string; actorId: string },
+  ): Promise<void> {
+    await this.takeBack(
+      `source_key = :sourceKey AND NOT EXISTS (
+         SELECT 1 FROM post_likes l WHERE l.post_id = :postId AND l.actor_id = :actorId
+       )`,
+      { sourceKey, postId, actorId },
+    );
+  }
+
   /** Takes back everything told about a post: it was deleted. */
   async unnotifyPost(postId: string): Promise<void> {
     await this.takeBack('post_id = :postId', { postId });
+  }
+
+  /** Takes back everything told about a comment: it was deleted. */
+  async unnotifyComment(commentId: string): Promise<void> {
+    await this.takeBack('comment_id = :commentId', { commentId });
   }
 
   /** Deletes the rows, and tells their recipients' open tabs to count again. */
@@ -418,7 +442,7 @@ export class NotificationsService {
   ): Promise<LatestRow[]> {
     return this.db.query<LatestRow[]>(
       `SELECT * FROM (
-         SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.group_id,
+         SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.comment_id, n.group_id,
            n.created_at, p.wall_actor_id AS wall_id
          FROM notifications n
          LEFT JOIN posts p ON p.id = n.post_id
@@ -486,7 +510,10 @@ export class NotificationsService {
     const friendIds = page
       .filter((row) => FRIEND_TYPES.has(row.type))
       .map((row) => groups.get(row.group_key)!.actorIds[0]);
-    const [actors, posts, friendships] = await Promise.all([
+    const commentIds = page.flatMap((row) =>
+      row.comment_id ? [row.comment_id] : [],
+    );
+    const [actors, posts, comments, friendships] = await Promise.all([
       this.profiles.summaries(
         page.flatMap((row) => [
           ...groups.get(row.group_key)!.actorIds.slice(0, 3),
@@ -495,8 +522,13 @@ export class NotificationsService {
         ]),
       ),
       this.readablePosts(postIds, user.actorId),
+      this.liveComments(commentIds),
       this.friendships(user.actorId, friendIds),
     ]);
+    const sharedWords = await this.sharedWords(
+      [...posts.values()],
+      user.actorId,
+    );
 
     return page.flatMap((row): NotificationView[] => {
       const group = groups.get(row.group_key)!;
@@ -504,6 +536,9 @@ export class NotificationsService {
       const wall = row.wall_id ? actors.get(row.wall_id) : null;
       // A post deleted or hidden since: its notification isn't shown.
       if (post === undefined || wall === undefined) return [];
+      // The same for a comment (its post's readability was checked above).
+      const comment = row.comment_id ? comments.get(row.comment_id) : null;
+      if (comment === undefined) return [];
       const shown = group.actorIds
         .slice(0, 3)
         .flatMap((id) => actors.get(id) ?? []);
@@ -517,9 +552,15 @@ export class NotificationsService {
           post: post &&
             wall && {
               id: post.id,
-              excerpt: excerptOf(post.contentSource),
+              excerpt:
+                excerptOf(post.contentSource) ||
+                (sharedWords.get(post.id) ?? ''),
               wall,
             },
+          comment: comment && {
+            id: comment.id,
+            excerpt: excerptOf(comment.contentSource),
+          },
           group: (row.group_id && actors.get(row.group_id)) || null,
           friendship: FRIEND_TYPES.has(row.type)
             ? (friendships.get(group.actorIds[0]) ?? 'none')
@@ -544,6 +585,39 @@ export class NotificationsService {
       'post',
       actorId,
     ).getMany();
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /**
+   * For shares without words of their own, the start of the text of the post
+   * they share, when `actorId` may read it: what a like of such a share is about.
+   */
+  private async sharedWords(
+    posts: Post[],
+    actorId: string,
+  ): Promise<Map<string, string>> {
+    const wordless = posts.filter(
+      (post) => post.sharedPostId && !excerptOf(post.contentSource),
+    );
+    const originals = await this.readablePosts(
+      wordless.map((post) => post.sharedPostId!),
+      actorId,
+    );
+    return new Map(
+      wordless.flatMap((post) => {
+        const original = originals.get(post.sharedPostId!);
+        return original ? [[post.id, excerptOf(original.contentSource)]] : [];
+      }),
+    );
+  }
+
+  /** The comments of these ids that are still there. */
+  private async liveComments(ids: string[]): Promise<Map<string, Post>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.posts.findBy({
+      id: In([...new Set(ids)]),
+      deletedAt: IsNull(),
+    });
     return new Map(rows.map((row) => [row.id, row]));
   }
 

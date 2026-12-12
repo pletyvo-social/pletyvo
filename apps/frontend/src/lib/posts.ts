@@ -1,5 +1,5 @@
 import type { DraftImage, PostDraft } from '../components/Composer'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { uploadImage } from './media'
 import type { ActorSummary, Image } from './views'
 
@@ -15,6 +15,22 @@ export const POST_LIMITS = { text: 5000, media: 10 } as const
 /** Who reads a post; the backend's `POST_VISIBILITIES`. */
 export type PostVisibility = 'public' | 'wall_only' | 'followers'
 export const POST_VISIBILITIES: readonly PostVisibility[] = ['public', 'wall_only', 'followers']
+
+/** `Likes`: how many people like a post or comment, and whether the viewer does. */
+export type Likes = { count: number; liked: boolean }
+
+/** `SharedPost`: the post another one shares, as much of it as is shown inside. */
+export type SharedPost = {
+  id: string
+  url: string
+  author: ActorSummary
+  wall: ActorSummary
+  /** Safe HTML, like a post's `content`. */
+  content: string
+  media: Image[]
+  createdAt: string
+  editedAt: string | null
+}
 
 /** `Post`: one post as the viewer sees it. */
 export type Post = {
@@ -35,8 +51,14 @@ export type Post = {
   editedAt: string | null
   /** How many comments it has. */
   comments: number
-  /** `comment`: anyone signed in on a person's wall, active members on a group's. */
-  permissions: { edit: boolean; delete: boolean; comment: boolean }
+  likes: Likes
+  /** The post it shares; null when it shares none, and its `post` is null once that one is gone or unreadable. */
+  share: { post: SharedPost | null } | null
+  /**
+   * `comment`: anyone signed in on a person's wall, active members on a group's.
+   * `share`: a public post, which may go on the viewer's own wall.
+   */
+  permissions: { edit: boolean; delete: boolean; comment: boolean; share: boolean }
 }
 
 /** Where a post goes or lives: the author's own wall, someone else's, or a group. */
@@ -82,6 +104,39 @@ export async function publishPost(wall: string, draft: PostDraft): Promise<Post>
   })
 }
 
+/** One post by id; 404 `POST_NOT_FOUND` when it is gone or the viewer may not see it. */
+export function getPost(id: string): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}`)
+}
+
 export function deletePost(post: Post): Promise<void> {
   return api<void>(`/posts/${post.id}`, { method: 'DELETE' })
+}
+
+/**
+ * Likes or unlikes a post or a comment (comments are liked on the same route).
+ * Both are idempotent; the answer is how it stands now. An unlike the server
+ * answers with "no such post" (the viewer can no longer read it, but their
+ * like is gone) is done too: no answer, so the caller counts it as unliked.
+ */
+export async function setLiked(id: string, liked: boolean): Promise<Likes | void> {
+  try {
+    return await api<Likes>(`/posts/${id}/like`, { method: liked ? 'PUT' : 'DELETE' })
+  } catch (failure) {
+    if (!liked && failure instanceof ApiError && failure.status === 404 && failure.code === 'POST_NOT_FOUND') return
+    throw failure
+  }
+}
+
+/** What sharing takes: the sharer's own words above the post (null for none), and who reads the share. */
+export type ShareDraft = { content?: string | null; visibility: PostVisibility }
+
+/**
+ * Shares a post on the user's own wall; the answer is the new post. Sharing
+ * a share shares what it shares. 403 `NOT_SHAREABLE` when the post isn't
+ * public, or the one it shares is gone; `WALL_CLOSED` when the user closed
+ * their own wall.
+ */
+export function sharePost(id: string, body: ShareDraft): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}/shares`, { method: 'POST', body })
 }

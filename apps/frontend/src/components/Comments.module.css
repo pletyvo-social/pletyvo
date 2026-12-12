@@ -130,6 +130,22 @@
   text-decoration: underline;
 }
 
+.like {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.liked {
+  color: var(--color-like);
+}
+
+.count {
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The form */
 
 .form {

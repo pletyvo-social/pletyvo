@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
@@ -20,6 +21,8 @@ import {
   type PageQuery,
   pageQuerySchema,
   postIdParamSchema,
+  type SharePostInput,
+  sharePostSchema,
   type UpdatePostInput,
   updatePostSchema,
   wallParamSchema,
@@ -30,6 +33,8 @@ import {
   commentPageSchema,
   type CommentView,
   commentViewSchema,
+  type LikesView,
+  likesViewSchema,
   type PostPage,
   postPageSchema,
   type PostView,
@@ -175,14 +180,75 @@ export class PostsController {
   }
 
   @ApiRoute({
+    summary: 'Like a post or a comment',
+    description:
+      'Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.',
+    response: { description: 'Its likes now.', schema: likesViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Put(':id/like')
+  like(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<LikesView> {
+    return this.posts.like(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Take a like back',
+    description:
+      'Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.',
+    response: { description: 'Its likes now.', schema: likesViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Delete(':id/like')
+  unlike(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<LikesView> {
+    return this.posts.unlike(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Share a post on your wall',
+    description:
+      'A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new post.',
+      schema: postViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_SHAREABLE:
+          'The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.',
+        WALL_CLOSED: 'The user closed their own wall to new posts.',
+      },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/shares')
+  share(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Body({ schema: sharePostSchema }) input: SharePostInput,
+    @CurrentUser() user: User,
+  ): Promise<PostView> {
+    return this.posts.share(user, id, input);
+  }
+
+  @ApiRoute({
     summary: 'Edit a post',
     description:
-      'The author only. Changes the text; the visibility stays. A comment is edited here too.',
+      'The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.',
     response: { description: 'The post now.', schema: postViewSchema },
     errors: {
       [HttpStatus.BAD_REQUEST]: {
         COMMENT_TOO_LONG:
           'It is a comment, and the text is over 2000 characters.',
+        CONTENT_REQUIRED: 'The text is empty, and it is not a share.',
       },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,

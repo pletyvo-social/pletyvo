@@ -27,6 +27,7 @@ const view = (id: string, over: Partial<NotificationView> = {}): NotificationVie
   actorCount: 1,
   post: null,
   group: null,
+  comment: null,
   friendship: null,
   read: false,
   createdAt: '2026-12-12T10:00:00.000Z',

@@ -3,6 +3,30 @@ import { imageSchema } from '../media/media.views.js';
 import { actorSummarySchema } from '../profiles/profile.views.js';
 import { POST_VISIBILITIES } from './post-options.js';
 
+/** How many like a post or comment, and whether the viewer does. */
+export const likesViewSchema = z
+  .object({
+    count: z.int().min(0),
+    liked: z.boolean().describe('The viewer likes it; false when signed out.'),
+  })
+  .meta({ id: 'Likes' });
+export type LikesView = z.infer<typeof likesViewSchema>;
+
+/** The post a post shares, as it is now. */
+export const sharedPostViewSchema = z
+  .object({
+    id: z.uuid(),
+    url: z.string(),
+    author: actorSummarySchema,
+    wall: actorSummarySchema,
+    content: z.string().describe('Safe HTML, as a post’s `content`.'),
+    media: z.array(imageSchema),
+    createdAt: z.date(),
+    editedAt: z.date().nullable(),
+  })
+  .meta({ id: 'SharedPost' });
+export type SharedPostView = z.infer<typeof sharedPostViewSchema>;
+
 /** A post as one viewer sees it: "author → on wall", and what they may do with it. */
 export const postViewSchema = z
   .object({
@@ -22,8 +46,19 @@ export const postViewSchema = z
       .enum(POST_VISIBILITIES)
       .describe('Who may read it; see the `visibility` of a new post.'),
     media: z.array(imageSchema).describe('Its pictures, in order.'),
+    share: z
+      .object({
+        post: sharedPostViewSchema
+          .nullable()
+          .describe(
+            'Null once that post is deleted, or when the viewer may not read it.',
+          ),
+      })
+      .nullable()
+      .describe('The post this one shares; null when it shares none.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
+    likes: likesViewSchema,
     comments: z
       .number()
       .int()
@@ -37,6 +72,11 @@ export const postViewSchema = z
         .boolean()
         .describe(
           "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's.",
+        ),
+      share: z
+        .boolean()
+        .describe(
+          'Whether the viewer may share it on their own wall: a public post, not a comment.',
         ),
     }),
   })
@@ -70,6 +110,7 @@ export const commentViewSchema = z
     text: z.string().nullable().describe('The text as written, for editing.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
+    likes: likesViewSchema,
     permissions: z.object({ edit: z.boolean(), delete: z.boolean() }),
   })
   .meta({ id: 'Comment' });

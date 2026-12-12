@@ -27,6 +27,10 @@ import type { PostVisibility } from './post-options.js';
 @Index('posts_wall_actor_id_id_idx', { synchronize: false })
 @Index('posts_author_actor_id_idx', ['authorActorId'])
 @Index('posts_reply_to_post_id_id_idx', { synchronize: false })
+@Check(
+  'posts_reply_or_share_check',
+  `"reply_to_post_id" IS NULL OR "shared_post_id" IS NULL`,
+)
 export class Post {
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
@@ -78,6 +82,15 @@ export class Post {
     foreignKeyConstraintName: 'posts_reply_to_post_id_fkey',
   })
   replyTo?: Post;
+
+  /**
+   * The post this one shares, with its own words (or none) above it. No
+   * foreign key: once that post's row is gone (its author's account was
+   * removed), this one still names it, and stays a share, of a post no one
+   * can see; cleared, it would pass for a post of its own.
+   */
+  @Column('uuid', { name: 'shared_post_id', nullable: true })
+  sharedPostId: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

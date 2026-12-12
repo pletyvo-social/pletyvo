@@ -13,6 +13,7 @@ interface PostRecord {
   authorActorId: string;
   wallActorId: string;
   visibility: PostVisibility;
+  replyToPostId?: string | null;
 }
 
 /**
@@ -72,6 +73,14 @@ export class PostPolicy {
     role: GroupRole | null,
   ): boolean {
     return wallType === 'person' || role !== null;
+  }
+
+  /**
+   * Sharing a post on one's own wall: only a public post, which anyone who
+   * sees the sharer's wall may read too; never a comment.
+   */
+  share(_user: User, post: PostRecord): boolean {
+    return post.visibility === 'public' && !post.replyToPostId;
   }
 
   /** Only the author changes what they wrote. */

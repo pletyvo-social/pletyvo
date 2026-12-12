@@ -113,12 +113,14 @@ export function SearchPage() {
           </Card>
         ) : (
           <>
-            <FilterTabs<SearchTab>
-              label={t('search.tabsLabel')}
-              value={tab}
-              onChange={(value) => show(q, value)}
-              options={SEARCH_TABS.map((value) => ({ value, label: t(`search.tabs.${value}`) }))}
-            />
+            <div className={styles.pad}>
+              <FilterTabs<SearchTab>
+                label={t('search.tabsLabel')}
+                value={tab}
+                onChange={(value) => show(q, value)}
+                options={SEARCH_TABS.map((value) => ({ value, label: t(`search.tabs.${value}`) }))}
+              />
+            </div>
             {tab === 'all' && <AllResults q={q} onMore={(value) => show(q, value)} />}
             {tab === 'people' && <PeopleResults q={q} />}
             {tab === 'groups' && <GroupResults q={q} />}

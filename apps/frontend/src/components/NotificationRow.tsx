@@ -39,6 +39,8 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   const link = useRef<HTMLAnchorElement>(null)
   const { key, values } = notificationMessage(view)
   const [first, second] = view.actors
+  // A liked comment shows its own start, not its post's.
+  const excerpt = (view.comment ?? view.post)?.excerpt
   const person = first?.handle ?? first?.username ?? ''
 
   function answered(friendship: Friendship) {
@@ -91,7 +93,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
           <span className={styles.text}>
             <Trans i18nKey={key} values={values} components={{ b: <b /> }} />
           </span>
-          {view.post?.excerpt && <span className={styles.excerpt}>{view.post.excerpt}</span>}
+          {excerpt && <span className={styles.excerpt}>{excerpt}</span>}
           <time dateTime={view.createdAt} className={styles.time}>
             {formatRelative(view.createdAt)}
           </time>

@@ -14,6 +14,8 @@ export type Received = Record<string, unknown> & { type: string };
  */
 export class RemoteServer {
   readonly received: Received[] = [];
+  /** What GETs of a path answer (`serve()`). */
+  private readonly documents = new Map<string, (number | object)[]>();
   private server!: Server;
   private keys!: CryptoKeyPair;
   private publicKeyPem!: string;
@@ -27,6 +29,17 @@ export class RemoteServer {
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
         res.end(JSON.stringify(remote.actorDocument()));
+        return;
+      }
+      const answers = req.method === 'GET' && remote.documents.get(req.url!);
+      if (answers) {
+        const answer = answers.length > 1 ? answers.shift()! : answers[0];
+        if (typeof answer === 'number') {
+          res.writeHead(answer).end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/activity+json' });
+        res.end(JSON.stringify(answer));
         return;
       }
       if (req.method === 'POST' && req.url === '/inbox') {
@@ -55,6 +68,14 @@ export class RemoteServer {
 
   get keyId(): string {
     return `${this.actorId}#main-key`;
+  }
+
+  /**
+   * GETs of `path` answer `answers` in turn, the last one from then on: a
+   * status code, or a document (200).
+   */
+  serve(path: string, ...answers: (number | object)[]): void {
+    this.documents.set(path, answers);
   }
 
   async stop(): Promise<void> {

@@ -8,7 +8,9 @@ import './index.css'
 import App from './App.tsx'
 import { startAppUpdates } from './lib/appUpdate'
 import { listenForInstall } from './lib/installPrompt'
+import { lockZoomWhenInstalled } from './lib/standaloneZoom'
 
+lockZoomWhenInstalled()
 listenForInstall()
 startAppUpdates()
 

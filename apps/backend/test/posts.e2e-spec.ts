@@ -88,6 +88,7 @@ describe('Posts and walls (e2e)', () => {
       edit: false,
       delete: true,
       comment: true,
+      share: true,
     });
     await http()
       .patch(`/api/v1/posts/${id}`)

@@ -6,6 +6,7 @@ import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComment
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
+import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, serverOf } from '../lib/views'
 import { ActorLink } from './ActorLink'
@@ -181,6 +182,7 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const name = actorName(author)
   const server = serverOf(author.handle)
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
+  const like = useLike(comment.id, comment.likes)
   return (
     <li className={styles.item}>
       <Avatar
@@ -216,7 +218,24 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
               </button>
             </>
           )}
+          <span aria-hidden="true"> · </span>
+          <button
+            type="button"
+            className={[styles.metaButton, styles.like, like.liked && styles.liked].filter(Boolean).join(' ')}
+            aria-pressed={like.liked}
+            aria-label={`${t('post.like')}, ${t('post.likes', { count: like.count })}`}
+            onClick={like.toggle}
+          >
+            <Icon name="heart" size={12} filled={like.liked} />
+            {/* Empty at 0, but it keeps room for a digit, so the first like moves nothing. */}
+            <span className={styles.count}>{like.count > 0 ? like.count : ''}</span>
+          </button>
         </div>
+        {like.failed && (
+          <p className={styles.error} role="alert">
+            {t('post.likeFailed')}
+          </p>
+        )}
       </div>
     </li>
   )
