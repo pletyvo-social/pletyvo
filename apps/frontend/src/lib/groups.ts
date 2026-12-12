@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { Accent, CoverPattern } from './myProfile'
-import type { GroupView, JoinPolicy } from './views'
+import type { GroupView, JoinPolicy, Membership } from './views'
 
 /*
  * Creating a group, as the backend takes it (apps/backend/src/groups:
@@ -35,6 +35,27 @@ export type NewGroup = {
 
 export function createGroup(group: NewGroup): Promise<GroupView> {
   return api<GroupView>('/groups', { method: 'POST', body: group })
+}
+
+/** The address that lists groups with one topic. */
+export function topicHref(topic: string) {
+  return `/groups?tab=find&topic=${encodeURIComponent(topic)}`
+}
+
+/** `GET /api/v1/groups/topics`: a topic and how many groups have it. */
+export type GroupTopic = { topic: string; groups: number }
+
+/** Joins, asks to join or accepts an invitation, as the group allows. */
+export function joinGroup(slug: string): Promise<Pick<Membership, 'role' | 'status'>> {
+  return api(`/groups/${encodeURIComponent(slug)}/join`, { method: 'POST' })
+}
+
+/**
+ * Leaves, takes back a request or turns down an invitation. `expect` is the
+ * membership the user saw, so a request approved meanwhile isn't left.
+ */
+export function leaveGroup(slug: string, expect: Exclude<Membership['status'], 'banned'>): Promise<void> {
+  return api(`/groups/${encodeURIComponent(slug)}/leave?expect=${expect}`, { method: 'POST' })
 }
 
 /** A topic as the backend stores it: trimmed, NFC, lower-case, without a leading `#`. */

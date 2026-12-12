@@ -328,6 +328,41 @@
     "listEmptyHint": "Створіть свою або вступіть до групи за запрошенням.",
     "topicsLabel": "Теми групи"
   },
+  "groupList": {
+    "title": "Групи",
+    "tabsLabel": "Які групи показати",
+    "tabs": {
+      "mine": "Мої групи",
+      "find": "Знайти групи"
+    },
+    "invitationsTitle": "Запрошення",
+    "requestsTitle": "Ваші запити на вступ",
+    "mineTitle": "Ви в групах",
+    "emptyHint": "Знайдіть групу за назвою чи темою або створіть свою.",
+    "role": {
+      "owner": "власник",
+      "admin": "адмін",
+      "moderator": "модератор"
+    },
+    "invited": "Вас запросили",
+    "accept": "Прийняти",
+    "decline": "Відхилити",
+    "banned": "Вам закрито вступ до цієї групи",
+    "inviteOnly": "Лише за запрошенням",
+    "searchLabel": "Пошук груп",
+    "searchPlaceholder": "Назва або адреса групи",
+    "topicsLabel": "Популярні теми",
+    "resultsAll": "Усі групи",
+    "resultsQuery": "За запитом «{{query}}»",
+    "resultsTopic": "Тема #{{topic}}",
+    "resultsBoth": "«{{query}}» у темі #{{topic}}",
+    "nothingFound": "Таких груп не знайшли.",
+    "nothingFoundHint": "Спробуйте інші слова або створіть свою групу.",
+    "more": "Показати ще",
+    "notFoundTitle": "Не знайшли свою?",
+    "notFoundBody": "Створіть групу, і до неї зможуть вступити люди з будь-якого сервера.",
+    "popularTitle": "Популярні теми"
+  },
   "groupCreate": {
     "back": "Групи",
     "title": "Нова група",

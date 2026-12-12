@@ -312,6 +312,41 @@
     "listEmptyHint": "Create your own, or join one you're invited to.",
     "topicsLabel": "Group topics"
   },
+  "groupList": {
+    "title": "Groups",
+    "tabsLabel": "Which groups to show",
+    "tabs": {
+      "mine": "My groups",
+      "find": "Find groups"
+    },
+    "invitationsTitle": "Invitations",
+    "requestsTitle": "Your requests to join",
+    "mineTitle": "Your groups",
+    "emptyHint": "Find a group by name or topic, or start your own.",
+    "role": {
+      "owner": "owner",
+      "admin": "admin",
+      "moderator": "moderator"
+    },
+    "invited": "You're invited",
+    "accept": "Accept",
+    "decline": "Decline",
+    "banned": "You can't join this group",
+    "inviteOnly": "By invitation only",
+    "searchLabel": "Search groups",
+    "searchPlaceholder": "Group name or address",
+    "topicsLabel": "Popular topics",
+    "resultsAll": "All groups",
+    "resultsQuery": "Matching “{{query}}”",
+    "resultsTopic": "Topic #{{topic}}",
+    "resultsBoth": "“{{query}}” in topic #{{topic}}",
+    "nothingFound": "No groups found.",
+    "nothingFoundHint": "Try other words, or start your own group.",
+    "more": "Show more",
+    "notFoundTitle": "Didn't find yours?",
+    "notFoundBody": "Start a group, and people from any server can join it.",
+    "popularTitle": "Popular topics"
+  },
   "groupCreate": {
     "back": "Groups",
     "title": "New group",
