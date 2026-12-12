@@ -284,6 +284,99 @@ describe('Notifications (e2e)', () => {
       .expect(400);
   });
 
+  /** A group that takes requests, with `moderator` as one of its moderators. */
+  const moderatedGroup = async () => {
+    const owner = await registerUser(t);
+    const moderator = await registerUser(t);
+    const slug = `g_${randomBytes(4).toString('hex')}`;
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: 'Group', joinPolicy: 'request' })
+      .expect(201);
+    const join = (who: Person) =>
+      http().post(`/api/v1/groups/${slug}/join`).set(who.auth).expect(200);
+    const member = (who: Person) =>
+      http()
+        .patch(`/api/v1/groups/${slug}/members/${name(who)}`)
+        .set(owner.auth);
+    await join(moderator);
+    await member(moderator).send({ status: 'active' }).expect(200);
+    await member(moderator).send({ role: 'moderator' }).expect(200);
+    // Their own request's approval: read, so only what comes next counts.
+    const [approved] = await listOf(moderator, 1);
+    await http()
+      .post('/api/v1/notifications/read-all')
+      .set(moderator.auth)
+      .send({ upTo: approved.id })
+      .expect(204);
+    return { owner, moderator, slug, join, member };
+  };
+  const requestsOf = (of: Person, length: number) =>
+    eventually(async () =>
+      expect(await list(of, { types: 'group_join_request' })).toHaveLength(
+        length,
+      ),
+    );
+
+  it('takes back requests to join and invitations that ended', async () => {
+    const { owner, moderator, slug, join } = await moderatedGroup();
+    const [asker, refused, invitee] = await Promise.all([
+      registerUser(t),
+      registerUser(t),
+      registerUser(t),
+    ]);
+
+    // Taken back by who asked.
+    await join(asker);
+    await requestsOf(moderator, 1);
+    await http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .set(asker.auth)
+      .expect(204);
+    await requestsOf(moderator, 0);
+
+    // Refused by a moderator.
+    await join(refused);
+    await requestsOf(moderator, 1);
+    await http()
+      .delete(`/api/v1/groups/${slug}/members/${name(refused)}`)
+      .set(owner.auth)
+      .expect(204);
+    await requestsOf(moderator, 0);
+
+    // Turned down by who was invited.
+    await http()
+      .post(`/api/v1/groups/${slug}/invitations`)
+      .set(owner.auth)
+      .send({ handle: name(invitee) })
+      .expect(201);
+    await listOf(invitee, 1);
+    await http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .set(invitee.auth)
+      .expect(204);
+    await listOf(invitee, 0);
+  }, 15_000);
+
+  it('hides a request to join from who stopped moderating', async () => {
+    const { owner, moderator, join, member } = await moderatedGroup();
+    const asker = await registerUser(t);
+    await join(asker);
+    await requestsOf(moderator, 1);
+    expect(await unread(moderator)).toBe(1);
+
+    await member(moderator).send({ role: 'member' }).expect(200);
+    await requestsOf(moderator, 0);
+    expect(await unread(moderator)).toBe(0);
+    // Still there for who moderates.
+    expect(
+      (await list(owner, { types: 'group_join_request' })).map(
+        (item) => item.actors[0].username,
+      ),
+    ).toContain(name(asker));
+  }, 15_000);
+
   it('is for signed-in people only', async () => {
     await http().get('/api/v1/notifications').expect(401);
     await http().get('/api/v1/notifications/unread-count').expect(401);

@@ -88,25 +88,34 @@ describe('NotificationsCleanup (database)', () => {
 
     await app.get(NotificationsCleanup).run();
 
-    expect(await idsOf(owner)).toEqual([oldUnread, recentRead]);
+    // Ids made in the same millisecond needn't sort in the order they came.
+    expect(await idsOf(owner)).toEqual([oldUnread, recentRead].sort());
   });
 
   it('deletes push subscriptions whose sign-in has ended', async () => {
     const owner = await person();
     const live = newId();
+    // Idle past its last token: it can't refresh, though the family runs on.
+    const idle = newId();
     const now = Date.now();
-    await db.query(
-      `INSERT INTO refresh_tokens (token_hash, family_id, user_id, created_at, expires_at, family_expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [
-        `hash-${live}`,
-        live,
-        owner.id,
-        new Date(now),
-        new Date(now + DAY),
-        new Date(now + 30 * DAY),
-      ],
-    );
+    const token = (family: string, expiresAt: number, usedAt: number | null) =>
+      db.query(
+        `INSERT INTO refresh_tokens (token_hash, family_id, user_id, created_at, expires_at, family_expires_at, used_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          `hash-${newId()}`,
+          family,
+          owner.id,
+          new Date(now - 10 * DAY),
+          new Date(expiresAt),
+          new Date(now + 30 * DAY),
+          usedAt === null ? null : new Date(usedAt),
+        ],
+      );
+    await token(live, now - DAY, now - 2 * DAY);
+    await token(live, now + DAY, null);
+    await token(idle, now - 2 * DAY, now - 3 * DAY);
+    await token(idle, now - DAY, null);
     const subscription = (family: string) => ({
       id: newId(),
       userId: owner.id,
@@ -118,7 +127,7 @@ describe('NotificationsCleanup (database)', () => {
     const kept = subscription(live);
     await db
       .getRepository(PushSubscription)
-      .insert([kept, subscription('ended-long-ago')]);
+      .insert([kept, subscription('ended-long-ago'), subscription(idle)]);
 
     await app.get(NotificationsCleanup).run();
 

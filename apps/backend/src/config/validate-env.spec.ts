@@ -190,11 +190,16 @@ describe('validateEnv', () => {
     VAPID_PRIVATE_KEY: 'ZPVAiWnyjKnU90wkuw6QAWiEJP965LmZmP-AZOvFbeA',
   };
 
-  it('leaves Web Push off unless both VAPID keys are set, the subject optional', () => {
+  it('leaves Web Push off unless both VAPID keys are set, the subject optional over https', () => {
     const off = validateEnv(valid);
     expect(off.VAPID_PUBLIC_KEY).toBeUndefined();
     expect(off.VAPID_PRIVATE_KEY).toBeUndefined();
-    const on = validateEnv({ ...valid, ...vapid });
+    const on = validateEnv({
+      ...valid,
+      ...vapid,
+      INSTANCE_DOMAIN: 'example.org',
+      INSTANCE_URL: 'https://example.org',
+    });
     expect(on).toMatchObject(vapid);
     expect(on.VAPID_SUBJECT).toBeUndefined();
     expect(
@@ -222,6 +227,16 @@ describe('validateEnv', () => {
     expect(() =>
       validateEnv({ ...valid, ...vapid, VAPID_SUBJECT: 'ftp://example.org' }),
     ).toThrow(/VAPID_SUBJECT/);
+    // web-push refuses an http subject: every push would fail.
+    expect(() =>
+      validateEnv({ ...valid, ...vapid, VAPID_SUBJECT: 'http://example.org' }),
+    ).toThrow(/VAPID_SUBJECT/);
+  });
+
+  it('needs a VAPID subject when INSTANCE_URL is http', () => {
+    expect(() => validateEnv({ ...valid, ...vapid })).toThrow(
+      /VAPID_SUBJECT: is required with the VAPID keys while INSTANCE_URL is not https/,
+    );
   });
 
   it('refuses one hCaptcha key without the other, or a malformed site key', () => {

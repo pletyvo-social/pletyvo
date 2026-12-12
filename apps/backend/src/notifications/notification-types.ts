@@ -50,3 +50,6 @@ export function groupKeyOf(
 export const NOTIFICATION_TYPES_SQL = NOTIFICATION_TYPES.map(
   (type) => `'${type}'`,
 ).join(', ');
+
+/** Roles that see and approve requests to join (GroupPolicy.moderate). */
+export const MODERATOR_ROLES = ['moderator', 'admin', 'owner'] as const;

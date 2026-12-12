@@ -17,7 +17,11 @@ import {
   sseMessage,
   type StreamEvent,
 } from './notification-stream.js';
-import { groupKeyOf, type NotificationType } from './notification-types.js';
+import {
+  groupKeyOf,
+  MODERATOR_ROLES,
+  type NotificationType,
+} from './notification-types.js';
 import { Notification } from './notification.entity.js';
 import type {
   NotificationsQuery,
@@ -60,6 +64,19 @@ export interface NotificationEvent {
 
 /** A row is unread past the person's marker and not opened on its own. */
 const UNREAD = `n.read_at IS NULL AND (s.read_upto IS NULL OR n.id > s.read_upto)`;
+
+/**
+ * Whether the reader (their actor id in `actor`, a query parameter) sees the
+ * row `n`: a request to join is for who moderates the group now, so one who
+ * stopped neither sees nor counts it.
+ */
+const shownTo = (actor: string) =>
+  `(n.type <> 'group_join_request' OR EXISTS (
+     SELECT 1 FROM group_members m
+     WHERE m.group_actor_id = n.group_id AND m.member_actor_id = ${actor}
+       AND m.status = 'active'
+       AND m.role IN (${MODERATOR_ROLES.map((role) => `'${role}'`).join(', ')})
+   ))`;
 
 /** The start of a post's text in a notification, in characters. */
 const EXCERPT_LENGTH = 100;
@@ -121,8 +138,16 @@ export class NotificationsService {
    * another server is told by their own), it isn't their own doing, they
    * haven't turned the type off, and they may read the post it's about.
    * The same `sourceKey` is told once. The new row's id, or null.
+   *
+   * `current` says whether what happened still stands (the request still
+   * waits, the post is still there). Asked once the row is written: what
+   * was undone before then is taken back here, what's undone after finds
+   * the row for `unnotify()`. So a quick undo never leaves a notification.
    */
-  async notify(input: NotifyInput): Promise<string | null> {
+  async notify(
+    input: NotifyInput,
+    { current }: { current?: () => Promise<boolean> } = {},
+  ): Promise<string | null> {
     if (input.actorId === input.recipientActorId) return null;
     const recipient = await this.users.findOneBy({
       actorId: input.recipientActorId,
@@ -160,6 +185,10 @@ export class NotificationsService {
       .returning('id')
       .execute();
     if ((raw as unknown[]).length === 0) return null;
+    if (current && !(await current())) {
+      await this.notifications.delete({ id });
+      return null;
+    }
     await this.live.publish(recipient.id, { event: 'notification', id });
     this.events.emit(NOTIFICATION_EVENTS.created, {
       userId: recipient.id,
@@ -170,12 +199,32 @@ export class NotificationsService {
 
   /** Takes back what `sourceKey` told, from everyone it told: a like taken back, a request withdrawn. */
   async unnotify(sourceKey: string): Promise<void> {
-    await this.notifications.delete({ sourceKey });
+    await this.takeBack('source_key = :sourceKey', { sourceKey });
   }
 
   /** Takes back everything told about a post: it was deleted. */
   async unnotifyPost(postId: string): Promise<void> {
-    await this.notifications.delete({ postId });
+    await this.takeBack('post_id = :postId', { postId });
+  }
+
+  /** Deletes the rows, and tells their recipients' open tabs to count again. */
+  private async takeBack(
+    where: string,
+    parameters: Record<string, string>,
+  ): Promise<void> {
+    const { raw } = await this.notifications
+      .createQueryBuilder()
+      .delete()
+      .where(where, parameters)
+      .returning('recipient_user_id')
+      .execute();
+    const recipients = new Set(
+      (raw as { recipient_user_id: string }[]).map(
+        (row) => row.recipient_user_id,
+      ),
+    );
+    for (const userId of recipients)
+      await this.live.publish(userId, { event: 'removed' });
   }
 
   /**
@@ -236,7 +285,7 @@ export class NotificationsService {
    */
   stream(user: User, endsAt: number): ReadableStream<string> {
     return this.live.stream(user.id, endsAt, async (event: StreamEvent) => {
-      if (event.event === 'read') {
+      if (event.event === 'read' || event.event === 'removed') {
         const { event: name, ...data } = event;
         return sseMessage(name, data);
       }
@@ -252,10 +301,10 @@ export class NotificationsService {
          SELECT DISTINCT n.group_key
          FROM notifications n
          LEFT JOIN notification_settings s ON s.user_id = n.recipient_user_id
-         WHERE n.recipient_user_id = $1 AND ${UNREAD}
+         WHERE n.recipient_user_id = $1 AND ${UNREAD} AND ${shownTo('$3')}
          LIMIT $2
        ) unread`,
-      [user.id, UNREAD_COUNT_LIMIT],
+      [user.id, UNREAD_COUNT_LIMIT, user.actorId],
     );
     return { count };
   }
@@ -272,6 +321,10 @@ export class NotificationsService {
       .andWhere('id <= :id', { id })
       .andWhere('read_at IS NULL')
       .execute();
+    this.activity.record('notification.read', {
+      userId: user.id,
+      actorId: user.actorId,
+    });
     await this.live.publish(user.id, { event: 'read', id });
   }
 
@@ -284,6 +337,10 @@ export class NotificationsService {
            updated_at = now()`,
       [user.id, upTo],
     );
+    this.activity.record('notification.read_all', {
+      userId: user.id,
+      actorId: user.actorId,
+    });
     await this.live.publish(user.id, { event: 'read', upTo });
   }
 
@@ -297,6 +354,10 @@ export class NotificationsService {
       .andWhere('group_key = :groupKey', { groupKey })
       .andWhere('id <= :id', { id })
       .execute();
+    this.activity.record('notification.dismissed', {
+      userId: user.id,
+      actorId: user.actorId,
+    });
     // Gone from the list: the other tabs count it out like a read one.
     await this.live.publish(user.id, { event: 'read', id });
   }
@@ -347,12 +408,13 @@ export class NotificationsService {
          WHERE n.recipient_user_id = $1
            AND ($2::text[] IS NULL OR n.type = ANY($2))
            AND ($3::text IS NULL OR n.group_key = $3)
+           AND ${shownTo('$6')}
          ORDER BY n.group_key, n.id DESC
        ) latest
        WHERE $4::uuid IS NULL OR id < $4
        ORDER BY id DESC
        LIMIT $5`,
-      [user.id, types, groupKey, cursor, limit],
+      [user.id, types, groupKey, cursor, limit, user.actorId],
     );
   }
 
@@ -378,16 +440,16 @@ export class NotificationsService {
 
   private async views(
     user: User,
-    page: LatestRow[],
+    latest: LatestRow[],
   ): Promise<NotificationView[]> {
-    if (page.length === 0) return [];
+    if (latest.length === 0) return [];
     const members = await this.db.query<MemberRow[]>(
       `SELECT n.group_key, n.actor_id, ${UNREAD} AS unread
        FROM notifications n
        LEFT JOIN notification_settings s ON s.user_id = n.recipient_user_id
        WHERE n.recipient_user_id = $1 AND n.group_key = ANY($2)
        ORDER BY n.id DESC`,
-      [user.id, page.map((row) => row.group_key)],
+      [user.id, latest.map((row) => row.group_key)],
     );
     const groups = new Map<string, { actorIds: string[]; unread: boolean }>();
     for (const member of members) {
@@ -400,6 +462,8 @@ export class NotificationsService {
       group.unread ||= member.unread;
       groups.set(member.group_key, group);
     }
+    // A line taken back since the first query (a request withdrawn) isn't shown.
+    const page = latest.filter((row) => groups.has(row.group_key));
 
     const postIds = page.flatMap((row) => (row.post_id ? [row.post_id] : []));
     const friendIds = page

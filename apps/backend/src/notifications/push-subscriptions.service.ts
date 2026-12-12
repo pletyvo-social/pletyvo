@@ -31,7 +31,11 @@ export interface PushJob {
   subscriptionId: string;
 }
 
-/** Failed sends in a row after which a subscription is dropped. */
+/**
+ * Refused sends in a row after which a subscription is dropped. A push
+ * service that is busy or down (`retry`) doesn't count: the subscription is
+ * still good when it's back.
+ */
 const MAX_FAILURES = 5;
 
 /** Pushed with `Urgency: high`: someone waits for an answer. */
@@ -202,17 +206,13 @@ export class PushSubscriptionsService {
       );
       return;
     }
-    if (outcome === 'gone') {
-      await this.subscriptions.delete({ id: target.id });
-      return;
-    }
-    if (target.failureCount + 1 >= MAX_FAILURES) {
+    if (outcome === 'retry')
+      throw new PushRetry('The push service will take it later');
+    if (outcome === 'gone' || target.failureCount + 1 >= MAX_FAILURES) {
       await this.subscriptions.delete({ id: target.id });
       return;
     }
     await this.subscriptions.increment({ id: target.id }, 'failureCount', 1);
-    if (outcome === 'retry')
-      throw new PushRetry('The push service will take it later');
   }
 
   /** In the person's language: who in the title, what in the body. */

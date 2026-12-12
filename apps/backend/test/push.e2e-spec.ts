@@ -1,6 +1,8 @@
 import { DataSource } from 'typeorm';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
+import { Notification } from '../src/notifications/notification.entity.js';
 import { PushSubscription } from '../src/notifications/push-subscription.entity.js';
+import { PushSubscriptionsService } from '../src/notifications/push-subscriptions.service.js';
 import {
   createTestApp,
   newAccount,
@@ -154,6 +156,41 @@ describe('Web Push (e2e)', () => {
     }
   });
 
+  it('keeps a subscription through a push service outage, and drops one it keeps refusing', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    await askFriend(olena, ivan);
+    await eventually(() => expect(service.to(pathOf(device))).toHaveLength(1));
+    const { id: subscriptionId, userId } =
+      await subscriptions().findOneByOrFail({ endpoint: device.endpoint });
+    const { id: notificationId } = await t.app
+      .get(DataSource)
+      .getRepository(Notification)
+      .findOneByOrFail({ recipientUserId: userId });
+    const push = t.app.get(PushSubscriptionsService);
+    // One refusal short of dropping it.
+    await subscriptions().update({ id: subscriptionId }, { failureCount: 4 });
+    try {
+      service.status = 503;
+      for (let i = 0; i < 3; i++) {
+        await expect(
+          push.deliver({ notificationId, subscriptionId }),
+        ).rejects.toThrow();
+      }
+      expect(
+        await subscriptions().findOneBy({ id: subscriptionId }),
+      ).toMatchObject({ failureCount: 4 });
+
+      service.status = 400;
+      await push.deliver({ notificationId, subscriptionId });
+      expect(await subscriptions().countBy({ id: subscriptionId })).toBe(0);
+    } finally {
+      service.status = 201;
+    }
+  });
+
   it('sends nothing once that sign-in has ended, and forgets the browser', async () => {
     const olena = await register();
     const ivan = await register();
@@ -164,6 +201,31 @@ describe('Web Push (e2e)', () => {
       .set('Origin', t.origin)
       .set('Cookie', cookie(t, ivan))
       .expect(204);
+
+    await askFriend(olena, ivan);
+    await eventually(async () =>
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        0,
+      ),
+    );
+    expect(service.to(pathOf(device))).toEqual([]);
+  });
+
+  it('sends nothing to a sign-in that can no longer refresh', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    const { sessionFamilyId } = await subscriptions().findOneByOrFail({
+      endpoint: device.endpoint,
+    });
+    // Idle past its refresh token's end: gone from the sign-ins list too.
+    await t.app
+      .get(DataSource)
+      .query(
+        `UPDATE refresh_tokens SET expires_at = now() - interval '1 day' WHERE family_id = $1`,
+        [sessionFamilyId],
+      );
 
     await askFriend(olena, ivan);
     await eventually(async () =>
@@ -225,6 +287,17 @@ describe('Web Push (e2e)', () => {
       .set('Origin', t.origin)
       .set('Cookie', cookie(t, ivan))
       .send({ endpoint: device.endpoint, keys: { p256dh: 'x', auth: 'y' } })
+      .expect(400);
+    // The right length, but no point on the curve: it could never encrypt.
+    await http()
+      .post('/api/v1/auth/push-subscription')
+      .set(ivan.auth)
+      .set('Origin', t.origin)
+      .set('Cookie', cookie(t, ivan))
+      .send({
+        ...device.subscription(),
+        keys: { p256dh: 'A'.repeat(87), auth: device.subscription().keys.auth },
+      })
       .expect(400);
   });
 });

@@ -162,6 +162,29 @@ describe('Notification stream (e2e)', () => {
     });
   });
 
+  it('says when a notification was taken back', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const stream = await open(ivan);
+    await t
+      .http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: ivan.account.username })
+      .expect(200);
+    await stream.next((e) => e.event === 'notification');
+
+    await t
+      .http()
+      .delete(`/api/v1/friends/requests/${ivan.account.username}`)
+      .set(olena.auth)
+      .expect(204);
+    expect(await stream.next((e) => e.event === 'removed')).toEqual({
+      event: 'removed',
+      data: {},
+    });
+  });
+
   it("sends nothing of another person's", async () => {
     const olena = await registerUser(t);
     const ivan = await registerUser(t);

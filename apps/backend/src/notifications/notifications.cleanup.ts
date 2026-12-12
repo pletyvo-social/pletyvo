@@ -64,6 +64,7 @@ export class NotificationsCleanup {
          WHERE NOT EXISTS (
            SELECT 1 FROM refresh_tokens t
            WHERE t.family_id = p.session_family_id AND t.family_expires_at > $1
+             AND t.used_at IS NULL AND t.expires_at > $1
              AND NOT EXISTS (
                SELECT 1 FROM refresh_token_family_revocations r WHERE r.family_id = t.family_id
              )

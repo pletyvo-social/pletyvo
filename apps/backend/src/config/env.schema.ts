@@ -207,12 +207,13 @@ const baseSchema = z.object({
       .optional(),
   ),
   // Who push services contact about this server: `mailto:admin@example.org`
-  // or an https address. INSTANCE_URL when unset.
+  // or an https address (web-push refuses any other). INSTANCE_URL when
+  // unset, which then has to be https.
   VAPID_SUBJECT: unsetIfEmpty(
     z
       .union([
         z.string().regex(/^mailto:\S+@\S+$/),
-        z.url({ protocol: /^https?$/ }),
+        z.url({ protocol: /^https$/ }),
       ])
       .optional(),
   ),
@@ -290,6 +291,22 @@ function checkVapid(env: Env, ctx: z.RefinementCtx): void {
         message: `is required with ${present}`,
       });
     }
+  }
+  // Push services take only an https or mailto subject: an http INSTANCE_URL
+  // (a development one) can't stand in for it, or every push would fail.
+  if (
+    env.VAPID_PUBLIC_KEY &&
+    env.VAPID_PRIVATE_KEY &&
+    !env.VAPID_SUBJECT &&
+    URL.canParse(env.INSTANCE_URL) &&
+    new URL(env.INSTANCE_URL).protocol !== 'https:'
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['VAPID_SUBJECT'],
+      message:
+        'is required with the VAPID keys while INSTANCE_URL is not https (mailto:you@example.org)',
+    });
   }
 }
 

@@ -129,20 +129,27 @@ export class WebPushService {
     { topic, urgent }: { topic: string; urgent: boolean },
   ): Promise<PushOutcome> {
     if (!this.keys) throw new Error('Web Push is off: no VAPID keys');
-    const request = generateRequestDetails(
-      {
-        endpoint: target.endpoint,
-        keys: { p256dh: target.p256dh, auth: target.auth },
-      },
-      payload,
-      {
-        vapidDetails: this.keys,
-        TTL: TTL_SECONDS,
-        topic,
-        urgency: urgent ? 'high' : 'normal',
-        contentEncoding: 'aes128gcm',
-      },
-    );
+    let request: ReturnType<typeof generateRequestDetails>;
+    try {
+      request = generateRequestDetails(
+        {
+          endpoint: target.endpoint,
+          keys: { p256dh: target.p256dh, auth: target.auth },
+        },
+        payload,
+        {
+          vapidDetails: this.keys,
+          TTL: TTL_SECONDS,
+          topic,
+          urgency: urgent ? 'high' : 'normal',
+          contentEncoding: 'aes128gcm',
+        },
+      );
+    } catch {
+      // The subscription's keys can't encrypt (the VAPID subject is checked
+      // at startup): no later try would do better.
+      return 'failed';
+    }
     try {
       const response = await fetch(request.endpoint, {
         method: request.method,

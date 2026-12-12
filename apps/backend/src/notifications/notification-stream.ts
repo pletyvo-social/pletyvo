@@ -22,6 +22,8 @@ const streamEventSchema = z.discriminatedUnion('event', [
     id: z.uuid().optional(),
     upTo: z.uuid().optional(),
   }),
+  // Notifications were taken back (a request withdrawn, a post deleted).
+  z.object({ event: z.literal('removed') }),
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
@@ -51,6 +53,11 @@ export class NotificationStream
     string,
     Set<(event: StreamEvent) => void>
   >();
+  /**
+   * Each channel's subscription in Redis, done or under way: every stream
+   * on the channel waits for it, and all of them end if it fails.
+   */
+  private readonly subscriptions = new Map<string, Promise<void>>();
   /** Ends each open stream: at shutdown, the server waits for none. */
   private readonly open = new Set<() => void>();
 
@@ -168,10 +175,19 @@ export class NotificationStream
     const channel = this.channel(userId);
     const listeners = this.listeners.get(channel) ?? new Set();
     listeners.add(listener);
-    if (!this.listeners.has(channel)) {
-      this.listeners.set(channel, listeners);
-      await this.subscriber.subscribe(channel);
+    this.listeners.set(channel, listeners);
+    let subscribed = this.subscriptions.get(channel);
+    if (!subscribed) {
+      subscribed = this.subscriber.subscribe(channel).then(() => undefined);
+      this.subscriptions.set(channel, subscribed);
+      // Failed: the next stream on the channel subscribes again.
+      const failed = subscribed;
+      failed.catch(() => {
+        if (this.subscriptions.get(channel) === failed)
+          this.subscriptions.delete(channel);
+      });
     }
+    await subscribed;
   }
 
   private async unlisten(
@@ -184,6 +200,7 @@ export class NotificationStream
     listeners.delete(listener);
     if (listeners.size > 0) return;
     this.listeners.delete(channel);
+    this.subscriptions.delete(channel);
     await this.subscriber.unsubscribe(channel).catch(() => undefined);
   }
 

@@ -138,7 +138,7 @@ export class GroupMembersService {
     expect?: 'active' | 'pending' | 'invited',
   ): Promise<void> {
     const { actor } = await this.groups.find(name);
-    await this.inGroup(actor, async (manager) => {
+    const left = await this.inGroup(actor, async (manager) => {
       const row = await manager.findOneBy(GroupMember, {
         groupActorId: actor.id,
         memberActorId: user.actorId,
@@ -163,8 +163,10 @@ export class GroupMembersService {
         await this.keepAnOwner(manager, actor.id);
       }
       await manager.delete(GroupMember, { id: row.id });
+      return row;
     });
     this.record('group.left', user, actor.id);
+    this.emitWithdrawn(left, user.actorId);
   }
 
   /**
@@ -271,8 +273,10 @@ export class GroupMembersService {
     const person = await this.person(memberName);
     if (!person) throw memberNotFound();
     const events: ActivityEvent[] = [];
+    let before: GroupMember | undefined;
     const row = await this.inGroup(actor, async (manager) => {
       let target = await this.target(manager, actor.id, person.id);
+      before = target;
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       // Requests, invitations and bans are for moderators, as in `list`: even
       // a change that changes nothing, or a 409, would show one.
@@ -326,6 +330,8 @@ export class GroupMembersService {
         memberActorId: person.id,
       });
     }
+    if (before && events.includes('group.member_banned'))
+      this.emitWithdrawn(before, user.actorId);
     const [view] = await this.views([row]);
     return view;
   }
@@ -338,7 +344,7 @@ export class GroupMembersService {
     const { actor } = await this.groups.find(name);
     const person = await this.person(memberName);
     if (!person) throw memberNotFound();
-    await this.inGroup(actor, async (manager) => {
+    const removed = await this.inGroup(actor, async (manager) => {
       const target = await this.target(manager, actor.id, person.id);
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       await this.authorization.authorize(
@@ -349,8 +355,10 @@ export class GroupMembersService {
         target,
       );
       await manager.delete(GroupMember, { id: target.id });
+      return target;
     });
     this.record('group.member_removed', user, actor.id, person.id);
+    this.emitWithdrawn(removed, user.actorId);
   }
 
   /** Runs `work` in a transaction holding the group's lock (`lockGroup`). */
@@ -414,6 +422,17 @@ export class GroupMembersService {
       status: row.status,
       joinedAt: row.joinedAt,
     }));
+  }
+
+  /** A request or an invitation (`row` as it was) that ended without joining. */
+  private emitWithdrawn(row: GroupMember, actorId: string): void {
+    if (row.status !== 'pending' && row.status !== 'invited') return;
+    this.emit(GROUP_EVENTS.withdrawn, {
+      groupId: row.groupActorId,
+      membershipId: row.id,
+      actorId,
+      memberActorId: row.memberActorId,
+    });
   }
 
   /** After the change is committed; listeners run on their own (notifications). */

@@ -34,6 +34,9 @@ export type ActivityEvent =
   | 'friend.removed'
   | 'media.uploaded'
   | 'notification.settings_updated'
+  | 'notification.read'
+  | 'notification.read_all'
+  | 'notification.dismissed'
   // A browser took Web Push for a sign-in, or stopped.
   | 'push.subscribed'
   | 'push.unsubscribed'

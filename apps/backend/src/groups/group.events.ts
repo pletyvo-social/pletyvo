@@ -9,6 +9,11 @@ export const GROUP_EVENTS = {
   joinRequested: 'group.join_requested',
   /** A moderator approved a request to join. */
   approved: 'group.approved',
+  /**
+   * A request to join or an invitation ended without a membership: taken
+   * back, turned down, refused or banned.
+   */
+  withdrawn: 'group.withdrawn',
 } as const;
 
 export interface GroupEvent {

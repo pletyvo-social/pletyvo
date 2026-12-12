@@ -211,6 +211,28 @@ describe('NotificationsService (database)', () => {
       expect(await rowsOf(outsider)).toEqual([]);
     });
 
+    it('takes back the row when what happened was undone before it was written', async () => {
+      const [olena, ivan] = await Promise.all([person(), person()]);
+      const input = {
+        type: 'friend_request' as const,
+        recipientActorId: ivan.actorId,
+        actorId: olena.actorId,
+        sourceKey: `friend_request:${newId()}`,
+      };
+      expect(
+        await notifications.notify(input, {
+          current: () => Promise.resolve(false),
+        }),
+      ).toBeNull();
+      expect(await rowsOf(ivan)).toEqual([]);
+      expect(
+        await notifications.notify(input, {
+          current: () => Promise.resolve(true),
+        }),
+      ).toEqual(expect.any(String));
+      expect(await rowsOf(ivan)).toHaveLength(1);
+    });
+
     it('writes one row for the same thing told twice', async () => {
       const [olena, ivan] = await Promise.all([person(), person()]);
       const postId = await post(ivan);

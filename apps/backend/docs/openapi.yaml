@@ -2556,6 +2556,7 @@ paths:
 
         - `notification`: a new notification, as the `Notification` line of the list it is now in.
         - `read`: another tab read (`id`: that line, up to it; also sent when it was dismissed) or read everything up to `upTo`.
+        - `removed`: notifications were taken back (a request withdrawn, a post deleted): ask `unread-count` and the list again.
 
         A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.
       operationId: notificationsStream
