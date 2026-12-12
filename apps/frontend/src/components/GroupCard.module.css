@@ -19,7 +19,7 @@
 
 .head {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--space-3);
   margin-top: -22px;
 }
@@ -32,7 +32,13 @@
 .names {
   min-width: 0;
   flex: 1;
-  padding-bottom: 2px;
+  /*
+   * The avatar rises 22px into the band, so the names start below it: the head is
+   * top-aligned and this clears the band. Bottom-aligned (as before), the name,
+   * a shorter box than the avatar, began 10px above the band's lower edge, and
+   * the band, positioned for its pattern, painted over half of it.
+   */
+  padding-top: 26px;
 }
 
 .name {
@@ -60,6 +66,7 @@
 
 .role {
   flex: none;
+  align-self: flex-end;
   margin-bottom: 4px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
