@@ -912,6 +912,11 @@ paths:
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
                   type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
+                  type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
                   maxItems: 5
@@ -1244,6 +1249,11 @@ paths:
                   nullable: true
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
+                  type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
                   type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
@@ -3122,6 +3132,10 @@ components:
           nullable: true
           description: Plain text with line breaks.
           type: string
+        rules:
+          nullable: true
+          description: "What members agree to keep to: plain text with line breaks."
+          type: string
         topics:
           type: array
           items:
@@ -3211,6 +3225,7 @@ components:
         - url
         - name
         - description
+        - rules
         - topics
         - joinPolicy
         - postPolicy

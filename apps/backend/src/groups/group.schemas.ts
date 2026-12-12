@@ -45,6 +45,9 @@ const nameSchema = plainText(MAX_GROUP_NAME_LENGTH).describe(
 const descriptionSchema = optionalPlainText(2000, { multiline: true }).describe(
   'What the group is about: plain text with line breaks. `null` or empty clears it.',
 );
+const rulesSchema = optionalPlainText(5000, { multiline: true }).describe(
+  'What members agree to keep to: plain text with line breaks. `null` or empty clears it.',
+);
 const joinPolicySchema = z
   .enum(JOIN_POLICIES)
   .describe(
@@ -60,6 +63,7 @@ export const createGroupSchema = strictObject({
   ),
   name: nameSchema,
   description: descriptionSchema.optional(),
+  rules: rulesSchema.optional(),
   topics: topicsSchema.optional(),
   joinPolicy: joinPolicySchema.default('open'),
   postPolicy: postPolicySchema.default('members'),
@@ -72,6 +76,7 @@ export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export const updateGroupSchema = updateObject({
   name: nameSchema.optional(),
   description: descriptionSchema.optional(),
+  rules: rulesSchema.optional(),
   topics: topicsSchema.optional(),
   joinPolicy: joinPolicySchema.optional(),
   postPolicy: postPolicySchema.optional(),

@@ -152,6 +152,7 @@ export class GroupsService {
         topics: input.topics ?? [],
         joinPolicy: input.joinPolicy,
         postPolicy: input.postPolicy,
+        rules: input.rules ?? null,
         createdByActorId: user.actorId,
       });
       await manager.insert(ProfileAppearance, {
@@ -210,6 +211,7 @@ export class GroupsService {
       url: actor.uri,
       name: actor.displayName ?? slug,
       description: actor.summary,
+      rules: group.rules,
       topics: group.topics,
       joinPolicy: group.joinPolicy,
       postPolicy: group.postPolicy,
@@ -250,7 +252,8 @@ export class GroupsService {
   ): Promise<GroupView> {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
-    const { topics, joinPolicy, postPolicy, accent, coverPattern } = input;
+    const { topics, joinPolicy, postPolicy, rules } = input;
+    const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
       await lockGroup(manager, actor.id);
@@ -276,7 +279,7 @@ export class GroupsService {
         manager,
         Group,
         { actorId: actor.id },
-        { topics, joinPolicy, postPolicy },
+        { topics, joinPolicy, postPolicy, rules },
       );
       await updateIfAny(
         manager,

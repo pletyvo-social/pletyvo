@@ -54,6 +54,10 @@ export const groupViewSchema = z
     url: z.string().describe("The group's federated address."),
     name: z.string(),
     description: z.string().nullable().describe('Plain text with line breaks.'),
+    rules: z
+      .string()
+      .nullable()
+      .describe('What members agree to keep to: plain text with line breaks.'),
     topics: z.array(z.string()),
     joinPolicy: z.enum(JOIN_POLICIES),
     postPolicy: z.enum(GROUP_POST_POLICIES),
