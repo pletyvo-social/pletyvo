@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { Clock } from '../common/clock.js';
 import type { Env } from '../config/env.schema.js';
@@ -8,6 +9,33 @@ describe('NotificationStream', () => {
     get: (key: string) =>
       ({ REDIS_URL: 'redis://127.0.0.1:1', REDIS_PREFIX: 'test:' })[key],
   } as unknown as ConfigService<Env, true>;
+
+  it('keeps no one waiting on a publish while Redis is unreachable, and reports its failure', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    try {
+      const live = new NotificationStream(config, new Clock());
+
+      // ioredis would hold the command through ~20 reconnection attempts
+      // (over a minute): a read or dismissal waiting on it would answer late.
+      const published = await Promise.race([
+        live.publish('user', { event: 'removed' }).then(() => 'published'),
+        new Promise((resolve) => setTimeout(() => resolve('waiting'), 1000)),
+      ]);
+      expect(published).toBe('published');
+
+      // Given up at shutdown: the failure is logged, not left unhandled.
+      await live.onModuleDestroy();
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Publishing a notification event failed'),
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it('ends the stream, timers and all, when Redis refuses the subscription', async () => {
     const live = new NotificationStream(config, new Clock());

@@ -89,15 +89,21 @@ export class NotificationStream
     this.subscriber.on('close', () => this.endStreams());
   }
 
-  /** Tells the person's open tabs. Never throws: a stream is a convenience. */
+  /**
+   * Tells the person's open tabs. Never throws: a stream is a convenience.
+   * Nor does it wait for Redis: while Redis is down, ioredis holds the
+   * command through its reconnection attempts (over a minute), and the read
+   * or the dismissal that published it is done already. Held commands go out
+   * in order once Redis is back, or fail (logged) when ioredis gives up.
+   */
   async publish(userId: string, event: StreamEvent): Promise<void> {
-    try {
-      await this.publisher.publish(this.channel(userId), JSON.stringify(event));
-    } catch (error) {
-      this.logger.warn(
-        `Publishing a notification event failed: ${error instanceof Error ? error.message : String(error)}`,
+    this.publisher
+      .publish(this.channel(userId), JSON.stringify(event))
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Publishing a notification event failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
       );
-    }
   }
 
   /**
