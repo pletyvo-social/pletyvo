@@ -18,9 +18,12 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * reads it as the deleted post it is. While they wait, a trigger deletes
  * what an actor that is removed wrote or has on their wall, so nothing
  * deleted keeps its text. A shared post that older code deletes leaves its
- * shares, as here; one whose row is gone by `up` leaves them sharing
- * nothing (ON DELETE SET NULL). The table has no foreign keys: reverting
- * older migrations still drops posts and actors, and keeps it.
+ * shares, as here. shared_post_id has no foreign key: a share whose post's
+ * row is gone (its author was removed), now or by `up`, still names it,
+ * and stays a share of a post no one can see, staged by `down` with the
+ * rest; cleared, it would pass for a post of its own. The table has no
+ * foreign keys either: reverting older migrations still drops posts and
+ * actors, and keeps it.
  */
 export class LikesAndShares1797100000000 implements MigrationInterface {
   name = 'LikesAndShares1797100000000';
@@ -54,15 +57,8 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
     await queryRunner.query(`
       ALTER TABLE "posts"
         ADD "shared_post_id" uuid,
-        ADD CONSTRAINT "posts_shared_post_id_fkey"
-          FOREIGN KEY ("shared_post_id") REFERENCES "posts" ("id") ON DELETE SET NULL,
         ADD CONSTRAINT "posts_reply_or_share_check"
           CHECK ("reply_to_post_id" IS NULL OR "shared_post_id" IS NULL)
-    `);
-    // The shares of a post, for SET NULL when it goes.
-    await queryRunner.query(`
-      CREATE INDEX "posts_shared_post_id_idx" ON "posts" ("shared_post_id")
-        WHERE "shared_post_id" IS NOT NULL
     `);
     await queryRunner.query(
       `DROP TRIGGER IF EXISTS "posts_shares_reverted" ON "actors"`,
@@ -76,13 +72,6 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
     if (!reverted) return;
     // posts_shares_reverted has the columns of posts as `down` found them,
     // shared_post_id included, in the same order.
-    await queryRunner.query(`
-      UPDATE "posts_shares_reverted" "s" SET "shared_post_id" = NULL
-        WHERE NOT EXISTS (SELECT 1 FROM "posts" "o" WHERE "o"."id" = "s"."shared_post_id")
-          AND NOT EXISTS (
-            SELECT 1 FROM "posts_shares_reverted" "o" WHERE "o"."id" = "s"."shared_post_id"
-          )
-    `);
     const actorsExist = `
       EXISTS (SELECT 1 FROM "actors" "a" WHERE "a"."id" = "s"."author_actor_id")
       AND EXISTS (SELECT 1 FROM "actors" "a" WHERE "a"."id" = "s"."wall_actor_id")`;
@@ -146,11 +135,9 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
           FOR EACH ROW EXECUTE FUNCTION "posts_shares_reverted_of_actor"()
       `);
     }
-    await queryRunner.query(`DROP INDEX "posts_shared_post_id_idx"`);
     await queryRunner.query(`
       ALTER TABLE "posts"
         DROP CONSTRAINT "posts_reply_or_share_check",
-        DROP CONSTRAINT "posts_shared_post_id_fkey",
         DROP COLUMN "shared_post_id"
     `);
     await queryRunner.query(`DROP TABLE "undone_likes"`);

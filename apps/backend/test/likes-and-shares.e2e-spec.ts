@@ -390,6 +390,34 @@ describe('Likes and shares (e2e)', () => {
       expect(wall.body.items).toEqual([]);
     });
 
+    it('keeps a share a share once its post’s row is gone', async () => {
+      const author = await registerUser(t);
+      const sharer = await registerUser(t);
+      const reader = await registerUser(t);
+      const original = await post(author, 'me', 'Gone for good');
+      const shared = await share(sharer, original.id);
+      // As removing its author's account does.
+      await t.app
+        .get(DataSource)
+        .query(`DELETE FROM posts WHERE id = $1`, [original.id]);
+
+      const seen = await http()
+        .get(`/api/v1/posts/${shared.id}`)
+        .set(reader.auth)
+        .expect(200);
+      expect(seen.body).toMatchObject({
+        content: '',
+        share: { post: null },
+        permissions: { share: false },
+      });
+      const res = await http()
+        .post(`/api/v1/posts/${shared.id}/shares`)
+        .set(reader.auth)
+        .send({})
+        .expect(403);
+      expect(res.body.errorCode).toBe('NOT_SHAREABLE');
+    });
+
     it('lets a share’s words be cleared, and no post’s or comment’s', async () => {
       const author = await registerUser(t);
       const sharer = await registerUser(t);
@@ -683,11 +711,18 @@ describe('Likes and shares (e2e)', () => {
         (await http().get(`/api/v1/posts/${wordless.id}`).expect(200)).body
           .share,
       ).toMatchObject({ post: { id: original.id } });
-      // Sharing a post whose row is gone, it shares nothing.
+      // Sharing a post whose row is gone, it's still a share, of nothing
+      // to see, and no post of its own to share on.
       expect(
         (await http().get(`/api/v1/posts/${ofDoomed.id}`).expect(200)).body
           .share,
-      ).toBeNull();
+      ).toEqual({ post: null });
+      const reshared = await http()
+        .post(`/api/v1/posts/${ofDoomed.id}/shares`)
+        .set(reader.auth)
+        .send({})
+        .expect(403);
+      expect(reshared.body.errorCode).toBe('NOT_SHAREABLE');
     });
   });
 });
