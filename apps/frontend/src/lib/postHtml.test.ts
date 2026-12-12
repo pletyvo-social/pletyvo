@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanPostHtml } from './postHtml'
+import { cleanPostHtml, postPlainText } from './postHtml'
 
 const REL = 'nofollow noopener noreferrer ugc'
 
@@ -108,5 +108,17 @@ describe('cleanPostHtml', () => {
     it('comes out harmless', () => {
       expectHarmless(cleanPostHtml(attack))
     })
+  })
+})
+
+describe('postPlainText', () => {
+  it('keeps paragraphs and line breaks as lines, and links as their text', () => {
+    expect(
+      postPlainText('<p>Сесія 14 у неділю.<br>О 17:00.</p><p>Деталі: <a href="https://x.test">тут</a></p>'),
+    ).toBe('Сесія 14 у неділю.\nО 17:00.\nДеталі: тут')
+  })
+
+  it('runs nothing and drops markup', () => {
+    expect(postPlainText('<img src=x onerror="alert(1)"><b>жирно</b> <script>alert(1)</script>')).toBe('жирно')
   })
 })

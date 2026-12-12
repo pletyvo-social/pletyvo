@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { initialOf, useMyProfile } from '../lib/myProfile'
-import { cleanPostHtml } from '../lib/postHtml'
+import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post } from '../lib/posts'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, serverOf, type Image } from '../lib/views'
@@ -12,7 +12,7 @@ import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
-import { PhotoViewer, type PhotoViewing } from './PhotoViewer'
+import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import { VerifiedBadge } from './VerifiedBadge'
 import styles from './PostCard.module.css'
 
@@ -115,7 +115,21 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
       {/* The server's HTML from escaped plain text, cleaned again: <p>, <br> and http(s) links only. */}
       <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
 
-      {post.media.length > 0 && <Gallery media={post.media} />}
+      {post.media.length > 0 && (
+        <Gallery
+          media={post.media}
+          about={() => ({
+            name,
+            detail: [shownWall && actorName(shownWall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
+            avatar: {
+              initial: initialOf(name),
+              color: avatarColorOf(author.handle ?? author.id),
+              src: author.avatar?.smallUrl,
+            },
+            caption: postPlainText(post.content) || undefined,
+          })}
+        />
+      )}
 
       <footer className={styles.actions}>
         <button
@@ -181,7 +195,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
  * Up to four pictures in a grid; the last one says how many more there are.
  * A picture opens in the viewer, which goes through all of them.
  */
-function Gallery({ media }: { media: Image[] }) {
+function Gallery({ media, about }: { media: Image[]; about: () => PhotoAbout }) {
   const { t } = useTranslation()
   const [viewing, setViewing] = useState<PhotoViewing | null>(null)
   const shown = media.slice(0, 4)
@@ -206,7 +220,7 @@ function Gallery({ media }: { media: Image[] }) {
             // A new tab when asked for one (Ctrl, ⌘, Shift, middle button).
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
             e.preventDefault()
-            setViewing({ photos: media, index: n })
+            setViewing({ photos: media, index: n, about: about() })
           }}
         >
           <img

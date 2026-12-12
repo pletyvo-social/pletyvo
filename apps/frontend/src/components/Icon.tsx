@@ -96,6 +96,7 @@ const paths = {
       <path d="M3 20c1.4-3.8 4-5.6 7-5.6s5.6 1.8 7 5.6M15 9h6" />
     </>
   ),
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
 }
 

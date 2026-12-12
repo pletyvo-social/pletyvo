@@ -7,6 +7,7 @@ import { Composer } from '../components/Composer'
 import { FriendButton } from '../components/FriendButton'
 import { LoadState } from '../components/LoadState'
 import { PhotoButton } from '../components/PhotoButton'
+import type { PhotoAbout } from '../components/PhotoViewer'
 import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
@@ -51,6 +52,11 @@ export function ProfilePage() {
   const isMe = view.isOwner
   const name = actorName(view)
   const { accent, coverPattern, avatar, cover } = view.appearance
+  const about: PhotoAbout = {
+    name,
+    detail: view.handle,
+    avatar: { initial: initialOf(name), color: avatarColorOf(view.handle), src: avatar?.smallUrl },
+  }
   const birthday = view.birthDate
     ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(i18n.resolvedLanguage, {
         day: 'numeric',
@@ -68,13 +74,19 @@ export function ProfilePage() {
           style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
         >
           {cover && (
-            <PhotoButton image={cover} label={t('photo.openCover')} className={styles.coverButton} insetFocus>
+            <PhotoButton
+              image={cover}
+              label={t('photo.openCover')}
+              about={about}
+              className={styles.coverButton}
+              insetFocus
+            >
               <img src={cover.url} alt="" className={styles.coverImage} />
             </PhotoButton>
           )}
         </div>
         <div className={styles.identity}>
-          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} className={styles.avatarSpot}>
+          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} about={about} className={styles.avatarSpot}>
             <Avatar
               initial={initialOf(name)}
               color={avatarColorOf(view.handle)}
