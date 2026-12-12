@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalPlainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 
 const cursorSchema = z
@@ -64,12 +65,10 @@ export const friendRequestSchema = strictObject({
     .describe(
       'Whom to ask: a username (`olena`) or address (`@olena@example.org`).',
     ),
-  message: z
-    .string()
-    .trim()
-    .max(300)
+  // Blank (after normalizing) or `null` is no message: never stored as ''.
+  message: optionalPlainText(300, { multiline: true })
     .optional()
-    .transform((value) => value || undefined)
+    .transform((value) => value ?? undefined)
     .describe('A few words for the person asked; shown with the request.'),
 });
 export type FriendRequestInput = z.infer<typeof friendRequestSchema>;

@@ -345,6 +345,34 @@ describe('Friends (e2e)', () => {
     expect((await friends(ivan)).body.items[0].message).toBeNull();
   });
 
+  it('strips control and bidi characters from the message', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+
+    // A NUL would fail the insert; a bidi override could disguise the text.
+    const asked = await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(ivan), message: 'При\u0000віт \u202Eтут' })
+      .expect(200);
+    expect(asked.body.message).toBe('Привіт тут');
+    expect((await requests(ivan, 'incoming')).body.items[0].message).toBe(
+      'Привіт тут',
+    );
+
+    // Nothing left after normalizing: sent as no message.
+    const blank = await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(petro), message: ' \u0000\u202E\u200B\t\r\n ' })
+      .expect(200);
+    expect(blank.body.message).toBeNull();
+    expect(
+      (await requests(petro, 'incoming')).body.items[0].message,
+    ).toBeNull();
+  });
+
   it('looks people up before asking them', async () => {
     const olena = await registerUser(t);
     const ivan = await registerUser(t);

@@ -1977,8 +1977,9 @@ paths:
                   description: "Whom to ask: a username (`olena`) or address (`@olena@example.org`)."
                 message:
                   description: A few words for the person asked; shown with the request.
-                  type: string
+                  nullable: true
                   maxLength: 300
+                  type: string
               required:
                 - address
               additionalProperties: false
