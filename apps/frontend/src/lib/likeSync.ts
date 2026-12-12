@@ -11,6 +11,8 @@ export type LikeSync = {
   readonly view: Likes
   /** The viewer wants it liked (true) or not (false). */
   want(liked: boolean): void
+  /** A request is on its way or still to be sent. */
+  readonly busy: boolean
 }
 
 type Options = {
@@ -21,9 +23,11 @@ type Options = {
   onChange: (view: Likes) => void
   /** A request failed; `view` is back to the server's last known state. */
   onError: () => void
+  /** Nothing is on its way any more (after the last `onChange` or `onError`). */
+  onSettled?: () => void
 }
 
-export function createLikeSync({ initial, send, onChange, onError }: Options): LikeSync {
+export function createLikeSync({ initial, send, onChange, onError, onSettled }: Options): LikeSync {
   let server = initial
   let wanted = initial.liked
   let running = false
@@ -50,14 +54,19 @@ export function createLikeSync({ initial, send, onChange, onError }: Options): L
       running = false
       onChange(show())
       onError()
+      onSettled?.()
       return
     }
     running = false
+    onSettled?.()
   }
 
   return {
     get view() {
       return show()
+    },
+    get busy() {
+      return running
     },
     want(liked) {
       wanted = liked

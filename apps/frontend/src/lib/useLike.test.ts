@@ -44,4 +44,30 @@ describe('useLike', () => {
     await act(async () => fail())
     expect(shown).toMatchObject({ count: 9, liked: true, failed: false })
   })
+
+  it('keeps one queue for a post across a remount, so an old request cannot undo a newer click', async () => {
+    const sent: { liked: boolean; settle: () => void }[] = []
+    vi.mocked(setLiked).mockImplementation(
+      (_id, liked) =>
+        new Promise((resolve) => {
+          sent.push({ liked, settle: () => resolve({ count: liked ? 2 : 1, liked }) })
+        }),
+    )
+    const initial = { count: 1, liked: false }
+    render('a', initial)
+    act(() => shown.toggle()) // like: sent, pending
+    act(() => shown.toggle()) // unlike: queued behind it
+
+    act(() => root.render(null)) // the card is hidden...
+    render('a', initial) // ...and shown again, from the unchanged post
+    expect(shown).toMatchObject({ count: 1, liked: false })
+    act(() => shown.toggle()) // like again
+    expect(shown).toMatchObject({ count: 2, liked: true })
+
+    await act(async () => sent[0].settle())
+    // The queue sends only the last wish, not the stale unlike.
+    expect(sent.map((s) => s.liked)).toEqual([true])
+    expect(shown).toMatchObject({ count: 2, liked: true })
+    expect(vi.mocked(setLiked)).toHaveBeenCalledTimes(1)
+  })
 })

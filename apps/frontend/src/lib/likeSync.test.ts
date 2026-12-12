@@ -110,4 +110,17 @@ describe('createLikeSync', () => {
     sync.want(true)
     expect(send).toHaveBeenCalledTimes(2)
   })
+
+  it('is busy until its requests are done, then says it settled', async () => {
+    const { send, pending } = manualSend()
+    const onSettled = vi.fn()
+    const sync = createLikeSync({ initial: { count: 0, liked: false }, send, onChange: vi.fn(), onError: vi.fn(), onSettled })
+    expect(sync.busy).toBe(false)
+    sync.want(true)
+    expect(sync.busy).toBe(true)
+    pending[0].settle()
+    await tick()
+    expect(sync.busy).toBe(false)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
 })
