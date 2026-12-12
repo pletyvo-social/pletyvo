@@ -97,28 +97,39 @@ export type Membership = {
   status: 'active' | 'pending' | 'invited' | 'banned'
 }
 
-/** `GroupSummary`: a group in lists. */
-export type GroupSummary = {
+/** What a group's card and its page share. */
+type GroupBase = {
   slug: string
   handle: string
   name: string
   description: string | null
+  topics: string[]
   joinPolicy: JoinPolicy
   avatar: Image | null
   counts: { members: number }
   membership: Membership | null
 }
 
+/** `GroupSummary`: a group in lists. */
+export type GroupSummary = GroupBase & { accent: Accent; coverPattern: CoverPattern }
+
 /** `Group`: a group's page, for the viewer. */
-export type GroupView = GroupSummary & {
+export type GroupView = GroupBase & {
+  rules: string | null
   postPolicy: 'members' | 'admins'
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
   permissions: { edit: boolean; post: boolean; moderate: boolean }
+  createdAt: string
 }
 
 /** `GroupMember`. */
-export type MemberView = { actor: ActorSummary; role: GroupRole }
+export type MemberView = {
+  actor: ActorSummary
+  role: GroupRole
+  status: Membership['status']
+  joinedAt: string | null
+}
 
 /** What a notification tells (apps/backend/src/notifications/notification-types.ts). */
 export type NotificationType =

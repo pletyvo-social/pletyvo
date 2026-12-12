@@ -1,0 +1,438 @@
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.title {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.form {
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label,
+.legend {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.error {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.counter {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Topics: chips, then a box that turns what is typed into one. */
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.topic {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-active);
+  border: 1px solid var(--color-border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.topicRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.topicRemove:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.topicAdd {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.topicAdd:focus-within {
+  border-color: var(--color-link);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.topicAddInvalid {
+  border-color: var(--color-like);
+}
+
+.topicInput {
+  width: 13ch;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--color-text);
+}
+
+.topicInput:focus-visible {
+  outline: none;
+}
+
+.topicInput::placeholder {
+  color: var(--color-text-muted);
+}
+
+/* Radio cards for who joins and who posts. */
+
+.busy {
+  display: contents;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.choice:hover {
+  background: var(--color-surface-muted);
+}
+
+.choice:has(:checked) {
+  border-color: var(--color-link);
+  box-shadow: inset 0 0 0 1px var(--color-link);
+}
+
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.choice input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--color-link);
+}
+
+.choiceLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.choiceHint {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+/* Cover colour and pattern. */
+
+.swatches,
+.patterns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.swatch,
+.pattern {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.swatchColor {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.swatch:has(:checked) .swatchColor,
+.pattern:has(:checked) .patternTile {
+  box-shadow: 0 0 0 2px var(--color-link);
+}
+
+.swatch:has(:focus-visible) .swatchColor,
+.pattern:has(:focus-visible) .patternTile {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.swatchName {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.swatch:has(:checked) .swatchName,
+.pattern:has(:checked) .swatchName {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.patternTile {
+  display: block;
+  width: 88px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.cancel {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* The preview beside the form. */
+
+.aside {
+  position: sticky;
+  top: calc(var(--header-h) + var(--space-5));
+}
+
+.preview {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.previewTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.previewCover {
+  height: 64px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.previewCoverImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.previewIdentity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.previewNames {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.previewName {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.previewHandle {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewMeta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.previewBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.previewDescription {
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.previewTopics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.previewTopics li {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+}
+
+/* One column: the form says it all, the preview would only push it down. */
+@media (max-width: 1023px) {
+  .aside {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  /* 16px stops iOS Safari from zooming into the field. */
+  .topicInput {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 599px) {
+  .heading {
+    padding: 0 var(--space-4);
+  }
+
+  .form {
+    padding: var(--space-4);
+  }
+
+  .actions {
+    justify-content: stretch;
+  }
+
+  .actions > * {
+    flex: 1 1 0;
+    text-align: center;
+  }
+}
+
+/* Settings: the fixed address and the pictures. */
+.fixed {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4);
+}
+
+.picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pictureButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}

@@ -13,6 +13,7 @@ import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
 import { updateIfAny } from '../common/update-if-any.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -26,18 +27,28 @@ import { GroupMember } from './group-member.entity.js';
 import { canPostInGroup, type GroupRole } from './group-options.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
-import type {
-  CreateGroupInput,
-  GroupSearch,
-  MyGroupsQuery,
-  UpdateGroupInput,
+import {
+  type CreateGroupInput,
+  type GroupSearch,
+  MAX_TOPICS_LISTED,
+  type MyGroupsQuery,
+  type UpdateGroupInput,
+  type TopicsQuery,
 } from './group.schemas.js';
 import type {
   GroupPage,
   GroupSummary,
   GroupView,
   MembershipView,
+  TopicList,
 } from './group.views.js';
+
+/**
+ * How long one count of the topics answers `GET /group-topics`. The count
+ * reads every group and anyone may ask, so the database makes it at most
+ * once a minute, however many ask.
+ */
+export const TOPIC_COUNTS_TTL_MS = 60_000;
 
 /** A local group: its actor (slug, name, description) and its settings. */
 export interface GroupRecord {
@@ -70,6 +81,12 @@ export function membershipView(row: GroupMember): MembershipView {
 
 @Injectable()
 export class GroupsService {
+  /** The latest count of the topics, running or done, and when it started. */
+  private topicCounts: {
+    at: number;
+    items: Promise<TopicList['items']>;
+  } | null = null;
+
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     @InjectRepository(Group) private readonly groups: Repository<Group>,
@@ -82,6 +99,7 @@ export class GroupsService {
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
+    private readonly clock: Clock,
   ) {}
 
   /** A local group by slug or handle, any case; a 404 otherwise. */
@@ -150,6 +168,7 @@ export class GroupsService {
         topics: input.topics ?? [],
         joinPolicy: input.joinPolicy,
         postPolicy: input.postPolicy,
+        rules: input.rules ?? null,
         createdByActorId: user.actorId,
       });
       await manager.insert(ProfileAppearance, {
@@ -211,6 +230,7 @@ export class GroupsService {
       url: actor.uri,
       name: actor.displayName ?? slug,
       description: actor.summary,
+      rules: group.rules,
       topics: group.topics,
       joinPolicy: group.joinPolicy,
       postPolicy: group.postPolicy,
@@ -251,7 +271,8 @@ export class GroupsService {
   ): Promise<GroupView> {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
-    const { topics, joinPolicy, postPolicy, accent, coverPattern } = input;
+    const { topics, joinPolicy, postPolicy, rules } = input;
+    const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
       await lockGroup(manager, actor.id);
@@ -277,7 +298,7 @@ export class GroupsService {
         manager,
         Group,
         { actorId: actor.id },
-        { topics, joinPolicy, postPolicy },
+        { topics, joinPolicy, postPolicy, rules },
       );
       await updateIfAny(
         manager,
@@ -364,6 +385,37 @@ export class GroupsService {
     };
   }
 
+  /**
+   * The topics groups use most, each with how many groups have it, as
+   * counted up to TOPIC_COUNTS_TTL_MS ago.
+   */
+  async topics({ limit }: TopicsQuery): Promise<TopicList> {
+    const now = this.clock.now();
+    if (!this.topicCounts || now - this.topicCounts.at >= TOPIC_COUNTS_TTL_MS) {
+      // Kept while it runs too, so requests at once share one count.
+      const fresh = { at: now, items: this.countTopics() };
+      this.topicCounts = fresh;
+      // A failed count isn't kept: the next request counts again.
+      fresh.items.catch(() => {
+        if (this.topicCounts === fresh) this.topicCounts = null;
+      });
+    }
+    return { items: (await this.topicCounts.items).slice(0, limit) };
+  }
+
+  /** The MAX_TOPICS_LISTED topics groups use most. */
+  private async countTopics(): Promise<TopicList['items']> {
+    const rows: { topic: string; count: number }[] = await this.groups.query(
+      `SELECT t.topic, count(*)::int AS count
+         FROM "groups" g CROSS JOIN LATERAL unnest(g."topics") AS t(topic)
+        GROUP BY t.topic
+        ORDER BY count DESC, t.topic ASC
+        LIMIT $1`,
+      [MAX_TOPICS_LISTED],
+    );
+    return rows.map(({ topic, count }) => ({ topic, groups: count }));
+  }
+
   /** Active members per group. */
   private async memberCounts(
     groupActorIds: readonly string[],
@@ -394,16 +446,12 @@ export class GroupsService {
     const images = await this.media.images(
       appearances.map((a) => a.avatarMediaId),
     );
-    const avatars = new Map(
-      appearances.map((a) => [
-        a.actorId,
-        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
-      ]),
-    );
+    const byActor = new Map(appearances.map((a) => [a.actorId, a]));
     const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
     return groups.map(({ actorId, actor, topics, joinPolicy }) => {
       const slug = actor!.username!;
       const membership = mine.get(actorId);
+      const appearance = byActor.get(actorId)!;
       return {
         slug,
         handle: this.urls.handle(slug),
@@ -412,7 +460,9 @@ export class GroupsService {
         description: actor!.summary,
         topics,
         joinPolicy,
-        avatar: avatars.get(actorId) ?? null,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        accent: appearance.accent,
+        coverPattern: appearance.coverPattern,
         counts: { members: counts.get(actorId) ?? 0 },
         membership: membership ? membershipView(membership) : null,
       };

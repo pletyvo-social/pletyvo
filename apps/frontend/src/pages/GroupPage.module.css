@@ -67,6 +67,30 @@
   white-space: pre-line;
 }
 
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 14px var(--space-6);
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+
+/* Under the description: one block with it. */
+.description + .topics {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.topics li {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+}
+
 .members {
   list-style: none;
   margin: 0;
@@ -78,6 +102,36 @@
 
 .small {
   font-size: 13px;
+}
+
+.rules {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.joinPair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Instead of the composer, for someone not in a closed group. */
+.closed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.closed > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.closedTitle {
+  font-weight: 600;
+  color: var(--color-text);
 }
 
 @media (max-width: 599px) {
@@ -116,8 +170,17 @@
     width: 100%;
   }
 
-  .description {
+  .joinPair > * {
+    flex: 1;
+  }
+
+  .description,
+  .topics {
     padding: 12px var(--space-4);
+  }
+
+  .description + .topics {
+    padding-top: 0;
   }
 }
 

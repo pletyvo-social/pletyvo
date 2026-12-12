@@ -1,53 +1,363 @@
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
-import { Avatar } from '../components/Avatar'
-import { Card } from '../components/Card'
+import { Link, useSearchParams } from 'react-router'
+import { Button } from '../components/Button'
+import { buttonClassName } from '../components/buttonClassName'
+import { Card, CardTitle } from '../components/Card'
+import { FilterTabs } from '../components/FilterTabs'
+import { GroupCard } from '../components/GroupCard'
 import { LoadState } from '../components/LoadState'
-import { errorText } from '../lib/api'
-import { initialOf } from '../lib/myProfile'
+import { TextField } from '../components/TextField'
+import { api, errorText } from '../lib/api'
+import { topicHref, type GroupTopic } from '../lib/groups'
+import { useMyProfile } from '../lib/myProfile'
+import { addressOf } from '../lib/search'
 import { useResource } from '../lib/useResource'
-import { avatarColorOf, type GroupSummary, type Page } from '../lib/views'
+import { type GroupSummary, type Page, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupsPage.module.css'
 
-/** The groups the user is an active member of. */
+type Tab = 'mine' | 'find'
+
+/** How long typing pauses before the search runs. */
+const SEARCH_DELAY_MS = 300
+/** Groups per page of results. */
+const PAGE_SIZE = 24
+/** Topics offered as chips. */
+const TOPICS_SHOWN = 12
+
+/** The user's groups, invitations and requests, and finding new groups. */
 export function GroupsPage() {
   const { t } = useTranslation()
-  const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
-  const { loaded } = groups
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = params.get('tab') === 'find' || params.has('q') || params.has('topic') ? 'find' : 'mine'
+  const topics = useResource<{ items: GroupTopic[] }>(`/group-topics?limit=${TOPICS_SHOWN}`)
+  const popular = topics.loaded.status === 'ready' ? topics.loaded.data.items : []
+
   return (
-    <main className={page.stack}>
-      <h1 className={styles.title}>{t('group.listTitle')}</h1>
-      {loaded.status !== 'ready' ? (
-        <LoadState
-          failed={loaded.status === 'failed'}
-          message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
-          onRetry={groups.retry}
-        />
-      ) : loaded.data.items.length === 0 ? (
-        <p className={page.mutedText}>{t('group.listEmpty')}</p>
-      ) : (
-        loaded.data.items.map((g) => (
-          <Card key={g.slug} as="article" className={styles.row}>
-            <Avatar
-              initial={initialOf(g.name)}
-              color={avatarColorOf(g.handle)}
-              src={g.avatar?.smallUrl}
-              size={56}
-              shape="square"
-            />
-            <div className={styles.info}>
-              <Link to={`/g/${g.slug}`} className={styles.name}>
-                {g.name}
-              </Link>
-              <div className={page.mutedText}>
-                {g.handle} · {t('group.members', { count: g.counts.members })}
-              </div>
-              {g.description && <p>{g.description}</p>}
-            </div>
+    <div className={page.withAside}>
+      <main className={page.stack}>
+        <div className={styles.heading}>
+          <h1 className={styles.title}>{t('groupList.title')}</h1>
+          <Link to="/g/new" className={buttonClassName('primary')}>
+            {t('group.create')}
+          </Link>
+        </div>
+        <div className={styles.tabs}>
+          <FilterTabs
+            label={t('groupList.tabsLabel')}
+            value={tab}
+            options={[
+              { value: 'mine', label: t('groupList.tabs.mine') },
+              { value: 'find', label: t('groupList.tabs.find') },
+            ]}
+            onChange={(next) => setParams(next === 'find' ? { tab: 'find' } : {})}
+          />
+        </div>
+        {tab === 'mine' ? <MyGroups onFind={() => setParams({ tab: 'find' })} /> : <FindGroups popular={popular} />}
+      </main>
+      <aside className={`${page.aside} ${styles.aside}`}>
+        {tab === 'find' ? (
+          <Card>
+            <CardTitle>{t('groupList.notFoundTitle')}</CardTitle>
+            <p className={page.mutedText}>{t('groupList.notFoundBody')}</p>
+            <Link to="/g/new" className={buttonClassName('secondary', 'sm')}>
+              {t('group.create')}
+            </Link>
           </Card>
-        ))
-      )}
-    </main>
+        ) : (
+          popular.length > 0 && (
+            <Card>
+              <CardTitle>{t('groupList.popularTitle')}</CardTitle>
+              <ul className={styles.asideTopics}>
+                {popular.map(({ topic, groups }) => (
+                  <li key={topic}>
+                    <Link to={topicHref(topic)}>#{topic}</Link>
+                    <span className={page.mutedText}>{groups}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )
+        )}
+      </aside>
+    </div>
   )
+}
+
+/** Invitations and requests first, then the groups the user is in. */
+function MyGroups({ onFind }: { onFind: () => void }) {
+  const { t } = useTranslation()
+  const active = useResource<Page<GroupSummary>>('/groups/mine?status=active&limit=50')
+  const invited = useResource<Page<GroupSummary>>('/groups/mine?status=invited&limit=50')
+  const pending = useResource<Page<GroupSummary>>('/groups/mine?status=pending&limit=50')
+  const { loaded } = active
+  const invitations = invited.loaded.status === 'ready' ? invited.loaded.data.items : []
+  const requests = pending.loaded.status === 'ready' ? pending.loaded.data.items : []
+  const failures = [invited, pending].flatMap(({ loaded: other, retry }) =>
+    other.status === 'failed' ? [{ message: errorText(other.error), retry }] : [],
+  )
+
+  // A card's change moves it between the lists: read them all again.
+  const reload = () => {
+    active.retry()
+    invited.retry()
+    pending.retry()
+  }
+
+  if (loaded.status !== 'ready') {
+    return (
+      <LoadState
+        failed={loaded.status === 'failed'}
+        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+        onRetry={active.retry}
+      />
+    )
+  }
+  const groups = loaded.data.items
+  return (
+    <>
+      {failures.map(({ message, retry }, index) => (
+        <LoadState key={index} failed message={message} onRetry={retry} />
+      ))}
+      {invitations.length > 0 && (
+        <GroupSection title={t('groupList.invitationsTitle')} groups={invitations} onChange={reload} />
+      )}
+      {requests.length > 0 && <GroupSection title={t('groupList.requestsTitle')} groups={requests} onChange={reload} />}
+      {groups.length > 0 ? (
+        <GroupSection
+          title={invitations.length + requests.length > 0 ? t('groupList.mineTitle') : undefined}
+          groups={groups}
+          onChange={reload}
+        />
+      ) : (
+        <Card className={styles.empty}>
+          <p className={styles.emptyTitle}>{t('group.listEmpty')}</p>
+          <p className={page.mutedText}>{t('groupList.emptyHint')}</p>
+          <div className={styles.emptyActions}>
+            <Button variant="secondary" onClick={onFind}>
+              {t('groupList.tabs.find')}
+            </Button>
+            <Link to="/g/new" className={buttonClassName('primary')}>
+              {t('group.create')}
+            </Link>
+          </div>
+        </Card>
+      )}
+    </>
+  )
+}
+
+function GroupSection({ title, groups, onChange }: { title?: string; groups: GroupSummary[]; onChange?: () => void }) {
+  return (
+    <section className={styles.section}>
+      {title && (
+        <h2 className={styles.sectionTitle}>
+          {title} <span className={styles.count}>{groups.length}</span>
+        </h2>
+      )}
+      <div className={styles.grid}>
+        {groups.map((group) => (
+          <GroupCard key={group.slug} group={group} onChange={onChange} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * What to search for: the slug of an address on this server (`@kino@host`),
+ * since the backend matches names and bare slugs. A foreign address, or any
+ * other text, is searched as typed.
+ */
+function searchTerm(query: string, host: string | undefined): string {
+  const address = addressOf(query)
+  return address && address.host === host?.toLowerCase() ? address.name.toLowerCase() : query
+}
+
+/** Search by name or address, or by topic; both live in the address, so a result can be shared. */
+function FindGroups({ popular }: { popular: GroupTopic[] }) {
+  const { t } = useTranslation()
+  const [params, setParams] = useSearchParams()
+  const query = params.get('q') ?? ''
+  const topic = params.get('topic') ?? ''
+  const [typed, setTyped] = useState(query)
+
+  // The address follows the typing after a pause, and the typing follows the address (back, a topic link).
+  const [lastQuery, setLastQuery] = useState(query)
+  if (query !== lastQuery) {
+    setLastQuery(query)
+    // Only an outside change: a pause in typing leaves the spaces being typed alone.
+    if (query !== typed.trim()) setTyped(query)
+  }
+  useEffect(() => {
+    const next = typed.trim()
+    if (next === query) return
+    const timer = setTimeout(() => {
+      setParams(
+        (current) => {
+          const changed = new URLSearchParams(current)
+          changed.set('tab', 'find')
+          if (next) changed.set('q', next)
+          else changed.delete('q')
+          return changed
+        },
+        { replace: true },
+      )
+    }, SEARCH_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [typed, query, setParams])
+
+  const pickTopic = (next: string) =>
+    setParams((current) => {
+      const changed = new URLSearchParams(current)
+      changed.set('tab', 'find')
+      if (next) changed.set('topic', next)
+      else changed.delete('topic')
+      return changed
+    })
+
+  // This server is the one in the user's own address.
+  const { profile } = useMyProfile()
+  const search = new URLSearchParams({ limit: String(PAGE_SIZE) })
+  if (query) search.set('query', searchTerm(query, serverOf(profile.handle)))
+  if (topic) search.set('topic', topic)
+  const results = usePagedGroups(`/groups?${search}`)
+  const chips = topic && !popular.some((p) => p.topic === topic) ? [{ topic, groups: 0 }, ...popular] : popular
+
+  return (
+    <>
+      <Card>
+        <TextField
+          type="search"
+          label={t('groupList.searchLabel')}
+          placeholder={t('groupList.searchPlaceholder')}
+          value={typed}
+          maxLength={100}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        {chips.length > 0 && (
+          <div role="group" aria-label={t('groupList.topicsLabel')} className={styles.chips}>
+            {chips.map(({ topic: name }) => (
+              <button
+                key={name}
+                type="button"
+                className={styles.chip}
+                aria-pressed={name === topic}
+                onClick={() => pickTopic(name === topic ? '' : name)}
+              >
+                #{name}
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
+      <h2 className={styles.sectionTitle} aria-live="polite">
+        {query && topic
+          ? t('groupList.resultsBoth', { query, topic })
+          : query
+            ? t('groupList.resultsQuery', { query })
+            : topic
+              ? t('groupList.resultsTopic', { topic })
+              : t('groupList.resultsAll')}
+      </h2>
+      {results.status !== 'ready' ? (
+        <LoadState
+          failed={results.status === 'failed'}
+          message={results.status === 'failed' ? errorText(results.error) : undefined}
+          onRetry={results.retry}
+        />
+      ) : results.items.length === 0 ? (
+        <Card className={styles.empty}>
+          <p className={styles.emptyTitle}>{t('groupList.nothingFound')}</p>
+          <p className={page.mutedText}>{t('groupList.nothingFoundHint')}</p>
+          <Link to="/g/new" className={buttonClassName('primary')}>
+            {t('group.create')}
+          </Link>
+        </Card>
+      ) : (
+        <>
+          <div className={styles.grid}>
+            {results.items.map((group) => (
+              <GroupCard key={group.slug} group={group} />
+            ))}
+          </div>
+          {results.moreError && (
+            <p role="alert" className={styles.error}>
+              {results.moreError}
+            </p>
+          )}
+          {results.hasMore && (
+            <Button variant="secondary" className={styles.more} disabled={results.loadingMore} onClick={results.loadMore}>
+              {t('groupList.more')}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+type Paged =
+  | { status: 'loading' | 'failed'; error?: unknown; retry: () => void }
+  | {
+      status: 'ready'
+      items: GroupSummary[]
+      hasMore: boolean
+      loadingMore: boolean
+      moreError: string
+      loadMore: () => void
+    }
+
+/**
+ * The first page of `path`, and the pages after it on "Show more". What was
+ * added belongs to the first page it was added to: a fresh first page (another
+ * filter, or the same one again) starts over, and a late answer for an older
+ * one is dropped.
+ */
+function usePagedGroups(path: string): Paged {
+  const first = useResource<Page<GroupSummary>>(path)
+  const [more, setMore] = useState<{
+    base: Page<GroupSummary> | null
+    items: GroupSummary[]
+    cursor: string | null
+    loading: boolean
+    error: string
+  }>({ base: null, items: [], cursor: null, loading: false, error: '' })
+  const { loaded } = first
+  if (loaded.status !== 'ready') {
+    return { status: loaded.status, error: loaded.status === 'failed' ? loaded.error : undefined, retry: first.retry }
+  }
+  const base = loaded.data
+  const own = more.base === base
+  const items = own ? [...base.items, ...more.items] : base.items
+  const cursor = own ? more.cursor : base.nextCursor
+  const loadingMore = own && more.loading
+
+  async function loadMore() {
+    if (!cursor || loadingMore) return
+    const before = own ? more.items : []
+    setMore({ base, items: before, cursor, loading: true, error: '' })
+    try {
+      const next = await api<Page<GroupSummary>>(`${path}&cursor=${encodeURIComponent(cursor)}`)
+      setMore((current) =>
+        current.base === base
+          ? { base, items: [...before, ...next.items], cursor: next.nextCursor, loading: false, error: '' }
+          : current,
+      )
+    } catch (failure) {
+      setMore((current) =>
+        current.base === base ? { base, items: before, cursor, loading: false, error: errorText(failure) } : current,
+      )
+    }
+  }
+
+  return {
+    status: 'ready',
+    items,
+    hasMore: cursor !== null,
+    loadingMore,
+    moreError: own ? more.error : '',
+    loadMore: () => void loadMore(),
+  }
 }
