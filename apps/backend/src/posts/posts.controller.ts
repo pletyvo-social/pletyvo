@@ -228,7 +228,7 @@ export class FeedController {
   @ApiRoute({
     summary: "The signed-in user's feed",
     description:
-      "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall.",
+      "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall.",
     response: { description: 'A page of posts.', schema: postPageSchema },
   })
   @Can.Anyone()

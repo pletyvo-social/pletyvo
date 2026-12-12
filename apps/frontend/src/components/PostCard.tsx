@@ -53,7 +53,13 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
 
   const audience =
     post.visibility === 'followers'
-      ? t(place === 'group' ? 'post.audience.members' : 'post.audience.private')
+      ? t(
+          place === 'group'
+            ? 'post.audience.members'
+            : place === 'ownWall'
+              ? 'post.audience.friends'
+              : 'post.audience.private',
+        )
       : post.visibility === 'wall_only'
         ? t(place === 'group' ? 'post.audience.groupOnly' : 'post.audience.wallOnly')
         : undefined
