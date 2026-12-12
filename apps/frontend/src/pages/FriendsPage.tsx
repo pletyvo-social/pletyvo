@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { AddFriendDialog } from '../components/AddFriendDialog'
@@ -56,18 +56,66 @@ function useFriendList(path: string, version: number) {
   // Counts every fresh load, so a late "Show more" from an earlier one is dropped.
   const generation = useRef(0)
   const key = `${path}#${version}#${attempt}`
+  // The list on screen, for a reload asked for outside a render.
+  const shown = useRef({ path, key, settled: false })
+  // Counts reloads asked for: only the last one's answer is shown.
+  const reloads = useRef(0)
+  // A reload is under way: a change made meanwhile may be missing from its answer.
+  const reloading = useRef(false)
 
   useEffect(() => {
     let live = true
     const gen = (generation.current += 1)
+    // A reload begun after this load may have answered first: keep its rows.
+    const show = (list: List) => live && setState((s) => (s.key === key && s.gen > gen ? s : { key, gen, list }))
     api<Page<FriendView>>(path).then(
-      (page) => live && setState({ key, gen, list: { status: 'ready', page } }),
-      (error: unknown) => live && setState({ key, gen, list: { status: 'failed', error } }),
+      (page) => show({ status: 'ready', page }),
+      (error: unknown) => show({ status: 'failed', error }),
     )
     return () => {
       live = false
     }
   }, [path, key])
+
+  useEffect(() => {
+    shown.current = { path, key, settled: state.key === key }
+  }, [path, key, state.key])
+
+  /**
+   * Reads the first page again. The rows shown stay until it arrives, and stay
+   * if it fails; pages added with "Show more" are not read again.
+   */
+  const refresh = useCallback(() => {
+    const { path: forPath, key: forKey, settled } = shown.current
+    // Still loading: that answer is on its way.
+    if (!settled) return
+    const asked = (reloads.current += 1)
+    const since = generation.current
+    reloading.current = true
+    api<Page<FriendView>>(forPath)
+      .then(
+        (page) => {
+          // A later reload, or a new load of the list, began meanwhile: this answer may be older.
+          if (reloads.current !== asked || generation.current !== since) return
+          const gen = (generation.current += 1)
+          setState((s) => (s.key === forKey ? { key: forKey, gen, list: { status: 'ready', page } } : s))
+        },
+        // Failed: the rows already shown stay.
+        () => {},
+      )
+      .finally(() => {
+        if (reloads.current === asked) reloading.current = false
+      })
+  }, [])
+
+  // Requests come in while the tab is in the background: read the list again on return.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [refresh])
 
   const list: List = state.key === key ? state.list : { status: 'loading' }
   // "Show more" state belongs to the load it was pressed on, not to a later one.
@@ -103,6 +151,7 @@ function useFriendList(path: string, version: number) {
     loadingMore,
     moreError,
     retry: () => setAttempt((n) => n + 1),
+    refresh,
     more,
     /**
      * Takes someone out of the list (declined, taken back, removed). When that
@@ -114,6 +163,8 @@ function useFriendList(path: string, version: number) {
           ? { ...s, list: { status: 'ready', page: { ...s.list.page, items: s.list.page.items.filter((f) => f.actor.id !== id) } } }
           : s,
       )
+      // A reload under way may have read the list before this change: ask again.
+      if (reloading.current) refresh()
       if (list.status === 'ready' && list.page.nextCursor && list.page.items.every((f) => f.actor.id === id)) void more()
     },
   }
