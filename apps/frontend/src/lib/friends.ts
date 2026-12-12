@@ -22,8 +22,8 @@ export const acceptFriend = (handle: string) =>
 
 /**
  * Takes back the user's request (`outgoing`), or turns down theirs
- * (`incoming`). Only the one the user saw: if it changed meanwhile, the
- * server answers FRIEND_REQUEST_NOT_FOUND and leaves the other alone.
+ * (`incoming`). Only in that direction: if a request came the other way
+ * meanwhile, the server answers FRIEND_REQUEST_NOT_FOUND and leaves it alone.
  */
 export const dropFriendRequest = (handle: string, direction: 'incoming' | 'outgoing') =>
   api<void>(`/friends/requests/${person(handle)}?direction=${direction}`, { method: 'DELETE' })

@@ -159,7 +159,7 @@ export class FriendsController {
   @ApiRoute({
     summary: 'Take back or turn down a friend request',
     description:
-      "Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.",
+      "Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that came the other way meanwhile is left alone.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },
