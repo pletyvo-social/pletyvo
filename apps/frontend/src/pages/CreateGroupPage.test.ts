@@ -57,9 +57,9 @@ function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   })
 }
 
-function press(input: HTMLElement, key: string) {
+function press(input: HTMLElement, key: string, isComposing = false) {
   act(() => {
-    input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }))
   })
 }
 
@@ -103,6 +103,15 @@ describe('CreateGroupPage', () => {
     press(topicBox(), 'Enter')
     expect(topicBox().getAttribute('aria-invalid')).toBe('true')
     expect(container.textContent).toContain('Тема: одне слово')
+  })
+
+  it('leaves Enter alone while an input method is still composing', () => {
+    type(topicBox(), 'にほん')
+    press(topicBox(), 'Enter', true)
+    expect(topicBox().value).toBe('にほん')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(0)
+    press(topicBox(), 'Enter')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(1)
   })
 
   it('checks the name and address before sending', async () => {

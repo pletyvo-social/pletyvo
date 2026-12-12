@@ -13,6 +13,8 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { User } from '../users/user.entity.js';
 import {
+  type CreateCommentInput,
+  createCommentSchema,
   type CreatePostInput,
   createPostSchema,
   type PageQuery,
@@ -24,6 +26,10 @@ import {
 } from './post.schemas.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import {
+  type CommentPage,
+  commentPageSchema,
+  type CommentView,
+  commentViewSchema,
   type PostPage,
   postPageSchema,
   type PostView,
@@ -118,10 +124,66 @@ export class PostsController {
   }
 
   @ApiRoute({
+    summary: "A post's comments",
+    description:
+      'Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.',
+    access: 'optional',
+    response: { description: 'A page of comments.', schema: commentPageSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments have none.`,
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get(':id/comments')
+  comments(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+    @CurrentUser() viewer: User | undefined,
+  ): Promise<CommentPage> {
+    return this.posts.comments(id, viewer ?? null, page);
+  }
+
+  @ApiRoute({
+    summary: 'Comment on a post',
+    description:
+      "Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).",
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new comment.',
+      schema: commentViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_A_MEMBER:
+          "The post is on a group's wall and the user isn't an active member.",
+      },
+      [HttpStatus.NOT_FOUND]: {
+        POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments take none.`,
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/comments')
+  comment(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Body({ schema: createCommentSchema }) input: CreateCommentInput,
+    @CurrentUser() user: User,
+  ): Promise<CommentView> {
+    return this.posts.createComment(user, id, input);
+  }
+
+  @ApiRoute({
     summary: 'Edit a post',
-    description: 'The author only. Changes the text; the visibility stays.',
+    description:
+      'The author only. Changes the text; the visibility stays. A comment is edited here too.',
     response: { description: 'The post now.', schema: postViewSchema },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        COMMENT_TOO_LONG:
+          'It is a comment, and the text is over 2000 characters.',
+      },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
     },
@@ -139,7 +201,7 @@ export class PostsController {
   @ApiRoute({
     summary: 'Delete a post',
     description:
-      "The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.",
+      "The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
     errors: {
       [HttpStatus.FORBIDDEN]: {

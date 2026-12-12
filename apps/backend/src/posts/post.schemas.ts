@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import {
+  MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
   MAX_POST_MEDIA,
   POST_VISIBILITIES,
@@ -36,6 +37,13 @@ export type CreatePostInput = z.infer<typeof createPostSchema>;
  */
 export const updatePostSchema = strictObject({ content: contentSchema });
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
+
+export const createCommentSchema = strictObject({
+  content: plainText(MAX_COMMENT_LENGTH, { multiline: true }).describe(
+    'Plain text; line breaks are kept and http(s) addresses become links.',
+  ),
+});
+export type CreateCommentInput = z.infer<typeof createCommentSchema>;
 
 /** `?cursor=<id of the last post seen>&limit=20`, newest first. Unknown parameters are ignored. */
 export const pageQuerySchema = z.object({

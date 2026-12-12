@@ -17,7 +17,7 @@ import { newId } from '../common/ids.js';
 import { updateIfAny } from '../common/update-if-any.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
-import { whereVisible } from '../posts/post-visibility.js';
+import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -191,10 +191,13 @@ export class GroupsService {
         : null,
       this.memberCounts([actor.id]),
       whereVisible(
-        this.db
-          .getRepository(Post)
-          .createQueryBuilder('post')
-          .where('post.wallActorId = :wall', { wall: actor.id }),
+        whereTopLevel(
+          this.db
+            .getRepository(Post)
+            .createQueryBuilder('post')
+            .where('post.wallActorId = :wall', { wall: actor.id }),
+          'post',
+        ),
         'post',
         viewer?.actorId ?? null,
       ).getCount(),
