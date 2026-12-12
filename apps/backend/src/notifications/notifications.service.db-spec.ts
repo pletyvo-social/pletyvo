@@ -9,6 +9,7 @@ import { Post } from '../posts/post.entity.js';
 import type { PostVisibility } from '../posts/post-options.js';
 import type { User } from '../users/user.entity.js';
 import { UsersService } from '../users/users.service.js';
+import { NotificationStream } from './notification-stream.js';
 import { Notification } from './notification.entity.js';
 import { NotificationsService } from './notifications.service.js';
 
@@ -219,11 +220,18 @@ describe('NotificationsService (database)', () => {
         actorId: olena.actorId,
         sourceKey: `friend_request:${newId()}`,
       };
-      expect(
-        await notifications.notify(input, {
-          current: () => Promise.resolve(false),
-        }),
-      ).toBeNull();
+      // A count asked while the row was there is asked again.
+      const publish = vi.spyOn(app.get(NotificationStream), 'publish');
+      try {
+        expect(
+          await notifications.notify(input, {
+            current: () => Promise.resolve(false),
+          }),
+        ).toBeNull();
+        expect(publish.mock.calls).toEqual([[ivan.id, { event: 'removed' }]]);
+      } finally {
+        publish.mockRestore();
+      }
       expect(await rowsOf(ivan)).toEqual([]);
       expect(
         await notifications.notify(input, {

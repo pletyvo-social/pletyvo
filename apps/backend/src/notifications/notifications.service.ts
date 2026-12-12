@@ -186,7 +186,8 @@ export class NotificationsService {
       .execute();
     if ((raw as unknown[]).length === 0) return null;
     if (current && !(await current())) {
-      await this.notifications.delete({ id });
+      // A count asked meanwhile may have seen the row: its tabs count again.
+      await this.takeBack('id = :id', { id });
       return null;
     }
     await this.live.publish(recipient.id, { event: 'notification', id });
