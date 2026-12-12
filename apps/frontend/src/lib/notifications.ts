@@ -52,7 +52,12 @@ export function badgeText(count: number): string {
 /** Types that show "and N others" when several people did it. */
 const GROUPED: ReadonlySet<NotificationType> = new Set(['like', 'repost'])
 
-type MessageKey = `notifications.text.${NotificationType}` | 'notifications.text.likeOthers' | 'notifications.text.repostOthers'
+type MessageKey =
+  | `notifications.text.${NotificationType}`
+  | 'notifications.text.likeOthers'
+  | 'notifications.text.repostOthers'
+  | 'notifications.text.commentLike'
+  | 'notifications.text.commentLikeOthers'
 
 /** What a line says, for `<Trans i18nKey={key} values={values} components={{ b: <b /> }} />`. */
 export function notificationMessage(view: NotificationView): {
@@ -62,6 +67,12 @@ export function notificationMessage(view: NotificationView): {
   const name = view.actors[0] ? actorName(view.actors[0]) : '?'
   const group = view.group ? actorName(view.group) : ''
   const others = view.actorCount - 1
+  // A like of a comment is about the comment, even though `post` is set too.
+  if (view.type === 'like' && view.comment) {
+    return others > 0
+      ? { key: 'notifications.text.commentLikeOthers', values: { name, group, count: others } }
+      : { key: 'notifications.text.commentLike', values: { name, group } }
+  }
   if (GROUPED.has(view.type) && others > 0) {
     return { key: `notifications.text.${view.type as 'like' | 'repost'}Others`, values: { name, group, count: others } }
   }

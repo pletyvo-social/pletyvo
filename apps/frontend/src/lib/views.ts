@@ -146,7 +146,10 @@ export type NotificationView = {
   actors: ActorSummary[]
   /** All of them, the ones not in `actors` too. */
   actorCount: number
+  /** The post it is about; for a comment, the post it is on. */
   post: { id: string; excerpt: string; wall: ActorSummary } | null
+  /** Set when a comment was liked: the line is about it, not about `post`. */
+  comment: { id: string; excerpt: string } | null
   group: ActorSummary | null
   /** On friend requests and accepted ones: where the two stand now. */
   friendship: Friendship | null
