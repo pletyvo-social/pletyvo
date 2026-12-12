@@ -17,6 +17,11 @@ import styles from './GroupMembersPage.module.css'
 
 const PAGE_SIZE = 50
 
+function uniqueByActor(members: MemberView[]): MemberView[] {
+  const seen = new Set<string>()
+  return members.filter((m) => !seen.has(m.actor.id) && !!seen.add(m.actor.id))
+}
+
 /** Everyone in a group, in the order they joined. */
 export function GroupMembersPage() {
   const { t, i18n } = useTranslation()
@@ -30,7 +35,9 @@ export function GroupMembersPage() {
 
   const name = group.loaded.status === 'ready' ? group.loaded.data.name : slug
   const { loaded } = first
-  const items = loaded.status === 'ready' ? [...loaded.data.items, ...(more?.items ?? [])] : []
+  // A member who left and rejoined between pages comes back on a later page:
+  // keep the first row.
+  const items = loaded.status === 'ready' ? uniqueByActor([...loaded.data.items, ...(more?.items ?? [])]) : []
   const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
 
   async function loadMore() {
@@ -75,7 +82,7 @@ export function GroupMembersPage() {
           <ul className={styles.list}>
             {items.map((m) => (
               <li key={m.actor.id} className={styles.row}>
-                <ActorLink actor={m.actor} className={styles.avatarLink}>
+                <ActorLink actor={m.actor} className={styles.avatarLink} title={actorName(m.actor)}>
                   <Avatar
                     initial={initialOf(actorName(m.actor))}
                     color={avatarColorOf(m.actor.handle ?? m.actor.id)}
