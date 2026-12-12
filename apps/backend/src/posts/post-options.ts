@@ -16,3 +16,6 @@ export const OPEN_VISIBILITIES: readonly PostVisibility[] = [
 
 export const MAX_POST_LENGTH = 5000;
 export const MAX_POST_MEDIA = 10;
+
+/** A comment is shorter than a post: a reply, not an article. */
+export const MAX_COMMENT_LENGTH = 2000;
