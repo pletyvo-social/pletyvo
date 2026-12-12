@@ -58,11 +58,20 @@
     "self": "That's your own address.",
     "remoteUnsupported": "For now, you can only add people from this server as friends."
   },
+  "notifications": {
+    "notFound": "This notification doesn't exist.",
+    "pushDisabled": "Notifications in the browser are off on this server.",
+    "pushEndpointUnsupported": "This browser's push service isn't supported."
+  },
   "media": {
     "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
     "invalidImage": "This image can't be read, or it has too many pixels.",
     "fileRequired": "Attach an image in the \"file\" field.",
     "invalidMedia": "Some of these pictures don't exist, aren't yours, or don't fit here.",
     "notFound": "This picture doesn't exist."
+  },
+  "search": {
+    "notFound": "Nobody has that name on that server.",
+    "serverUnreachable": "That server isn't answering. Try again later."
   }
 }

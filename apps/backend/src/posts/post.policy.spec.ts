@@ -71,4 +71,18 @@ describe('PostPolicy', () => {
     expect(policy.view(owner, limited, null)).toBe(true);
     expect(policy.view(stranger, limited, 'member')).toBe(true);
   });
+
+  it("shows the wall owner's friends only the followers-only posts the owner wrote there", () => {
+    const owners = {
+      authorActorId: 'wall',
+      wallActorId: 'wall',
+      visibility: 'followers' as const,
+    };
+    const guests = { ...owners, authorActorId: 'author' };
+    expect(policy.view(stranger, owners, null, true)).toBe(true);
+    expect(policy.view(stranger, guests, null, true)).toBe(false);
+    expect(policy.view(null, owners, null, true)).toBe(false);
+    expect(policy.view(null, guests, null, true)).toBe(false);
+    expect(policy.view(stranger, owners, null, false)).toBe(false);
+  });
 });

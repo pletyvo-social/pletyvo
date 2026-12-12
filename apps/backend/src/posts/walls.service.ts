@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
+import { FollowsService } from '../follows/follows.service.js';
 import type { GroupRole } from '../groups/group-options.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -17,6 +18,8 @@ export interface Wall {
   rules: WallRules;
   /** The viewer's role, when it's a group's wall and they're an active member. */
   role: GroupRole | null;
+  /** Whether the viewer and the wall's owner are friends (a person's wall). */
+  friend: boolean;
 }
 
 /**
@@ -30,6 +33,7 @@ export class WallsService {
     private readonly actors: ActorsService,
     private readonly profiles: ProfilesService,
     private readonly groups: GroupsService,
+    private readonly follows: FollowsService,
     private readonly urls: InstanceUrls,
   ) {}
 
@@ -72,14 +76,19 @@ export class WallsService {
       return {
         actor,
         role,
+        friend: false,
         rules: { type: 'group', postPolicy: group.postPolicy, role },
       };
     }
-    const settings = await this.profiles.settingsIfVisible(actor.id, viewer);
+    const [settings, friendship] = await Promise.all([
+      this.profiles.settingsIfVisible(actor.id, viewer),
+      viewer ? this.follows.friendship(viewer.actorId, actor.id) : null,
+    ]);
     if (!settings) return null;
     return {
       actor,
       role: null,
+      friend: friendship === 'friends',
       rules: {
         type: 'person',
         actorId: actor.id,

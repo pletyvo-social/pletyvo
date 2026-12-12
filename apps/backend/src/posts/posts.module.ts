@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
+import { FollowsModule } from '../follows/follows.module.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
@@ -20,6 +21,7 @@ import { WallsService } from './walls.service.js';
   imports: [
     TypeOrmModule.forFeature([Post, PostMedia]),
     ActorsModule,
+    FollowsModule,
     ProfilesModule,
     GroupsModule,
     InstanceModule,

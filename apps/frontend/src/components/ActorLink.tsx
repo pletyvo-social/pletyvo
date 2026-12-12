@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMyProfile } from '../lib/myProfile'
-import { serverOf, type ActorSummary } from '../lib/views'
+import { actorPath, serverOf, type ActorSummary } from '../lib/views'
 
 type Props = { actor: ActorSummary; className?: string; title?: string; children: ReactNode }
 
@@ -19,9 +19,8 @@ export function ActorLink({ actor, className, title, children }: Props) {
       </a>
     )
   }
-  const to = actor.type === 'group' ? `/g/${actor.username}` : actor.handle === mine.handle ? '/me' : `/u/${actor.username}`
   return (
-    <Link to={to} className={className} title={title}>
+    <Link to={actorPath(actor, mine.handle)} className={className} title={title}>
       {children}
     </Link>
   )

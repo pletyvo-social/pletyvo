@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
-import { ConfigModule } from '@nestjs/config';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { I18nModule } from '@nestjs/i18n';
@@ -12,6 +13,7 @@ import { authenticationOptions } from './auth/authentication.options.js';
 import { ActivityLogModule } from './common/activity-log.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
+import type { Env } from './config/env.schema.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { FederationModule } from './federation/federation.module.js';
@@ -20,10 +22,12 @@ import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
+import { SearchModule } from './search/search.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -33,6 +37,14 @@ import { UsersModule } from './users/users.module.js';
     DatabaseModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
+    // Queues in Redis (Web Push), under REDIS_PREFIX like the rest.
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        connection: { url: config.get('REDIS_URL', { infer: true }) },
+        prefix: `${config.get('REDIS_PREFIX', { infer: true })}bull`,
+      }),
+    }),
     ActivityLogModule,
     // Global guards run in import order: authentication sets the user,
     // authorization reads it, and the rate limiter counts per user.
@@ -49,7 +61,9 @@ import { UsersModule } from './users/users.module.js';
     GroupsModule,
     FriendsModule,
     PostsModule,
+    NotificationsModule,
     FederationModule,
+    SearchModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

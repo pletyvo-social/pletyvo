@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -7,8 +7,17 @@ import { InstallPrompt } from '../components/InstallPrompt'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
 import { Menu } from '../components/Menu'
+import { NotificationBell } from '../components/NotificationBell'
+import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
+import { showAppBadge } from '../lib/appBadge'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
+import { isAppPath } from '../lib/appPath'
+import { useLiveNotifications } from '../lib/liveNotifications'
+import { notificationsChanged, useNotifications } from '../lib/notifications'
+import { loadInstance } from '../lib/instance'
+import { disablePush, syncPush } from '../lib/push'
+import { settleWithin } from '../lib/settleWithin'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
 import styles from './AppShell.module.css'
@@ -16,12 +25,47 @@ import styles from './AppShell.module.css'
 /** Group pages (/g/…) belong to the "Groups" section. */
 const SECTION_ALIASES: Record<string, string> = { '/groups': '/g/' }
 
+/** How long signing out waits for this device's push to be turned off. */
+const PUSH_CLEANUP_MS = 3000
+
 export function AppShell() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const { profile } = useMyProfile()
   const navigate = useNavigate()
   const [signOutError, setSignOutError] = useState('')
+  useLiveNotifications()
+  const { count: unreadNotifications } = useNotifications()
+
+  // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).
+  useEffect(() => {
+    loadInstance()
+      .then((info) => syncPush(info.pushKey))
+      .catch(() => undefined)
+  }, [])
+
+  // The service worker: a notification clicked leads here, and one pushed
+  // while the app is in front counts on the bell at once.
+  useEffect(() => {
+    const worker = navigator.serviceWorker
+    if (!worker) return
+    function message(event: MessageEvent) {
+      const data = event.data as { type?: unknown; path?: unknown } | null
+      if (data?.type === 'open' && typeof data.path === 'string' && isAppPath(data.path)) {
+        void navigate(data.path)
+        // Taken: the service worker doesn't load the page itself.
+        event.ports[0]?.postMessage('opened')
+      } else if (data?.type === 'notification') void notificationsChanged()
+    }
+    worker.addEventListener('message', message)
+    return () => worker.removeEventListener('message', message)
+  }, [navigate])
+
+  // The number on the installed app's icon. Not known yet (null), it keeps
+  // what the last push put there; signing out takes it off (`appBadge`).
+  useEffect(() => {
+    if (unreadNotifications !== null) showAppBadge(unreadNotifications)
+  }, [unreadNotifications])
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
@@ -50,15 +94,24 @@ export function AppShell() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Logo />
-          <form className={styles.search} role="search" onSubmit={(e) => e.preventDefault()}>
+          <form
+            className={styles.search}
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const q = new FormData(e.currentTarget).get('q')?.toString().trim()
+              void navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search')
+            }}
+          >
             <label htmlFor="global-search" className="visually-hidden">
               {t('header.search')}
             </label>
-            <input id="global-search" type="search" placeholder={t('header.searchPlaceholder')} />
+            <input id="global-search" name="q" type="search" placeholder={t('header.searchPlaceholder')} enterKeyHint="search" />
           </form>
           <div className={styles.headerEnd}>
             <span className={styles.server}>{t('header.server', { host: serverOf(profile.handle) })}</span>
             <LanguageSelect className={styles.lang} />
+            <NotificationBell />
             <Menu
               label={t('header.account')}
               buttonClassName={styles.account}
@@ -74,8 +127,13 @@ export function AppShell() {
                   icon: 'signOut',
                   onSelect: () => {
                     setSignOutError('')
-                    // Signed out, `RequireSession` takes every tab to /login.
-                    signOut().catch((error: unknown) => setSignOutError(errorText(error)))
+                    // This device stops getting the person's notifications first,
+                    // while there's still a token, but a stalled request doesn't
+                    // keep it signed in. Signed out, `RequireSession` takes every
+                    // tab to /login.
+                    settleWithin(disablePush(), PUSH_CLEANUP_MS)
+                      .then(() => signOut())
+                      .catch((error: unknown) => setSignOutError(errorText(error)))
                   },
                 },
               ]}
@@ -130,6 +188,7 @@ export function AppShell() {
       </nav>
 
       <InstallPrompt />
+      <NotificationPrompt />
     </div>
   )
 }

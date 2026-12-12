@@ -54,6 +54,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
         registrationOpen: true,
         captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
+        push: null,
       });
     });
 
@@ -159,6 +160,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
         registrationOpen: true,
         captcha: null,
+        push: null,
       });
     });
 

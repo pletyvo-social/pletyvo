@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Card, CardTitle } from '../components/Card'
 import { LanguageSelect } from '../components/LanguageSelect'
+import { NotificationSettingsCard } from '../components/NotificationSettingsCard'
 import { useTheme } from '../theme/ThemeProvider'
 import { themes } from '../theme/themes'
 import page from './Page.module.css'
@@ -40,6 +41,7 @@ export function SettingsPage() {
         </fieldset>
         <p className={page.mutedText}>{t('settings.themeHint')}</p>
       </Card>
+      <NotificationSettingsCard />
       <Card>
         <CardTitle>
           {t('settings.moveProfile')} <span className={styles.badge}>{t('settings.inProgress')}</span>

@@ -42,13 +42,23 @@ export class PostPolicy {
 
   /**
    * Reading one post on a wall the viewer can see: open ones, or
-   * `followers` ones as their author, the wall's owner or a member of the
-   * wall's group. The SQL twin is `whereVisible()`.
+   * `followers` ones as their author, the wall's owner, a friend of the
+   * wall's owner (`friend`) when the owner wrote it on their own wall (not
+   * what others wrote there for the owner alone), or a member of the wall's
+   * group. The SQL twin is `whereVisible()`.
    */
-  view(viewer: User | null, post: PostRecord, role: GroupRole | null): boolean {
+  view(
+    viewer: User | null,
+    post: PostRecord,
+    role: GroupRole | null,
+    friend = false,
+  ): boolean {
     if (OPEN_VISIBILITIES.includes(post.visibility)) return true;
     return (
-      viewer !== null && (isAuthorOrWallOwner(viewer, post) || role !== null)
+      viewer !== null &&
+      (isAuthorOrWallOwner(viewer, post) ||
+        role !== null ||
+        (friend && post.authorActorId === post.wallActorId))
     );
   }
 

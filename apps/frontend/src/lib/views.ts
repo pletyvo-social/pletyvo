@@ -111,12 +111,52 @@ export type MemberView = {
   joinedAt: string | null
 }
 
+/** What a notification tells (apps/backend/src/notifications/notification-types.ts). */
+export type NotificationType =
+  | 'friend_request'
+  | 'friend_accepted'
+  | 'comment'
+  | 'reply'
+  | 'like'
+  | 'repost'
+  | 'mention'
+  | 'wall_post'
+  | 'group_invite'
+  | 'group_join_request'
+  | 'group_join_approved'
+
+/**
+ * `Notification`: one line of the list, which may stand for several of one
+ * type about one post ("Olena and 3 others liked your post").
+ */
+export type NotificationView = {
+  /** The latest of the group: reading or dismissing it does the group, up to it. */
+  id: string
+  type: NotificationType
+  /** Up to three, the latest first. */
+  actors: ActorSummary[]
+  /** All of them, the ones not in `actors` too. */
+  actorCount: number
+  post: { id: string; excerpt: string; wall: ActorSummary } | null
+  group: ActorSummary | null
+  /** On friend requests and accepted ones: where the two stand now. */
+  friendship: Friendship | null
+  read: boolean
+  createdAt: string
+}
+
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
 /** The name to show: the display name, else the username or handle. */
 export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle'>): string {
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
+}
+
+/** Where an actor's page is: a group's, the user's own (`/me`), or another person's. */
+export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
+  if (actor.type === 'group') return `/g/${actor.username}`
+  return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
 }
 
 // Not `header`: an avatar in the header would vanish into it.

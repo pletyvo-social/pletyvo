@@ -1,0 +1,205 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, IsNull, Repository } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
+import { Follow } from '../follows/follow.entity.js';
+import { FRIEND_EVENTS, type FriendEvent } from '../friends/friend.events.js';
+import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
+import { GroupMember } from '../groups/group-member.entity.js';
+import type { MemberStatus } from '../groups/group-options.js';
+import { Post } from '../posts/post.entity.js';
+import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import { User } from '../users/user.entity.js';
+import { NotificationStream } from './notification-stream.js';
+import { MODERATOR_ROLES } from './notification-types.js';
+import {
+  type NotifyInput,
+  NotificationsService,
+} from './notifications.service.js';
+
+/**
+ * Turns other modules' events into notifications. Each runs after the
+ * change is committed, on its own: a failure is logged and never fails the
+ * request that made the change.
+ */
+@Injectable()
+export class NotificationListeners {
+  private readonly logger = new Logger('Notifications');
+
+  constructor(
+    private readonly notifications: NotificationsService,
+    @InjectRepository(Post) private readonly posts: Repository<Post>,
+    @InjectRepository(Actor) private readonly actors: Repository<Actor>,
+    @InjectRepository(GroupMember)
+    private readonly members: Repository<GroupMember>,
+    @InjectRepository(Follow) private readonly follows: Repository<Follow>,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly live: NotificationStream,
+  ) {}
+
+  @OnEvent(FRIEND_EVENTS.requested)
+  friendRequested(event: FriendEvent): Promise<void> {
+    return this.safely(() =>
+      this.notify(
+        {
+          type: 'friend_request',
+          recipientActorId: event.toActorId,
+          actorId: event.fromActorId,
+          sourceKey: `friend_request:${event.requestId}`,
+        },
+        () => this.follows.existsBy({ id: event.requestId, status: 'pending' }),
+      ),
+    );
+  }
+
+  @OnEvent(FRIEND_EVENTS.withdrawn)
+  friendWithdrawn(event: FriendEvent): Promise<void> {
+    return this.safely(() =>
+      this.notifications.unnotify(`friend_request:${event.requestId}`),
+    );
+  }
+
+  @OnEvent(FRIEND_EVENTS.accepted)
+  friendAccepted(event: FriendEvent): Promise<void> {
+    return this.safely(() =>
+      this.notify({
+        type: 'friend_accepted',
+        recipientActorId: event.fromActorId,
+        actorId: event.toActorId,
+        sourceKey: `friend_accepted:${event.requestId}`,
+      }),
+    );
+  }
+
+  /** Someone else's post on a person's wall tells its owner. */
+  @OnEvent(POST_EVENTS.created)
+  postCreated({ postId }: PostEvent): Promise<void> {
+    return this.safely(async () => {
+      const post = await this.posts.findOneBy({ id: postId });
+      if (!post || post.wallActorId === post.authorActorId) return;
+      const wall = await this.actors.findOneBy({ id: post.wallActorId });
+      if (wall?.type !== 'person') return;
+      await this.notify(
+        {
+          type: 'wall_post',
+          recipientActorId: wall.id,
+          actorId: post.authorActorId,
+          postId,
+          sourceKey: `wall_post:${postId}`,
+        },
+        () => this.posts.existsBy({ id: postId, deletedAt: IsNull() }),
+      );
+    });
+  }
+
+  @OnEvent(POST_EVENTS.deleted)
+  postDeleted({ postId }: PostEvent): Promise<void> {
+    return this.safely(() => this.notifications.unnotifyPost(postId));
+  }
+
+  @OnEvent(GROUP_EVENTS.invited)
+  groupInvited(event: GroupEvent): Promise<void> {
+    return this.safely(() =>
+      this.notify(
+        {
+          type: 'group_invite',
+          recipientActorId: event.memberActorId,
+          actorId: event.actorId,
+          groupId: event.groupId,
+          sourceKey: `group_invite:${event.membershipId}`,
+        },
+        this.membershipIs(event.membershipId, 'invited'),
+      ),
+    );
+  }
+
+  /** Tells every moderator of the group (each one may approve it). */
+  @OnEvent(GROUP_EVENTS.joinRequested)
+  groupJoinRequested(event: GroupEvent): Promise<void> {
+    return this.safely(async () => {
+      const moderators = await this.members.findBy({
+        groupActorId: event.groupId,
+        status: 'active',
+        role: In(MODERATOR_ROLES),
+      });
+      for (const moderator of moderators) {
+        await this.notify(
+          {
+            type: 'group_join_request',
+            recipientActorId: moderator.memberActorId,
+            actorId: event.memberActorId,
+            groupId: event.groupId,
+            sourceKey: `group_join_request:${event.membershipId}`,
+          },
+          this.membershipIs(event.membershipId, 'pending'),
+        );
+      }
+    });
+  }
+
+  /** A request or an invitation ended: whoever it told isn't asked anymore. */
+  @OnEvent(GROUP_EVENTS.withdrawn)
+  groupWithdrawn(event: GroupEvent): Promise<void> {
+    return this.safely(async () => {
+      await this.notifications.unnotify(
+        `group_join_request:${event.membershipId}`,
+      );
+      await this.notifications.unnotify(`group_invite:${event.membershipId}`);
+    });
+  }
+
+  /**
+   * Requests to join show only to who moderates (`shownTo()`): someone who
+   * started or stopped counts again, in every open tab.
+   */
+  @OnEvent(GROUP_EVENTS.accessChanged)
+  groupAccessChanged(event: GroupEvent): Promise<void> {
+    return this.safely(async () => {
+      const user = await this.users.findOneBy({ actorId: event.memberActorId });
+      if (user) await this.live.publish(user.id, { event: 'removed' });
+    });
+  }
+
+  @OnEvent(GROUP_EVENTS.approved)
+  groupApproved(event: GroupEvent): Promise<void> {
+    return this.safely(() =>
+      this.notify({
+        type: 'group_join_approved',
+        recipientActorId: event.memberActorId,
+        actorId: event.actorId,
+        groupId: event.groupId,
+        sourceKey: `group_join_approved:${event.membershipId}`,
+      }),
+    );
+  }
+
+  /**
+   * `current`: whether what happened still stands, asked once the row is
+   * written, so an undo that came first takes it back (`notify()`).
+   */
+  private async notify(
+    input: NotifyInput,
+    current?: () => Promise<boolean>,
+  ): Promise<void> {
+    await this.notifications.notify(input, { current });
+  }
+
+  private membershipIs(
+    id: string,
+    status: MemberStatus,
+  ): () => Promise<boolean> {
+    return () => this.members.existsBy({ id, status });
+  }
+
+  private async safely(work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      this.logger.error(
+        'Writing a notification failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+}

@@ -22,10 +22,12 @@ import {
   FederationService,
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteActorLookup } from './remote-actor-lookup.js';
 
 /**
  * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
- * inboxes (Follow, Undo), and delivery of new posts to followers. Its
+ * inboxes (Follow, Undo), delivery of new posts to followers, and finding
+ * people on other servers by address. Its
  * middleware is mounted by configureApp(), ahead of Nest's.
  */
 @Module({
@@ -56,7 +58,8 @@ import { InboxHandlers } from './inbox.handlers.js';
     InboxHandlers,
     FederationRoutes,
     FederationDelivery,
+    RemoteActorLookup,
   ],
-  exports: [FederationService],
+  exports: [FederationService, RemoteActorLookup],
 })
 export class FederationModule {}

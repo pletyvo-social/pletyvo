@@ -11,11 +11,13 @@ import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyProfileProvider } from './lib/MyProfileProvider'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
+import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -50,8 +52,9 @@ export default function App() {
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
             <Route path="friends" element={<FriendsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
-            <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
+            <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />
           </Route>
