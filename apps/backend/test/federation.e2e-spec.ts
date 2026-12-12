@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { I18nService } from '@nestjs/i18n';
 import { generateCryptoKeyPair } from '@fedify/fedify';
 import { Group, Note, Person } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
@@ -319,6 +320,46 @@ describe('Federation (e2e)', () => {
       expect(quote.content?.toString()).toBe(
         `<p>Look</p><p class="quote-inline">RE: <a href="${shared.url}">${shared.url}</a></p>`,
       );
+    });
+
+    it('says a wordless share’s post is unavailable once it is deleted or hidden', async () => {
+      const owner = await registerUser(t);
+      const deletes = await registerUser(t);
+      const hides = await registerUser(t);
+      const share = async (id: string) =>
+        (
+          await t
+            .http()
+            .post(`/api/v1/posts/${id}/shares`)
+            .set(owner.auth)
+            .send({})
+            .expect(201)
+        ).body as { id: string };
+      const gone = await post(deletes, 'me', 'Gone soon');
+      const hidden = await post(hides, 'me', 'Hidden soon');
+      const ofGone = await share(gone.id);
+      const ofHidden = await share(hidden.id);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${gone.id}`)
+        .set(deletes.auth)
+        .expect(204);
+      await hideProfile(hides);
+
+      const config: ConfigService<Env, true> = t.app.get(ConfigService);
+      const line = t.app
+        .get(I18nService)
+        .translate('federation.sharedPostUnavailable', {
+          locale: config.get('DEFAULT_LOCALE', { infer: true }),
+        });
+      // The same line for both: nothing tells the hidden one's address.
+      for (const { id } of [ofGone, ofHidden]) {
+        const note = await Note.fromJsonLd(
+          (await get(`/posts/${id}`).expect(200)).body,
+        );
+        expect(note.quoteUrl).toBeNull();
+        expect(note.content?.toString()).toBe(`<p>${String(line)}</p>`);
+      }
     });
   });
 

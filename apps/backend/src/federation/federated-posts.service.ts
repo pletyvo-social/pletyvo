@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { I18nService } from '@nestjs/i18n';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Context } from '@fedify/fedify';
 import {
@@ -20,6 +22,7 @@ import {
 } from 'typeorm';
 import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
+import type { Env } from '../config/env.schema.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
@@ -74,6 +77,8 @@ export class FederatedPosts {
     private readonly postMedia: Repository<PostMedia>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     private readonly media: MediaService,
+    private readonly i18n: I18nService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /** A post other servers may see, or saw before it was deleted. */
@@ -187,6 +192,12 @@ export class FederatedPosts {
           ? null
           : uriOf(post.wallActorId);
       const quote = post.sharedPostId && quotes.get(post.sharedPostId);
+      // A live post without words is a share. When what it shares is gone
+      // or hidden from other servers, a line says so rather than an empty
+      // Note; the same line whichever it is, so it tells nothing about why.
+      const content = quote
+        ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
+        : post.contentHtml || this.unavailableHtml();
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
@@ -197,9 +208,7 @@ export class FederatedPosts {
         audience: wall,
         // No contentMap: the post's language isn't known, and documents
         // mustn't change with the Accept-Language of who fetches them.
-        content: quote
-          ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
-          : post.contentHtml,
+        content,
         url: new URL(post.uri),
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,
@@ -277,6 +286,17 @@ export class FederatedPosts {
       to: PUBLIC_COLLECTION,
       ccs: [ctx.getFollowersUri(author.identifier)],
     });
+  }
+
+  /**
+   * In the instance's language, as documents mustn't change with who
+   * fetches them (and a Note has no reader's language anyway).
+   */
+  private unavailableHtml(): string {
+    const text = this.i18n.translate('federation.sharedPostUnavailable', {
+      locale: this.config.get('DEFAULT_LOCALE', { infer: true }),
+    });
+    return `<p>${escapeHtml(String(text))}</p>`;
   }
 
   private tombstone(post: Post): Tombstone {
