@@ -17,18 +17,26 @@ import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { GroupRole } from '../groups/group-options.js';
 import type { User } from '../users/user.entity.js';
 import { PostMedia } from './post-media.entity.js';
 import type {
+  CreateCommentInput,
   CreatePostInput,
   PageQuery,
   UpdatePostInput,
 } from './post.schemas.js';
-import { whereVisible } from './post-visibility.js';
+import { MAX_COMMENT_LENGTH } from './post-options.js';
+import { whereTopLevel, whereVisible } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
 import { POST_EVENTS, type PostEvent } from './post.events.js';
-import type { PostPage, PostView } from './post.views.js';
+import type {
+  CommentPage,
+  CommentView,
+  PostPage,
+  PostView,
+} from './post.views.js';
 import { renderPlainText } from './render-post.js';
 import { type Wall, WallsService } from './walls.service.js';
 
@@ -37,6 +45,13 @@ const postNotFound = () =>
     HttpStatus.NOT_FOUND,
     'POST_NOT_FOUND',
     'errors.posts.notFound',
+  );
+
+const notAMember = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'NOT_A_MEMBER',
+    'errors.groups.notAMember',
   );
 
 @Injectable()
@@ -73,11 +88,7 @@ export class PostsService {
       // Outside a group, joining comes first; a member it still refuses
       // (an admins-only group) or a person's closed wall is just closed.
       throw wall.rules.type === 'group' && wall.rules.role === null
-        ? new AppException(
-            HttpStatus.FORBIDDEN,
-            'NOT_A_MEMBER',
-            'errors.groups.notAMember',
-          )
+        ? notAMember()
         : new AppException(
             HttpStatus.FORBIDDEN,
             'WALL_CLOSED',
@@ -131,7 +142,7 @@ export class PostsService {
     const query = this.posts
       .createQueryBuilder('post')
       .where('post.wallActorId = :wall', { wall: actor.id });
-    return this.page(query, viewer, page);
+    return this.page(whereTopLevel(query, 'post'), viewer, page);
   }
 
   /**
@@ -155,7 +166,77 @@ export class PostsService {
       ),
       { me: user.actorId },
     );
-    return this.page(query, user, page);
+    return this.page(whereTopLevel(query, 'post'), user, page);
+  }
+
+  /**
+   * Comments on a post the user may read: on its wall, with its visibility,
+   * so whoever reads the post reads them. A comment has no comments.
+   */
+  async createComment(
+    user: User,
+    postId: string,
+    input: CreateCommentInput,
+  ): Promise<CommentView> {
+    const { post, wall } = await this.visible(postId, user);
+    if (post.replyToPostId) throw postNotFound();
+    if (
+      !(await this.authorization.can(
+        PostPolicy,
+        'comment',
+        user,
+        wall.rules.type,
+        wall.role,
+      ))
+    ) {
+      throw notAMember();
+    }
+    const id = newId();
+    await this.posts.insert({
+      id,
+      uri: this.urls.post(id),
+      authorActorId: user.actorId,
+      wallActorId: post.wallActorId,
+      contentSource: input.content,
+      contentHtml: renderPlainText(input.content),
+      visibility: post.visibility,
+      replyToPostId: post.id,
+    });
+    this.activity.record('comment.created', {
+      userId: user.id,
+      actorId: user.actorId,
+      postId: post.id,
+      commentId: id,
+    });
+    const [view] = await this.commentViews(
+      [await this.posts.findOneByOrFail({ id })],
+      user,
+    );
+    return view;
+  }
+
+  /** A post's comments, newest first, if the viewer may read the post. */
+  async comments(
+    postId: string,
+    viewer: User | null,
+    { cursor, limit }: PageQuery,
+  ): Promise<CommentPage> {
+    const { post } = await this.visible(postId, viewer);
+    if (post.replyToPostId) throw postNotFound();
+    const query = this.posts
+      .createQueryBuilder('comment')
+      .where('comment.replyToPostId = :post', { post: post.id })
+      .andWhere('comment.deletedAt IS NULL');
+    if (cursor) query.andWhere('comment.id < :cursor', { cursor });
+    const rows = await query
+      .orderBy('comment.id', 'DESC')
+      .limit(limit + 1)
+      .getMany();
+    const items = rows.slice(0, limit);
+    return {
+      items: await this.commentViews(items, viewer),
+      nextCursor: rows.length > limit ? items[items.length - 1].id : null,
+    };
   }
 
   async get(id: string, viewer: User | null): Promise<PostView> {
@@ -170,6 +251,14 @@ export class PostsService {
   ): Promise<PostView> {
     const { post } = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'edit', user, post);
+    if (post.replyToPostId && input.content.length > MAX_COMMENT_LENGTH) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'COMMENT_TOO_LONG',
+        'errors.posts.commentTooLong',
+        { max: MAX_COMMENT_LENGTH },
+      );
+    }
     const changes = {
       contentSource: input.content,
       contentHtml: renderPlainText(input.content),
@@ -184,12 +273,7 @@ export class PostsService {
       .returning('edited_at')
       .execute();
     if (!affected) throw postNotFound();
-    this.activity.record('post.edited', {
-      userId: user.id,
-      actorId: user.actorId,
-      postId: id,
-    });
-    this.emit(POST_EVENTS.edited, id);
+    this.record(post, 'edited', user);
     const [{ edited_at: editedAt }] = raw as { edited_at: Date }[];
     return this.viewOne(Object.assign(post, changes, { editedAt }), user);
   }
@@ -219,12 +303,25 @@ export class PostsService {
       return true;
     });
     if (!deleted) throw postNotFound();
-    this.activity.record('post.deleted', {
-      userId: user.id,
-      actorId: user.actorId,
-      postId: id,
-    });
-    this.emit(POST_EVENTS.deleted, id);
+    this.record(post, 'deleted', user);
+  }
+
+  /**
+   * Logs an edit or deletion, of a post or a comment; a post's goes on to
+   * its listeners. (Comments don't federate yet.)
+   */
+  private record(post: Post, change: 'edited' | 'deleted', user: User): void {
+    const ids = { userId: user.id, actorId: user.actorId };
+    if (post.replyToPostId) {
+      this.activity.record(`comment.${change}`, {
+        ...ids,
+        postId: post.replyToPostId,
+        commentId: post.id,
+      });
+      return;
+    }
+    this.activity.record(`post.${change}`, { ...ids, postId: post.id });
+    this.emit(POST_EVENTS[change], post.id);
   }
 
   /** After the change is committed; listeners run on their own (federation). */
@@ -232,13 +329,25 @@ export class PostsService {
     this.events.emit(event, { postId } satisfies PostEvent);
   }
 
-  /** A post the viewer may read, on a wall they may see; a 404 otherwise. */
+  /**
+   * A post the viewer may read, on a wall they may see; a 404 otherwise. A
+   * comment goes with its post: once that's deleted, so are its comments.
+   */
   private async visible(
     id: string,
     viewer: User | null,
   ): Promise<{ post: Post; wall: Wall }> {
     const post = await this.posts.findOneBy({ id });
     if (!post || post.deletedAt) throw postNotFound();
+    if (
+      post.replyToPostId &&
+      !(await this.posts.existsBy({
+        id: post.replyToPostId,
+        deletedAt: IsNull(),
+      }))
+    ) {
+      throw postNotFound();
+    }
     const wall = await this.walls.byActorId(post.wallActorId, viewer);
     if (
       !wall ||
@@ -281,7 +390,7 @@ export class PostsService {
 
   private async views(posts: Post[], viewer: User | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    const [actors, attached, roles] = await Promise.all([
+    const [actors, attached, roles, comments] = await Promise.all([
       this.profiles.summaries(
         posts.flatMap((post) => [post.authorActorId, post.wallActorId]),
       ),
@@ -293,6 +402,7 @@ export class PostsService {
         viewer?.actorId ?? null,
         posts.map((post) => post.wallActorId),
       ),
+      this.commentCounts(posts.map((post) => post.id)),
     ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
     return Promise.all(
@@ -309,24 +419,83 @@ export class PostsService {
           .flatMap((m) => images.get(m.mediaId) ?? []),
         createdAt: post.createdAt,
         editedAt: post.editedAt,
+        comments: comments.get(post.id) ?? 0,
         permissions: viewer
           ? {
-              edit: await this.authorization.can(
-                PostPolicy,
-                'edit',
-                viewer,
-                post,
-              ),
-              delete: await this.authorization.can(
-                PostPolicy,
-                'delete',
-                viewer,
-                post,
-                roles.get(post.wallActorId) ?? null,
-              ),
+              ...(await this.permissions(viewer, post, roles)),
+              comment:
+                !post.replyToPostId &&
+                (await this.authorization.can(
+                  PostPolicy,
+                  'comment',
+                  viewer,
+                  actors.get(post.wallActorId)!.type === 'group'
+                    ? 'group'
+                    : 'person',
+                  roles.get(post.wallActorId) ?? null,
+                )),
             }
+          : { edit: false, delete: false, comment: false },
+      })),
+    );
+  }
+
+  private async commentViews(
+    comments: Post[],
+    viewer: User | null,
+  ): Promise<CommentView[]> {
+    if (comments.length === 0) return [];
+    const [actors, roles] = await Promise.all([
+      this.profiles.summaries(comments.map((comment) => comment.authorActorId)),
+      this.groups.rolesOf(
+        viewer?.actorId ?? null,
+        comments.map((comment) => comment.wallActorId),
+      ),
+    ]);
+    return Promise.all(
+      comments.map(async (comment) => ({
+        id: comment.id,
+        postId: comment.replyToPostId!,
+        author: actors.get(comment.authorActorId)!,
+        content: comment.contentHtml,
+        text: comment.contentSource,
+        createdAt: comment.createdAt,
+        editedAt: comment.editedAt,
+        permissions: viewer
+          ? await this.permissions(viewer, comment, roles)
           : { edit: false, delete: false },
       })),
     );
+  }
+
+  /** What the viewer may do with a post or comment; `roles` by group wall. */
+  private async permissions(
+    viewer: User,
+    post: Post,
+    roles: Map<string, GroupRole>,
+  ): Promise<{ edit: boolean; delete: boolean }> {
+    return {
+      edit: await this.authorization.can(PostPolicy, 'edit', viewer, post),
+      delete: await this.authorization.can(
+        PostPolicy,
+        'delete',
+        viewer,
+        post,
+        roles.get(post.wallActorId) ?? null,
+      ),
+    };
+  }
+
+  /** Live comments under each post, by post id. */
+  private async commentCounts(postIds: string[]): Promise<Map<string, number>> {
+    const rows = await this.posts
+      .createQueryBuilder('comment')
+      .select('comment.replyToPostId', 'postId')
+      .addSelect('COUNT(*)::int', 'count')
+      .where('comment.replyToPostId IN (:...postIds)', { postIds })
+      .andWhere('comment.deletedAt IS NULL')
+      .groupBy('comment.replyToPostId')
+      .getRawMany<{ postId: string; count: number }>();
+    return new Map(rows.map((row) => [row.postId, row.count]));
   }
 }
