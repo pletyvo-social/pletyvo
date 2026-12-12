@@ -1,5 +1,5 @@
 import type { DraftImage, PostDraft } from '../components/Composer'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { uploadImage } from './media'
 import type { ActorSummary, Image } from './views'
 
@@ -115,10 +115,17 @@ export function deletePost(post: Post): Promise<void> {
 
 /**
  * Likes or unlikes a post or a comment (comments are liked on the same route).
- * Both are idempotent; the answer is how it stands now.
+ * Both are idempotent; the answer is how it stands now. An unlike the server
+ * answers with "no such post" (the viewer can no longer read it, but their
+ * like is gone) is done too: no answer, so the caller counts it as unliked.
  */
-export function setLiked(id: string, liked: boolean): Promise<Likes> {
-  return api<Likes>(`/posts/${id}/like`, { method: liked ? 'PUT' : 'DELETE' })
+export async function setLiked(id: string, liked: boolean): Promise<Likes | void> {
+  try {
+    return await api<Likes>(`/posts/${id}/like`, { method: liked ? 'PUT' : 'DELETE' })
+  } catch (failure) {
+    if (!liked && failure instanceof ApiError && failure.status === 404 && failure.code === 'POST_NOT_FOUND') return
+    throw failure
+  }
 }
 
 /** What sharing takes: the sharer's own words above the post (null for none), and who reads the share. */

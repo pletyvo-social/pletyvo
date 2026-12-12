@@ -70,4 +70,11 @@ describe('useLike', () => {
     expect(shown).toMatchObject({ count: 2, liked: true })
     expect(vi.mocked(setLiked)).toHaveBeenCalledTimes(1)
   })
+
+  it('settles an unlike the server answered with no body as not liked, with no error', async () => {
+    vi.mocked(setLiked).mockResolvedValue(undefined)
+    render('a', { count: 3, liked: true })
+    await act(async () => shown.toggle())
+    expect(shown).toMatchObject({ count: 2, liked: false, failed: false })
+  })
 })
