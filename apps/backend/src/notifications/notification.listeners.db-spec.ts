@@ -1,0 +1,220 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
+import { ActorsService } from '../actors/actors.service.js';
+import { AppModule } from '../app.module.js';
+import { newId } from '../common/ids.js';
+import { PostLike } from '../posts/post-like.entity.js';
+import { Post } from '../posts/post.entity.js';
+import type { User } from '../users/user.entity.js';
+import { UsersService } from '../users/users.service.js';
+import { NotificationListeners } from './notification.listeners.js';
+import { Notification } from './notification.entity.js';
+import { NotificationsService } from './notifications.service.js';
+
+describe('NotificationListeners (database)', () => {
+  let app: INestApplication;
+  let listeners: NotificationListeners;
+  let notifications: NotificationsService;
+  let actors: ActorsService;
+  let users: UsersService;
+  let db: DataSource;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.init();
+    listeners = app.get(NotificationListeners);
+    notifications = app.get(NotificationsService);
+    actors = app.get(ActorsService);
+    users = app.get(UsersService);
+    db = app.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  let people = 0;
+  const person = (): Promise<User> =>
+    db.transaction(async (manager) => {
+      people += 1;
+      const name = `l_${process.pid}_${people}`.slice(0, 30);
+      const actor = await actors.createLocal(
+        { type: 'person', name },
+        { manager },
+      );
+      return users.create(
+        {
+          actorId: actor.id,
+          email: `${name}@example.com`,
+          passwordHash: 'hash',
+          locale: 'uk',
+        },
+        manager,
+      );
+    });
+
+  const post = async (
+    author: User,
+    extra: Partial<Post> = {},
+    text = 'Привіт',
+  ): Promise<string> => {
+    const id = newId();
+    await db.getRepository(Post).insert({
+      id,
+      uri: `https://pletyvo.example/posts/${id}`,
+      authorActorId: author.actorId,
+      wallActorId: author.actorId,
+      contentSource: text,
+      contentHtml: `<p>${text}</p>`,
+      visibility: 'public',
+      ...extra,
+    });
+    return id;
+  };
+
+  const comment = (author: User, on: string, text = 'Гарний пост') =>
+    post(author, { replyToPostId: on }, text);
+
+  /** The like row exists, as it does once `like()` committed. */
+  const store = (postId: string, by: User) =>
+    db.getRepository(PostLike).insert({ postId, actorId: by.actorId });
+
+  const rowsOf = (user: User) =>
+    db.getRepository(Notification).findBy({ recipientUserId: user.id });
+
+  it('tells of a like that stands, and not twice', async () => {
+    const [author, fan] = await Promise.all([person(), person()]);
+    const liked = await post(author);
+    await store(liked, fan);
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({
+        type: 'like',
+        postId: liked,
+        commentId: null,
+        sourceKey: `like:${fan.actorId}:${liked}`,
+      }),
+    ]);
+  });
+
+  it('writes nothing for a like taken back before the listener ran', async () => {
+    const [author, fan] = await Promise.all([person(), person()]);
+    const liked = await post(author);
+    // No like row: it was removed again before the event was handled.
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    expect(await rowsOf(author)).toEqual([]);
+  });
+
+  it('takes the notification back with the unlike, and allows a new like', async () => {
+    const [author, fan] = await Promise.all([person(), person()]);
+    const liked = await post(author);
+    await store(liked, fan);
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    await db.getRepository(PostLike).delete({ postId: liked });
+    await listeners.postUnliked({ postId: liked, actorId: fan.actorId });
+    expect(await rowsOf(author)).toEqual([]);
+
+    await store(liked, fan);
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    expect(await rowsOf(author)).toHaveLength(1);
+  });
+
+  it('tells nobody of a like of one’s own post, or of a post that is gone', async () => {
+    const [author, fan] = await Promise.all([person(), person()]);
+    const own = await post(author);
+    await store(own, author);
+    await listeners.postLiked({ postId: own, actorId: author.actorId });
+    const gone = await post(author, { deletedAt: new Date() });
+    await store(gone, fan);
+    await listeners.postLiked({ postId: gone, actorId: fan.actorId });
+    expect(await rowsOf(author)).toEqual([]);
+  });
+
+  it('keeps the likes of a comment apart from the post’s, for the comment’s author', async () => {
+    const [author, writer, a, b] = await Promise.all([
+      person(),
+      person(),
+      person(),
+      person(),
+    ]);
+    const liked = await post(author);
+    const reply = await comment(writer, liked, 'Мій коментар');
+    for (const by of [a, b]) {
+      await store(reply, by);
+      await listeners.postLiked({ postId: reply, actorId: by.actorId });
+    }
+    await store(liked, a);
+    await listeners.postLiked({ postId: liked, actorId: a.actorId });
+
+    expect(await rowsOf(author)).toHaveLength(1);
+    const { items } = await notifications.list(writer, { limit: 20 });
+    expect(items).toMatchObject([
+      {
+        type: 'like',
+        actorCount: 2,
+        post: { id: liked },
+        comment: { id: reply, excerpt: 'Мій коментар' },
+      },
+    ]);
+    const posts = await notifications.list(author, { limit: 20 });
+    expect(posts.items).toMatchObject([
+      { type: 'like', actorCount: 1, post: { id: liked }, comment: null },
+    ]);
+  });
+
+  it('drops the likes of a comment from the list and the count when it is deleted', async () => {
+    const [author, writer, fan] = await Promise.all([
+      person(),
+      person(),
+      person(),
+    ]);
+    const liked = await post(author);
+    const reply = await comment(writer, liked);
+    await store(reply, fan);
+    await listeners.postLiked({ postId: reply, actorId: fan.actorId });
+    await db
+      .getRepository(Post)
+      .update({ id: reply }, { deletedAt: new Date() });
+    // Even before the event is handled, the line isn't shown.
+    expect((await notifications.list(writer, { limit: 20 })).items).toEqual([]);
+
+    await listeners.commentDeleted({ postId: reply });
+    expect(await rowsOf(writer)).toEqual([]);
+    expect((await notifications.unreadCount(writer)).count).toBe(0);
+  });
+
+  it('tells of a share, and takes it back with the share', async () => {
+    const [author, sharer] = await Promise.all([person(), person()]);
+    const original = await post(author);
+    const shared = await post(sharer, { sharedPostId: original });
+    await listeners.postShared({ postId: shared });
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({
+        type: 'repost',
+        postId: original,
+        sourceKey: `repost:${shared}`,
+      }),
+    ]);
+
+    await listeners.postDeleted({ postId: shared });
+    expect(await rowsOf(author)).toEqual([]);
+  });
+
+  it('writes nothing for a share deleted before the listener ran, or of one’s own post', async () => {
+    const [author, sharer] = await Promise.all([person(), person()]);
+    const original = await post(author);
+    const deleted = await post(sharer, {
+      sharedPostId: original,
+      deletedAt: new Date(),
+    });
+    await listeners.postShared({ postId: deleted });
+    const own = await post(author, { sharedPostId: original });
+    await listeners.postShared({ postId: own });
+    expect(await rowsOf(author)).toEqual([]);
+  });
+});

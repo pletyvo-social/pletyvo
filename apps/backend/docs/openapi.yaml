@@ -4875,7 +4875,7 @@ components:
           description: How many people did it, the ones not in `actors` too.
         post:
           nullable: true
-          description: The post it is about, if any.
+          description: The post it is about, if any. For a comment, the post it is on.
           type: object
           properties:
             id:
@@ -4892,6 +4892,21 @@ components:
             - id
             - excerpt
             - wall
+          additionalProperties: false
+        comment:
+          nullable: true
+          description: "The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`."
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+          required:
+            - id
+            - excerpt
           additionalProperties: false
         group:
           nullable: true
@@ -4919,6 +4934,7 @@ components:
         - actors
         - actorCount
         - post
+        - comment
         - group
         - friendship
         - read

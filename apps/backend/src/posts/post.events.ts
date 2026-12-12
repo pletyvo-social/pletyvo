@@ -8,6 +8,8 @@ export const POST_EVENTS = {
   deleted: 'post.deleted',
   /** A share of another post was made (`postId` is the share). */
   shared: 'post.shared',
+  /** A comment was deleted (`postId` is the comment). */
+  commentDeleted: 'comment.deleted',
   liked: 'post.liked',
   unliked: 'post.unliked',
 } as const;

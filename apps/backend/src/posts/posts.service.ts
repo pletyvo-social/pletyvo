@@ -498,6 +498,7 @@ export class PostsService {
         postId: post.replyToPostId,
         commentId: post.id,
       });
+      if (change === 'deleted') this.emit(POST_EVENTS.commentDeleted, post.id);
       return;
     }
     this.activity.record(`post.${change}`, { ...ids, postId: post.id });

@@ -108,6 +108,12 @@ export class NotificationListeners {
     });
   }
 
+  /** A comment's likes are told no more once it is gone. */
+  @OnEvent(POST_EVENTS.commentDeleted)
+  commentDeleted({ postId }: PostEvent): Promise<void> {
+    return this.safely(() => this.notifications.unnotifyComment(postId));
+  }
+
   /** A like of a post or a comment tells its author. */
   @OnEvent(POST_EVENTS.liked)
   postLiked({ postId, actorId }: LikeEvent): Promise<void> {
