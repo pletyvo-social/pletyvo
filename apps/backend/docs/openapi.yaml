@@ -912,6 +912,11 @@ paths:
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
                   type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
+                  type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
                   maxItems: 5
@@ -1199,6 +1204,11 @@ paths:
                   nullable: true
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
+                  type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
                   type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
@@ -1735,6 +1745,51 @@ paths:
           description: |-
             - `GROUP_NOT_FOUND`: No local group by that name.
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-topics:
+    get:
+      summary: Topics in use
+      description: "The topics local groups use most, each with how many groups have it, as counted up to a minute ago: for browsing groups by topic."
+      operationId: groupTopicsList
+      tags:
+        - GroupTopics
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: limit
+          required: false
+          in: query
+          description: How many topics.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: The topics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupTopicList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
           content:
             application/json:
               schema:
@@ -4196,6 +4251,10 @@ components:
           nullable: true
           description: Plain text with line breaks.
           type: string
+        rules:
+          nullable: true
+          description: "What members agree to keep to: plain text with line breaks."
+          type: string
         topics:
           type: array
           items:
@@ -4285,6 +4344,7 @@ components:
         - url
         - name
         - description
+        - rules
         - topics
         - joinPolicy
         - postPolicy
@@ -4368,6 +4428,20 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/Image"
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+          description: The cover's colour, for a card's band.
+        coverPattern:
+          type: string
+          enum:
+            - weave
+            - stripes
+            - none
         counts:
           type: object
           properties:
@@ -4390,6 +4464,8 @@ components:
         - topics
         - joinPolicy
         - avatar
+        - accent
+        - coverPattern
         - counts
         - membership
       additionalProperties: false
@@ -4479,6 +4555,29 @@ components:
         - verified
         - url
         - avatar
+      additionalProperties: false
+    GroupTopicList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupTopic"
+          description: The most used first; equal counts in alphabetical order.
+      required:
+        - items
+      additionalProperties: false
+    GroupTopic:
+      type: object
+      properties:
+        topic:
+          type: string
+        groups:
+          type: integer
+          description: Groups with this topic.
+      required:
+        - topic
+        - groups
       additionalProperties: false
     FriendPage:
       type: object

@@ -1,13 +1,15 @@
 import i18n from '../i18n'
-import { accessToken, clearSession, signedIn, type AccessToken } from './session'
+import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
 export type FieldIssue = { path: string; message: string }
 
 /**
  * A failed API call. `code` is the backend's stable `errorCode`
- * (`EMAIL_TAKEN`, `CAPTCHA_FAILED`, ...), or `NETWORK_ERROR` when the server
- * couldn't be reached; `message` is for people, in the app's language.
+ * (`EMAIL_TAKEN`, `CAPTCHA_FAILED`, ...), `NETWORK_ERROR` when the server
+ * couldn't be reached, or `ACCOUNT_CHANGED` when it wasn't sent because
+ * another account signed in in another tab (see `refreshSession`);
+ * `message` is for people, in the app's language.
  */
 export class ApiError extends Error {
   readonly status: number
@@ -60,18 +62,25 @@ export async function api<T>(path: string, { method = 'GET', body, form, auth = 
 
   if (!auth) return read<T>(await send(null))
 
+  // The sign-in this call is for. After a sign-out and a sign-in here it
+  // isn't sent, or sent again: it would go as the account now signed in.
+  const started = sessionGeneration()
+  const over = () => sessionGeneration() !== started
+
   const token = accessToken() ?? (await refreshSession())
-  if (!token) throw signedOut()
+  if (!token || over()) throw signedOut()
   const res = await send(token)
   if (res.status !== 401) return read<T>(res)
+  if (over()) throw signedOut()
 
   // Revoked or signed with a key that has since changed: one fresh token, one retry.
   const fresh = await refreshSession()
-  if (!fresh) throw signedOut()
+  if (!fresh || over()) throw signedOut()
   return read<T>(await send(fresh))
 }
 
-let refreshing: Promise<string | null> | null = null
+/** The refresh in flight in this tab, and the sign-in it's for. */
+let refreshing: { generation: number; token: Promise<string | null> } | null = null
 
 /**
  * Spends the refresh cookie for a new access token; null when the sign-in
@@ -81,16 +90,37 @@ let refreshing: Promise<string | null> | null = null
  * sign-in everywhere, so refreshes never overlap: callers in this tab share
  * one request, and tabs take turns through a Web Lock, each sending the
  * cookie the previous one left.
+ *
+ * The cookie is the same in every tab, so once someone signs in as another
+ * account in another tab, it brings that account's token. This tab keeps
+ * to its own account: it rejects with `ACCOUNT_CHANGED` and keeps nothing,
+ * then and on every call until the page reloads or someone signs in here,
+ * without spending the cookie again. So no request, and no notification
+ * stream, goes out as the other account.
+ *
+ * A refresh is for the sign-in it was started in. One that ends after a
+ * sign-out or a sign-in here keeps nothing and changes nothing, and one
+ * whose turn at the lock comes after them isn't sent: it rejects with
+ * `SESSION_ENDED`. A caller in the new sign-in waits for its own refresh
+ * instead of sharing it.
  */
 export function refreshSession(): Promise<string | null> {
-  const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
-  refreshing ??= (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
+  if (switchedAccount()) return Promise.reject(accountChanged())
+  const generation = sessionGeneration()
+  if (refreshing?.generation === generation) return refreshing.token
+  // Checked again once the lock is granted: a refresh that waited behind a
+  // sign-out or a sign-in isn't sent, so it doesn't spend the next one's cookie.
+  const spend = () =>
+    sessionGeneration() === generation ? api<AccessToken>('/auth/refresh', { method: 'POST', auth: false }) : Promise.reject(signedOut())
+  const token: Promise<string | null> = (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
     .then(
       (access) => {
-        signedIn(access)
+        if (sessionGeneration() !== generation) throw signedOut()
+        if (!refreshed(access)) throw accountChanged()
         return access.accessToken
       },
       (error: unknown) => {
+        if (sessionGeneration() !== generation) throw signedOut()
         if (error instanceof ApiError && error.code === 'SESSION_ENDED') {
           clearSession()
           return null
@@ -99,9 +129,21 @@ export function refreshSession(): Promise<string | null> {
       },
     )
     .finally(() => {
-      refreshing = null
+      if (refreshing?.token === token) refreshing = null
     })
-  return refreshing
+  refreshing = { generation, token }
+  return token
+}
+
+/**
+ * Signs in, or up, on this device: this tab becomes that account's. Like
+ * `signOut()`, it takes the refresh lock. A refresh still running, in this
+ * tab or another, ends first, in the sign-in it was for, so the cookie it
+ * sets or clears can't land after this sign-in's.
+ */
+export async function signIn(path: '/auth/login' | '/auth/register', body: unknown): Promise<void> {
+  const send = async () => signedIn(await api<AccessToken>(path, { method: 'POST', auth: false, body }))
+  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send())
 }
 
 /**
@@ -118,6 +160,10 @@ export async function signOut(): Promise<void> {
 
 function signedOut() {
   return new ApiError(401, 'SESSION_ENDED', i18n.t('app.errors.signedOut'))
+}
+
+function accountChanged() {
+  return new ApiError(0, 'ACCOUNT_CHANGED', i18n.t('app.errors.accountChanged'))
 }
 
 async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {

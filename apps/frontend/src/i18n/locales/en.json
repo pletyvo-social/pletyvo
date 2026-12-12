@@ -8,7 +8,8 @@
     "errors": {
       "network": "Can't reach the server. Check your connection and try again.",
       "unexpected": "Something went wrong. Try again.",
-      "signedOut": "Your session has ended. Sign in again."
+      "signedOut": "Your session has ended. Sign in again.",
+      "accountChanged": "You signed in to another account in another tab. Reload the page to continue."
     },
     "retry": "Try again",
     "loading": "Loading…",
@@ -326,13 +327,11 @@
     "about": "About",
     "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
     "moderators": "Moderators: <names/>",
-    "rules": "Group rules",
     "listTitle": "My groups",
     "notFound": "This group was not found.",
     "requested": "Request sent",
     "askToJoin": "Ask to join",
     "join": "Join",
-    "joinToPost": "Join the group to post here.",
     "adminsPost": "Only the group’s admins post here.",
     "listEmpty": "You're not in any group yet.",
     "joinPolicy": {
@@ -346,7 +345,139 @@
     "leaveTitle": "Leave “{{name}}”?",
     "leaveConfirm": "Leave",
     "leaveBodyOpen": "You can come back any time: the group is open.",
-    "leaveBodyClosed": "To come back, you'll need to ask again or be invited."
+    "leaveBodyClosed": "To come back, you'll need to ask again or be invited.",
+    "create": "Create group",
+    "listEmptyHint": "Create your own, or join one you're invited to.",
+    "topicsLabel": "Group topics",
+    "acceptInvitation": "Accept invitation",
+    "declineInvitation": "Decline",
+    "closedTitle": "Closed group",
+    "closedPosts": "You'll see the posts for members once you join.",
+    "state": {
+      "open": "Join the group to post here.",
+      "request": "To join, send a request: the admins will look at it.",
+      "invite": "People join here only when a member invites them.",
+      "pending": "Your request is waiting for the admins.",
+      "invited": "You're invited to this group.",
+      "banned": "You can't join this group."
+    },
+    "allMembers": "All members",
+    "created": "Created {{date}}",
+    "rules": "Group rules"
+  },
+  "groupList": {
+    "title": "Groups",
+    "membershipChanged": "Your membership changed meanwhile. The group is shown as it is now.",
+    "tabsLabel": "Which groups to show",
+    "tabs": {
+      "mine": "My groups",
+      "find": "Find groups"
+    },
+    "invitationsTitle": "Invitations",
+    "requestsTitle": "Your requests to join",
+    "mineTitle": "Your groups",
+    "emptyHint": "Find a group by name or topic, or start your own.",
+    "role": {
+      "owner": "owner",
+      "admin": "admin",
+      "moderator": "moderator"
+    },
+    "invited": "You're invited",
+    "accept": "Accept",
+    "decline": "Decline",
+    "banned": "You can't join this group",
+    "inviteOnly": "By invitation only",
+    "searchLabel": "Search groups",
+    "searchPlaceholder": "Group name or address",
+    "topicsLabel": "Popular topics",
+    "resultsAll": "All groups",
+    "resultsQuery": "Matching “{{query}}”",
+    "resultsTopic": "Topic #{{topic}}",
+    "resultsBoth": "“{{query}}” in topic #{{topic}}",
+    "nothingFound": "No groups found.",
+    "nothingFoundHint": "Try other words, or start your own group.",
+    "more": "Show more",
+    "notFoundTitle": "Didn't find yours?",
+    "notFoundBody": "Start a group, and people from any server can join it.",
+    "popularTitle": "Popular topics"
+  },
+  "groupMembers": {
+    "title": "Members",
+    "joined": "member since {{date}}"
+  },
+  "groupCreate": {
+    "back": "Groups",
+    "title": "New group",
+    "name": "Name",
+    "namePlaceholder": "For example, Podil Film Club",
+    "slug": "Group address",
+    "slugPlaceholder": "kino_podil",
+    "slugHint": "Latin letters, digits and _ (3 to 30). The address can't change: people on other servers find the group by it.",
+    "description": "Description",
+    "descriptionPlaceholder": "What the group is about, who it's for, how often you meet",
+    "rules": "Rules",
+    "rulesPlaceholder": "1. Stay on topic.\n2. Be kind to each other.",
+    "rulesHint": "Everyone sees them on the group page. You can add them later.",
+    "topics": "Topics",
+    "addTopic": "Add a topic",
+    "removeTopic": "Remove the topic “{{topic}}”",
+    "topicsHint_one": "Up to {{count}} topic. People find the group by them in search.",
+    "topicsHint_other": "Up to {{count}} topics. People find the group by them in search.",
+    "joinPolicy": "Who can join",
+    "join": {
+      "open": {
+        "label": "Anyone",
+        "hint": "People press “Join” and they're in."
+      },
+      "request": {
+        "label": "By request",
+        "hint": "Moderators approve or turn down each request."
+      },
+      "invite": {
+        "label": "Invite only",
+        "hint": "Only people a moderator invited can join."
+      }
+    },
+    "postPolicy": "Who can post",
+    "post": {
+      "members": {
+        "label": "All members",
+        "hint": "Every member posts in the group."
+      },
+      "admins": {
+        "label": "Admins only",
+        "hint": "Members read; admins and owners post."
+      }
+    },
+    "coverColor": "Cover colour",
+    "picturesLater": "You can add the group's photo and cover in its settings once it's created.",
+    "cancel": "Cancel",
+    "submit": "Create group",
+    "creating": "Creating…",
+    "previewTitle": "How others will see the group",
+    "nextTitle": "What's next",
+    "nextBody": "You'll be the group's owner and can write the first post right away. The group's address stays forever.",
+    "errors": {
+      "nameRequired": "Give the group a name.",
+      "slugRequired": "Choose the group's address.",
+      "slugShort": "The address needs at least 3 characters.",
+      "slugFormat": "Only Latin letters, digits and _.",
+      "slugTaken": "This address is taken, by a person or another group. Try another.",
+      "topicFormat": "A topic is one word of letters and digits, with _ or - allowed, up to 30 characters.",
+      "topicsMax": "No more than 5 topics."
+    }
+  },
+  "groupSettings": {
+    "title": "Group settings",
+    "slugFixed": "The group's address can't change: other servers find the group by it.",
+    "pictures": "Picture and cover",
+    "avatar": "Picture",
+    "avatarHint": "A square image: JPEG, PNG, WebP or GIF.",
+    "cover": "Cover",
+    "coverHint": "A wide image above the group name. Without one, the colour and pattern show.",
+    "save": "Save",
+    "saving": "Saving…",
+    "notAllowed": "Only the admins and owners of a group can change it."
   },
   "photo": {
     "title": "Photo",

@@ -1,4 +1,9 @@
+import { Logger } from '@nestjs/common';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import type { Repository } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { Group } from '../src/groups/group.entity.js';
+import { TOPIC_COUNTS_TTL_MS } from '../src/groups/groups.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -184,6 +189,32 @@ describe('Groups (e2e)', () => {
     });
   });
 
+  it('keeps the rules members agree to, as plain text', async () => {
+    const owner = await registerUser(t);
+    const { slug } = await createGroup(owner, {
+      rules: '  1. Be kind.\n2. No ads.  ',
+    });
+    const view = () => http().get(`/api/v1/groups/${slug}`).set(owner.auth);
+    expect((await view().expect(200)).body.rules).toBe(
+      '1. Be kind.\n2. No ads.',
+    );
+
+    const edit = (rules: unknown) =>
+      http().patch(`/api/v1/groups/${slug}`).set(owner.auth).send({ rules });
+    await edit('x'.repeat(5001)).expect(400);
+    expect((await edit('Only one rule.').expect(200)).body.rules).toBe(
+      'Only one rule.',
+    );
+    expect((await edit('   ').expect(200)).body.rules).toBeNull();
+    await createGroup(owner).then(async ({ slug: other }) => {
+      const res = await http()
+        .get(`/api/v1/groups/${other}`)
+        .set(owner.auth)
+        .expect(200);
+      expect(res.body.rules).toBeNull();
+    });
+  });
+
   it('finds groups by name, slug and topic, page by page', async () => {
     const owner = await registerUser(t);
     const tag = `t${process.pid}`;
@@ -250,6 +281,94 @@ describe('Groups (e2e)', () => {
       }),
     ]);
     await http().get('/api/v1/groups').query({ topic: '#bad' }).expect(400);
+  });
+
+  it('lists the topics in use, the most used first, and gives cards their colour', async () => {
+    // Topics are counted at most once a minute: whatever was counted before is old now.
+    t.clock.advance(TOPIC_COUNTS_TTL_MS);
+    const owner = await registerUser(t);
+    const [often, rare, other] = ['a', 'b', 'c'].map(
+      (n) => `${n}${process.pid}x`,
+    );
+    await createGroup(owner, { topics: [often, rare], accent: 'beige' });
+    await createGroup(owner, { topics: [often, other] });
+    await createGroup(owner, { topics: [often] });
+
+    const res = await http()
+      .get('/api/v1/group-topics')
+      .query({ limit: 50 })
+      .expect(200);
+    const mine = (res.body as { items: { topic: string }[] }).items.filter(
+      (item) => [often, rare, other].includes(item.topic),
+    );
+    expect(mine).toEqual([
+      { topic: often, groups: 3 },
+      { topic: rare, groups: 1 },
+      { topic: other, groups: 1 },
+    ]);
+    await http().get('/api/v1/group-topics').query({ limit: 0 }).expect(400);
+
+    // The list isn't under /groups/, so `topics` stays a group's address.
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug: 'topics', name: 'Topics' })
+      .expect(201);
+    const named = await http().get('/api/v1/groups/topics').expect(200);
+    expect(named.body).toMatchObject({ slug: 'topics', name: 'Topics' });
+
+    const found = await http()
+      .get('/api/v1/groups')
+      .query({ topic: rare })
+      .expect(200);
+    expect(found.body.items).toEqual([
+      expect.objectContaining({ accent: 'beige', coverPattern: 'weave' }),
+    ]);
+  });
+
+  it('counts the topics at most once a minute, however many ask', async () => {
+    const owner = await registerUser(t);
+    const topic = `d${process.pid}x`;
+    const groupsWith = async () => {
+      const res = await http()
+        .get('/api/v1/group-topics')
+        .query({ limit: 50 })
+        .expect(200);
+      const items = (res.body as { items: { topic: string; groups: number }[] })
+        .items;
+      return items.find((item) => item.topic === topic)?.groups ?? 0;
+    };
+    const repository = t.app.get<Repository<Group>>(getRepositoryToken(Group));
+    const query = vi.spyOn(repository, 'query');
+    const counts = () =>
+      query.mock.calls.filter(([sql]) => sql.includes('unnest')).length;
+    // A count an earlier test made is a minute old now.
+    t.clock.advance(TOPIC_COUNTS_TTL_MS);
+    await createGroup(owner, { topics: [topic] });
+    await createGroup(owner, { topics: [topic] });
+
+    // Asked at once, one count answers all; within the minute, it still does.
+    expect(await Promise.all([groupsWith(), groupsWith()])).toEqual([2, 2]);
+    await createGroup(owner, { topics: [topic] });
+    t.clock.advance(TOPIC_COUNTS_TTL_MS / 2);
+    expect(await groupsWith()).toBe(2);
+    expect(counts()).toBe(1);
+
+    t.clock.advance(TOPIC_COUNTS_TTL_MS / 2);
+    expect(await groupsWith()).toBe(3);
+    expect(counts()).toBe(2);
+
+    // A count that fails isn't kept: the next request counts again.
+    t.clock.advance(TOPIC_COUNTS_TTL_MS);
+    query.mockRejectedValueOnce(new Error('the database is down'));
+    // The 500 is logged with its stack; not in this test's output.
+    const quiet = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    await http().get('/api/v1/group-topics').expect(500);
+    quiet.mockRestore();
+    expect(await groupsWith()).toBe(3);
+    vi.restoreAllMocks();
   });
 
   it('takes requests to join a closed group, for moderators to answer', async () => {
