@@ -208,11 +208,36 @@ export class PushSubscriptionsService {
     }
     if (outcome === 'retry')
       throw new PushRetry('The push service will take it later');
-    if (outcome === 'gone' || target.failureCount + 1 >= MAX_FAILURES) {
+    if (outcome === 'gone') {
       await this.subscriptions.delete({ id: target.id });
       return;
     }
-    await this.subscriptions.increment({ id: target.id }, 'failureCount', 1);
+    await this.countFailure(target.id);
+  }
+
+  /**
+   * One more refusal in a row; the last one allowed drops the subscription.
+   * Counted in the database, not from the row read before sending: another
+   * push to the same browser may have gone through meanwhile and started
+   * the count again.
+   */
+  private async countFailure(id: string): Promise<void> {
+    const { raw } = await this.subscriptions
+      .createQueryBuilder()
+      .update()
+      .set({ failureCount: () => 'failure_count + 1' })
+      .where({ id })
+      .returning('failure_count')
+      .execute();
+    const [row] = raw as { failure_count: number }[];
+    if (!row || row.failure_count < MAX_FAILURES) return;
+    // Only if no success has started the count again since.
+    await this.subscriptions
+      .createQueryBuilder()
+      .delete()
+      .where({ id })
+      .andWhere('failure_count >= :max', { max: MAX_FAILURES })
+      .execute();
   }
 
   /** In the person's language: who in the title, what in the body. */

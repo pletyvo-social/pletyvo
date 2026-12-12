@@ -3,6 +3,7 @@ import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import { Notification } from '../src/notifications/notification.entity.js';
 import { PushSubscription } from '../src/notifications/push-subscription.entity.js';
 import { PushSubscriptionsService } from '../src/notifications/push-subscriptions.service.js';
+import { WebPushService } from '../src/notifications/web-push.service.js';
 import {
   createTestApp,
   newAccount,
@@ -187,6 +188,46 @@ describe('Web Push (e2e)', () => {
       await push.deliver({ notificationId, subscriptionId });
       expect(await subscriptions().countBy({ id: subscriptionId })).toBe(0);
     } finally {
+      service.status = 201;
+    }
+  });
+
+  it('counts a refusal from where the count is, not from what it read before sending', async () => {
+    const olena = await register();
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    await askFriend(olena, ivan);
+    await eventually(() => expect(service.to(pathOf(device))).toHaveLength(1));
+    const { id: subscriptionId, userId } =
+      await subscriptions().findOneByOrFail({ endpoint: device.endpoint });
+    const { id: notificationId } = await t.app
+      .get(DataSource)
+      .getRepository(Notification)
+      .findOneByOrFail({ recipientUserId: userId });
+    const push = t.app.get(PushSubscriptionsService);
+    const webPush = t.app.get(WebPushService);
+    const send = webPush.send.bind(webPush);
+    // Read one refusal short of dropping it; another push to the browser
+    // goes through while this one is on its way, and the count starts again.
+    await subscriptions().update({ id: subscriptionId }, { failureCount: 4 });
+    const racing = vi
+      .spyOn(webPush, 'send')
+      .mockImplementationOnce(async (...args) => {
+        await subscriptions().update(
+          { id: subscriptionId },
+          { failureCount: 0 },
+        );
+        return send(...args);
+      });
+    try {
+      service.status = 400;
+      await push.deliver({ notificationId, subscriptionId });
+      expect(
+        await subscriptions().findOneBy({ id: subscriptionId }),
+      ).toMatchObject({ failureCount: 1 });
+    } finally {
+      racing.mockRestore();
       service.status = 201;
     }
   });
