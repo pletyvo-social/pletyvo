@@ -155,6 +155,39 @@ describe('GroupsPage: lists that fail', () => {
   })
 })
 
+describe('GroupsPage: a list that fails or has more', () => {
+  it('keeps the invitations usable when the groups list fails, and retries it on its own', async () => {
+    answers['/groups/mine?status=active&limit=50'] = new ApiError(500, 'INTERNAL', 'Groups are down.')
+    vi.mocked(joinGroup).mockResolvedValue({ role: 'member', status: 'active' })
+    await render('/groups')
+    expect(text()).toContain('Groups are down.')
+    expect(text()).toContain('Група vyshyvka')
+    await click(button('Прийняти'))
+    expect(joinGroup).toHaveBeenCalledWith('vyshyvka')
+    answers['/groups/mine?status=active&limit=50'] = page([group('kino', {}, { role: 'admin', status: 'active' })])
+    await click(button('Спробувати ще раз'))
+    expect(text()).not.toContain('Groups are down.')
+    expect(text()).toContain('Група kino')
+  })
+
+  it('pages the invitations with their own cursor, and leaves the other lists alone', async () => {
+    answers['/groups/mine?status=invited&limit=50'] = {
+      items: [group('vyshyvka', {}, { role: 'member', status: 'invited' })],
+      nextCursor: 'c1',
+    }
+    answers['/groups/mine?status=invited&limit=50&cursor=c1'] = page([
+      group('starshyi', {}, { role: 'member', status: 'invited' }),
+    ])
+    await render('/groups')
+    expect(text()).not.toContain('Група starshyi')
+    await click(button('Показати ще'))
+    expect(text()).toContain('Група starshyi')
+    expect(paths()).toContain('/groups/mine?status=invited&limit=50&cursor=c1')
+    expect(paths().filter((path) => String(path).includes('cursor=c1'))).toHaveLength(1)
+    expect(button('Показати ще')).toBeUndefined()
+  })
+})
+
 describe('GroupsPage: a card whose membership changed', () => {
   it('reads the membership again, so a cancelled request is not offered after an approval', async () => {
     answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])

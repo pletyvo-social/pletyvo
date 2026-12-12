@@ -85,17 +85,16 @@ export function GroupsPage() {
   )
 }
 
-/** Invitations and requests first, then the groups the user is in. */
+/** Invitations and requests first, then the groups the user is in. Each list pages and fails on its own. */
 function MyGroups({ onFind }: { onFind: () => void }) {
   const { t } = useTranslation()
-  const active = useResource<Page<GroupSummary>>('/groups/mine?status=active&limit=50')
-  const invited = useResource<Page<GroupSummary>>('/groups/mine?status=invited&limit=50')
-  const pending = useResource<Page<GroupSummary>>('/groups/mine?status=pending&limit=50')
-  const { loaded } = active
-  const invitations = invited.loaded.status === 'ready' ? invited.loaded.data.items : []
-  const requests = pending.loaded.status === 'ready' ? pending.loaded.data.items : []
-  const failures = [invited, pending].flatMap(({ loaded: other, retry }) =>
-    other.status === 'failed' ? [{ message: errorText(other.error), retry }] : [],
+  const active = usePagedGroups('/groups/mine?status=active&limit=50')
+  const invited = usePagedGroups('/groups/mine?status=invited&limit=50')
+  const pending = usePagedGroups('/groups/mine?status=pending&limit=50')
+  const invitations = invited.status === 'ready' ? invited.items : []
+  const requests = pending.status === 'ready' ? pending.items : []
+  const failures = [invited, pending].flatMap((other) =>
+    other.status === 'failed' ? [{ message: errorText(other.error), retry: other.retry }] : [],
   )
 
   // A card's change moves it between the lists: read them all again.
@@ -105,29 +104,27 @@ function MyGroups({ onFind }: { onFind: () => void }) {
     pending.retry()
   }
 
-  if (loaded.status !== 'ready') {
-    return (
-      <LoadState
-        failed={loaded.status === 'failed'}
-        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
-        onRetry={active.retry}
-      />
-    )
-  }
-  const groups = loaded.data.items
   return (
     <>
       {failures.map(({ message, retry }, index) => (
         <LoadState key={index} failed message={message} onRetry={retry} />
       ))}
-      {invitations.length > 0 && (
-        <GroupSection title={t('groupList.invitationsTitle')} groups={invitations} onChange={reload} />
+      {invited.status === 'ready' && invitations.length > 0 && (
+        <GroupSection title={t('groupList.invitationsTitle')} list={invited} onChange={reload} />
       )}
-      {requests.length > 0 && <GroupSection title={t('groupList.requestsTitle')} groups={requests} onChange={reload} />}
-      {groups.length > 0 ? (
+      {pending.status === 'ready' && requests.length > 0 && (
+        <GroupSection title={t('groupList.requestsTitle')} list={pending} onChange={reload} />
+      )}
+      {active.status !== 'ready' ? (
+        <LoadState
+          failed={active.status === 'failed'}
+          message={active.status === 'failed' ? errorText(active.error) : undefined}
+          onRetry={active.retry}
+        />
+      ) : active.items.length > 0 ? (
         <GroupSection
           title={invitations.length + requests.length > 0 ? t('groupList.mineTitle') : undefined}
-          groups={groups}
+          list={active}
           onChange={reload}
         />
       ) : (
@@ -148,19 +145,41 @@ function MyGroups({ onFind }: { onFind: () => void }) {
   )
 }
 
-function GroupSection({ title, groups, onChange }: { title?: string; groups: GroupSummary[]; onChange?: () => void }) {
+type ReadyPaged = Extract<Paged, { status: 'ready' }>
+
+/** "Show more" for a paged list, and the error of the last try. */
+function MoreGroups({ list }: { list: ReadyPaged }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      {list.moreError && (
+        <p role="alert" className={styles.error}>
+          {list.moreError}
+        </p>
+      )}
+      {list.hasMore && (
+        <Button variant="secondary" className={styles.more} disabled={list.loadingMore} onClick={list.loadMore}>
+          {t('groupList.more')}
+        </Button>
+      )}
+    </>
+  )
+}
+
+function GroupSection({ title, list, onChange }: { title?: string; list: ReadyPaged; onChange?: () => void }) {
   return (
     <section className={styles.section}>
       {title && (
         <h2 className={styles.sectionTitle}>
-          {title} <span className={styles.count}>{groups.length}</span>
+          {title} <span className={styles.count}>{list.items.length}{list.hasMore && '+'}</span>
         </h2>
       )}
       <div className={styles.grid}>
-        {groups.map((group) => (
+        {list.items.map((group) => (
           <GroupCard key={group.slug} group={group} onChange={onChange} />
         ))}
       </div>
+      <MoreGroups list={list} />
     </section>
   )
 }
@@ -282,16 +301,7 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
               <GroupCard key={group.slug} group={group} />
             ))}
           </div>
-          {results.moreError && (
-            <p role="alert" className={styles.error}>
-              {results.moreError}
-            </p>
-          )}
-          {results.hasMore && (
-            <Button variant="secondary" className={styles.more} disabled={results.loadingMore} onClick={results.loadMore}>
-              {t('groupList.more')}
-            </Button>
-          )}
+          <MoreGroups list={results} />
         </>
       )}
     </>
@@ -307,6 +317,7 @@ type Paged =
       loadingMore: boolean
       moreError: string
       loadMore: () => void
+      retry: () => void
     }
 
 /**
@@ -359,5 +370,6 @@ function usePagedGroups(path: string): Paged {
     loadingMore,
     moreError: own ? more.error : '',
     loadMore: () => void loadMore(),
+    retry: first.retry,
   }
 }
