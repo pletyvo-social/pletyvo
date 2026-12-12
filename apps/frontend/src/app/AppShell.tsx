@@ -10,6 +10,7 @@ import { Menu } from '../components/Menu'
 import { NotificationBell } from '../components/NotificationBell'
 import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
+import { showAppBadge } from '../lib/appBadge'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { isAppPath } from '../lib/appPath'
 import { useLiveNotifications } from '../lib/liveNotifications'
@@ -60,11 +61,10 @@ export function AppShell() {
     return () => worker.removeEventListener('message', message)
   }, [navigate])
 
-  // The number on the installed app's icon.
+  // The number on the installed app's icon. Not known yet (null), it keeps
+  // what the last push put there; signing out takes it off (`appBadge`).
   useEffect(() => {
-    if (unreadNotifications === null || !('setAppBadge' in navigator)) return
-    const badge = unreadNotifications > 0 ? navigator.setAppBadge(unreadNotifications) : navigator.clearAppBadge()
-    badge.catch(() => undefined)
+    if (unreadNotifications !== null) showAppBadge(unreadNotifications)
   }, [unreadNotifications])
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
