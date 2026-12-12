@@ -15,6 +15,8 @@ import type { User } from '../users/user.entity.js';
 import {
   type DropRequestQuery,
   dropRequestQuerySchema,
+  type FriendLookupQuery,
+  friendLookupQuerySchema,
   friendParamSchema,
   type FriendRequestInput,
   friendRequestSchema,
@@ -24,8 +26,12 @@ import {
   friendsQuerySchema,
 } from './friend.schemas.js';
 import {
+  type FriendLookup,
+  friendLookupSchema,
   type FriendPage,
   friendPageSchema,
+  type FriendSummary,
+  friendSummarySchema,
   type FriendView,
   friendViewSchema,
 } from './friend.views.js';
@@ -34,6 +40,11 @@ import { FriendsService } from './friends.service.js';
 const PERSON_NOT_FOUND = {
   PROFILE_NOT_FOUND:
     'No local person by that name, or their profile is hidden from the user.',
+};
+const PERSON_REFUSED = {
+  FRIEND_SELF: 'The address is the user’s own.',
+  REMOTE_FRIENDS_UNSUPPORTED:
+    'The address is on another server, which friends can’t reach yet.',
 };
 const REQUEST_NOT_FOUND = {
   FRIEND_REQUEST_NOT_FOUND: 'No request between the user and this person.',
@@ -61,6 +72,37 @@ export class FriendsController {
   }
 
   @ApiRoute({
+    summary: 'How many friends and requests the signed-in user has',
+    description:
+      'For the counts on tabs and menus, and the servers of friends.',
+    response: { description: 'The counts.', schema: friendSummarySchema },
+  })
+  @Can.Anyone()
+  @Get('summary')
+  summary(@CurrentUser() user: User): Promise<FriendSummary> {
+    return this.friends.summary(user);
+  }
+
+  @ApiRoute({
+    summary: 'Look someone up by address',
+    description:
+      'Who they are and where the user stands with them, to show before asking them to be friends.',
+    response: { description: 'The person.', schema: friendLookupSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: PERSON_NOT_FOUND,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_REFUSED,
+    },
+  })
+  @Can.Anyone()
+  @Get('lookup')
+  lookup(
+    @Query({ schema: friendLookupQuerySchema }) query: FriendLookupQuery,
+    @CurrentUser() user: User,
+  ): Promise<FriendLookup> {
+    return this.friends.lookup(user, query.address);
+  }
+
+  @ApiRoute({
     summary: 'Friend requests',
     description:
       'Those the signed-in user got (`incoming`) or sent and still waits on (`outgoing`).',
@@ -85,11 +127,7 @@ export class FriendsController {
     },
     errors: {
       [HttpStatus.NOT_FOUND]: PERSON_NOT_FOUND,
-      [HttpStatus.UNPROCESSABLE_ENTITY]: {
-        FRIEND_SELF: 'The address is the user’s own.',
-        REMOTE_FRIENDS_UNSUPPORTED:
-          'The address is on another server, which friends can’t reach yet.',
-      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_REFUSED,
     },
   })
   @Can.Anyone()
@@ -98,7 +136,7 @@ export class FriendsController {
     @Body({ schema: friendRequestSchema }) input: FriendRequestInput,
     @CurrentUser() user: User,
   ): Promise<FriendView> {
-    return this.friends.request(user, input.address);
+    return this.friends.request(user, input.address, input.message);
   }
 
   @ApiRoute({
@@ -121,7 +159,7 @@ export class FriendsController {
   @ApiRoute({
     summary: 'Take back or turn down a friend request',
     description:
-      "Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.",
+      "Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that came the other way meanwhile is left alone.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },

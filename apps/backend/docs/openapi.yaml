@@ -1754,6 +1754,20 @@ paths:
       security:
         - bearer: []
       parameters:
+        - name: query
+          required: false
+          in: query
+          description: Only friends whose name or username contains this (case ignored).
+          schema:
+            type: string
+            maxLength: 100
+        - name: server
+          required: false
+          in: query
+          description: Only friends from this server, by domain (`pletyvo.social`); this server’s own domain for its people.
+          schema:
+            type: string
+            maxLength: 253
         - name: cursor
           required: false
           in: query
@@ -1785,6 +1799,91 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/summary:
+    get:
+      summary: How many friends and requests the signed-in user has
+      description: For the counts on tabs and menus, and the servers of friends.
+      operationId: friendsSummary
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendSummary"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/lookup:
+    get:
+      summary: Look someone up by address
+      description: Who they are and where the user stands with them, to show before asking them to be friends.
+      operationId: friendsLookup
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: address
+          required: true
+          in: query
+          description: "Whom to look up: a username (`olena`) or address (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendLookup"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `FRIEND_SELF`: The address is the user’s own.
+            - `REMOTE_FRIENDS_UNSUPPORTED`: The address is on another server, which friends can’t reach yet.
           content:
             application/json:
               schema:
@@ -1876,6 +1975,11 @@ paths:
                   minLength: 1
                   maxLength: 320
                   description: "Whom to ask: a username (`olena`) or address (`@olena@example.org`)."
+                message:
+                  description: A few words for the person asked; shown with the request.
+                  nullable: true
+                  maxLength: 300
+                  type: string
               required:
                 - address
               additionalProperties: false
@@ -1980,7 +2084,7 @@ paths:
   /api/v1/friends/requests/{person}:
     delete:
       summary: Take back or turn down a friend request
-      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.
+      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that came the other way meanwhile is left alone.
       operationId: friendsDropRequest
       tags:
         - Friends
@@ -4228,10 +4332,91 @@ components:
           description: When they became friends, or when the request was made.
           type: string
           format: date-time
+        mutualFriends:
+          type: integer
+          description: How many friends the user and this person have in common.
+        message:
+          nullable: true
+          description: The words sent with the request, while it waits for an answer; null otherwise.
+          type: string
       required:
         - actor
         - friendship
         - since
+        - mutualFriends
+        - message
+      additionalProperties: false
+    FriendSummary:
+      type: object
+      properties:
+        friends:
+          type: integer
+        incoming:
+          type: integer
+          description: Requests waiting for the user.
+        outgoing:
+          type: integer
+          description: Requests the user waits on.
+        servers:
+          type: array
+          items:
+            type: object
+            properties:
+              domain:
+                type: string
+              local:
+                type: boolean
+                description: This server.
+              friends:
+                type: integer
+            required:
+              - domain
+              - local
+              - friends
+            additionalProperties: false
+          description: The servers of the user’s friends, the most friends first.
+      required:
+        - friends
+        - incoming
+        - outgoing
+        - servers
+      additionalProperties: false
+    FriendLookup:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+          description: "none: nothing between them. friends: friends. requested: the user asked and waits for an answer. incoming: they asked the user."
+        since:
+          nullable: true
+          description: When they became friends, or when the request was made; null with nothing between them.
+          type: string
+          format: date-time
+        mutualFriends:
+          type: integer
+          description: How many friends the user and this person have in common.
+        message:
+          nullable: true
+          description: The words sent with the request, while it waits for an answer; null otherwise.
+          type: string
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+      required:
+        - actor
+        - friendship
+        - since
+        - mutualFriends
+        - message
+        - summary
       additionalProperties: false
     PostPage:
       type: object
