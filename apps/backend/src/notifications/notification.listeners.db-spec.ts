@@ -124,6 +124,21 @@ describe('NotificationListeners (database)', () => {
     expect(await rowsOf(author)).toHaveLength(1);
   });
 
+  it('keeps the notification of a like given again before the unlike’s listener ran', async () => {
+    const [author, fan] = await Promise.all([person(), person()]);
+    const liked = await post(author);
+    await store(liked, fan);
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    // Unliked and liked again; the new like's listener finds the old row.
+    await db.getRepository(PostLike).delete({ postId: liked });
+    await store(liked, fan);
+    await listeners.postLiked({ postId: liked, actorId: fan.actorId });
+    await listeners.postUnliked({ postId: liked, actorId: fan.actorId });
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({ type: 'like', postId: liked }),
+    ]);
+  });
+
   it('tells nobody of a like of one’s own post, or of a post that is gone', async () => {
     const [author, fan] = await Promise.all([person(), person()]);
     const own = await post(author);

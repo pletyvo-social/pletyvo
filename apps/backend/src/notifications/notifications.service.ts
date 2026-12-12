@@ -204,6 +204,24 @@ export class NotificationsService {
     await this.takeBack('source_key = :sourceKey', { sourceKey });
   }
 
+  /**
+   * Takes back what a like told (`sourceKey`), unless its actor likes the
+   * post or comment again by now. Liked again before this ran, the new
+   * like found the old row and told nothing (a `sourceKey` is told once):
+   * that row is the new like's notification now, so it stays.
+   */
+  async unnotifyLike(
+    sourceKey: string,
+    { postId, actorId }: { postId: string; actorId: string },
+  ): Promise<void> {
+    await this.takeBack(
+      `source_key = :sourceKey AND NOT EXISTS (
+         SELECT 1 FROM post_likes l WHERE l.post_id = :postId AND l.actor_id = :actorId
+       )`,
+      { sourceKey, postId, actorId },
+    );
+  }
+
   /** Takes back everything told about a post: it was deleted. */
   async unnotifyPost(postId: string): Promise<void> {
     await this.takeBack('post_id = :postId', { postId });

@@ -139,10 +139,14 @@ export class NotificationListeners {
     });
   }
 
+  /** Unless the like is given again by now (`unnotifyLike()`). */
   @OnEvent(POST_EVENTS.unliked)
   postUnliked({ postId, actorId }: LikeEvent): Promise<void> {
     return this.safely(() =>
-      this.notifications.unnotify(`like:${actorId}:${postId}`),
+      this.notifications.unnotifyLike(`like:${actorId}:${postId}`, {
+        postId,
+        actorId,
+      }),
     );
   }
 
