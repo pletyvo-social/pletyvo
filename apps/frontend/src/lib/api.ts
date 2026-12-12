@@ -1,5 +1,5 @@
 import i18n from '../i18n'
-import { accessToken, clearSession, refreshed, switchedAccount, type AccessToken } from './session'
+import { accessToken, clearSession, refreshed, sessionGeneration, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
 export type FieldIssue = { path: string; message: string }
@@ -62,18 +62,25 @@ export async function api<T>(path: string, { method = 'GET', body, form, auth = 
 
   if (!auth) return read<T>(await send(null))
 
+  // The sign-in this call is for. After a sign-out and a sign-in here it
+  // isn't sent, or sent again: it would go as the account now signed in.
+  const started = sessionGeneration()
+  const over = () => sessionGeneration() !== started
+
   const token = accessToken() ?? (await refreshSession())
-  if (!token) throw signedOut()
+  if (!token || over()) throw signedOut()
   const res = await send(token)
   if (res.status !== 401) return read<T>(res)
+  if (over()) throw signedOut()
 
   // Revoked or signed with a key that has since changed: one fresh token, one retry.
   const fresh = await refreshSession()
-  if (!fresh) throw signedOut()
+  if (!fresh || over()) throw signedOut()
   return read<T>(await send(fresh))
 }
 
-let refreshing: Promise<string | null> | null = null
+/** The refresh in flight in this tab, and the sign-in it's for. */
+let refreshing: { generation: number; token: Promise<string | null> } | null = null
 
 /**
  * Spends the refresh cookie for a new access token; null when the sign-in
@@ -90,17 +97,26 @@ let refreshing: Promise<string | null> | null = null
  * then and on every call until the page reloads or someone signs in here,
  * without spending the cookie again. So no request, and no notification
  * stream, goes out as the other account.
+ *
+ * A refresh is for the sign-in it was started in. One that ends after a
+ * sign-out or a sign-in here keeps nothing and changes nothing: it
+ * rejects with `SESSION_ENDED`, and a caller in the new sign-in waits for
+ * its own refresh instead of sharing it.
  */
 export function refreshSession(): Promise<string | null> {
   if (switchedAccount()) return Promise.reject(accountChanged())
+  const generation = sessionGeneration()
+  if (refreshing?.generation === generation) return refreshing.token
   const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
-  refreshing ??= (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
+  const token: Promise<string | null> = (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
     .then(
       (access) => {
+        if (sessionGeneration() !== generation) throw signedOut()
         if (!refreshed(access)) throw accountChanged()
         return access.accessToken
       },
       (error: unknown) => {
+        if (sessionGeneration() !== generation) throw signedOut()
         if (error instanceof ApiError && error.code === 'SESSION_ENDED') {
           clearSession()
           return null
@@ -109,9 +125,10 @@ export function refreshSession(): Promise<string | null> {
       },
     )
     .finally(() => {
-      refreshing = null
+      if (refreshing?.token === token) refreshing = null
     })
-  return refreshing
+  refreshing = { generation, token }
+  return token
 }
 
 /**

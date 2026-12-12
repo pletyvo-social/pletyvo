@@ -18,6 +18,12 @@ let current: { token: string; expiresAt: number } | null = null
  */
 let account: string | null = null
 let switched = false
+/**
+ * Which sign-in in this tab it is: a sign-in here and the end of one each
+ * start the next. A request or a refresh begun in one checks it, so it
+ * never ends in a later one, where it would act for another account.
+ */
+let generation = 0
 const signedOutListeners = new Set<(reason: SignOutReason) => void>()
 
 /** The app's other tabs: signing out in one signs them all out. */
@@ -31,6 +37,7 @@ function end(reason: SignOutReason) {
   // Whoever signs in next, here, is this tab's account.
   account = null
   switched = false
+  generation++
   for (const listener of signedOutListeners) listener(reason)
 }
 
@@ -47,6 +54,12 @@ export function signedIn(access: AccessToken): void {
   keep(access)
   account = accountOf(access.accessToken)
   switched = false
+  generation++
+}
+
+/** Which sign-in in this tab it is (see `generation`). */
+export function sessionGeneration(): number {
+  return generation
 }
 
 /**

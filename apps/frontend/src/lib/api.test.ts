@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
 import { api, refreshSession } from './api'
-import { accessToken, clearSession, signedIn } from './session'
+import { accessToken, clearSession, onSignedOut, signedIn, switchedAccount } from './session'
 
 const OLENA = '0193a1c2-7d4e-7000-8000-000000000001'
 const TARAS = '0193a1c2-7d4e-7000-8000-000000000002'
@@ -10,8 +10,15 @@ const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(
 /** The refresh cookie as the last sign-in, in any tab, left it: signed in as `sub`. */
 const refreshAs = (sub: string, expiresIn = 900) => json({ accessToken: tokenFor(sub), expiresIn })
 
+/** An answer the server holds back until the test gives it: `answer(json(...))`. */
+function held() {
+  let answer!: (respond: () => Response) => void
+  const answered = new Promise<() => Response>((resolve) => (answer = resolve))
+  return { reply: async () => (await answered)(), answer }
+}
+
 /** A server that answers by path; gives what reached it, and the tokens sent. */
-function server(answers: Record<string, () => Response>) {
+function server(answers: Record<string, () => Response | Promise<Response>>) {
   const fetch = vi.fn(async (url: string, _init: RequestInit) => answers[url.replace('/api/v1', '')]())
   vi.stubGlobal('fetch', fetch)
   return {
@@ -23,6 +30,7 @@ function server(answers: Record<string, () => Response>) {
 /** Olena signed in here; her token has expired, so the next request refreshes. */
 const olenaSignedIn = () => signedIn({ accessToken: tokenFor(OLENA), expiresIn: 0 })
 const changed = { code: 'ACCOUNT_CHANGED' }
+const ended = { code: 'SESSION_ENDED' }
 const refused = json({ errorCode: 'UNAUTHORIZED', message: 'Sign in.' }, 401)
 
 afterEach(() => {
@@ -104,5 +112,69 @@ describe('api after a sign-in as another account in another tab', () => {
     const { requests } = server({ '/auth/refresh': refreshAs(TARAS), '/groups/mine': json({ items: [] }) })
     await expect(api('/groups/mine')).resolves.toEqual({ items: [] })
     expect(requests()).toEqual(['POST /auth/refresh', 'GET /groups/mine'])
+  })
+})
+
+describe('api across a sign-out and a sign-in here', () => {
+  it('keeps nothing from a refresh that ends after them, and refreshes for the new account', async () => {
+    olenaSignedIn()
+    const stale = held()
+    const refreshes = [stale.reply, refreshAs(TARAS)]
+    const { requests, tokens } = server({ '/auth/refresh': () => refreshes.shift()!(), '/groups/mine': json({ items: [] }) })
+    const before = api('/groups/mine')
+    clearSession()
+    // Taras's token expires at once, so his next request refreshes.
+    signedIn({ accessToken: tokenFor(TARAS), expiresIn: 0 })
+    stale.answer(refreshAs(OLENA))
+    await expect(before).rejects.toMatchObject(ended)
+    expect(switchedAccount()).toBe(false)
+    await expect(api('/groups/mine')).resolves.toEqual({ items: [] })
+    expect(requests()).toEqual(['POST /auth/refresh', 'POST /auth/refresh', 'GET /groups/mine'])
+    expect(tokens()[2]).toBe(`Bearer ${tokenFor(TARAS)}`)
+  })
+
+  it('does not hand the new account a refresh from before them', async () => {
+    olenaSignedIn()
+    const stale = held()
+    const refreshes = [stale.reply, refreshAs(TARAS)]
+    const { tokens } = server({ '/auth/refresh': () => refreshes.shift()!(), '/groups/mine': json({ items: [] }) })
+    const before = api('/groups/mine')
+    clearSession()
+    signedIn({ accessToken: tokenFor(TARAS), expiresIn: 0 })
+    const after = api('/groups/mine')
+    stale.answer(refreshAs(OLENA))
+    await expect(after).resolves.toEqual({ items: [] })
+    await expect(before).rejects.toMatchObject(ended)
+    expect(tokens()[2]).toBe(`Bearer ${tokenFor(TARAS)}`)
+    expect(accessToken()).toBe(tokenFor(TARAS))
+  })
+
+  it('does not sign the new account out when a refresh from before them finds that sign-in ended', async () => {
+    olenaSignedIn()
+    const stale = held()
+    server({ '/auth/refresh': stale.reply })
+    const before = api('/groups/mine')
+    clearSession()
+    signedIn({ accessToken: tokenFor(TARAS), expiresIn: 900 })
+    const signedOut = vi.fn()
+    const stopListening = onSignedOut(signedOut)
+    stale.answer(json({ errorCode: 'SESSION_ENDED', message: 'Sign in again.' }, 401))
+    await expect(before).rejects.toMatchObject(ended)
+    stopListening()
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(accessToken()).toBe(tokenFor(TARAS))
+  })
+
+  it('does not send a request refused before them again, as the new account', async () => {
+    signedIn({ accessToken: tokenFor(OLENA), expiresIn: 900 })
+    const create = held()
+    const { requests, tokens } = server({ '/groups': create.reply, '/auth/refresh': refreshAs(TARAS) })
+    const before = api('/groups', { method: 'POST', body: { slug: 'kino' } })
+    clearSession()
+    signedIn({ accessToken: tokenFor(TARAS), expiresIn: 900 })
+    create.answer(refused)
+    await expect(before).rejects.toMatchObject(ended)
+    expect(requests()).toEqual(['POST /groups'])
+    expect(tokens()).toEqual([`Bearer ${tokenFor(OLENA)}`])
   })
 })
