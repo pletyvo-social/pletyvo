@@ -4,13 +4,15 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { ApiError } from '../lib/api'
-import { createGroup } from '../lib/groups'
+import { createGroup, updateGroup } from '../lib/groups'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import { CreateGroupPage } from './CreateGroupPage'
+import type { GroupView } from '../lib/views'
+import { CreateGroupPage, GroupForm } from './CreateGroupPage'
 
 vi.mock('../lib/groups', async (original) => ({
   ...(await original<typeof import('../lib/groups')>()),
   createGroup: vi.fn(),
+  updateGroup: vi.fn(),
 }))
 
 // React's act() outside a test renderer.
@@ -57,9 +59,9 @@ function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   })
 }
 
-function press(input: HTMLElement, key: string, isComposing = false) {
+function press(input: HTMLElement, key: string, isComposing = false, keyCode = 0) {
   act(() => {
-    input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, keyCode, bubbles: true }))
   })
 }
 
@@ -72,6 +74,7 @@ async function submit() {
 beforeEach(async () => {
   await i18n.changeLanguage('uk')
   vi.mocked(createGroup).mockReset()
+  vi.mocked(updateGroup).mockReset()
   render()
 })
 
@@ -154,5 +157,162 @@ describe('CreateGroupPage', () => {
     await submit()
     expect(field('slug').getAttribute('aria-invalid')).toBe('true')
     expect(container.textContent).toContain('Ця адреса вже зайнята')
+  })
+
+  it('leaves Enter alone when Safari reports the composing Enter as keyCode 229', () => {
+    type(topicBox(), 'にほん')
+    press(topicBox(), 'Enter', false, 229)
+    expect(topicBox().value).toBe('にほん')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(0)
+  })
+
+  it('turns commas that arrive by paste into topics, keeping the rest in the box', () => {
+    type(topicBox(), 'кіно, театр,по')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(2)
+    expect(topicBox().value).toBe('по')
+
+    type(topicBox(), 'два слова,ще')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(2)
+    expect(topicBox().value).toBe('два слова,ще')
+    expect(topicBox().getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('puts focus back in the topic box after removing a topic, from four or five', () => {
+    for (const word of ['а', 'б', 'в', 'г']) {
+      type(topicBox(), word)
+      press(topicBox(), 'Enter')
+    }
+    act(() => container.querySelector<HTMLElement>('[aria-label="Прибрати тему «а»"]')!.click())
+    expect(document.activeElement).toBe(topicBox())
+
+    type(topicBox(), 'д')
+    press(topicBox(), 'Enter')
+    type(topicBox(), 'е')
+    topicBox().focus()
+    press(topicBox(), 'Enter')
+    expect(container.querySelector('input[enterkeyhint="done"]')).toBeNull()
+    act(() => container.querySelector<HTMLElement>('[aria-label="Прибрати тему «б»"]')!.click())
+    expect(document.activeElement).toBe(topicBox())
+  })
+
+  it('moves focus on when the fifth topic hides the box', () => {
+    for (const word of ['а', 'б', 'в', 'г', 'д']) {
+      type(topicBox(), word)
+      topicBox().focus()
+      press(topicBox(), 'Enter')
+    }
+    expect(container.querySelector('input[enterkeyhint="done"]')).toBeNull()
+    expect(document.activeElement).toBe(container.querySelector('input[name="joinPolicy"]:checked'))
+  })
+
+  it('moves focus to the topic box when sending with a topic that is not one', async () => {
+    type(field('name'), 'Кіно')
+    type(field('slug'), 'kino_podil')
+    type(topicBox(), 'два слова')
+    await submit()
+    await act(async () => void (await new Promise((resolve) => requestAnimationFrame(resolve))))
+    expect(createGroup).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(topicBox())
+  })
+
+  it('keeps a pasted word past the fifth topic in the box, says why, and focuses it on sending', async () => {
+    type(field('name'), 'Кіно')
+    type(field('slug'), 'kino_podil')
+    topicBox().focus()
+    type(topicBox(), 'а,б,в,г,д,е')
+    expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(5)
+    expect(topicBox().value).toBe('е')
+    expect(topicBox().getAttribute('aria-invalid')).toBe('true')
+    expect(container.textContent).toContain('Не більше 5 тем.')
+    expect(document.activeElement).toBe(topicBox())
+
+    act(() => field('name').focus())
+    await submit()
+    await act(async () => void (await new Promise((resolve) => requestAnimationFrame(resolve))))
+    expect(createGroup).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(topicBox())
+  })
+
+  it('hides the box of a full list once the word that did not fit is gone, and moves focus on', () => {
+    topicBox().focus()
+    type(topicBox(), 'а,б,в,г,д,е,')
+    expect(topicBox().value).toBe('е')
+    expect(container.textContent).toContain('Не більше 5 тем.')
+
+    type(topicBox(), '')
+    expect(container.querySelector('input[enterkeyhint="done"]')).toBeNull()
+    expect(document.activeElement).toBe(container.querySelector('input[name="joinPolicy"]:checked'))
+  })
+})
+
+describe('GroupForm in settings', () => {
+  const group = {
+    slug: 'kino_podil',
+    handle: '@kino_podil@pletyvo.net.ua',
+    name: 'Кіноклуб',
+    description: null,
+    rules: null,
+    topics: ['кіно'],
+    joinPolicy: 'open',
+    postPolicy: 'members',
+    appearance: { accent: 'oak', coverPattern: 'weave', avatar: null, cover: null },
+    counts: { members: 3, posts: 1 },
+  } as unknown as GroupView
+
+  function renderSettings() {
+    act(() => root.unmount())
+    container.remove()
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    act(() =>
+      root.render(
+        createElement(
+          MyProfileContext,
+          { value: store },
+          createElement(
+            MemoryRouter,
+            { initialEntries: ['/g/kino_podil/settings'] },
+            createElement(
+              Routes,
+              null,
+              createElement(Route, { path: 'g/:slug/settings', element: createElement(GroupForm, { group }) }),
+              createElement(Route, { path: 'g/:slug', element: createElement('p', { id: 'group-page' }, 'group page') }),
+            ),
+          ),
+        ),
+      ),
+    )
+  }
+
+  it('goes back without a request when nothing changed', async () => {
+    renderSettings()
+    await submit()
+    expect(updateGroup).not.toHaveBeenCalled()
+    expect(container.querySelector('#group-page')).not.toBeNull()
+  })
+
+  it('sends only what changed, and holds the fields while it is on its way', async () => {
+    let finish!: () => void
+    vi.mocked(updateGroup).mockReturnValue(new Promise((resolve) => (finish = () => resolve(group))))
+    renderSettings()
+    type(field('name'), 'Кіноклуб Поділ')
+    act(() => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await act(async () => {})
+    expect(updateGroup).toHaveBeenCalledWith('kino_podil', { name: 'Кіноклуб Поділ' })
+    expect(field('name').matches(':disabled')).toBe(true)
+    expect(topicBox().matches(':disabled')).toBe(true)
+    await act(async () => finish())
+    expect(container.querySelector('#group-page')).not.toBeNull()
+  })
+
+  it('lets the fields be edited again when saving fails', async () => {
+    vi.mocked(updateGroup).mockRejectedValue(new ApiError(500, 'INTERNAL', 'broken'))
+    renderSettings()
+    type(field('name'), 'Кіноклуб Поділ')
+    await submit()
+    expect(field('name').matches(':disabled')).toBe(false)
   })
 })

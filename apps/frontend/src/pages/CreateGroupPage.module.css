@@ -139,6 +139,14 @@
 
 /* Radio cards for who joins and who posts. */
 
+.busy {
+  display: contents;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
 .fieldset {
   border: 0;
   margin: 0;
@@ -279,7 +287,7 @@
 
 .aside {
   position: sticky;
-  top: var(--space-4);
+  top: calc(var(--header-h) + var(--space-5));
 }
 
 .preview {
@@ -375,6 +383,13 @@
 @media (max-width: 1023px) {
   .aside {
     display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  /* 16px stops iOS Safari from zooming into the field. */
+  .topicInput {
+    font-size: 16px;
   }
 }
 
