@@ -557,6 +557,8 @@ function FriendFilters({
 function AddressCard({ handle }: { handle: string }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+  // Where the server part starts: a long address wraps there, not in the middle of the name or server.
+  const at = handle.indexOf('@', 1)
 
   useEffect(() => {
     if (copied !== 'done') return
@@ -577,7 +579,17 @@ function AddressCard({ handle }: { handle: string }) {
     <Card className={styles.addressCard}>
       <CardTitle>{t('friends.yourAddressTitle')}</CardTitle>
       <div className={styles.address}>
-        <span className={styles.handle}>{handle}</span>
+        <span className={styles.handle}>
+          {at > 0 ? (
+            <>
+              {handle.slice(0, at)}
+              <wbr />
+              {handle.slice(at)}
+            </>
+          ) : (
+            handle
+          )}
+        </span>
         <button type="button" className={styles.copy} onClick={() => void copy()} aria-label={t('friends.copyLabel')}>
           <Icon name={copied === 'done' ? 'check' : 'copy'} size={18} />
           <span className={styles.copyText} aria-hidden="true">
