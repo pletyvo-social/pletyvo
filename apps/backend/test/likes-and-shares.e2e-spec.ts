@@ -163,6 +163,39 @@ describe('Likes and shares (e2e)', () => {
       expect(res.body.errorCode).toBe('POST_NOT_FOUND');
     });
 
+    it('takes back a like of a post the user may no longer read, telling nothing of it', async () => {
+      const author = await registerUser(t);
+      const friend = await registerUser(t);
+      await http()
+        .post('/api/v1/friends/requests')
+        .set(friend.auth)
+        .send({ address: author.account.username })
+        .expect(200);
+      await http()
+        .post(`/api/v1/friends/requests/${friend.account.username}/accept`)
+        .set(author.auth)
+        .expect(200);
+      const { id } = await post(author, 'me', 'For friends', 'followers');
+      await http().put(`/api/v1/posts/${id}/like`).set(friend.auth).expect(200);
+      await http()
+        .delete(`/api/v1/friends/${friend.account.username}`)
+        .set(author.auth)
+        .expect(204);
+
+      const res = await http()
+        .delete(`/api/v1/posts/${id}/like`)
+        .set(friend.auth)
+        .expect(404);
+      // As for a post that isn't there: no likes, no hint it exists.
+      expect(res.body.errorCode).toBe('POST_NOT_FOUND');
+      expect(await likesOf([id])).toEqual([{ n: 0 }]);
+      const none = await http()
+        .delete(`/api/v1/posts/00000000-0000-7000-8000-000000000000/like`)
+        .set(friend.auth)
+        .expect(404);
+      expect(none.body).toEqual(res.body);
+    });
+
     it('likes comments, and drops the likes with the post', async () => {
       const author = await registerUser(t);
       const reader = await registerUser(t);

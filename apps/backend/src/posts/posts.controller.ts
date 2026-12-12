@@ -197,7 +197,8 @@ export class PostsController {
 
   @ApiRoute({
     summary: 'Take a like back',
-    description: 'Not liking it already changes nothing.',
+    description:
+      'Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.',
     response: { description: 'Its likes now.', schema: likesViewSchema },
     errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
   })

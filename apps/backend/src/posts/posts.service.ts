@@ -301,14 +301,22 @@ export class PostsService {
     return this.likesOf(post.id, user);
   }
 
-  /** Takes the user's like back; nothing to take back is fine too. */
+  /**
+   * Takes the user's like back; nothing to take back is fine too. It goes
+   * even from what they may no longer read (they left its group, or its
+   * author unfriended them), but only who may read it learns its likes:
+   * anyone else gets the 404 a post that isn't there gets.
+   */
   async unlike(user: User, id: string): Promise<LikesView> {
-    const { post } = await this.visible(id, user);
     const { affected } = await this.likes.delete({
-      postId: post.id,
+      postId: id,
       actorId: user.actorId,
     });
-    if (affected) this.recordLike(post, 'unliked', user);
+    if (affected) {
+      const liked = await this.posts.findOneBy({ id });
+      if (liked) this.recordLike(liked, 'unliked', user);
+    }
+    const { post } = await this.visible(id, user);
     return this.likesOf(post.id, user);
   }
 
