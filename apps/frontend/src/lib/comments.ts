@@ -1,0 +1,48 @@
+import { api } from './api'
+import type { ActorSummary, Page } from './views'
+
+/*
+ * Comments as the backend has them (apps/backend/src/posts: post.views.ts,
+ * `Comment`). A flat list under a post: no comments on comments.
+ */
+
+/** Same as the backend's MAX_COMMENT_LENGTH. */
+export const COMMENT_LIMIT = 2000
+
+/** `Comment`: one comment as the viewer sees it. */
+export type Comment = {
+  id: string
+  /** The post it is under. */
+  postId: string
+  author: ActorSummary
+  /** Safe HTML the server made from the text, like a post's `content`. */
+  content: string
+  createdAt: string
+  editedAt: string | null
+  permissions: { edit: boolean; delete: boolean }
+}
+
+/** A page of a post's comments, newest first, older ones after `cursor`. */
+export function fetchComments(postId: string, limit: number, cursor?: string | null): Promise<Page<Comment>> {
+  const query = new URLSearchParams({ limit: String(limit), ...(cursor && { cursor }) })
+  return api<Page<Comment>>(`/posts/${postId}/comments?${query}`)
+}
+
+export function postComment(postId: string, content: string): Promise<Comment> {
+  return api<Comment>(`/posts/${postId}/comments`, { method: 'POST', body: { content } })
+}
+
+/** A comment is deleted like a post. */
+export function deleteComment(comment: Comment): Promise<void> {
+  return api<void>(`/posts/${comment.id}`, { method: 'DELETE' })
+}
+
+/**
+ * Both lists' comments, each once, oldest first: ids grow with time
+ * (UUIDv7), as the server pages them.
+ */
+export function mergeComments(shown: Comment[], more: Comment[]): Comment[] {
+  const byId = new Map(shown.map((c) => [c.id, c]))
+  for (const c of more) if (!byId.has(c.id)) byId.set(c.id, c)
+  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}

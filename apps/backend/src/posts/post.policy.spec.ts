@@ -32,6 +32,12 @@ describe('PostPolicy', () => {
     expect(policy.writeOnWall(author, group('admins', 'admin'))).toBe(true);
   });
 
+  it("lets anyone signed in comment on a person's wall, and a group's members on its", () => {
+    expect(policy.comment(stranger, 'person', null)).toBe(true);
+    expect(policy.comment(stranger, 'group', null)).toBe(false);
+    expect(policy.comment(stranger, 'group', 'member')).toBe(true);
+  });
+
   const post = {
     authorActorId: 'author',
     wallActorId: 'wall',

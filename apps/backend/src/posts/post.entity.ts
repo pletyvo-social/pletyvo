@@ -13,8 +13,10 @@ import { Actor } from '../actors/actor.entity.js';
 import type { PostVisibility } from './post-options.js';
 
 /**
- * A post on a wall: a person's or, later, a group's. Deleting one keeps the
- * row (empty, with deleted_at) so its federated id can still answer as gone.
+ * A post on a wall: a person's or a group's; or a comment, a post that
+ * replies to one (`replyToPostId`) and sits on the same wall with the same
+ * visibility. Deleting one keeps the row (empty, with deleted_at) so its
+ * federated id can still answer as gone.
  */
 @Entity('posts')
 @Unique('posts_uri_key', ['uri'])
@@ -24,6 +26,7 @@ import type { PostVisibility } from './post-options.js';
 )
 @Index('posts_wall_actor_id_id_idx', { synchronize: false })
 @Index('posts_author_actor_id_idx', ['authorActorId'])
+@Index('posts_reply_to_post_id_id_idx', { synchronize: false })
 export class Post {
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
@@ -65,11 +68,11 @@ export class Post {
   @Column('text', { default: 'public' })
   visibility: PostVisibility;
 
-  /** For comments, later. */
+  /** For a comment, the post it is under; null for a post. */
   @Column('uuid', { name: 'reply_to_post_id', nullable: true })
   replyToPostId: string | null;
 
-  @ManyToOne(() => Post, { onDelete: 'SET NULL' })
+  @ManyToOne(() => Post, { onDelete: 'CASCADE' })
   @JoinColumn({
     name: 'reply_to_post_id',
     foreignKeyConstraintName: 'posts_reply_to_post_id_fkey',
