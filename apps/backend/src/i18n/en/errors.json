@@ -36,6 +36,7 @@
     "notFound": "This profile doesn't exist."
   },
   "posts": {
+    "commentTooLong": "A comment can be at most {max} characters long.",
     "notFound": "This post doesn't exist.",
     "wallClosed": "You can't post on this wall.",
     "wallNotFound": "This wall doesn't exist."

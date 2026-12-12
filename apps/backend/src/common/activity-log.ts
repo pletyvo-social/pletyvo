@@ -17,6 +17,9 @@ export type ActivityEvent =
   | 'post.created'
   | 'post.edited'
   | 'post.deleted'
+  | 'comment.created'
+  | 'comment.edited'
+  | 'comment.deleted'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'
@@ -55,6 +58,8 @@ export interface ActivityIds {
   /** Whom an action was done to: the member banned, invited, ... */
   targetActorId?: string;
   postId?: string;
+  /** A comment; `postId` is then the post it is under. */
+  commentId?: string;
   mediaId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
@@ -90,6 +95,7 @@ const ACTIVITY_ID_KEYS = [
   'groupId',
   'targetActorId',
   'postId',
+  'commentId',
   'mediaId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];

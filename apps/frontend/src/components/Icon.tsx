@@ -25,6 +25,7 @@ const paths = {
   ),
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
   comment: <path d="M5 5h14v10H10l-5 4z" />,
+  send: <path d="M4 12l16-8-6 16-3-7zM11 13l9-9" />,
   share: <path d="M14 5l6 6-6 6M20 11H9a5 5 0 0 0-5 5v3" />,
   lock: (
     <>
