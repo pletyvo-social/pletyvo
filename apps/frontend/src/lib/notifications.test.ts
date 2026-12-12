@@ -111,21 +111,21 @@ describe('notificationMessage for a liked comment', () => {
     expect(text('en', post)).toBe('<b>Олена Коваль</b> liked your post')
   })
 
-  it('still opens the wall the post is on', () => {
-    expect(notificationPath(liked(1), me.handle!)).toBe('/g/kyiv_cats')
+  it('opens the post it is about', () => {
+    expect(notificationPath(liked(1), me.handle!)).toBe(`/p/${liked(1).post!.id}`)
   })
 })
 
 describe('notificationPath', () => {
-  it('leads to the person, the group, or the wall the post is on', () => {
+  it('leads to the person, the group, or the post', () => {
     expect(notificationPath(view({ type: 'friend_request' }), me.handle!)).toBe('/u/olena')
     expect(notificationPath(view({ type: 'group_invite', group: cats }), me.handle!)).toBe('/g/kyiv_cats')
     expect(
       notificationPath(view({ type: 'wall_post', post: { id: 'p', excerpt: '', wall: me } }), me.handle!),
-    ).toBe('/me')
+    ).toBe('/p/p')
     expect(
       notificationPath(view({ type: 'like', post: { id: 'p', excerpt: '', wall: cats } }), me.handle!),
-    ).toBe('/g/kyiv_cats')
+    ).toBe('/p/p')
   })
 })
 

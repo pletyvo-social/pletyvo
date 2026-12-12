@@ -79,9 +79,9 @@ export function notificationMessage(view: NotificationView): {
   return { key: `notifications.text.${view.type}`, values: { name, group } }
 }
 
-/** Where a line leads: the wall the post is on, the group, or the person. */
+/** Where a line leads: the post itself, the group, or the person. */
 export function notificationPath(view: NotificationView, myHandle: string): string {
-  if (view.post) return actorPath(view.post.wall, myHandle)
+  if (view.post) return `/p/${view.post.id}`
   if (view.group) return actorPath(view.group, myHandle)
   return view.actors[0] ? actorPath(view.actors[0], myHandle) : '/notifications'
 }

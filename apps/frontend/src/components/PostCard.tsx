@@ -370,11 +370,17 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
             {preview ? (
               time
             ) : local ? (
-              <Link to={`/p/${post.id}`} className={styles.embedLink}>
+              <Link to={`/p/${post.id}`} className={styles.embedLink} aria-label={t('share.openEmbed', { time })}>
                 {time}
               </Link>
             ) : (
-              <a href={post.url} className={styles.embedLink} target="_blank" rel="noopener noreferrer">
+              <a
+                href={post.url}
+                className={styles.embedLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('share.openEmbed', { time })}
+              >
                 {time}
               </a>
             )}

@@ -711,6 +711,7 @@
     "done": "Shared on your wall.",
     "view": "View",
     "embedLabel": "Shared post",
+    "openEmbed": "Open the shared post, {{time}}",
     "unavailable": "This post is no longer available.",
     "title": "Share on your wall",
     "close": "Close",
