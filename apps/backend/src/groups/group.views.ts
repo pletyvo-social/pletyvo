@@ -38,6 +38,8 @@ export const groupSummarySchema = z
     topics: z.array(z.string()),
     joinPolicy: z.enum(JOIN_POLICIES),
     avatar: imageSchema.nullable(),
+    accent: z.enum(ACCENTS).describe("The cover's colour, for a card's band."),
+    coverPattern: z.enum(COVER_PATTERNS),
     counts: z.object({ members: z.number().int() }),
     membership: viewerMembership,
   })
@@ -114,3 +116,20 @@ export const memberPageSchema = z
   })
   .meta({ id: 'GroupMemberPage' });
 export type MemberPage = z.infer<typeof memberPageSchema>;
+
+/** A topic and how many groups have it. */
+export const topicCountSchema = z
+  .object({
+    topic: z.string(),
+    groups: z.number().int().describe('Groups with this topic.'),
+  })
+  .meta({ id: 'GroupTopic' });
+
+export const topicListSchema = z
+  .object({
+    items: z
+      .array(topicCountSchema)
+      .describe('The most used first; equal counts in alphabetical order.'),
+  })
+  .meta({ id: 'GroupTopicList' });
+export type TopicList = z.infer<typeof topicListSchema>;

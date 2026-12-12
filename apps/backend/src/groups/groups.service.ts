@@ -31,12 +31,14 @@ import type {
   GroupSearch,
   MyGroupsQuery,
   UpdateGroupInput,
+  TopicsQuery,
 } from './group.schemas.js';
 import type {
   GroupPage,
   GroupSummary,
   GroupView,
   MembershipView,
+  TopicList,
 } from './group.views.js';
 
 /** A local group: its actor (slug, name, description) and its settings. */
@@ -361,6 +363,20 @@ export class GroupsService {
     };
   }
 
+  /** The topics groups use most, each with how many groups have it. */
+  async topics({ limit }: TopicsQuery): Promise<TopicList> {
+    const rows: { topic: string; count: number }[] = await this.groups.query(
+      `SELECT t.topic, count(*)::int AS count
+         FROM "groups" g CROSS JOIN LATERAL unnest(g."topics") AS t(topic)
+        GROUP BY t.topic
+        ORDER BY count DESC, t.topic ASC
+        LIMIT $1`,
+      [limit],
+    );
+    const items = rows.map(({ topic, count }) => ({ topic, groups: count }));
+    return { items };
+  }
+
   /** Active members per group. */
   private async memberCounts(
     groupActorIds: readonly string[],
@@ -391,16 +407,12 @@ export class GroupsService {
     const images = await this.media.images(
       appearances.map((a) => a.avatarMediaId),
     );
-    const avatars = new Map(
-      appearances.map((a) => [
-        a.actorId,
-        a.avatarMediaId ? images.get(a.avatarMediaId) : undefined,
-      ]),
-    );
+    const byActor = new Map(appearances.map((a) => [a.actorId, a]));
     const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
     return groups.map(({ actorId, actor, topics, joinPolicy }) => {
       const slug = actor!.username!;
       const membership = mine.get(actorId);
+      const appearance = byActor.get(actorId)!;
       return {
         slug,
         handle: this.urls.handle(slug),
@@ -409,7 +421,9 @@ export class GroupsService {
         description: actor!.summary,
         topics,
         joinPolicy,
-        avatar: avatars.get(actorId) ?? null,
+        avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
+        accent: appearance.accent,
+        coverPattern: appearance.coverPattern,
         counts: { members: counts.get(actorId) ?? 0 },
         membership: membership ? membershipView(membership) : null,
       };
