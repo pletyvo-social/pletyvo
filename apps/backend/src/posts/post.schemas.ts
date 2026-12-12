@@ -34,8 +34,15 @@ export type CreatePostInput = z.infer<typeof createPostSchema>;
 /**
  * Only the text changes: who could read a post may already have it (and
  * other servers too), so narrowing its audience afterwards would mislead.
+ * Empty is for a share, whose words may be cleared as they may be left out
+ * when sharing; the service refuses it for a post or a comment, knowing
+ * which one it is.
  */
-export const updatePostSchema = strictObject({ content: contentSchema });
+export const updatePostSchema = strictObject({
+  content: optionalPlainText(MAX_POST_LENGTH, { multiline: true }).describe(
+    'Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some.',
+  ),
+});
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
 export const createCommentSchema = strictObject({

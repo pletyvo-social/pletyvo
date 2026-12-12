@@ -2,9 +2,11 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
+import { Group } from '../groups/group.entity.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
+import { ProfileSettings } from '../profiles/profile-settings.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { PostLike } from './post-like.entity.js';
 import { PostMedia } from './post-media.entity.js';
@@ -20,7 +22,14 @@ import { WallsService } from './walls.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Post, PostMedia, PostLike]),
+    TypeOrmModule.forFeature([
+      Post,
+      PostMedia,
+      PostLike,
+      // WallsService.visibleOf: many walls at once.
+      Group,
+      ProfileSettings,
+    ]),
     ActorsModule,
     FollowsModule,
     ProfilesModule,

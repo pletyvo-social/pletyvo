@@ -2395,7 +2395,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     patch:
       summary: Edit a post
-      description: The author only. Changes the text; the visibility stays. A comment is edited here too.
+      description: The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.
       operationId: postsUpdate
       tags:
         - Posts
@@ -2417,8 +2417,9 @@ paths:
               type: object
               properties:
                 content:
+                  nullable: true
                   maxLength: 5000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some."
                   type: string
               required:
                 - content
@@ -2435,6 +2436,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
+            - `CONTENT_REQUIRED`: The text is empty, and it is not a share.
           content:
             application/json:
               schema:
@@ -2814,7 +2816,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "403":
           description: |-
-            - `NOT_SHAREABLE`: The post is not public, or it is a comment.
+            - `NOT_SHAREABLE`: The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.
             - `WALL_CLOSED`: The user closed their own wall to new posts.
           content:
             application/json:

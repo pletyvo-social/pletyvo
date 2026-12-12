@@ -21,6 +21,7 @@ import { MediaService } from '../media/media.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { GroupRole } from '../groups/group-options.js';
 import type { User } from '../users/user.entity.js';
+import { lockLivePostOrComment } from './live-post-lock.js';
 import { PostLike } from './post-like.entity.js';
 import { PostMedia } from './post-media.entity.js';
 import type {
@@ -58,6 +59,13 @@ const postNotFound = () =>
   );
 
 const NO_LIKES: LikesView = { count: 0, liked: false };
+
+const notShareable = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'NOT_SHAREABLE',
+    'errors.posts.notShareable',
+  );
 
 const wallClosed = () =>
   new AppException(
@@ -275,14 +283,21 @@ export class PostsService {
    */
   async like(user: User, id: string): Promise<LikesView> {
     const { post } = await this.visible(id, user);
-    const { raw } = await this.likes
-      .createQueryBuilder()
-      .insert()
-      .values({ postId: post.id, actorId: user.actorId })
-      .orIgnore()
-      .returning('post_id')
-      .execute();
-    if ((raw as unknown[]).length > 0) this.recordLike(post, 'liked', user);
+    // Deleted since it was read (or its post was), it's a 404: a like
+    // stored now would outlive the deletion that cleared its likes.
+    const added = await this.db.transaction(async (manager) => {
+      if (!(await lockLivePostOrComment(manager, post))) throw postNotFound();
+      const { raw } = await manager
+        .createQueryBuilder()
+        .insert()
+        .into(PostLike)
+        .values({ postId: post.id, actorId: user.actorId })
+        .orIgnore()
+        .returning('post_id')
+        .execute();
+      return (raw as unknown[]).length > 0;
+    });
+    if (added) this.recordLike(post, 'liked', user);
     return this.likesOf(post.id, user);
   }
 
@@ -300,7 +315,8 @@ export class PostsService {
   /**
    * Shares a public post on the user's own wall, as a post of their own
    * with their words above it, or none. Sharing a share shares its original
-   * when the user may read that.
+   * when the user may read that; when it's gone, or hidden from the user,
+   * there's nothing to share (the share's own words aren't shared on).
    */
   async share(
     user: User,
@@ -308,13 +324,14 @@ export class PostsService {
     input: SharePostInput,
   ): Promise<PostView> {
     const { post } = await this.visible(id, user);
-    const original = (await this.originalOf(post, user)) ?? post;
-    if (!(await this.authorization.can(PostPolicy, 'share', user, original))) {
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        'NOT_SHAREABLE',
-        'errors.posts.notShareable',
-      );
+    const original = post.sharedPostId
+      ? (await this.sharedPosts([post], user)).get(post.sharedPostId)
+      : post;
+    if (
+      !original ||
+      !(await this.authorization.can(PostPolicy, 'share', user, original))
+    ) {
+      throw notShareable();
     }
     const wall = await this.walls.byName('me', user);
     if (
@@ -377,11 +394,18 @@ export class PostsService {
   ): Promise<PostView> {
     const { post } = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'edit', user, post);
+    const content = input.content ?? '';
+    // A share may be left without words, as it may be shared; a post or a
+    // comment has nothing to show without them.
+    if (!content && !post.sharedPostId) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'CONTENT_REQUIRED',
+        'errors.posts.contentRequired',
+      );
+    }
     // Code points, as the create schema and the form count them.
-    if (
-      post.replyToPostId &&
-      Array.from(input.content).length > MAX_COMMENT_LENGTH
-    ) {
+    if (post.replyToPostId && Array.from(content).length > MAX_COMMENT_LENGTH) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'COMMENT_TOO_LONG',
@@ -390,8 +414,8 @@ export class PostsService {
       );
     }
     const changes = {
-      contentSource: input.content,
-      contentHtml: renderPlainText(input.content),
+      contentSource: content,
+      contentHtml: content ? renderPlainText(content) : '',
     };
     // Only a live post changes: deleted since it was read, it's a 404, and
     // what the edit wrote is the answer, whatever happens to the row next.
@@ -489,16 +513,6 @@ export class PostsService {
       });
     } else {
       this.activity.record(`post.${change}`, { ...ids, postId: post.id });
-    }
-  }
-
-  /** What a share shares, if it's still there and the user may read it. */
-  private async originalOf(post: Post, user: User): Promise<Post | null> {
-    if (!post.sharedPostId) return null;
-    try {
-      return (await this.visible(post.sharedPostId, user)).post;
-    } catch {
-      return null;
     }
   }
 
@@ -649,13 +663,22 @@ export class PostsService {
                       : 'person',
                     roles.get(post.wallActorId) ?? null,
                   )),
-                // A share is shared by sharing what it shares.
-                share: await this.authorization.can(
-                  PostPolicy,
-                  'share',
-                  viewer,
-                  post.sharedPostId ? (original ?? post) : post,
-                ),
+                // A share is shared by sharing what it shares: nothing, when
+                // that's gone or hidden from the viewer.
+                share: post.sharedPostId
+                  ? !!original &&
+                    (await this.authorization.can(
+                      PostPolicy,
+                      'share',
+                      viewer,
+                      original,
+                    ))
+                  : await this.authorization.can(
+                      PostPolicy,
+                      'share',
+                      viewer,
+                      post,
+                    ),
               }
             : { edit: false, delete: false, comment: false, share: false },
         };
@@ -665,7 +688,8 @@ export class PostsService {
 
   /**
    * The posts the given ones share, by id: those still there that the viewer
-   * may read, on a wall they may see.
+   * may read, on a wall they may see. Three queries for a page, however many
+   * walls the posts it shares are on.
    */
   private async sharedPosts(
     posts: Post[],
@@ -673,28 +697,20 @@ export class PostsService {
   ): Promise<Map<string, Post>> {
     const ids = [...new Set(posts.flatMap((post) => post.sharedPostId ?? []))];
     if (ids.length === 0) return new Map();
-    const originals = await this.posts.findBy({
-      id: In(ids),
-      deletedAt: IsNull(),
-    });
-    const readable = await Promise.all(
-      originals.map(async (original) => {
-        const wall = await this.walls.byActorId(original.wallActorId, viewer);
-        return (
-          wall !== null &&
-          (await this.authorization.can(
-            PostPolicy,
-            'view',
-            viewer,
-            original,
-            wall.role,
-          ))
-        );
-      }),
+    const originals = await whereVisible(
+      this.posts
+        .createQueryBuilder('post')
+        .where('post.id IN (:...ids)', { ids }),
+      'post',
+      viewer?.actorId ?? null,
+    ).getMany();
+    const walls = await this.walls.visibleOf(
+      originals.map((original) => original.wallActorId),
+      viewer,
     );
     return new Map(
       originals
-        .filter((_, i) => readable[i])
+        .filter((original) => walls.has(original.wallActorId))
         .map((original) => [original.id, original]),
     );
   }
@@ -795,11 +811,7 @@ export class PostsService {
  * deletion locks the same row, then deletes the comments it finds.
  */
 async function lockLivePost(manager: EntityManager, id: string): Promise<void> {
-  const live = await manager
-    .createQueryBuilder(Post, 'post')
-    .select('post.id')
-    .where({ id, deletedAt: IsNull() })
-    .setLock('pessimistic_read')
-    .getOne();
-  if (!live) throw postNotFound();
+  if (!(await lockLivePostOrComment(manager, { id, replyToPostId: null }))) {
+    throw postNotFound();
+  }
 }

@@ -37,6 +37,7 @@
   },
   "posts": {
     "commentTooLong": "A comment can be at most {max} characters long.",
+    "contentRequired": "A post or a comment needs some text.",
     "notFound": "This post doesn't exist.",
     "wallClosed": "You can't post on this wall.",
     "wallNotFound": "This wall doesn't exist.",

@@ -221,7 +221,8 @@ export class PostsController {
     },
     errors: {
       [HttpStatus.FORBIDDEN]: {
-        NOT_SHAREABLE: 'The post is not public, or it is a comment.',
+        NOT_SHAREABLE:
+          'The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.',
         WALL_CLOSED: 'The user closed their own wall to new posts.',
       },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
@@ -240,12 +241,13 @@ export class PostsController {
   @ApiRoute({
     summary: 'Edit a post',
     description:
-      'The author only. Changes the text; the visibility stays. A comment is edited here too.',
+      'The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.',
     response: { description: 'The post now.', schema: postViewSchema },
     errors: {
       [HttpStatus.BAD_REQUEST]: {
         COMMENT_TOO_LONG:
           'It is a comment, and the text is over 2000 characters.',
+        CONTENT_REQUIRED: 'The text is empty, and it is not a share.',
       },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
