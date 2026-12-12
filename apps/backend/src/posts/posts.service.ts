@@ -21,11 +21,13 @@ import { MediaService } from '../media/media.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { GroupRole } from '../groups/group-options.js';
 import type { User } from '../users/user.entity.js';
+import { PostLike } from './post-like.entity.js';
 import { PostMedia } from './post-media.entity.js';
 import type {
   CreateCommentInput,
   CreatePostInput,
   PageQuery,
+  SharePostInput,
   UpdatePostInput,
 } from './post.schemas.js';
 import { MAX_COMMENT_LENGTH } from './post-options.js';
@@ -40,8 +42,10 @@ import { POST_EVENTS, type PostEvent } from './post.events.js';
 import type {
   CommentPage,
   CommentView,
+  LikesView,
   PostPage,
   PostView,
+  SharedPostView,
 } from './post.views.js';
 import { renderPlainText } from './render-post.js';
 import { type Wall, WallsService } from './walls.service.js';
@@ -51,6 +55,15 @@ const postNotFound = () =>
     HttpStatus.NOT_FOUND,
     'POST_NOT_FOUND',
     'errors.posts.notFound',
+  );
+
+const NO_LIKES: LikesView = { count: 0, liked: false };
+
+const wallClosed = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'WALL_CLOSED',
+    'errors.posts.wallClosed',
   );
 
 const notAMember = () =>
@@ -67,6 +80,7 @@ export class PostsService {
     @InjectRepository(Post) private readonly posts: Repository<Post>,
     @InjectRepository(PostMedia)
     private readonly postMedia: Repository<PostMedia>,
+    @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
     private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
@@ -95,11 +109,7 @@ export class PostsService {
       // (an admins-only group) or a person's closed wall is just closed.
       throw wall.rules.type === 'group' && wall.rules.role === null
         ? notAMember()
-        : new AppException(
-            HttpStatus.FORBIDDEN,
-            'WALL_CLOSED',
-            'errors.posts.wallClosed',
-          );
+        : wallClosed();
     }
     const id = newId();
     await this.db.transaction(async (manager) => {
@@ -259,6 +269,87 @@ export class PostsService {
     };
   }
 
+  /**
+   * The user likes a post or a comment they can read; liking it twice is
+   * liking it once. Answers with its likes as they are now.
+   */
+  async like(user: User, id: string): Promise<LikesView> {
+    const { post } = await this.visible(id, user);
+    const { raw } = await this.likes
+      .createQueryBuilder()
+      .insert()
+      .values({ postId: post.id, actorId: user.actorId })
+      .orIgnore()
+      .returning('post_id')
+      .execute();
+    if ((raw as unknown[]).length > 0) this.recordLike(post, 'liked', user);
+    return this.likesOf(post.id, user);
+  }
+
+  /** Takes the user's like back; nothing to take back is fine too. */
+  async unlike(user: User, id: string): Promise<LikesView> {
+    const { post } = await this.visible(id, user);
+    const { affected } = await this.likes.delete({
+      postId: post.id,
+      actorId: user.actorId,
+    });
+    if (affected) this.recordLike(post, 'unliked', user);
+    return this.likesOf(post.id, user);
+  }
+
+  /**
+   * Shares a public post on the user's own wall, as a post of their own
+   * with their words above it, or none. Sharing a share shares its original
+   * when the user may read that.
+   */
+  async share(
+    user: User,
+    id: string,
+    input: SharePostInput,
+  ): Promise<PostView> {
+    const { post } = await this.visible(id, user);
+    const original = (await this.originalOf(post, user)) ?? post;
+    if (!(await this.authorization.can(PostPolicy, 'share', user, original))) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'NOT_SHAREABLE',
+        'errors.posts.notShareable',
+      );
+    }
+    const wall = await this.walls.byName('me', user);
+    if (
+      !(await this.authorization.can(
+        PostPolicy,
+        'writeOnWall',
+        user,
+        wall.rules,
+      ))
+    ) {
+      throw wallClosed();
+    }
+    const shareId = newId();
+    await this.posts.insert({
+      id: shareId,
+      uri: this.urls.post(shareId),
+      authorActorId: user.actorId,
+      wallActorId: user.actorId,
+      contentSource: input.content ?? '',
+      contentHtml: input.content ? renderPlainText(input.content) : '',
+      visibility: input.visibility,
+      sharedPostId: original.id,
+    });
+    this.activity.record('post.shared', {
+      userId: user.id,
+      actorId: user.actorId,
+      postId: shareId,
+    });
+    this.emit(POST_EVENTS.created, shareId);
+    return this.viewOne(
+      await this.posts.findOneByOrFail({ id: shareId }),
+      user,
+    );
+  }
+
   async get(id: string, viewer: User | null): Promise<PostView> {
     const { post } = await this.visible(id, viewer);
     return this.viewOne(post, viewer);
@@ -347,6 +438,16 @@ export class PostsService {
       );
       if (!affected) return false;
       await manager.delete(PostMedia, { postId: id });
+      // What was liked is gone; so are the likes, the comments' too.
+      await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PostLike)
+        .where(
+          `post_id = :id OR post_id IN (SELECT "id" FROM "posts" WHERE "reply_to_post_id" = :id)`,
+          { id },
+        )
+        .execute();
       // Its comments go with it. Comments written meanwhile waited for the
       // post's row (lockLivePost), so this sees them too.
       await manager.update(
@@ -376,6 +477,29 @@ export class PostsService {
     }
     this.activity.record(`post.${change}`, { ...ids, postId: post.id });
     this.emit(POST_EVENTS[change], post.id);
+  }
+
+  private recordLike(post: Post, change: 'liked' | 'unliked', user: User) {
+    const ids = { userId: user.id, actorId: user.actorId };
+    if (post.replyToPostId) {
+      this.activity.record(`comment.${change}`, {
+        ...ids,
+        postId: post.replyToPostId,
+        commentId: post.id,
+      });
+    } else {
+      this.activity.record(`post.${change}`, { ...ids, postId: post.id });
+    }
+  }
+
+  /** What a share shares, if it's still there and the user may read it. */
+  private async originalOf(post: Post, user: User): Promise<Post | null> {
+    if (!post.sharedPostId) return null;
+    try {
+      return (await this.visible(post.sharedPostId, user)).post;
+    } catch {
+      return null;
+    }
   }
 
   /** After the change is committed; listeners run on their own (federation). */
@@ -452,12 +576,17 @@ export class PostsService {
 
   private async views(posts: Post[], viewer: User | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    const [actors, attached, roles, comments] = await Promise.all([
+    const shared = await this.sharedPosts(posts, viewer);
+    const originals = [...shared.values()];
+    const [actors, attached, roles, comments, likes] = await Promise.all([
       this.profiles.summaries(
-        posts.flatMap((post) => [post.authorActorId, post.wallActorId]),
+        [...posts, ...originals].flatMap((post) => [
+          post.authorActorId,
+          post.wallActorId,
+        ]),
       ),
       this.postMedia.find({
-        where: { postId: In(posts.map((post) => post.id)) },
+        where: { postId: In([...posts, ...originals].map((post) => post.id)) },
         order: { position: 'ASC' },
       }),
       this.groups.rolesOf(
@@ -465,41 +594,134 @@ export class PostsService {
         posts.map((post) => post.wallActorId),
       ),
       this.commentCounts(posts.map((post) => post.id)),
+      this.likesOfMany(
+        posts.map((post) => post.id),
+        viewer,
+      ),
     ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
+    const mediaOf = (postId: string) =>
+      attached
+        .filter((m) => m.postId === postId)
+        .flatMap((m) => images.get(m.mediaId) ?? []);
+    const sharedView = (original: Post): SharedPostView => ({
+      id: original.id,
+      url: original.uri,
+      author: actors.get(original.authorActorId)!,
+      wall: actors.get(original.wallActorId)!,
+      content: original.contentHtml,
+      media: mediaOf(original.id),
+      createdAt: original.createdAt,
+      editedAt: original.editedAt,
+    });
     return Promise.all(
-      posts.map(async (post) => ({
-        id: post.id,
-        url: post.uri,
-        author: actors.get(post.authorActorId)!,
-        wall: actors.get(post.wallActorId)!,
-        content: post.contentHtml,
-        text: post.contentSource,
-        visibility: post.visibility,
-        media: attached
-          .filter((m) => m.postId === post.id)
-          .flatMap((m) => images.get(m.mediaId) ?? []),
-        createdAt: post.createdAt,
-        editedAt: post.editedAt,
-        comments: comments.get(post.id) ?? 0,
-        permissions: viewer
-          ? {
-              ...(await this.permissions(viewer, post, roles)),
-              comment:
-                !post.replyToPostId &&
-                (await this.authorization.can(
+      posts.map(async (post) => {
+        const original = post.sharedPostId
+          ? shared.get(post.sharedPostId)
+          : undefined;
+        return {
+          id: post.id,
+          url: post.uri,
+          author: actors.get(post.authorActorId)!,
+          wall: actors.get(post.wallActorId)!,
+          content: post.contentHtml,
+          text: post.contentSource,
+          visibility: post.visibility,
+          media: mediaOf(post.id),
+          share: post.sharedPostId
+            ? { post: original ? sharedView(original) : null }
+            : null,
+          createdAt: post.createdAt,
+          editedAt: post.editedAt,
+          likes: likes.get(post.id) ?? NO_LIKES,
+          comments: comments.get(post.id) ?? 0,
+          permissions: viewer
+            ? {
+                ...(await this.permissions(viewer, post, roles)),
+                comment:
+                  !post.replyToPostId &&
+                  (await this.authorization.can(
+                    PostPolicy,
+                    'comment',
+                    viewer,
+                    actors.get(post.wallActorId)!.type === 'group'
+                      ? 'group'
+                      : 'person',
+                    roles.get(post.wallActorId) ?? null,
+                  )),
+                // A share is shared by sharing what it shares.
+                share: await this.authorization.can(
                   PostPolicy,
-                  'comment',
+                  'share',
                   viewer,
-                  actors.get(post.wallActorId)!.type === 'group'
-                    ? 'group'
-                    : 'person',
-                  roles.get(post.wallActorId) ?? null,
-                )),
-            }
-          : { edit: false, delete: false, comment: false },
-      })),
+                  post.sharedPostId ? (original ?? post) : post,
+                ),
+              }
+            : { edit: false, delete: false, comment: false, share: false },
+        };
+      }),
     );
+  }
+
+  /**
+   * The posts the given ones share, by id: those still there that the viewer
+   * may read, on a wall they may see.
+   */
+  private async sharedPosts(
+    posts: Post[],
+    viewer: User | null,
+  ): Promise<Map<string, Post>> {
+    const ids = [...new Set(posts.flatMap((post) => post.sharedPostId ?? []))];
+    if (ids.length === 0) return new Map();
+    const originals = await this.posts.findBy({
+      id: In(ids),
+      deletedAt: IsNull(),
+    });
+    const readable = await Promise.all(
+      originals.map(async (original) => {
+        const wall = await this.walls.byActorId(original.wallActorId, viewer);
+        return (
+          wall !== null &&
+          (await this.authorization.can(
+            PostPolicy,
+            'view',
+            viewer,
+            original,
+            wall.role,
+          ))
+        );
+      }),
+    );
+    return new Map(
+      originals
+        .filter((_, i) => readable[i])
+        .map((original) => [original.id, original]),
+    );
+  }
+
+  /** How many like each of the posts or comments, and whether the viewer does. */
+  private async likesOfMany(
+    ids: readonly string[],
+    viewer: User | null,
+  ): Promise<Map<string, LikesView>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.likes
+      .createQueryBuilder('like')
+      .select('like.postId', 'postId')
+      .addSelect('COUNT(*)::int', 'count')
+      .addSelect('COALESCE(BOOL_OR(like.actorId = :viewer), false)', 'liked')
+      .where('like.postId IN (:...ids)', { ids: [...new Set(ids)] })
+      .setParameter('viewer', viewer?.actorId ?? null)
+      .groupBy('like.postId')
+      .getRawMany<{ postId: string; count: number; liked: boolean }>();
+    return new Map(
+      rows.map((row) => [row.postId, { count: row.count, liked: row.liked }]),
+    );
+  }
+
+  private async likesOf(id: string, viewer: User): Promise<LikesView> {
+    const likes = await this.likesOfMany([id], viewer);
+    return likes.get(id) ?? NO_LIKES;
   }
 
   private async commentViews(
@@ -507,11 +729,15 @@ export class PostsService {
     viewer: User | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, roles] = await Promise.all([
+    const [actors, roles, likes] = await Promise.all([
       this.profiles.summaries(comments.map((comment) => comment.authorActorId)),
       this.groups.rolesOf(
         viewer?.actorId ?? null,
         comments.map((comment) => comment.wallActorId),
+      ),
+      this.likesOfMany(
+        comments.map((comment) => comment.id),
+        viewer,
       ),
     ]);
     return Promise.all(
@@ -523,6 +749,7 @@ export class PostsService {
         text: comment.contentSource,
         createdAt: comment.createdAt,
         editedAt: comment.editedAt,
+        likes: likes.get(comment.id) ?? NO_LIKES,
         permissions: viewer
           ? await this.permissions(viewer, comment, roles)
           : { edit: false, delete: false },

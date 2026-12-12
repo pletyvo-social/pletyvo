@@ -17,9 +17,14 @@ export type ActivityEvent =
   | 'post.created'
   | 'post.edited'
   | 'post.deleted'
+  | 'post.liked'
+  | 'post.unliked'
+  | 'post.shared'
   | 'comment.created'
   | 'comment.edited'
   | 'comment.deleted'
+  | 'comment.liked'
+  | 'comment.unliked'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'
@@ -47,7 +52,10 @@ export type ActivityEvent =
   | 'federation.followed'
   | 'federation.unfollowed'
   // A user looked up a person or group on another server by address.
-  | 'federation.actor_looked_up';
+  | 'federation.actor_looked_up'
+  // Someone on another server liked a local post or comment, or took it back.
+  | 'federation.liked'
+  | 'federation.unliked';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

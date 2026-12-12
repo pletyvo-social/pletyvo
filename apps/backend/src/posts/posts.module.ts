@@ -6,6 +6,7 @@ import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
+import { PostLike } from './post-like.entity.js';
 import { PostMedia } from './post-media.entity.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
@@ -19,7 +20,7 @@ import { WallsService } from './walls.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Post, PostMedia]),
+    TypeOrmModule.forFeature([Post, PostMedia, PostLike]),
     ActorsModule,
     FollowsModule,
     ProfilesModule,

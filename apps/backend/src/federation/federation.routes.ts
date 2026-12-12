@@ -2,7 +2,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { NodeInfo } from '@fedify/fedify';
-import { Activity, Follow, Note, Undo } from '@fedify/vocab';
+import { Activity, Follow, Like, Note, Undo } from '@fedify/vocab';
 import { IsNull, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { Registration } from '../instance/registration.js';
@@ -88,6 +88,7 @@ export class FederationRoutes implements OnModuleInit {
     federation
       .setInboxListeners('/{+identifier}/inbox', '/inbox')
       .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
+      .on(Like, (ctx, like) => this.inbox.like(ctx, like))
       .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
       .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
       .onError((_ctx, error) => this.inbox.failed(error));

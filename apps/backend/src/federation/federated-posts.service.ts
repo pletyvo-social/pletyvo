@@ -23,6 +23,7 @@ import { Actor } from '../actors/actor.entity.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
+import { escapeHtml } from '../posts/render-post.js';
 import { actorIdentifier } from './actor-identifier.js';
 import type { FederatedActor } from './federated-actors.service.js';
 import { OUTBOX_PAGE_SIZE } from './federation-names.js';
@@ -141,7 +142,10 @@ export class FederatedPosts {
   /** The posts as Notes, in their order. */
   async notes(ctx: Context<void>, posts: Post[]): Promise<Note[]> {
     if (posts.length === 0) return [];
-    const [actors, attached] = await Promise.all([
+    const sharedIds = [
+      ...new Set(posts.flatMap((post) => post.sharedPostId ?? [])),
+    ];
+    const [actors, attached, shared] = await Promise.all([
       this.actors.findBy({
         id: In([
           ...new Set(posts.flatMap((p) => [p.authorActorId, p.wallActorId])),
@@ -151,7 +155,18 @@ export class FederatedPosts {
         where: { postId: In(posts.map((post) => post.id)) },
         order: { position: 'ASC' },
       }),
+      // What shares quote, where other servers may see it.
+      sharedIds.length > 0
+        ? whereFederable(
+            this.posts
+              .createQueryBuilder('post')
+              .where('post.id IN (:...sharedIds)', { sharedIds })
+              .andWhere('post.deletedAt IS NULL'),
+            'post',
+          ).getMany()
+        : [],
     ]);
+    const quotes = new Map(shared.map((post) => [post.id, post.uri]));
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const uriOf = (actorId: string) => {
       const actor = actors.find((a) => a.id === actorId)!;
@@ -171,15 +186,20 @@ export class FederatedPosts {
         post.wallActorId === post.authorActorId
           ? null
           : uriOf(post.wallActorId);
+      const quote = post.sharedPostId && quotes.get(post.sharedPostId);
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
+        // FEP-044f and Misskey's quotes; the RE: line is for servers without.
+        quoteUrl: quote ? new URL(quote) : null,
         to: PUBLIC_COLLECTION,
         ccs: [followersOf(post.authorActorId), ...(wall ? [wall] : [])],
         audience: wall,
         // No contentMap: the post's language isn't known, and documents
         // mustn't change with the Accept-Language of who fetches them.
-        content: post.contentHtml,
+        content: quote
+          ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
+          : post.contentHtml,
         url: new URL(post.uri),
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,

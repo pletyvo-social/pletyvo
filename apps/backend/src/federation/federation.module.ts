@@ -6,6 +6,7 @@ import { ActorsModule } from '../actors/actors.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
+import { PostLike } from '../posts/post-like.entity.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
@@ -26,8 +27,8 @@ import { RemoteActorLookup } from './remote-actor-lookup.js';
 
 /**
  * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
- * inboxes (Follow, Undo), delivery of new posts to followers, and finding
- * people on other servers by address. Its
+ * inboxes (Follow, Like, Undo), delivery of new posts to followers, and
+ * finding people on other servers by address. Its
  * middleware is mounted by configureApp(), ahead of Nest's.
  */
 @Module({
@@ -36,6 +37,7 @@ import { RemoteActorLookup } from './remote-actor-lookup.js';
       Actor,
       ActorKey,
       Post,
+      PostLike,
       PostMedia,
       ProfileAppearance,
       User,

@@ -27,6 +27,11 @@ import type { PostVisibility } from './post-options.js';
 @Index('posts_wall_actor_id_id_idx', { synchronize: false })
 @Index('posts_author_actor_id_idx', ['authorActorId'])
 @Index('posts_reply_to_post_id_id_idx', { synchronize: false })
+@Index('posts_shared_post_id_idx', { synchronize: false })
+@Check(
+  'posts_reply_or_share_check',
+  `"reply_to_post_id" IS NULL OR "shared_post_id" IS NULL`,
+)
 export class Post {
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
@@ -78,6 +83,17 @@ export class Post {
     foreignKeyConstraintName: 'posts_reply_to_post_id_fkey',
   })
   replyTo?: Post;
+
+  /** The post this one shares, with its own words (or none) above it. */
+  @Column('uuid', { name: 'shared_post_id', nullable: true })
+  sharedPostId: string | null;
+
+  @ManyToOne(() => Post, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'shared_post_id',
+    foreignKeyConstraintName: 'posts_shared_post_id_fkey',
+  })
+  sharedPost?: Post;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

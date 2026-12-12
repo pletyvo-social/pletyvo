@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { plainText } from '../common/plain-text.js';
+import { optionalPlainText, plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import {
   MAX_COMMENT_LENGTH,
@@ -44,6 +44,18 @@ export const createCommentSchema = strictObject({
   ),
 });
 export type CreateCommentInput = z.infer<typeof createCommentSchema>;
+
+/**
+ * Sharing a post on the user's own wall, with their words above it or
+ * none. The share is a post of its own, with its own visibility.
+ */
+export const sharePostSchema = strictObject({
+  content: optionalPlainText(MAX_POST_LENGTH, { multiline: true })
+    .default(null)
+    .describe('The sharer’s own words above the shared post; may be left out.'),
+  visibility: createPostSchema.shape.visibility,
+});
+export type SharePostInput = z.infer<typeof sharePostSchema>;
 
 /** `?cursor=<id of the last post seen>&limit=20`, newest first. Unknown parameters are ignored. */
 export const pageQuerySchema = z.object({

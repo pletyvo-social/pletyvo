@@ -300,6 +300,26 @@ describe('Federation (e2e)', () => {
         object: { id: url },
       });
     });
+    it('quotes the post a share shares', async () => {
+      const owner = await registerUser(t);
+      const reader = await registerUser(t);
+      const shared = await post(reader, 'me', 'Worth reading');
+      const share = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${shared.id}/shares`)
+          .set(owner.auth)
+          .send({ content: 'Look' })
+          .expect(201)
+      ).body as { id: string };
+      const quote = await Note.fromJsonLd(
+        (await get(`/posts/${share.id}`).expect(200)).body,
+      );
+      expect(quote.quoteUrl?.href).toBe(shared.url);
+      expect(quote.content?.toString()).toBe(
+        `<p>Look</p><p class="quote-inline">RE: <a href="${shared.url}">${shared.url}</a></p>`,
+      );
+    });
   });
 
   describe('inbox', () => {
@@ -492,6 +512,43 @@ describe('Federation (e2e)', () => {
       expect(
         remote.received.some((a) => a.type === 'Accept' && a.actor === actor),
       ).toBe(false);
+    });
+
+    it('takes likes of public posts, and their Undo', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      const open = await post(person, 'me', 'Like it?');
+      const like = {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${remote.origin}/likes/${Math.random()}`,
+        type: 'Like',
+        actor: remote.actorId,
+        object: open.url,
+      };
+      const likes = async () =>
+        (
+          await t
+            .http()
+            .get(`/api/v1/posts/${open.id}`)
+            .set(person.auth)
+            .expect(200)
+        ).body.likes.count as number;
+
+      expect(await deliver(`${path}/inbox`, like)).toBe(202);
+      await until(async () => (await likes()) === 1);
+      // A second delivery of the same Like changes nothing.
+      expect(await deliver('/inbox', like)).toBe(202);
+
+      expect(
+        await deliver(`${path}/inbox`, {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${remote.origin}/undo/${Math.random()}`,
+          type: 'Undo',
+          actor: remote.actorId,
+          object: like,
+        }),
+      ).toBe(202);
+      await until(async () => (await likes()) === 0);
     });
 
     it('logs and drops other activities', async () => {
