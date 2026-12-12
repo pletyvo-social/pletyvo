@@ -36,3 +36,13 @@ export function postComment(postId: string, content: string): Promise<Comment> {
 export function deleteComment(comment: Comment): Promise<void> {
   return api<void>(`/posts/${comment.id}`, { method: 'DELETE' })
 }
+
+/**
+ * Both lists' comments, each once, oldest first: ids grow with time
+ * (UUIDv7), as the server pages them.
+ */
+export function mergeComments(shown: Comment[], more: Comment[]): Comment[] {
+  const byId = new Map(shown.map((c) => [c.id, c]))
+  for (const c of more) if (!byId.has(c.id)) byId.set(c.id, c)
+  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}

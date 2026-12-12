@@ -72,9 +72,25 @@ describe('Comments migration (e2e)', () => {
     const byLeaving = await comment(leaving, kept.id, 'By someone leaving');
     const ids = [stays.id, underGone.id, byLeaving.id];
 
+    const removed = await post(owner, 'Removed');
+    const underRemoved = await comment(visitor, removed.id, 'Under removed');
+    ids.push(underRemoved.id);
+
     await migrate('down');
     expect(await texts('posts', ids)).toEqual([]);
-    expect(await texts('posts_comments_reverted', ids)).toHaveLength(3);
+    expect(await texts('posts_comments_reverted', ids)).toHaveLength(4);
+    // Nothing may keep older migrations from dropping posts and actors.
+    const [{ keys }] = (await db.query(
+      `SELECT count(*)::int AS keys FROM pg_constraint
+        WHERE conrelid = 'posts_comments_reverted'::regclass AND contype = 'f'`,
+    )) as { keys: number }[];
+    expect(keys).toBe(0);
+
+    // A post's row removed (as its actor's would be): its comments go too.
+    await db.query(`DELETE FROM posts WHERE id = $1`, [removed.id]);
+    expect(await texts('posts_comments_reverted', [underRemoved.id])).toEqual(
+      [],
+    );
 
     // What older code does to delete a post: its comments' text goes at once.
     await db.query(

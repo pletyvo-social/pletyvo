@@ -2,7 +2,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, 
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
-import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, postComment } from '../lib/comments'
+import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
@@ -59,11 +59,10 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
     fetchComments(post.id, FIRST_PAGE).then(
       (page) => {
         if (!live) return
-        const loaded = [...page.items].reverse()
         // Keeps a comment sent while the list was loading, and doesn't show it twice.
         setState((s) => ({
           status: 'ready',
-          items: [...loaded, ...s.items.filter((c) => !loaded.some((d) => d.id === c.id))],
+          items: mergeComments(s.items, page.items),
           cursor: page.nextCursor,
           more: 'idle',
         }))
@@ -84,7 +83,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
       (page) =>
         setState((s) => ({
           ...s,
-          items: [...[...page.items].reverse().filter((c) => !s.items.some((d) => d.id === c.id)), ...s.items],
+          items: mergeComments(s.items, page.items),
           cursor: page.nextCursor,
           more: 'idle',
         })),
@@ -147,7 +146,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
           postId={post.id}
           autoFocus={autoFocus}
           onPosted={(comment) => {
-            setState((s) => (s.items.some((c) => c.id === comment.id) ? s : { ...s, items: [...s.items, comment] }))
+            setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
             onCountChange(1)
           }}
         />

@@ -15,7 +15,14 @@ With `PLETYVO_VERSION=latest` in `.env`, `pull` fetches the newest release. With
 
 Don't upgrade with a plain `docker compose pull && docker compose up -d`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
 
-A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first (`docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert`, once per migration, with the newer image), or a restore from the backup taken before the upgrade.
+A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first, or a restore from the backup taken before the upgrade. To revert, stop the backend, so that nothing writes in the newer version's way while the older one isn't running yet:
+
+```bash
+docker compose stop backend
+docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert
+```
+
+Run the second line once per migration, with the newer image, then set `PLETYVO_VERSION` to the older tag, `pull` and `up -d`. A revert can set data aside that the older version can't read (comments, for one), and upgrading again brings it back. So when you upgrade again after going back, stop the backend before `migrate` too, as the older backend would read that data as its own.
 
 ## Backups
 

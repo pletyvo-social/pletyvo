@@ -297,7 +297,9 @@ export class PostsService {
    * address can tell other servers it's gone.
    */
   async remove(user: User, id: string): Promise<void> {
-    const { post, wall } = await this.visible(id, user);
+    // Its author may always delete a comment, even one under a post they
+    // can no longer read (they left the group).
+    const { post, wall } = await this.visible(id, user, { ownComment: true });
     await this.authorization.authorize(
       PostPolicy,
       'delete',
@@ -357,6 +359,7 @@ export class PostsService {
   private async visible(
     id: string,
     viewer: User | null,
+    { ownComment = false } = {},
   ): Promise<{ post: Post; wall: Wall }> {
     const post = await this.posts.findOneBy({ id });
     if (!post || post.deletedAt) throw postNotFound();
@@ -368,16 +371,23 @@ export class PostsService {
         })
       : post;
     if (!parent) throw postNotFound();
+    const own =
+      ownComment &&
+      post.replyToPostId !== null &&
+      post.authorActorId === viewer?.actorId;
     const wall = await this.walls.byActorId(parent.wallActorId, viewer);
     if (
       !wall ||
-      !(await this.authorization.can(
-        PostPolicy,
-        'view',
-        viewer,
-        parent,
-        wall.role,
-      ))
+      !(
+        own ||
+        (await this.authorization.can(
+          PostPolicy,
+          'view',
+          viewer,
+          parent,
+          wall.role,
+        ))
+      )
     ) {
       throw postNotFound();
     }

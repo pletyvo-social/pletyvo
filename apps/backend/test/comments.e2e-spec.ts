@@ -218,7 +218,7 @@ describe('Comments (e2e)', () => {
       .expect(204);
   });
 
-  it("reads a comment by its post's audience, not by its author", async () => {
+  it("reads a comment by its post's audience, and lets its author delete it", async () => {
     const owner = await registerUser(t);
     const member = await registerUser(t);
     const slug = newSlug();
@@ -245,6 +245,12 @@ describe('Comments (e2e)', () => {
       .send({ content: 'Rewritten' })
       .expect(404);
     await http().get(`/api/v1/posts/${mine.id}`).set(owner.auth).expect(200);
+    // What they wrote is still theirs to delete.
+    await http()
+      .delete(`/api/v1/posts/${mine.id}`)
+      .set(member.auth)
+      .expect(204);
+    await http().get(`/api/v1/posts/${mine.id}`).set(owner.auth).expect(404);
   });
 
   it('deletes what comments say along with their post', async () => {

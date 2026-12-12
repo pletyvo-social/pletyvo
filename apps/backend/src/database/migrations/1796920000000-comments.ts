@@ -8,10 +8,11 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  *
  * Code before this migration reads every row in posts as a post. So `down`
  * moves any comments out of posts, into posts_comments_reverted, where older
- * code can't show or federate them; `up` puts them back under their posts.
- * While they wait there, they go when their post or actor does: removed
- * (foreign keys) or deleted by older code (a trigger), so nothing deleted
- * keeps its text.
+ * code can't show or federate them; `up` puts back those whose post and
+ * actors are still there. While they wait, triggers delete the comments of a
+ * post that older code deletes, or of a post or actor that is removed, so
+ * nothing deleted keeps its text. The table has no foreign keys: reverting
+ * older migrations still drops posts and actors, and keeps it.
  */
 export class Comments1796920000000 implements MigrationInterface {
   name = 'Comments1796920000000';
@@ -28,21 +29,32 @@ export class Comments1796920000000 implements MigrationInterface {
         ADD CONSTRAINT "posts_reply_to_post_id_fkey"
           FOREIGN KEY ("reply_to_post_id") REFERENCES "posts" ("id") ON DELETE CASCADE
     `);
+    await queryRunner.query(
+      `DROP TRIGGER IF EXISTS "posts_comments_reverted" ON "posts"`,
+    );
+    await queryRunner.query(
+      `DROP TRIGGER IF EXISTS "posts_comments_reverted" ON "actors"`,
+    );
+    await queryRunner.query(
+      `DROP FUNCTION IF EXISTS "posts_comments_reverted_of_post"()`,
+    );
+    await queryRunner.query(
+      `DROP FUNCTION IF EXISTS "posts_comments_reverted_of_actor"()`,
+    );
     const [{ reverted }] = (await queryRunner.query(
       `SELECT to_regclass('posts_comments_reverted') IS NOT NULL AS "reverted"`,
     )) as { reverted: boolean }[];
     if (reverted) {
-      // Everything left has its post and actors (see down).
-      await queryRunner.query(
-        `INSERT INTO "posts" SELECT * FROM "posts_comments_reverted"`,
-      );
+      await queryRunner.query(`
+        INSERT INTO "posts" SELECT "c".* FROM "posts_comments_reverted" "c"
+          WHERE EXISTS (
+            SELECT 1 FROM "posts" "p"
+            WHERE "p"."id" = "c"."reply_to_post_id" AND "p"."deleted_at" IS NULL
+          )
+          AND EXISTS (SELECT 1 FROM "actors" "a" WHERE "a"."id" = "c"."author_actor_id")
+          AND EXISTS (SELECT 1 FROM "actors" "a" WHERE "a"."id" = "c"."wall_actor_id")
+      `);
       await queryRunner.query(`DROP TABLE "posts_comments_reverted"`);
-      await queryRunner.query(
-        `DROP TRIGGER "posts_comments_reverted_on_delete" ON "posts"`,
-      );
-      await queryRunner.query(
-        `DROP FUNCTION "posts_comments_reverted_on_delete"()`,
-      );
     }
     // A deleted post's comments are deleted with it.
     await queryRunner.query(`
@@ -60,12 +72,7 @@ export class Comments1796920000000 implements MigrationInterface {
     )) as { comments: boolean }[];
     if (comments) {
       await queryRunner.query(`
-        CREATE TABLE "posts_comments_reverted" (
-          LIKE "posts" INCLUDING DEFAULTS,
-          FOREIGN KEY ("reply_to_post_id") REFERENCES "posts" ("id") ON DELETE CASCADE,
-          FOREIGN KEY ("author_actor_id") REFERENCES "actors" ("id") ON DELETE CASCADE,
-          FOREIGN KEY ("wall_actor_id") REFERENCES "actors" ("id") ON DELETE CASCADE
-        )
+        CREATE TABLE "posts_comments_reverted" (LIKE "posts" INCLUDING DEFAULTS)
       `);
       // Deleted comments aren't kept, nor those of deleted posts.
       await queryRunner.query(`
@@ -73,25 +80,43 @@ export class Comments1796920000000 implements MigrationInterface {
           SELECT "c".* FROM "posts" "c" JOIN "posts" "p" ON "p"."id" = "c"."reply_to_post_id"
           WHERE "c"."deleted_at" IS NULL AND "p"."deleted_at" IS NULL
       `);
-      // Older code deletes a post by emptying its row: its comments go too.
+      await queryRunner.query(
+        `DELETE FROM "posts" WHERE "reply_to_post_id" IS NOT NULL`,
+      );
+      // Older code deletes a post by emptying its row; either way, its
+      // comments go.
       await queryRunner.query(`
-        CREATE FUNCTION "posts_comments_reverted_on_delete"() RETURNS trigger
+        CREATE FUNCTION "posts_comments_reverted_of_post"() RETURNS trigger
           LANGUAGE plpgsql AS $$
           BEGIN
-            DELETE FROM "posts_comments_reverted" WHERE "reply_to_post_id" = NEW."id";
+            IF TG_OP = 'UPDATE' AND NEW."deleted_at" IS NULL THEN
+              RETURN NULL;
+            END IF;
+            DELETE FROM "posts_comments_reverted" WHERE "reply_to_post_id" = OLD."id";
             RETURN NULL;
           END
           $$
       `);
       await queryRunner.query(`
-        CREATE TRIGGER "posts_comments_reverted_on_delete"
-          AFTER UPDATE OF "deleted_at" ON "posts"
-          FOR EACH ROW WHEN (NEW."deleted_at" IS NOT NULL)
-          EXECUTE FUNCTION "posts_comments_reverted_on_delete"()
+        CREATE TRIGGER "posts_comments_reverted"
+          AFTER UPDATE OF "deleted_at" OR DELETE ON "posts"
+          FOR EACH ROW EXECUTE FUNCTION "posts_comments_reverted_of_post"()
       `);
-      await queryRunner.query(
-        `DELETE FROM "posts" WHERE "reply_to_post_id" IS NOT NULL`,
-      );
+      await queryRunner.query(`
+        CREATE FUNCTION "posts_comments_reverted_of_actor"() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            DELETE FROM "posts_comments_reverted"
+              WHERE "author_actor_id" = OLD."id" OR "wall_actor_id" = OLD."id";
+            RETURN NULL;
+          END
+          $$
+      `);
+      await queryRunner.query(`
+        CREATE TRIGGER "posts_comments_reverted"
+          AFTER DELETE ON "actors"
+          FOR EACH ROW EXECUTE FUNCTION "posts_comments_reverted_of_actor"()
+      `);
     }
     await queryRunner.query(`
       ALTER TABLE "posts"
