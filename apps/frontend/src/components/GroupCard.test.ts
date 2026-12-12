@@ -74,8 +74,8 @@ describe('GroupCard: declining an invitation', () => {
   })
 })
 
-const show = (group: GroupSummary) =>
-  act(() => root.render(createElement(MemoryRouter, null, createElement(GroupCard, { key: Math.random(), group, onChange }))))
+const show = (group: GroupSummary, handler: typeof onChange | null = onChange) =>
+  act(() => root.render(createElement(MemoryRouter, null, createElement(GroupCard, { key: Math.random(), group, onChange: handler ?? undefined }))))
 
 const press = (label: string) => act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
 
@@ -121,7 +121,7 @@ describe('GroupCard: the group as it is now', () => {
   })
 
   it('shows the new member count after an open join', async () => {
-    show(open)
+    show(open, null)
     const fetch = route({
       'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }),
       'GET /api/v1/groups/vyshyvka': () => answer(view({ joinPolicy: 'open', membership: { role: 'member', status: 'active' } }, 4)),
@@ -135,7 +135,7 @@ describe('GroupCard: the group as it is now', () => {
   })
 
   it('keeps the new membership and shows no error when the re-read fails', async () => {
-    show(open)
+    show(open, null)
     route({
       'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }),
       'GET /api/v1/groups/vyshyvka': () => answer({ errorCode: 'INTERNAL', message: 'boom' }, 500),
@@ -144,6 +144,14 @@ describe('GroupCard: the group as it is now', () => {
     expect(container.textContent).toContain('Ви в групі')
     expect(container.textContent).toContain('3 учасники')
     expect(container.querySelector('[role=alert]')).toBeNull()
+  })
+
+  it('reads nothing after a join when the list reloads itself through onChange', async () => {
+    show(open)
+    const fetch = route({ 'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }) })
+    await press('Вступити')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith({ role: 'member', status: 'active' })
   })
 
   it('reads nothing when the request to join stays pending', async () => {

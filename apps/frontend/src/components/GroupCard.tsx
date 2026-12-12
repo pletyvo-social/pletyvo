@@ -57,7 +57,8 @@ export function GroupCard({ group: initial, onChange }: Props) {
       setGroup((shown) => ({ ...shown, membership: next }))
       onChange?.(next)
       // A join or an accepted invitation changed the member count: read the group as it is now. A failed read keeps the new membership.
-      if (next?.status === 'active' && status !== 'active') {
+      // A list with an onChange reloads itself and drops this card, so the read would be wasted.
+      if (!onChange && next?.status === 'active' && status !== 'active') {
         try {
           const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
           setGroup(fromView(fresh))
