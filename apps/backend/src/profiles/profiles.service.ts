@@ -259,6 +259,9 @@ export class ProfilesService {
       isOwner ||
       profile.birthDateVisibility === 'everyone' ||
       (profile.birthDateVisibility === 'signed_in' && viewer !== null);
+    // A block the owner took off the page stays theirs to edit, unseen by others.
+    const blockShown = (section: 'music' | 'quote') =>
+      isOwner || appearance.layout.sections.includes(section);
     return {
       username,
       handle: this.urls.handle(username),
@@ -268,8 +271,8 @@ export class ProfilesService {
       summary: actor.summary,
       links: profile.links,
       location: profile.location,
-      music: profile.music,
-      quote: profile.quote,
+      music: blockShown('music') ? profile.music : null,
+      quote: blockShown('quote') ? profile.quote : null,
       ...(birthDateShown && { birthDate: profile.birthDate }),
       ...(isOwner && { birthDateVisibility: profile.birthDateVisibility }),
       appearance: {

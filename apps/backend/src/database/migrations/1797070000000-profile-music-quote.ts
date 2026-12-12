@@ -22,10 +22,33 @@ export class ProfileMusicQuote1797070000000 implements MigrationInterface {
         ALTER COLUMN "layout"
         SET DEFAULT '{"sections": ["about", "links", "groups", "music", "quote", "wall"]}'
     `);
+    // Both go just before the wall, where the page shows them; a layout
+    // without the wall gets them at the end.
     await queryRunner.query(`
       UPDATE "profile_appearance"
-      SET "layout" = jsonb_set("layout", '{sections}', (("layout" -> 'sections') - 'music' - 'quote') || '["music", "quote"]')
+      SET "layout" = jsonb_set("layout", '{sections}', ("layout" -> 'sections') - 'music' - 'quote')
       WHERE jsonb_typeof("layout" -> 'sections') = 'array'
+    `);
+    await queryRunner.query(`
+      UPDATE "profile_appearance"
+      SET "layout" = jsonb_insert(
+        jsonb_insert("layout", ARRAY['sections', "wall"."at"], '"quote"'),
+        ARRAY['sections', "wall"."at"],
+        '"music"'
+      )
+      FROM (
+        SELECT "pa"."actor_id", ("section"."position" - 1)::text AS "at"
+        FROM "profile_appearance" "pa",
+          jsonb_array_elements_text("pa"."layout" -> 'sections') WITH ORDINALITY AS "section"("name", "position")
+        WHERE jsonb_typeof("pa"."layout" -> 'sections') = 'array' AND "section"."name" = 'wall'
+      ) AS "wall"
+      WHERE "profile_appearance"."actor_id" = "wall"."actor_id"
+    `);
+    await queryRunner.query(`
+      UPDATE "profile_appearance"
+      SET "layout" = jsonb_set("layout", '{sections}', ("layout" -> 'sections') || '["music", "quote"]')
+      WHERE jsonb_typeof("layout" -> 'sections') = 'array'
+        AND NOT ("layout" -> 'sections') @> '["music"]'
     `);
   }
 

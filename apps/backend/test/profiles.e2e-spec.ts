@@ -108,6 +108,24 @@ describe('Profiles (e2e)', () => {
       ).body,
     ).toMatchObject({ music: res.body.music, quote: res.body.quote });
 
+    // A block taken off the page stays with its owner and reaches nobody else.
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({ layout: { sections: ['about', 'quote', 'wall'] } })
+      .expect(200);
+    expect(
+      (
+        await http()
+          .get(`/api/v1/profiles/${account.username}`)
+          .set(other.auth)
+          .expect(200)
+      ).body,
+    ).toMatchObject({ music: null, quote: res.body.quote });
+    expect(
+      (await http().get('/api/v1/profiles/me').set(auth).expect(200)).body,
+    ).toMatchObject({ music: res.body.music });
+
     const cleared = await http()
       .patch('/api/v1/profiles/me')
       .set(auth)

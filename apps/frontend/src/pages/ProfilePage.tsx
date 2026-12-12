@@ -1,85 +1,130 @@
-import { Trans, useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
-import { Avatar } from '../components/Avatar'
-import { buttonClassName } from '../components/buttonClassName'
-import { Card, CardTitle } from '../components/Card'
-import { Composer } from '../components/Composer'
-import { FriendButton } from '../components/FriendButton'
-import { LoadState } from '../components/LoadState'
-import { PhotoButton } from '../components/PhotoButton'
-import { PostStream } from '../components/PostStream'
-import { VerifiedBadge } from '../components/VerifiedBadge'
-import { ApiError, errorText } from '../lib/api'
-import { ACCENT_TOKEN, initialOf, useMyProfile } from '../lib/myProfile'
-import { publishPost } from '../lib/posts'
-import { usePosts } from '../lib/usePosts'
-import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, serverOf, type ProfileView } from '../lib/views'
-import page from './Page.module.css'
-import styles from './ProfilePage.module.css'
+import { Trans, useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router";
+import { Avatar } from "../components/Avatar";
+import { buttonClassName } from "../components/buttonClassName";
+import { Card, CardTitle } from "../components/Card";
+import { Composer } from "../components/Composer";
+import { FriendButton } from "../components/FriendButton";
+import { LoadState } from "../components/LoadState";
+import { PhotoButton } from "../components/PhotoButton";
+import { PostStream } from "../components/PostStream";
+import { VerifiedBadge } from "../components/VerifiedBadge";
+import { ApiError, errorText } from "../lib/api";
+import {
+  ACCENT_TOKEN,
+  initialOf,
+  useMyProfile,
+  type ProfileSection,
+} from "../lib/myProfile";
+import { publishPost } from "../lib/posts";
+import { usePosts } from "../lib/usePosts";
+import { useResource } from "../lib/useResource";
+import {
+  actorName,
+  avatarColorOf,
+  serverOf,
+  type Friendship,
+  type ProfileView,
+} from "../lib/views";
+import page from "./Page.module.css";
+import styles from "./ProfilePage.module.css";
 
 /** A person's page and wall: `/me`, or `/u/:username`. */
 export function ProfilePage() {
-  const { t, i18n } = useTranslation()
-  const { username } = useParams()
-  const wall = encodeURIComponent(username ?? 'me')
-  const { profile: mine } = useMyProfile()
-  const profile = useResource<ProfileView>(`/profiles/${wall}`)
-  const posts = usePosts(`/walls/${wall}/posts`)
+  const { t, i18n } = useTranslation();
+  const { username } = useParams();
+  const wall = encodeURIComponent(username ?? "me");
+  const { profile: mine } = useMyProfile();
+  const profile = useResource<ProfileView>(`/profiles/${wall}`);
+  const posts = usePosts(`/walls/${wall}/posts`);
   const recount = (by: number) =>
-    profile.update((p) => ({ ...p, counts: { ...p.counts, posts: p.counts.posts + by } }))
+    profile.update((p) => ({
+      ...p,
+      counts: { ...p.counts, posts: p.counts.posts + by },
+    }));
 
-  const { loaded } = profile
-  if (loaded.status === 'failed' && loaded.error instanceof ApiError && loaded.error.status === 404) {
+  const { loaded } = profile;
+  if (
+    loaded.status === "failed" &&
+    loaded.error instanceof ApiError &&
+    loaded.error.status === 404
+  ) {
     return (
       <Card>
-        <p>{t('profile.notFound')}</p>
+        <p>{t("profile.notFound")}</p>
       </Card>
-    )
+    );
   }
-  if (loaded.status !== 'ready') {
+  if (loaded.status !== "ready") {
     return (
       <LoadState
-        failed={loaded.status === 'failed'}
-        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+        failed={loaded.status === "failed"}
+        message={
+          loaded.status === "failed" ? errorText(loaded.error) : undefined
+        }
         onRetry={profile.retry}
       />
-    )
+    );
   }
 
-  const view = loaded.data
-  const isMe = view.isOwner
-  const name = actorName(view)
-  const { accent, coverPattern, avatar, cover } = view.appearance
-  // The music and quote blocks, in the page's order, when turned on and filled in.
-  const blocks = view.appearance.layout.sections.flatMap((section) => {
-    const text = section === 'music' ? view.music : section === 'quote' ? view.quote : null
-    return text ? [{ section, text }] : []
-  })
+  const view = loaded.data;
+  const isMe = view.isOwner;
+  const name = actorName(view);
+  const { accent, coverPattern, avatar, cover } = view.appearance;
+  // The music and quote blocks, in the page's order, when turned on and filled in:
+  // those listed before the wall go above it, the rest below.
+  const { sections } = view.appearance.layout;
+  const wallAt = sections.includes("wall")
+    ? sections.indexOf("wall")
+    : sections.length;
+  const blocksOf = (part: typeof sections) =>
+    part.flatMap((section) => {
+      const text =
+        section === "music"
+          ? view.music
+          : section === "quote"
+            ? view.quote
+            : null;
+      return text ? [{ section, text }] : [];
+    });
+  const blocksAbove = blocksOf(sections.slice(0, wallAt));
+  const blocksBelow = blocksOf(sections.slice(wallAt));
   const birthday = view.birthDate
-    ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(i18n.resolvedLanguage, {
-        day: 'numeric',
-        month: 'long',
-        timeZone: 'UTC',
-      })
-    : undefined
+    ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(
+        i18n.resolvedLanguage,
+        {
+          day: "numeric",
+          month: "long",
+          timeZone: "UTC",
+        },
+      )
+    : undefined;
 
   return (
     <main className={page.stack}>
       <Card padded={false} className={styles.hero}>
         <div
           className={styles.cover}
-          data-pattern={cover ? 'none' : coverPattern}
+          data-pattern={cover ? "none" : coverPattern}
           style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[accent]})` }}
         >
           {cover && (
-            <PhotoButton image={cover} label={t('photo.openCover')} className={styles.coverButton} insetFocus>
+            <PhotoButton
+              image={cover}
+              label={t("photo.openCover")}
+              className={styles.coverButton}
+              insetFocus
+            >
               <img src={cover.url} alt="" className={styles.coverImage} />
             </PhotoButton>
           )}
         </div>
         <div className={styles.identity}>
-          <PhotoButton image={avatar} label={t('photo.openAvatar', { name })} className={styles.avatarSpot}>
+          <PhotoButton
+            image={avatar}
+            label={t("photo.openAvatar", { name })}
+            className={styles.avatarSpot}
+          >
             <Avatar
               initial={initialOf(name)}
               color={avatarColorOf(view.handle)}
@@ -92,18 +137,23 @@ export function ProfilePage() {
           <div className={styles.names}>
             <h1 className={styles.name}>
               {name}
-              {view.verified && <VerifiedBadge server={serverOf(view.handle)} />}
+              {view.verified && (
+                <VerifiedBadge server={serverOf(view.handle)} />
+              )}
             </h1>
             <div className={styles.handle}>{view.handle}</div>
             {view.summary && <p className={styles.bio}>{view.summary}</p>}
           </div>
           {isMe && (
             <div className={styles.actions}>
-              <Link to="/me/edit#appearance" className={buttonClassName('secondary')}>
-                {t('profile.customize')}
+              <Link
+                to="/me/edit#appearance"
+                className={buttonClassName("secondary")}
+              >
+                {t("profile.customize")}
               </Link>
-              <Link to="/me/edit" className={buttonClassName('primary')}>
-                {t('profile.edit')}
+              <Link to="/me/edit" className={buttonClassName("primary")}>
+                {t("profile.edit")}
               </Link>
             </div>
           )}
@@ -113,7 +163,18 @@ export function ProfilePage() {
                 handle={view.handle}
                 name={name}
                 friendship={view.friendship}
-                onChange={(friendship) => profile.update((p) => ({ ...p, friendship }))}
+                onChange={(friendship) =>
+                  profile.update((p) => ({
+                    ...p,
+                    friendship,
+                    counts: {
+                      ...p.counts,
+                      friends:
+                        p.counts.friends +
+                        friendsChange(p.friendship, friendship),
+                    },
+                  }))
+                }
               />
             </div>
           )}
@@ -121,22 +182,31 @@ export function ProfilePage() {
         <div className={styles.stats}>
           {isMe ? (
             <Link to="/friends" className={styles.statLink}>
-              <b className={styles.statValue}>{view.counts.friends}</b>{' '}
-              {t('profile.friends', { count: view.counts.friends })}
+              <b className={styles.statValue}>{view.counts.friends}</b>{" "}
+              {t("profile.friends", { count: view.counts.friends })}
             </Link>
           ) : (
             <div>
-              <b className={styles.statValue}>{view.counts.friends}</b>{' '}
-              {t('profile.friends', { count: view.counts.friends })}
+              <b className={styles.statValue}>{view.counts.friends}</b>{" "}
+              {t("profile.friends", { count: view.counts.friends })}
             </div>
           )}
           <div>
-            <b className={styles.statValue}>{view.counts.groups}</b> {t('profile.groups', { count: view.counts.groups })}
+            <b className={styles.statValue}>{view.counts.groups}</b>{" "}
+            {t("profile.groups", { count: view.counts.groups })}
           </div>
-          {view.location && <div>{t('profile.city', { city: view.location })}</div>}
-          {birthday && <div>{t('profile.birthday', { date: birthday })}</div>}
+          {view.location && (
+            <div>{t("profile.city", { city: view.location })}</div>
+          )}
+          {birthday && <div>{t("profile.birthday", { date: birthday })}</div>}
           {view.links.map((link) => (
-            <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc" className={styles.link}>
+            <a
+              key={link.url}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer nofollow ugc"
+              className={styles.link}
+            >
               {link.label}
             </a>
           ))}
@@ -144,7 +214,9 @@ export function ProfilePage() {
             <div>
               <Trans
                 i18nKey="profile.visibleTo"
-                values={{ who: t(`profile.visibleWho.${mine.profileVisibility}`) }}
+                values={{
+                  who: t(`profile.visibleWho.${mine.profileVisibility}`),
+                }}
                 components={{ b: <b /> }}
               />
             </div>
@@ -152,45 +224,87 @@ export function ProfilePage() {
         </div>
       </Card>
 
-      {blocks.length > 0 && (
-        <Card className={styles.blocks}>
-          {blocks.map((block) =>
-            block.section === 'quote' ? (
-              <figure key="quote" className={styles.quote}>
-                <figcaption className="visually-hidden">{t('profile.blocks.quote')}</figcaption>
-                <blockquote className={styles.quoteText}>{block.text}</blockquote>
-              </figure>
-            ) : (
-              <section key="music" className={styles.block} aria-labelledby="profile-music">
-                <h2 id="profile-music" className={styles.blockTitle}>
-                  {t('profile.blocks.music')}
-                </h2>
-                <p className={styles.blockText}>{block.text}</p>
-              </section>
-            ),
-          )}
-        </Card>
-      )}
+      <ProfileBlocks blocks={blocksAbove} />
 
       <Card>
-        <CardTitle count={t('profile.wallCount', { count: view.counts.posts })}>{t('profile.wall')}</CardTitle>
+        <CardTitle count={t("profile.wallCount", { count: view.counts.posts })}>
+          {t("profile.wall")}
+        </CardTitle>
         {view.permissions.post ? (
           <Composer
-            label={t('profile.writeOnWall')}
-            placeholder={isMe ? t('profile.wallPlaceholder') : t('profile.otherWallPlaceholder')}
-            place={isMe ? 'ownWall' : 'otherWall'}
-            hint={isMe ? undefined : t('composer.hint.otherWall')}
+            label={t("profile.writeOnWall")}
+            placeholder={
+              isMe
+                ? t("profile.wallPlaceholder")
+                : t("profile.otherWallPlaceholder")
+            }
+            place={isMe ? "ownWall" : "otherWall"}
+            hint={isMe ? undefined : t("composer.hint.otherWall")}
             onSubmit={async (draft) => {
-              posts.add(await publishPost(username ?? 'me', draft))
-              recount(1)
+              posts.add(await publishPost(username ?? "me", draft));
+              recount(1);
             }}
           />
         ) : (
-          <p className={page.mutedText}>{isMe ? t('profile.wallClosed') : t('profile.otherWallClosed')}</p>
+          <p className={page.mutedText}>
+            {isMe ? t("profile.wallClosed") : t("profile.otherWallClosed")}
+          </p>
         )}
       </Card>
 
-      <PostStream stream={posts} empty={t('post.empty')} wallHandle={view.handle} onDeleted={() => recount(-1)} />
+      <PostStream
+        stream={posts}
+        empty={t("post.empty")}
+        wallHandle={view.handle}
+        onDeleted={() => recount(-1)}
+      />
+
+      <ProfileBlocks blocks={blocksBelow} />
     </main>
-  )
+  );
+}
+
+/** How the person's friends count moves when the viewer's friendship with them changes. */
+function friendsChange(
+  before: Friendship | undefined,
+  after: Friendship,
+): number {
+  if (before === after) return 0;
+  if (after === "friends") return 1;
+  return before === "friends" ? -1 : 0;
+}
+
+/** The music and quote blocks, in the given order, in one card; nothing when there are none. */
+function ProfileBlocks({
+  blocks,
+}: {
+  blocks: { section: ProfileSection; text: string }[];
+}) {
+  const { t } = useTranslation();
+  if (blocks.length === 0) return null;
+  return (
+    <Card className={styles.blocks}>
+      {blocks.map((block) =>
+        block.section === "quote" ? (
+          <figure key="quote" className={styles.quote}>
+            <figcaption className="visually-hidden">
+              {t("profile.blocks.quote")}
+            </figcaption>
+            <blockquote className={styles.quoteText}>{block.text}</blockquote>
+          </figure>
+        ) : (
+          <section
+            key="music"
+            className={styles.block}
+            aria-labelledby="profile-music"
+          >
+            <h2 id="profile-music" className={styles.blockTitle}>
+              {t("profile.blocks.music")}
+            </h2>
+            <p className={styles.blockText}>{block.text}</p>
+          </section>
+        ),
+      )}
+    </Card>
+  );
 }
