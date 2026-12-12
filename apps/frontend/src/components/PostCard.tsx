@@ -25,9 +25,11 @@ type Props = {
   showHandle?: boolean
   /** Called once the user confirmed deleting the post. */
   onDelete?: (post: Post) => void
+  /** Starts with the comments open, e.g. on the post's own page. */
+  commentsOpenAtStart?: boolean
 }
 
-export function PostCard({ post, wallHandle, showServer = false, showHandle = true, onDelete }: Props) {
+export function PostCard({ post, wallHandle, showServer = false, showHandle = true, onDelete, commentsOpenAtStart = false }: Props) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
@@ -36,9 +38,11 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const html = useMemo(() => cleanPostHtml(post.content), [post.content])
   const like = useLike(post.id, post.likes)
   const [confirming, setConfirming] = useState(false)
-  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(commentsOpenAtStart)
+  // Opened by the person, not at the start: only then the comment field takes the focus.
+  const [commentsAsked, setCommentsAsked] = useState(false)
   // Once opened, the list stays mounted when collapsed, so a draft isn't lost.
-  const [commentsShown, setCommentsShown] = useState(false)
+  const [commentsShown, setCommentsShown] = useState(commentsOpenAtStart)
   const [comments, setComments] = useState(post.comments)
   const commentsId = useId()
   const right = onDelete ? deleteRight(post, mine.handle) : null
@@ -140,6 +144,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           aria-controls={commentsShown ? commentsId : undefined}
           onClick={() => {
             setCommentsShown(true)
+            setCommentsAsked(true)
             setCommentsOpen((v) => !v)
           }}
         >
@@ -163,7 +168,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           id={commentsId}
           count={comments}
           onCountChange={(by) => setComments((n) => Math.max(0, n + by))}
-          autoFocus={commentsOpen}
+          autoFocus={commentsOpen && commentsAsked}
           hidden={!commentsOpen}
         />
       )}

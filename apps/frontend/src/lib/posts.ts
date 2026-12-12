@@ -104,6 +104,11 @@ export async function publishPost(wall: string, draft: PostDraft): Promise<Post>
   })
 }
 
+/** One post by id; 404 `POST_NOT_FOUND` when it is gone or the viewer may not see it. */
+export function getPost(id: string): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}`)
+}
+
 export function deletePost(post: Post): Promise<void> {
   return api<void>(`/posts/${post.id}`, { method: 'DELETE' })
 }
