@@ -24,7 +24,7 @@ import type {
   PageQuery,
   UpdatePostInput,
 } from './post.schemas.js';
-import { whereVisible } from './post-visibility.js';
+import { friendIdsSql, whereVisible } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
 import { POST_EVENTS, type PostEvent } from './post.events.js';
@@ -136,18 +136,26 @@ export class PostsService {
 
   /**
    * The signed-in user's feed: their own wall, all of it, and the walls of
-   * the groups they're an active member of, less the posts meant to stay on
-   * those walls (wall_only).
+   * their friends and of the groups they're an active member of, less the
+   * posts meant to stay on those walls (wall_only).
    */
   feed(user: User, page: PageQuery): Promise<PostPage> {
     const query = this.posts.createQueryBuilder('post').where(
       new Brackets((feed) =>
         feed.where('post.wallActorId = :me').orWhere(
-          new Brackets((groups) =>
-            groups
+          new Brackets((others) =>
+            others
               .where(
-                `post.wallActorId IN (SELECT "feed_member"."group_actor_id" FROM "group_members" "feed_member"
-                  WHERE "feed_member"."member_actor_id" = :me AND "feed_member"."status" = 'active')`,
+                new Brackets((walls) =>
+                  walls
+                    .where(
+                      `post.wallActorId IN (SELECT "feed_member"."group_actor_id" FROM "group_members" "feed_member"
+                        WHERE "feed_member"."member_actor_id" = :me AND "feed_member"."status" = 'active')`,
+                    )
+                    .orWhere(
+                      `post.wallActorId IN (${friendIdsSql('me', 'feed_friend')})`,
+                    ),
+                ),
               )
               .andWhere(`post.visibility <> 'wall_only'`),
           ),
@@ -248,6 +256,7 @@ export class PostsService {
         viewer,
         post,
         wall.role,
+        wall.friend,
       ))
     ) {
       throw postNotFound();

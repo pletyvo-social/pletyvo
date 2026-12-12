@@ -53,7 +53,7 @@ describe('PostPolicy', () => {
     expect(policy.edit(stranger, post)).toBe(false);
   });
 
-  it('shows followers-only posts to their author, the wall owner and group members', () => {
+  it('shows followers-only posts to their author, the wall owner, friends and group members', () => {
     const limited = { ...post, visibility: 'followers' as const };
     expect(policy.view(null, post, null)).toBe(true);
     expect(policy.view(null, { ...post, visibility: 'wall_only' }, null)).toBe(
@@ -64,5 +64,7 @@ describe('PostPolicy', () => {
     expect(policy.view(author, limited, null)).toBe(true);
     expect(policy.view(owner, limited, null)).toBe(true);
     expect(policy.view(stranger, limited, 'member')).toBe(true);
+    expect(policy.view(stranger, limited, null, true)).toBe(true);
+    expect(policy.view(null, limited, null, true)).toBe(false);
   });
 });

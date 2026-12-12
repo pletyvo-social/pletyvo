@@ -72,12 +72,12 @@
     "ownWall": {
       "public": "Everyone",
       "wall_only": "Wall only",
-      "followers": "Only me"
+      "followers": "Friends"
     },
     "otherWall": {
       "public": "Everyone",
       "wall_only": "Wall only",
-      "followers": "Me and the owner"
+      "followers": "Owner’s friends"
     },
     "group": {
       "public": "Everyone",
@@ -87,11 +87,11 @@
     "explain": {
       "ownWall": {
         "wall_only": "It stays on your wall: not in feeds, not sent to other servers.",
-        "followers": "For now only you will see it. Once following exists, your followers will too."
+        "followers": "Only your friends will see it. It isn’t sent to other servers yet."
       },
       "otherWall": {
         "wall_only": "It stays on this wall: not in feeds, not sent to other servers.",
-        "followers": "Only you and the wall’s owner will see it."
+        "followers": "Only the wall’s owner and their friends will see it."
       },
       "group": {
         "wall_only": "It stays in the group: not in members’ feeds, not sent to other servers.",
@@ -220,7 +220,7 @@
     "onWallOf": "on the wall of",
     "openImage": "Open photo {{n}} of {{count}}",
     "audience": {
-      "private": "private",
+      "private": "friends",
       "members": "members only",
       "wallOnly": "wall only",
       "groupOnly": "group only"

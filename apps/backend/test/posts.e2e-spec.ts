@@ -1,6 +1,7 @@
 import { AuthorizationService } from '@nestjs/authorization';
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -238,6 +239,68 @@ describe('Posts and walls (e2e)', () => {
       'Mine',
     ]);
     await http().get('/api/v1/feed').expect(401);
+  });
+
+  const befriend = async (a: Person, b: Person) => {
+    await http()
+      .post('/api/v1/friends/requests')
+      .set(a.auth)
+      .send({ address: t.app.get(InstanceUrls).handle(b.account.username) })
+      .expect(200);
+    await http()
+      .post(`/api/v1/friends/requests/${a.account.username}/accept`)
+      .set(b.auth)
+      .expect(200);
+  };
+
+  it('adds friends’ walls to the feed, and shows them friends-only posts', async () => {
+    const me = await registerUser(t);
+    const friend = await registerUser(t);
+    const asking = await registerUser(t);
+    await befriend(me, friend);
+    // Asked, not accepted: not a friend yet.
+    await http()
+      .post('/api/v1/friends/requests')
+      .set(asking.auth)
+      .send({ address: t.app.get(InstanceUrls).handle(me.account.username) })
+      .expect(200);
+
+    await post(friend, 'me', 'For everyone').expect(201);
+    await post(friend, 'me', 'For friends', 'followers').expect(201);
+    await post(friend, 'me', 'Only on my wall', 'wall_only').expect(201);
+    await post(asking, 'me', 'From a stranger').expect(201);
+    await post(asking, 'me', 'Stranger, friends only', 'followers').expect(201);
+
+    const texts = (res: { body: { items: { text: string }[] } }) =>
+      res.body.items.map((p) => p.text);
+    expect(
+      texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
+    ).toEqual(['For friends', 'For everyone']);
+
+    // On the friend's wall, the friends-only post too; not to others.
+    const wall = `/api/v1/walls/${friend.account.username}/posts`;
+    expect(texts(await http().get(wall).set(me.auth).expect(200))).toEqual([
+      'Only on my wall',
+      'For friends',
+      'For everyone',
+    ]);
+    expect(texts(await http().get(wall).set(asking.auth).expect(200))).toEqual(
+      ['Only on my wall', 'For everyone'],
+    );
+    const limited = (await http().get(wall).set(friend.auth).expect(200)).body
+      .items[1].id as string;
+    await http().get(`/api/v1/posts/${limited}`).set(me.auth).expect(200);
+    await http().get(`/api/v1/posts/${limited}`).set(asking.auth).expect(404);
+
+    // Friends no more: gone from the feed, and the friends-only post with it.
+    await http()
+      .delete(`/api/v1/friends/${friend.account.username}`)
+      .set(me.auth)
+      .expect(204);
+    expect(
+      texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
+    ).toEqual([]);
+    await http().get(`/api/v1/posts/${limited}`).set(me.auth).expect(404);
   });
 
   it('serves the API under /api/v1 only, leaving /posts/:id to federation', async () => {
