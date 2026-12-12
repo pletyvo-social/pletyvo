@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
-import { api, refreshSession } from './api'
+import { api, refreshSession, signIn } from './api'
 import { accessToken, clearSession, onSignedOut, signedIn, switchedAccount } from './session'
 
 const OLENA = '0193a1c2-7d4e-7000-8000-000000000001'
@@ -25,6 +25,17 @@ function server(answers: Record<string, () => Response | Promise<Response>>) {
     requests: () => fetch.mock.calls.map(([url, init]) => `${init.method} ${url.replace('/api/v1', '')}`),
     tokens: () => fetch.mock.calls.map(([, init]) => (init.headers as Record<string, string>).Authorization),
   }
+}
+
+/** Web Locks as the browser grants them: one holder at a time, in the order asked. */
+function webLocks() {
+  let last: Promise<unknown> = Promise.resolve()
+  const request = (_name: string, task: () => Promise<unknown>) => {
+    const run = last.then(task)
+    last = run.catch(() => {})
+    return run
+  }
+  vi.stubGlobal('navigator', { locks: { request } })
 }
 
 /** Olena signed in here; her token has expired, so the next request refreshes. */
@@ -176,5 +187,31 @@ describe('api across a sign-out and a sign-in here', () => {
     await expect(before).rejects.toMatchObject(ended)
     expect(requests()).toEqual(['POST /groups'])
     expect(tokens()).toEqual([`Bearer ${tokenFor(OLENA)}`])
+  })
+})
+
+describe('signIn', () => {
+  it('makes this tab the account signed in as', async () => {
+    const { requests } = server({ '/auth/login': json({ accessToken: tokenFor(TARAS), expiresIn: 900 }) })
+    await signIn('/auth/login', { email: 'taras@example.com', password: 'secret' })
+    expect(accessToken()).toBe(tokenFor(TARAS))
+    expect(requests()).toEqual(['POST /auth/login'])
+  })
+
+  it('waits for a refresh still running, so the cookie that refresh sets or clears does not land after its own', async () => {
+    webLocks()
+    olenaSignedIn()
+    const stale = held()
+    const { requests } = server({ '/auth/refresh': stale.reply, '/auth/login': json({ accessToken: tokenFor(TARAS), expiresIn: 900 }) })
+    const before = api('/groups/mine')
+    clearSession()
+    const signingIn = signIn('/auth/login', { email: 'taras@example.com', password: 'secret' })
+    await Promise.resolve()
+    expect(requests()).toEqual(['POST /auth/refresh'])
+    stale.answer(json({ errorCode: 'SESSION_ENDED', message: 'Sign in again.' }, 401))
+    await signingIn
+    await expect(before).rejects.toMatchObject(ended)
+    expect(requests()).toEqual(['POST /auth/refresh', 'POST /auth/login'])
+    expect(accessToken()).toBe(tokenFor(TARAS))
   })
 })

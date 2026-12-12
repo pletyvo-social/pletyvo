@@ -1,5 +1,5 @@
 import i18n from '../i18n'
-import { accessToken, clearSession, refreshed, sessionGeneration, switchedAccount, type AccessToken } from './session'
+import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
 export type FieldIssue = { path: string; message: string }
@@ -129,6 +129,17 @@ export function refreshSession(): Promise<string | null> {
     })
   refreshing = { generation, token }
   return token
+}
+
+/**
+ * Signs in, or up, on this device: this tab becomes that account's. Like
+ * `signOut()`, it takes the refresh lock. A refresh still running, in this
+ * tab or another, ends first, in the sign-in it was for, so the cookie it
+ * sets or clears can't land after this sign-in's.
+ */
+export async function signIn(path: '/auth/login' | '/auth/register', body: unknown): Promise<void> {
+  const send = async () => signedIn(await api<AccessToken>(path, { method: 'POST', auth: false, body }))
+  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send())
 }
 
 /**

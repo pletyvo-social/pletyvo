@@ -8,11 +8,10 @@ import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
 import { languages, type Language } from '../i18n'
-import { api, ApiError } from '../lib/api'
+import { ApiError, signIn } from '../lib/api'
 import { offerInstall } from '../lib/installPrompt'
 import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
 import { returnPath } from '../lib/returnTo'
-import { signedIn, type AccessToken } from '../lib/session'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 
@@ -79,18 +78,13 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
     setBusy(true)
     try {
       const language = i18n.resolvedLanguage as Language | undefined
-      const access = await api<AccessToken>('/auth/register', {
-        method: 'POST',
-        auth: false,
-        body: {
-          email: email.trim(),
-          password,
-          username,
-          locale: language && languages.includes(language) ? language : undefined,
-          captchaToken: captcha.token ?? undefined,
-        },
+      await signIn('/auth/register', {
+        email: email.trim(),
+        password,
+        username,
+        locale: language && languages.includes(language) ? language : undefined,
+        captchaToken: captcha.token ?? undefined,
       })
-      signedIn(access)
       // The app opens with the offer to install it, unless they've answered it before.
       offerInstall()
       void navigate(returnPath(location.state), { replace: true })
