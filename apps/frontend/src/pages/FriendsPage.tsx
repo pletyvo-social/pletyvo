@@ -590,11 +590,14 @@ function AddressCard({ handle }: { handle: string }) {
             handle
           )}
         </span>
-        <button type="button" className={styles.copy} onClick={() => void copy()} aria-label={t('friends.copyLabel')}>
+        <button
+          type="button"
+          className={styles.copy}
+          onClick={() => void copy()}
+          aria-label={t('friends.copyLabel')}
+          title={t('friends.copyLabel')}
+        >
           <Icon name={copied === 'done' ? 'check' : 'copy'} size={18} />
-          <span className={styles.copyText} aria-hidden="true">
-            {copied === 'done' ? t('friends.copied') : t('friends.copy')}
-          </span>
         </button>
       </div>
       <p className={`${page.mutedText} ${styles.addressBody}`}>{t('friends.yourAddressBody')}</p>

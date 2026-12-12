@@ -423,7 +423,6 @@
     },
     "yourAddressTitle": "Your address",
     "yourAddressBody": "Give it to people so they can send you a request.",
-    "copy": "Copy",
     "copyLabel": "Copy address",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the address and copy it yourself.",
