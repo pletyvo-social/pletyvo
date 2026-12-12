@@ -58,7 +58,10 @@ export class NotificationStream
    * on the channel waits for it, and all of them end if it fails.
    */
   private readonly subscriptions = new Map<string, Promise<void>>();
-  /** Ends each open stream: at shutdown, the server waits for none. */
+  /**
+   * Ends each open stream: at shutdown, the server waits for none; when the
+   * subscriber's connection drops, the clients connect again.
+   */
   private readonly open = new Set<() => void>();
 
   constructor(
@@ -78,6 +81,12 @@ export class NotificationStream
     this.subscriber.on('message', (channel: string, message: string) =>
       this.deliver(channel, message),
     );
+    // The connection dropped: what is published until ioredis subscribes
+    // again is lost, yet the streams would look live (their heartbeats go
+    // on). Ending them lets go of their channels; the clients connect again
+    // (backing off while Redis is down), subscribe anew and ask for what
+    // they missed.
+    this.subscriber.on('close', () => this.endStreams());
   }
 
   /** Tells the person's open tabs. Never throws: a stream is a convenience. */
@@ -165,12 +174,16 @@ export class NotificationStream
   }
 
   beforeApplicationShutdown(): void {
-    for (const end of this.open) end();
+    this.endStreams();
   }
 
   async onModuleDestroy(): Promise<void> {
     this.publisher.disconnect();
     this.subscriber.disconnect();
+  }
+
+  private endStreams(): void {
+    for (const end of this.open) end();
   }
 
   private channel(userId: string): string {

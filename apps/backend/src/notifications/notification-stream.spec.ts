@@ -136,4 +136,58 @@ describe('NotificationStream', () => {
     await third.cancel();
     await live.onModuleDestroy();
   });
+
+  it('ends every stream when the subscriber connection drops, and subscribes again for the next', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const live = new NotificationStream(config, new Clock());
+      const internals = live as unknown as {
+        subscriber: {
+          subscribe: () => Promise<unknown>;
+          unsubscribe: () => Promise<unknown>;
+          emit: (event: string) => boolean;
+        };
+        open: Set<unknown>;
+        listeners: Map<unknown, unknown>;
+        subscriptions: Map<unknown, unknown>;
+      };
+      const subscribe = vi
+        .spyOn(internals.subscriber, 'subscribe')
+        .mockResolvedValue(1);
+      const unsubscribe = vi
+        .spyOn(internals.subscriber, 'unsubscribe')
+        .mockResolvedValue(0);
+      const open = () =>
+        live
+          .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+          .getReader();
+
+      // Two tabs, live on one subscription.
+      const tabs = [open(), open()];
+      for (const tab of tabs)
+        expect((await tab.read()).value).toBe(': connected\n\n');
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(2);
+
+      // Redis restarts: what is published until ioredis subscribes again is
+      // lost, so the streams end rather than look live.
+      internals.subscriber.emit('close');
+      for (const tab of tabs)
+        expect(await tab.read()).toEqual({ done: true, value: undefined });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(internals.open.size).toBe(0);
+      expect(internals.listeners.size).toBe(0);
+      expect(internals.subscriptions.size).toBe(0);
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+      // A tab connecting again subscribes anew, not on the old subscription.
+      const again = open();
+      expect((await again.read()).value).toBe(': connected\n\n');
+      expect(subscribe).toHaveBeenCalledTimes(2);
+      await again.cancel();
+      await live.onModuleDestroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
