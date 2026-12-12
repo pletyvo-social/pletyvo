@@ -96,6 +96,22 @@ function noWorker(): ApiError {
 }
 
 /**
+ * `pushManager.subscribe()` with the failure people can act on: an
+ * AbortError is the browser not reaching its push service, as in Brave
+ * with "Use Google services for push messaging" off (its default).
+ */
+async function subscribe(reg: ServiceWorkerRegistration, publicKey: string): Promise<PushSubscription> {
+  try {
+    return await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiError(0, 'PUSH_SERVICE_ERROR', i18n.t('notifications.pushService'))
+    }
+    throw error
+  }
+}
+
+/**
  * The service worker's registration once it's active, for subscribing.
  * `ready` never settles where no worker is registered (development, a first
  * install that failed), so that fails at once; one still installing gets
@@ -169,7 +185,7 @@ export async function enablePush(publicKey: string): Promise<NotificationPermiss
     subscription = null
   }
   const created = subscription === null
-  subscription ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) })
+  subscription ??= await subscribe(reg, publicKey)
   try {
     await send(subscription)
   } catch (error) {
