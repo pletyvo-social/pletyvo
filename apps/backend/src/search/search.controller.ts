@@ -46,7 +46,7 @@ export class SearchController {
   @ApiRoute({
     summary: 'Find posts',
     description:
-      'By part of the text, case ignored: the posts the user may read, newest first.',
+      'By part of the text, case ignored: the posts the user may read, newest first, without comments (read under their post) or the posts meant to stay on their wall (`wall_only`).',
     response: { description: 'A page of posts.', schema: postPageSchema },
   })
   @Can.Anyone()

@@ -251,15 +251,17 @@ export class PostsService {
 
   /**
    * Posts whose text has `text` in it, case ignored, newest first: those
-   * the viewer may read, on any wall.
+   * the viewer may read, on any wall. Comments are read under their post,
+   * and wall_only posts stay on their wall, so neither is found here.
    */
   search(viewer: User, text: string, page: PageQuery): Promise<PostPage> {
     const query = this.posts
       .createQueryBuilder('post')
       .where('post.contentSource ILIKE :pattern', {
         pattern: likePattern(text),
-      });
-    return this.page(query, viewer, page);
+      })
+      .andWhere(`post.visibility <> 'wall_only'`);
+    return this.page(whereTopLevel(query, 'post'), viewer, page);
   }
 
   async update(

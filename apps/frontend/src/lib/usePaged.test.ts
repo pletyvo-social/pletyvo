@@ -71,4 +71,29 @@ describe('usePaged', () => {
     expect(list.items.map((item) => item.id)).toEqual(['1', '2'])
     expect(list.more).toBe('idle')
   })
+
+  it('removes an item in place, keeping the pages loaded', async () => {
+    await show('/a')
+    await answer('/a?limit=2', page(['1', '2'], 'c2'))
+    act(() => list.loadMore())
+    await answer('/a?limit=2&cursor=c2', page(['3', '4'], 'c4'))
+    act(() => list.remove((item) => item.id === '3'))
+    expect(list.items.map((item) => item.id)).toEqual(['1', '2', '4'])
+    expect(list).toMatchObject({ status: 'ready', stale: false, more: 'idle' })
+    expect(pending).toEqual([])
+    // The next page still follows the last one loaded.
+    act(() => list.loadMore())
+    expect(pending.map((request) => request.path)).toEqual(['/a?limit=2&cursor=c4'])
+  })
+
+  it('reads the list again when removing empties it but the server has more', async () => {
+    await show('/a')
+    await answer('/a?limit=2', page(['1', '2'], 'c2'))
+    act(() => list.remove(() => true))
+    // Nothing deleted lingers while the rest loads.
+    expect(list.items).toEqual([])
+    await answer('/a?limit=2', page(['3']))
+    expect(list.items.map((item) => item.id)).toEqual(['3'])
+    expect(list).toMatchObject({ status: 'ready', stale: false, more: 'done' })
+  })
 })

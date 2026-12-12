@@ -32,10 +32,12 @@ export type SearchQuery = z.infer<typeof searchQuerySchema>;
 /**
  * `@name@server`, as people write a handle: the leading `@` may be left
  * out, and case doesn't matter. A server is a host name, with a port only
- * for tests and development.
+ * for tests and development. Both cases are in the character classes, not
+ * an `i` flag: the pattern is published in the OpenAPI document, where
+ * patterns have no flags.
  */
 const ADDRESS_PATTERN =
-  /^@?([^@\s/:]{1,100})@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?)$/i;
+  /^@?([^@\s/:]{1,100})@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?::\d{1,5})?)$/;
 
 export interface Address {
   name: string;

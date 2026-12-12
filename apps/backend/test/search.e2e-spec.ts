@@ -168,6 +168,45 @@ describe('Search (e2e)', () => {
         nextCursor: null,
       });
     });
+
+    it('leaves out comments: they are read under their post', async () => {
+      const created = await http()
+        .post(`/api/v1/walls/${ivan.account.username}/posts`)
+        .set(ivan.auth)
+        .send({ content: 'Толока в суботу' })
+        .expect(201);
+      await http()
+        .post(`/api/v1/posts/${created.body.id as string}/comments`)
+        .set(ivan.auth)
+        .send({ content: 'Толока: беріть рукавиці' })
+        .expect(201);
+      for (const by of [stranger, ivan]) {
+        const found = await posts(by, 'толока').expect(200);
+        expect(found.body.items.map((p: { id: string }) => p.id)).toEqual([
+          created.body.id,
+        ]);
+      }
+    });
+
+    it('leaves out posts meant to stay on their wall', async () => {
+      await http()
+        .post(`/api/v1/walls/${ivan.account.username}/posts`)
+        .set(ivan.auth)
+        .send({ content: 'Ярмарок лише тут', visibility: 'wall_only' })
+        .expect(201);
+      await http()
+        .post(`/api/v1/walls/${ivan.account.username}/posts`)
+        .set(ivan.auth)
+        .send({ content: 'Ярмарок для всіх' })
+        .expect(201);
+      // Not even for their author: search is not their wall.
+      for (const by of [stranger, ivan]) {
+        const found = await posts(by, 'ярмарок').expect(200);
+        expect(found.body.items.map((p: { text: string }) => p.text)).toEqual([
+          'Ярмарок для всіх',
+        ]);
+      }
+    });
   });
 
   describe('address', () => {

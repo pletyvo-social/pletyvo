@@ -25,6 +25,11 @@ export type Paged<T> = Omit<State<T>, 'key' | 'generation' | 'cursor'> & {
   loadMore: () => void
   /** Changes one loaded item in place (a friend request sent from the list). */
   update: (match: (item: T) => boolean, change: (item: T) => T) => void
+  /**
+   * Takes loaded items out (a post deleted from the list), keeping the pages
+   * loaded; when none are left but the server has more, reads the list again.
+   */
+  remove: (match: (item: T) => boolean) => void
 }
 
 /**
@@ -94,5 +99,10 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
     loadMore,
     stale: current.stale ?? false,
     update: (match, edit) => change((s) => ({ ...s, items: s.items.map((item) => (match(item) ? edit(item) : item)) })),
+    remove: (match) => {
+      change((s) => ({ ...s, items: s.items.filter((item) => !match(item)) }))
+      // Nothing left to show, but more on the server: read the list again.
+      if (current.cursor && current.items.every(match)) setAttempt((n) => n + 1)
+    },
   }
 }

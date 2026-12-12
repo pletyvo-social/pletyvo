@@ -1,14 +1,30 @@
+import { Logger } from '@nestjs/common';
+import { type DocumentLoader, FetchError } from '@fedify/fedify';
 import { Note, Person } from '@fedify/vocab';
 import type { FederationService } from './federation.service.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 
 const noFetch = () => Promise.reject(new Error('no network in unit tests'));
+const never = () => new Promise<never>(() => {});
+
+/** What Fedify's document loader throws for an answer that isn't 2xx. */
+const answered = (status: number) => {
+  const url = 'https://a.example/users/olena';
+  return new FetchError(url, `HTTP ${status}`, new Response(null, { status }));
+};
+
+type LookupOptions = {
+  signal?: AbortSignal;
+  documentLoader?: DocumentLoader;
+  contextLoader?: DocumentLoader;
+};
 
 /** A lookup whose federation answers with `object` and `nodeInfo`. */
 function lookupWith(object: unknown, nodeInfo: unknown) {
   const ctx = {
-    documentLoader: noFetch,
-    lookupObject: vi.fn(() =>
+    documentLoader: vi.fn<DocumentLoader>(noFetch),
+    contextLoader: vi.fn<DocumentLoader>(noFetch),
+    lookupObject: vi.fn((_handle: string, _options: LookupOptions) =>
       object instanceof Error
         ? Promise.reject(object)
         : Promise.resolve(object),
@@ -74,6 +90,71 @@ describe('RemoteActorLookup', () => {
     expect(ctx.lookupNodeInfo).not.toHaveBeenCalled();
   });
 
+  it('keeps the other server’s address out of the log', async () => {
+    const debug = vi.spyOn(Logger.prototype, 'debug');
+    try {
+      const failure = new Error(
+        'https://private.example/users/olena: timed out',
+      );
+      await lookupWith(failure, undefined).lookup.lookup(
+        'olena',
+        'private.example',
+      );
+      expect(debug).toHaveBeenCalled();
+      const logged = JSON.stringify(debug.mock.calls);
+      expect(logged).not.toContain('private.example');
+      expect(logged).not.toContain('olena');
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  describe('when the actor’s document can’t be fetched', () => {
+    /**
+     * WebFinger answered with one self link per error; fetching each of
+     * those actor documents failed with its error.
+     */
+    function failingActorFetch(...errors: unknown[]) {
+      const { lookup, ctx } = lookupWith(null, someNodeInfo);
+      for (const error of errors)
+        ctx.documentLoader.mockRejectedValueOnce(error);
+      ctx.lookupObject.mockImplementation(async (_handle, options) => {
+        // Like Context.lookupObject: its own loader unless given one.
+        const load = options.documentLoader ?? ctx.documentLoader;
+        // Fedify swallows each failure, tries the next link, then answers null.
+        for (const [i] of errors.entries()) {
+          await load(`https://a.example/users/olena/${i}`).catch(() => null);
+        }
+        return null;
+      });
+      return { lookup, ctx };
+    }
+
+    it('calls a failing server unreachable, though NodeInfo answers', async () => {
+      const { lookup } = failingActorFetch(answered(503));
+      expect(await lookup.lookup('olena', 'a.example')).toEqual({
+        status: 'unreachable',
+      });
+    });
+
+    it('says nobody is there when the server answers 404 or 410', async () => {
+      for (const status of [404, 410]) {
+        const { lookup, ctx } = failingActorFetch(answered(status));
+        ctx.lookupNodeInfo.mockResolvedValue(undefined);
+        expect(await lookup.lookup('olena', 'a.example')).toEqual({
+          status: 'not_found',
+        });
+      }
+    });
+
+    it('calls it unreachable when only some of its links are missing', async () => {
+      const { lookup } = failingActorFetch(answered(404), answered(503));
+      expect(await lookup.lookup('olena', 'a.example')).toEqual({
+        status: 'unreachable',
+      });
+    });
+  });
+
   describe('with one deadline', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -100,6 +181,60 @@ describe('RemoteActorLookup', () => {
       await vi.advanceTimersByTimeAsync(8_000);
       expect(await result).toEqual({ status: 'unreachable' });
       expect(ctx.lookupNodeInfo).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for a lookup that never settles', async () => {
+      const { lookup, ctx } = lookupWith(null, someNodeInfo);
+      ctx.lookupObject.mockImplementation(never);
+      const result = lookup.lookup('olena', 'stuck.example');
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await result).toEqual({ status: 'unreachable' });
+    });
+
+    it('cancels what it asked of other servers when the deadline passes', async () => {
+      const { lookup, ctx } = lookupWith(null, someNodeInfo);
+      const signals: (AbortSignal | undefined)[] = [];
+      const hang: DocumentLoader = (_url, options) => {
+        signals.push(options?.signal);
+        return never();
+      };
+      ctx.documentLoader.mockImplementation(hang);
+      ctx.contextLoader.mockImplementation(hang);
+      ctx.lookupObject.mockImplementation((_handle, options) => {
+        // An actor document whose JSON-LD context is slow to load.
+        void (options.documentLoader ?? ctx.documentLoader)(
+          'https://stuck.example/users/olena',
+        );
+        void (options.contextLoader ?? ctx.contextLoader)(
+          'https://stuck.example/context',
+        );
+        return never();
+      });
+      const result = lookup.lookup('olena', 'stuck.example');
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await result).toEqual({ status: 'unreachable' });
+      expect(signals).toHaveLength(2);
+      expect(signals.every((signal) => signal?.aborted)).toBe(true);
+    });
+
+    it('cancels fetching the key of an actor it found', async () => {
+      const { lookup, ctx } = lookupWith(
+        new Person({
+          id: new URL('https://stuck.example/users/olena'),
+          inbox: new URL('https://stuck.example/users/olena/inbox'),
+          publicKey: new URL('https://stuck.example/users/olena#main-key'),
+        }),
+        undefined,
+      );
+      let keyFetch: AbortSignal | undefined;
+      ctx.documentLoader.mockImplementation((_url, options) => {
+        keyFetch = options?.signal;
+        return never();
+      });
+      const result = lookup.lookup('olena', 'stuck.example');
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await result).toEqual({ status: 'unreachable' });
+      expect(keyFetch?.aborted).toBe(true);
     });
   });
 });

@@ -52,9 +52,11 @@ export function SearchPage() {
   const [shownQ, setShownQ] = useState(q)
 
   // The header's field (or Back) changed the address: show its text here.
+  // Not when this field's own typing changed it: the address has it trimmed,
+  // and a space typed before a pause must stay.
   if (q !== shownQ) {
     setShownQ(q)
-    setText(q)
+    if (text.trim() !== q) setText(q)
   }
 
   const show = (next: string, nextTab: SearchTab = tab) => setParams(paramsOf(next, nextTab), { replace: true })
@@ -97,16 +99,18 @@ export function SearchPage() {
           />
         </form>
 
-        {pendingAddress ? (
+        {pendingAddress && (
           <p className={`${page.mutedText} ${styles.pad}`}>{t('search.pressEnter', { address: pendingAddress })}</p>
-        ) : !q ? (
+        )}
+        {address ? (
+          // Stays while another address is typed: shown again, it mustn't ask its server again.
+          <AddressResult key={q} text={q} host={address.host} />
+        ) : pendingAddress ? null : !q ? (
           <Card className={styles.empty}>
             <Icon name="search" size={28} />
             <p className={styles.emptyTitle}>{t('search.empty.title')}</p>
             <p className={page.mutedText}>{t('search.empty.body')}</p>
           </Card>
-        ) : address ? (
-          <AddressResult key={q} text={q} host={address.host} />
         ) : (
           <>
             <FilterTabs<SearchTab>
@@ -181,7 +185,7 @@ function AllResults({ q, onMore }: { q: string; onMore: (tab: SearchTab) => void
               posts={posts.items}
               onDelete={async (post) => {
                 await deletePost(post)
-                posts.retry()
+                posts.remove((item) => item.id === post.id)
               }}
             />
           ) : (
@@ -232,7 +236,7 @@ function PostResults({ q }: { q: string }) {
         posts={posts.items}
         onDelete={async (post) => {
           await deletePost(post)
-          posts.retry()
+          posts.remove((item) => item.id === post.id)
         }}
       />
       <MoreButton list={posts} />

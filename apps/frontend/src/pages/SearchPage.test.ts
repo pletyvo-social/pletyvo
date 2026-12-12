@@ -18,6 +18,28 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const answers = new Map<string, unknown>()
 const calls: string[] = []
 
+/** Posts deleted through the page. */
+const deleted: string[] = []
+
+vi.mock('../lib/posts', async (original) => ({
+  ...(await original<typeof import('../lib/posts')>()),
+  deletePost: vi.fn(async (post: { id: string }) => {
+    deleted.push(post.id)
+  }),
+}))
+
+// Posts as a plain list with a delete button each; PostCard has its own tests.
+vi.mock('../components/PostList', () => ({
+  PostList: ({ posts, onDelete }: { posts: { id: string }[]; onDelete: (post: { id: string }) => Promise<void> }) =>
+    createElement(
+      'ul',
+      { 'data-testid': 'posts' },
+      posts.map((post) =>
+        createElement('li', { key: post.id }, createElement('button', { onClick: () => void onDelete(post) }, `delete ${post.id}`)),
+      ),
+    ),
+}))
+
 vi.mock('../lib/api', async (original) => ({
   ...(await original<typeof import('../lib/api')>()),
   api: vi.fn(async (path: string) => {
@@ -61,6 +83,7 @@ describe('SearchPage', () => {
     await i18n.changeLanguage('uk')
     answers.clear()
     calls.length = 0
+    deleted.length = 0
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -86,6 +109,18 @@ describe('SearchPage', () => {
     })
   }
   const text = () => host.textContent ?? ''
+  const field = () => host.querySelector<HTMLInputElement>('input[type="search"]')!
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label)!
+
+  /** Types `value` into the field, as a person would, then waits `pauseMs`. */
+  async function type(value: string, pauseMs = 0) {
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      set.call(field(), value)
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, pauseMs))
+    })
+  }
 
   it('asks what to look for, with nothing typed', async () => {
     await open('/search')
@@ -181,5 +216,48 @@ describe('SearchPage', () => {
       input.form!.requestSubmit()
     })
     expect(calls).toEqual(['/search/address?address=%40olena%40hromada.example'])
+  })
+
+  it('keeps the found address while its text is edited, without asking again', async () => {
+    answers.set('/search/address', person(actor('olena', 'hromada.example')))
+    await open('/search?q=@olena@hromada.example')
+    await type('@olena@hromada.examplex')
+    expect(text()).toContain('Натисніть Enter, щоб знайти @olena@hromada.examplex.')
+    expect(text()).toContain('Знайдено на hromada.example')
+    await type('@olena@hromada.example')
+    expect(calls).toEqual(['/search/address?address=%40olena%40hromada.example'])
+  })
+
+  it('keeps a space typed before a pause', async () => {
+    await open('/search')
+    await type('кіно ', 500)
+    expect(calls.length).toBeGreaterThan(0)
+    expect(field().value).toBe('кіно ')
+  })
+
+  it('removes a deleted post from the All tab without reloading it', async () => {
+    answers.set('/search/posts?q=kino&limit=3', { items: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }], nextCursor: 'c3' })
+    await open('/search?q=kino')
+    await act(async () => button('delete p2').click())
+    expect(deleted).toEqual(['p2'])
+    const shown = [...host.querySelectorAll('[data-testid="posts"] li')].map((li) => li.textContent)
+    expect(shown).toEqual(['delete p1', 'delete p3'])
+    expect(calls.filter((path) => path.startsWith('/search/posts'))).toEqual(['/search/posts?q=kino&limit=3'])
+  })
+
+  it('removes a deleted post without reloading the posts shown', async () => {
+    // The next page first: the fake API answers the first path that matches.
+    answers.set('/search/posts?q=kino&limit=20&cursor=c1', { items: [{ id: 'p3' }], nextCursor: null })
+    answers.set('/search/posts?q=kino&limit=20', { items: [{ id: 'p1' }, { id: 'p2' }], nextCursor: 'c1' })
+    await open('/search?q=kino&tab=posts')
+    await act(async () => button('Показати ще').click())
+    await act(async () => button('delete p1').click())
+    expect(deleted).toEqual(['p1'])
+    const shown = [...host.querySelectorAll('[data-testid="posts"] li')].map((li) => li.textContent)
+    expect(shown).toEqual(['delete p2', 'delete p3'])
+    expect(calls.filter((path) => path.startsWith('/search/posts'))).toEqual([
+      '/search/posts?q=kino&limit=20',
+      '/search/posts?q=kino&limit=20&cursor=c1',
+    ])
   })
 })
