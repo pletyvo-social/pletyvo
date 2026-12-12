@@ -615,7 +615,7 @@ describe('Federation (e2e)', () => {
         actor: remote.actorId,
         object,
       });
-      const undoOf = (like: object) => ({
+      const undoOf = (like: object | string) => ({
         '@context': 'https://www.w3.org/ns/activitystreams',
         id: `${remote.origin}/undo/${Math.random()}`,
         type: 'Undo',
@@ -679,6 +679,31 @@ describe('Federation (e2e)', () => {
         expect(await deliver('/inbox', undoOf(like))).toBe(202);
         await until(async () => (await stored(open.id)).length === 0);
       });
+
+      it('tries an Undo again while its Like can’t be fetched, and drops one whose Like is gone', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Fetched later');
+        const like = likeOf(open.url);
+        const undo = vi.spyOn(t.app.get(InboxHandlers), 'undo');
+        expect(await deliver(`${path}/inbox`, like)).toBe(202);
+        await until(async () => (await stored(open.id)).length === 1);
+
+        // The Undo names its Like by id; that server fails for a while (each
+        // fetch knocks twice, signed one way then the other), then answers.
+        remote.serve(new URL(like.id).pathname, 503, 503, like);
+        expect(await deliver(`${path}/inbox`, undoOf(like.id))).toBe(202);
+        await until(async () => undo.mock.results.length === 1);
+        await expect(undo.mock.results[0].value).rejects.toThrow('503');
+        // Fedify tries it again after a second or two, at its queue's next poll.
+        await until(async () => (await stored(open.id)).length === 0);
+
+        // A Like that isn't there anymore leaves nothing to undo or retry.
+        const gone = likeOf(open.url);
+        expect(await deliver(`${path}/inbox`, undoOf(gone.id))).toBe(202);
+        await until(async () => undo.mock.results.length === 3);
+        await undo.mock.results[2].value;
+      }, 20_000);
 
       it('lets an Undo win over its Like still being processed', async () => {
         const person = await registerUser(t);

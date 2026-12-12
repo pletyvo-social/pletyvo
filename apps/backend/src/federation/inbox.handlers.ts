@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { InboxContext } from '@fedify/fedify';
+import { FetchError, type InboxContext } from '@fedify/fedify';
 import {
   Accept,
   type Activity,
@@ -165,9 +165,7 @@ export class InboxHandlers {
   /** Undo(Follow) ends the follow, Undo(Like) the like. Other undos are dropped. */
   async undo(ctx: InboxContext<void>, undo: Undo): Promise<void> {
     if (!undo.actorId) return;
-    const object = await undo
-      .getObject({ documentLoader: ctx.documentLoader, suppressError: true })
-      .catch(() => null);
+    const object = await undoneObject(ctx, undo);
     if (object instanceof Like) return this.undoLike(ctx, undo, object);
     const follow = object;
     if (!(follow instanceof Follow)) return this.ignore(undo, 'not a Follow');
@@ -289,6 +287,26 @@ export class InboxHandlers {
       parsed?.type === 'actor' ? parseActorIdentifier(parsed.identifier) : null;
     const actor = ref && (await this.actors.findLocal(ref.name));
     return actor?.type === ref?.type ? actor : null;
+  }
+}
+
+/**
+ * What an Undo takes back, fetched when it names it by its id only. Gone
+ * there (404, 410), there's nothing left to undo. Any other failure is
+ * thrown: Fedify notes an activity as done once its listener returns, and
+ * tries it again later only when it throws.
+ */
+async function undoneObject(
+  ctx: InboxContext<void>,
+  undo: Undo,
+): Promise<Awaited<ReturnType<Undo['getObject']>>> {
+  try {
+    return await undo.getObject({ documentLoader: ctx.documentLoader });
+  } catch (error) {
+    const status =
+      error instanceof FetchError ? error.response?.status : undefined;
+    if (status === 404 || status === 410) return null;
+    throw error;
   }
 }
 
