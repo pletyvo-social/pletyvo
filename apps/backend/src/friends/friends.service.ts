@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Brackets, DataSource, type EntityManager } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
@@ -11,6 +12,7 @@ import { type Friendship, friendshipOf } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
+import { FRIEND_EVENTS, type FriendEvent } from './friend.events.js';
 import type {
   FriendRequestsQuery,
   FriendsQuery,
@@ -62,6 +64,7 @@ export class FriendsService {
     private readonly profiles: ProfilesService,
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** The user's friends, the latest first. */
@@ -224,8 +227,8 @@ export class FriendsService {
     message?: string,
   ): Promise<FriendView> {
     const other = await this.person(user, address);
-    const { friendship, since, event, sent } = await this.db.transaction(
-      async (manager) => {
+    const { friendship, since, event, sent, changed } =
+      await this.db.transaction(async (manager) => {
         const { mine, theirs } = await this.pair(manager, user, other);
         if (friendshipOf(mine, theirs) === 'friends')
           return { friendship: 'friends' as const, since: mine!.updatedAt };
@@ -235,6 +238,12 @@ export class FriendsService {
             friendship: 'friends' as const,
             since,
             event: 'friend.accepted' as const,
+            changed: {
+              name: FRIEND_EVENTS.accepted,
+              requestId: theirs.id,
+              fromActorId: other.id,
+              toActorId: user.actorId,
+            },
           };
         }
         if (mine?.status === 'pending')
@@ -260,27 +269,41 @@ export class FriendsService {
           since: row.createdAt,
           event: 'friend.requested' as const,
           sent: row.message,
+          changed: {
+            name: FRIEND_EVENTS.requested,
+            requestId: row.id,
+            fromActorId: user.actorId,
+            toActorId: other.id,
+          },
         };
-      },
-    );
+      });
     if (event) this.record(event, user, other);
+    if (changed) this.emit(changed);
     return this.view(user, other, friendship, since, sent ?? null);
   }
 
   /** Accepts the request `handle` sent the user. */
   async accept(user: User, handle: string): Promise<FriendView> {
     const other = await this.person(user, handle);
-    const { since, accepted } = await this.db.transaction(async (manager) => {
+    const { since, requestId } = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.pair(manager, user, other);
       if (friendshipOf(mine, theirs) === 'friends')
-        return { since: mine!.updatedAt, accepted: false };
+        return { since: mine!.updatedAt, requestId: null };
       if (theirs?.status !== 'pending') throw requestNotFound();
       return {
         since: await this.befriend(manager, user, other),
-        accepted: true,
+        requestId: theirs.id,
       };
     });
-    if (accepted) this.record('friend.accepted', user, other);
+    if (requestId) {
+      this.record('friend.accepted', user, other);
+      this.emit({
+        name: FRIEND_EVENTS.accepted,
+        requestId,
+        fromActorId: other.id,
+        toActorId: user.actorId,
+      });
+    }
     return this.view(user, other, 'friends', since, null);
   }
 
@@ -294,19 +317,36 @@ export class FriendsService {
     direction?: RequestDirection,
   ): Promise<void> {
     const other = await this.person(user, handle);
-    const event = await this.db.transaction(async (manager) => {
+    const { event, changed } = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.pair(manager, user, other);
       if (direction !== 'outgoing' && theirs?.status === 'pending') {
         await manager.delete(Follow, { id: theirs.id });
-        return 'friend.request_declined' as const;
+        return {
+          event: 'friend.request_declined' as const,
+          changed: {
+            name: FRIEND_EVENTS.declined,
+            requestId: theirs.id,
+            fromActorId: other.id,
+            toActorId: user.actorId,
+          },
+        };
       }
       if (direction !== 'incoming' && mine?.status === 'pending') {
         await manager.delete(Follow, { id: mine.id });
-        return 'friend.request_withdrawn' as const;
+        return {
+          event: 'friend.request_withdrawn' as const,
+          changed: {
+            name: FRIEND_EVENTS.withdrawn,
+            requestId: mine.id,
+            fromActorId: user.actorId,
+            toActorId: other.id,
+          },
+        };
       }
       throw requestNotFound();
     });
     this.record(event, user, other);
+    this.emit(changed);
   }
 
   /** Ends a friendship: neither follows the other any more. */
@@ -500,6 +540,16 @@ export class FriendsService {
       mutualFriends: mutual.get(other.id) ?? 0,
       message,
     };
+  }
+
+  /** After the change is committed; listeners run on their own (notifications). */
+  private emit({
+    name,
+    ...event
+  }: FriendEvent & {
+    name: (typeof FRIEND_EVENTS)[keyof typeof FRIEND_EVENTS];
+  }): void {
+    this.events.emit(name, event satisfies FriendEvent);
   }
 
   private record(event: ActivityEvent, user: User, other: Actor): void {

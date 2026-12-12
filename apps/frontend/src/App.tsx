@@ -9,6 +9,7 @@ import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyProfileProvider } from './lib/MyProfileProvider'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProfilePage } from './pages/ProfilePage'
@@ -47,6 +48,7 @@ export default function App() {
             <Route path="groups" element={<GroupsPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<FriendsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />

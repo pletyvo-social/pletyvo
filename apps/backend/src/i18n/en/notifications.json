@@ -1,0 +1,21 @@
+{
+  "push": {
+    "others": {
+      "one": "{name} and {count} other",
+      "other": "{name} and {count} others"
+    },
+    "body": {
+      "friend_request": "wants to be friends",
+      "friend_accepted": "accepted your friend request",
+      "comment": "commented on your post",
+      "reply": "replied to your comment",
+      "like": "liked your post",
+      "repost": "shared your post",
+      "mention": "mentioned you in a post",
+      "wall_post": "wrote on your wall",
+      "group_invite": "invited you to “{group}”",
+      "group_join_request": "asks to join “{group}”",
+      "group_join_approved": "Your request to join was approved"
+    }
+  }
+}

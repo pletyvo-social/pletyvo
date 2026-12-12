@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -17,7 +18,9 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
+import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import { GroupMember } from './group-member.entity.js';
+import { atLeast } from './group-options.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
 import type {
@@ -42,6 +45,10 @@ const statusConflict = () =>
     'errors.groups.statusConflict',
   );
 
+/** Whether the row (null: none) lets its member moderate (`GroupPolicy.moderate`). */
+const moderates = (row: GroupMember | null | undefined): boolean =>
+  row?.status === 'active' && atLeast(row.role, 'moderator');
+
 /** Joining, leaving, and what moderators and admins do with members. */
 @Injectable()
 export class GroupMembersService {
@@ -55,6 +62,7 @@ export class GroupMembersService {
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -114,6 +122,14 @@ export class GroupMembersService {
       };
     });
     if (event) this.record(event, user, actor.id);
+    if (event === 'group.join_requested') {
+      this.emit(GROUP_EVENTS.joinRequested, {
+        groupId: actor.id,
+        membershipId: row.id,
+        actorId: user.actorId,
+        memberActorId: user.actorId,
+      });
+    }
     return membershipView(row);
   }
 
@@ -127,7 +143,7 @@ export class GroupMembersService {
     expect?: 'active' | 'pending' | 'invited',
   ): Promise<void> {
     const { actor } = await this.groups.find(name);
-    await this.inGroup(actor, async (manager) => {
+    const left = await this.inGroup(actor, async (manager) => {
       const row = await manager.findOneBy(GroupMember, {
         groupActorId: actor.id,
         memberActorId: user.actorId,
@@ -152,8 +168,11 @@ export class GroupMembersService {
         await this.keepAnOwner(manager, actor.id);
       }
       await manager.delete(GroupMember, { id: row.id });
+      return row;
     });
     this.record('group.left', user, actor.id);
+    this.emitWithdrawn(left, user.actorId);
+    this.emitAccessChanged(left, null, user.actorId);
   }
 
   /**
@@ -236,6 +255,12 @@ export class GroupMembersService {
       return manager.findOneByOrFail(GroupMember, { id });
     });
     this.record('group.member_invited', user, actor.id, person.id);
+    this.emit(GROUP_EVENTS.invited, {
+      groupId: actor.id,
+      membershipId: row.id,
+      actorId: user.actorId,
+      memberActorId: person.id,
+    });
     const [view] = await this.views([row]);
     return view;
   }
@@ -254,8 +279,10 @@ export class GroupMembersService {
     const person = await this.person(memberName);
     if (!person) throw memberNotFound();
     const events: ActivityEvent[] = [];
+    let before: GroupMember | undefined;
     const row = await this.inGroup(actor, async (manager) => {
       let target = await this.target(manager, actor.id, person.id);
+      before = target;
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       // Requests, invitations and bans are for moderators, as in `list`: even
       // a change that changes nothing, or a 409, would show one.
@@ -301,6 +328,17 @@ export class GroupMembersService {
       return target;
     });
     for (const event of events) this.record(event, user, actor.id, person.id);
+    if (events.includes('group.member_approved')) {
+      this.emit(GROUP_EVENTS.approved, {
+        groupId: actor.id,
+        membershipId: row.id,
+        actorId: user.actorId,
+        memberActorId: person.id,
+      });
+    }
+    if (before && events.includes('group.member_banned'))
+      this.emitWithdrawn(before, user.actorId);
+    if (before) this.emitAccessChanged(before, row, user.actorId);
     const [view] = await this.views([row]);
     return view;
   }
@@ -313,7 +351,7 @@ export class GroupMembersService {
     const { actor } = await this.groups.find(name);
     const person = await this.person(memberName);
     if (!person) throw memberNotFound();
-    await this.inGroup(actor, async (manager) => {
+    const removed = await this.inGroup(actor, async (manager) => {
       const target = await this.target(manager, actor.id, person.id);
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       await this.authorization.authorize(
@@ -324,8 +362,11 @@ export class GroupMembersService {
         target,
       );
       await manager.delete(GroupMember, { id: target.id });
+      return target;
     });
     this.record('group.member_removed', user, actor.id, person.id);
+    this.emitWithdrawn(removed, user.actorId);
+    this.emitAccessChanged(removed, null, user.actorId);
   }
 
   /** Runs `work` in a transaction holding the group's lock (`lockGroup`). */
@@ -389,6 +430,44 @@ export class GroupMembersService {
       status: row.status,
       joinedAt: row.joinedAt,
     }));
+  }
+
+  /** A request or an invitation (`row` as it was) that ended without joining. */
+  private emitWithdrawn(row: GroupMember, actorId: string): void {
+    if (row.status !== 'pending' && row.status !== 'invited') return;
+    this.emit(GROUP_EVENTS.withdrawn, {
+      groupId: row.groupActorId,
+      membershipId: row.id,
+      actorId,
+      memberActorId: row.memberActorId,
+    });
+  }
+
+  /**
+   * The member started or stopped moderating (`before`, `after`: their row;
+   * null, gone). Notifications show requests to join only to who moderates,
+   * so their bell counts again. Apart from `withdrawn`: the request stands.
+   */
+  private emitAccessChanged(
+    before: GroupMember,
+    after: GroupMember | null,
+    actorId: string,
+  ): void {
+    if (moderates(before) === moderates(after)) return;
+    this.emit(GROUP_EVENTS.accessChanged, {
+      groupId: before.groupActorId,
+      membershipId: before.id,
+      actorId,
+      memberActorId: before.memberActorId,
+    });
+  }
+
+  /** After the change is committed; listeners run on their own (notifications). */
+  private emit(
+    name: (typeof GROUP_EVENTS)[keyof typeof GROUP_EVENTS],
+    event: GroupEvent,
+  ): void {
+    this.events.emit(name, event);
   }
 
   private record(

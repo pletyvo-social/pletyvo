@@ -25,10 +25,11 @@ The reverse proxy terminates HTTPS and sends each request either to the backend 
 
 Everything else goes to the web app. When a browser opens `/users/olena`, the backend redirects it to the web app's page for her (`/u/olena`). Other servers asking for ActivityPub get her profile as JSON instead.
 
-Three things matter for any proxy:
+Four things matter for any proxy:
 
 - **Keep the `Host` header, and send `X-Forwarded-Proto`.** Other servers sign their requests, and the signature covers the host and the scheme. If the proxy rewrites `Host`, or the backend thinks the request came over plain HTTP, every delivery to your instance is refused.
 - **Allow 11 MB request bodies** on `/api/`, for picture uploads (10 MiB each).
+- **Pass live notifications on at once.** An open tab listens on `/api/v1/notifications/stream`, a Server-Sent Events stream that stays open for up to the access token's lifetime (`ACCESS_TOKEN_TTL`). The backend sends a comment line every 25 seconds, so idle timeouts of a minute or more are fine. The proxy must not buffer or compress it: nginx honours the `X-Accel-Buffering: no` header the backend sends (unless `proxy_ignore_headers` lists it), and Caddy passes `text/event-stream` on at once. Without that, the bell still catches up once a minute, just later.
 - **Set `X-Forwarded-For` to the visitor's address**, and set `TRUST_PROXY` to match. The default in `deploy/.env.example`, `loopback,uniquelocal`, trusts a proxy on the same machine. Rate limits then count each visitor's real address. Replace the header rather than append to it: a visitor on a private network sends a forged `X-Forwarded-For` of their own, and the backend would trust an appended one past their private address. Caddy replaces it by default; nginx needs `$remote_addr`, as below. With more proxies in a chain, trust exactly their addresses (or their number) in `TRUST_PROXY`, and let only the first one set the header.
 
 ## Caddy

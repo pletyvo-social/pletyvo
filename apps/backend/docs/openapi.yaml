@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications."
       operationId: instanceGet
       tags:
         - Instance
@@ -2279,7 +2279,7 @@ paths:
                   type: string
                 visibility:
                   default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only."
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
                   type: string
                   enum:
                     - public
@@ -2660,7 +2660,7 @@ paths:
   /api/v1/feed:
     get:
       summary: The signed-in user's feed
-      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall."
+      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall."
       operationId: feedList
       tags:
         - Feed
@@ -2698,6 +2698,513 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications:
+    get:
+      summary: The signed-in user's notifications
+      description: Likes and reposts of one post show as one line, with up to three of the people; everything else as a line of its own.
+      operationId: notificationsList
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Groups per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: types
+          required: false
+          in: query
+          description: Only these types, comma-separated (`friend_request,friend_accepted`). Leave out for all.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/unread-count:
+    get:
+      summary: How many notifications are unread
+      operationId: notificationsUnreadCount
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadNotificationCount"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/stream:
+    get:
+      summary: Live notifications
+      description: |-
+        Server-Sent Events, with the access token in the `Authorization` header (read it with `fetch`; `EventSource` can’t send it):
+
+        - `notification`: a new notification, as the `Notification` line of the list it is now in.
+        - `read`: another tab read (`id`: that line, up to it) or read everything up to `upTo`.
+        - `dismissed`: another tab dismissed the line `id`: take it off the list, and ask `unread-count` again.
+        - `removed`: notifications were taken back (a request withdrawn, a post deleted), or hidden or shown again (requests to join, to who stopped or started moderating a group): ask `unread-count` and the list again.
+
+        A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.
+      operationId: notificationsStream
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The stream of events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/settings:
+    get:
+      summary: Notification settings
+      operationId: notificationsSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The user's settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change notification settings
+      description: A type turned off gets no new notifications, in the list or pushed; those already there stay.
+      operationId: notificationsUpdateSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mutedTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - friend_request
+                      - friend_accepted
+                      - comment
+                      - reply
+                      - like
+                      - repost
+                      - mention
+                      - wall_post
+                      - group_invite
+                      - group_join_request
+                      - group_join_approved
+                  description: Types the user gets no notifications of; [] for all of them.
+              required:
+                - mutedTypes
+              additionalProperties: false
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/read-all:
+    post:
+      summary: Mark all notifications as read
+      description: Up to the newest one the user saw, so one that arrived meanwhile stays unread.
+      operationId: notificationsReadAll
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upTo:
+                  type: string
+                  format: uuid
+                  description: "The newest notification the user saw: it and everything before it is read, what came after stays unread."
+              required:
+                - upTo
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}/read:
+    post:
+      summary: Mark a notification as read
+      description: "With the rest of its group (likes of one post, ...) up to it: what came after stays unread."
+      operationId: notificationsRead
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}:
+    delete:
+      summary: Dismiss a notification
+      description: Removes it from the list, with the rest of its group up to it.
+      operationId: notificationsDismiss
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/push-subscription:
+    post:
+      summary: Push notifications to this browser
+      description: "What `pushManager.subscribe()` gave, with the server's `push.publicKey` from `GET /instance`. One per sign-in (the refresh cookie's): a new one replaces it, and it ends when the sign-in does. Each new notification is then pushed: who did what and where it leads, never what anyone wrote."
+      operationId: pushSubscriptionsSubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+                keys:
+                  type: object
+                  properties:
+                    p256dh:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{87}$
+                      description: The browser's public key.
+                    auth:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{22}$
+                      description: The browser's authentication secret.
+                  required:
+                    - p256dh
+                    - auth
+                  additionalProperties: false
+                expirationTime:
+                  description: As the browser gives it; not used.
+                  nullable: true
+                  type: number
+              required:
+                - endpoint
+                - keys
+              additionalProperties: false
+      responses:
+        "204":
+          description: Subscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: |-
+            - `UNAUTHORIZED`: The access token is missing, expired or invalid.
+            - `SESSION_ENDED`: No refresh cookie, or its sign-in has ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PUSH_DISABLED`: Push is off on this server (no VAPID keys)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PUSH_ENDPOINT_UNSUPPORTED`: The endpoint isn't at a browser's push service this server sends to."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Stop pushing notifications to this browser
+      description: Unsubscribing an endpoint that is gone already changes nothing.
+      operationId: pushSubscriptionsUnsubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+              required:
+                - endpoint
+              additionalProperties: false
+      responses:
+        "204":
+          description: Unsubscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
             application/json:
               schema:
@@ -3126,11 +3633,23 @@ components:
             - provider
             - siteKey
           additionalProperties: false
+        push:
+          nullable: true
+          description: Set when the server can push notifications to closed browsers; null when push is off.
+          type: object
+          properties:
+            publicKey:
+              type: string
+              description: "The server's VAPID public key (base64url): `applicationServerKey` for `pushManager.subscribe()`."
+          required:
+            - publicKey
+          additionalProperties: false
       required:
         - name
         - domain
         - registrationOpen
         - captcha
+        - push
       additionalProperties: false
     Media:
       type: object
@@ -4051,6 +4570,136 @@ components:
         - createdAt
         - editedAt
         - permissions
+      additionalProperties: false
+    NotificationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+          description: The latest first, by their latest notification.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The group's latest notification. Reading or dismissing it reads or dismisses the group, up to it.
+        type:
+          type: string
+          enum:
+            - friend_request
+            - friend_accepted
+            - comment
+            - reply
+            - like
+            - repost
+            - mention
+            - wall_post
+            - group_invite
+            - group_join_request
+            - group_join_approved
+        actors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorSummary"
+          description: "Who did it: up to three, the latest first."
+        actorCount:
+          type: integer
+          description: How many people did it, the ones not in `actors` too.
+        post:
+          nullable: true
+          description: The post it is about, if any.
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+            wall:
+              description: The wall it is on.
+              allOf:
+                - $ref: "#/components/schemas/ActorSummary"
+          required:
+            - id
+            - excerpt
+            - wall
+          additionalProperties: false
+        group:
+          nullable: true
+          description: The group, for the group types.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          nullable: true
+          description: For friend requests and accepted ones, where the user and the person stand now (a request answered meanwhile shows it).
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+        read:
+          type: boolean
+        createdAt:
+          description: When the latest of the group happened.
+          type: string
+          format: date-time
+      required:
+        - id
+        - type
+        - actors
+        - actorCount
+        - post
+        - group
+        - friendship
+        - read
+        - createdAt
+      additionalProperties: false
+    UnreadNotificationCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          maximum: 100
+          description: Unread lines of the list (a group counts once), at most 100.
+      required:
+        - count
+      additionalProperties: false
+    NotificationSettings:
+      type: object
+      properties:
+        mutedTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - friend_request
+              - friend_accepted
+              - comment
+              - reply
+              - like
+              - repost
+              - mention
+              - wall_post
+              - group_invite
+              - group_join_request
+              - group_join_approved
+          description: Types the user gets no notifications of.
+      required:
+        - mutedTypes
       additionalProperties: false
     PersonPage:
       type: object
