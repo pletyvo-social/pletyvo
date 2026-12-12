@@ -133,12 +133,12 @@
   transition: transform 0.2s ease-out;
 }
 
-.picture[data-dragging='true'] {
+.picture[data-dragging="true"] {
   transition: none;
 }
 
 /* The box the picture fills, worked out from its size: the copies share it. */
-.picture[data-sized='true'] {
+.picture[data-sized="true"] {
   display: block;
   width: min(100cqw, calc(100cqh * (var(--ratio))));
   aspect-ratio: var(--ratio);
@@ -156,7 +156,7 @@
   -webkit-user-drag: none;
 }
 
-.picture[data-sized='true'] .image {
+.picture[data-sized="true"] .image {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -171,11 +171,11 @@
   transform: scale(1.02);
 }
 
-.picture[data-sized='true'] .placeholder {
+.picture[data-sized="true"] .placeholder {
   clip-path: inset(0 round 4px);
 }
 
-.image[data-loaded='false'] {
+.image[data-loaded="false"] {
   opacity: 0;
 }
 
@@ -275,7 +275,7 @@
   opacity: 0.85;
 }
 
-.thumbnail[aria-current='true'] {
+.thumbnail[aria-current="true"] {
   opacity: 1;
   box-shadow: 0 0 0 2px #f6efe4;
 }
@@ -295,8 +295,16 @@
 }
 
 .dots {
-  gap: 6px;
   align-items: center;
+}
+
+.dotButton {
+  display: flex;
+  align-items: center;
+  padding: 9px 6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
 .dot {
@@ -307,7 +315,7 @@
   transition: width 0.2s;
 }
 
-.dot[data-current='true'] {
+.dot[data-current="true"] {
   width: 18px;
   background: #f6efe4;
 }
@@ -382,6 +390,17 @@
     display: flex;
   }
 
+  /* Too many for dots: the strip of thumbnails stays, smaller. */
+  .footer[data-many] .thumbnails {
+    display: flex;
+    padding-inline: var(--space-3);
+  }
+
+  .footer[data-many] .thumbnail {
+    width: 48px;
+    height: 36px;
+  }
+
   .hint {
     display: block;
   }
@@ -393,7 +412,11 @@
   .caption {
     max-width: none;
     padding: var(--space-4) var(--space-4) var(--space-5);
-    background: linear-gradient(to top, rgb(20 16 12 / 90%), rgb(20 16 12 / 0%));
+    background: linear-gradient(
+      to top,
+      rgb(20 16 12 / 90%),
+      rgb(20 16 12 / 0%)
+    );
   }
 
   .captionAuthor {
