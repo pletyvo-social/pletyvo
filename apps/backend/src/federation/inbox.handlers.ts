@@ -27,7 +27,7 @@ import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
-import { FederatedPosts } from './federated-posts.service.js';
+import { FederatedPosts, postIdSchema } from './federated-posts.service.js';
 import { parseActorIdentifier } from './actor-identifier.js';
 import { toRemoteActor } from './remote-actor.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -93,8 +93,9 @@ export class InboxHandlers {
 
   /**
    * A remote actor likes a local post or comment other servers may see.
-   * Liking twice is liking once, and the like is then the newer Like's:
-   * an Undo takes it back by naming that one.
+   * Liking twice is liking once: another Like of it only changes which
+   * Like's id the like keeps (the last one taken), and an Undo of any of
+   * the actor's Likes of it takes the like back (`undoLike()`).
    */
   async like(ctx: InboxContext<void>, like: Like): Promise<void> {
     if (!like.id || !like.actorId) return;
@@ -187,9 +188,12 @@ export class InboxHandlers {
   }
 
   /**
-   * Takes back the like that Like stored, whatever became of its post since
-   * (deleted likes are gone already). A late Undo of an earlier Like leaves
-   * a newer one standing. Remembered for a Like not stored yet.
+   * Takes back the actor's like of the post that Like is of, whichever of
+   * their Likes stored it, and whatever became of the post since (deleted
+   * likes are gone already). Which of two Likes is the newer can't be told
+   * from the order they arrive in, and an Undo says the actor doesn't like
+   * it now (Mastodon and Misskey read it so too). Remembered for a Like
+   * not stored yet.
    */
   private async undoLike(
     ctx: InboxContext<void>,
@@ -201,8 +205,11 @@ export class InboxHandlers {
       return this.ignore(undo, 'its actor is not who liked');
     if (!like.id) return this.ignore(undo, 'its Like has no id');
     const parsed = like.objectId && ctx.parseUri(like.objectId);
-    if (parsed?.type !== 'object')
-      return this.ignore(undo, 'its object is no post here');
+    const postId =
+      parsed?.type === 'object'
+        ? postIdSchema.safeParse(parsed.values.id).data
+        : undefined;
+    if (!postId) return this.ignore(undo, 'its object is no post here');
     const uri = like.id.href;
     const actorUri = undo.actorId!.href;
     const removed = await this.db.transaction(async (manager) => {
@@ -218,7 +225,7 @@ export class InboxHandlers {
         .createQueryBuilder()
         .delete()
         .from(PostLike)
-        .where('uri = :uri', { uri })
+        .where('post_id = :postId', { postId })
         .andWhere(
           `actor_id = (SELECT "id" FROM "actors" WHERE "uri" = :actorUri AND "domain" IS NOT NULL)`,
           { actorUri },

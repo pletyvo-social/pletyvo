@@ -32,7 +32,8 @@ import type { FederatedActor } from './federated-actors.service.js';
 import { OUTBOX_PAGE_SIZE } from './federation-names.js';
 import { toInstant } from './temporal.js';
 
-const postIdSchema = z.uuid();
+/** A post id in one of our addresses, as other servers send it back. */
+export const postIdSchema = z.uuid();
 
 /**
  * Limits a query on posts (`alias`) to those other servers may see, deleted

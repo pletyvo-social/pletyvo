@@ -642,26 +642,27 @@ describe('Federation (e2e)', () => {
 
       afterEach(() => vi.restoreAllMocks());
 
-      it('keeps the newest Like, which only its own Undo takes back', async () => {
+      it('takes a like back with an Undo of any of its Likes', async () => {
         const person = await registerUser(t);
         const path = `/users/${person.account.username}`;
         const open = await post(person, 'me', 'Like it again?');
         const first = likeOf(open.url);
         const second = likeOf(open.url);
-        const undo = vi.spyOn(t.app.get(InboxHandlers), 'undo');
+        const handlers = t.app.get(InboxHandlers);
+        const likes = vi.spyOn(handlers, 'like');
+        const undo = vi.spyOn(handlers, 'undo');
 
-        expect(await deliver(`${path}/inbox`, first)).toBe(202);
-        await until(async () => (await stored(open.id))[0] === first.id);
+        // The newer Like arrives first; the older one, then, only changes
+        // which Like's id the one like keeps.
         expect(await deliver(`${path}/inbox`, second)).toBe(202);
-        await until(async () => (await stored(open.id))[0] === second.id);
+        await handled(likes, 1);
+        expect(await deliver(`${path}/inbox`, first)).toBe(202);
+        await handled(likes, 2);
+        expect(await stored(open.id)).toEqual([first.id]);
 
-        // A late Undo of the first Like leaves the second one standing.
-        expect(await deliver(`${path}/inbox`, undoOf(first))).toBe(202);
-        await handled(undo, 1);
-        expect(await stored(open.id)).toEqual([second.id]);
-
+        // An Undo of the newer one takes the like back all the same.
         expect(await deliver(`${path}/inbox`, undoOf(second))).toBe(202);
-        await handled(undo, 2);
+        await handled(undo, 1);
         expect(await stored(open.id)).toEqual([]);
       });
 
