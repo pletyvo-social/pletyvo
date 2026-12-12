@@ -351,4 +351,22 @@ describe('GroupForm in settings', () => {
     await submit()
     expect(field('name').matches(':disabled')).toBe(false)
   })
+
+  it('keeps Cancel from leaving while the save is on its way, and gives it back when saving fails', async () => {
+    let fail!: () => void
+    vi.mocked(updateGroup).mockReturnValue(new Promise((_, reject) => (fail = () => reject(new ApiError(500, 'INTERNAL', 'broken')))))
+    renderSettings()
+    const cancel = () => [...container.querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent === 'Скасувати')!
+    expect(cancel().getAttribute('aria-disabled')).toBeNull()
+    type(field('name'), 'Кіноклуб Поділ')
+    await submit()
+    expect(cancel().getAttribute('aria-disabled')).toBe('true')
+    expect(cancel().tabIndex).toBe(-1)
+    act(() => cancel().click())
+    expect(container.querySelector('#group-page')).toBeNull()
+    await act(async () => fail())
+    expect(cancel().getAttribute('aria-disabled')).toBeNull()
+    act(() => cancel().click())
+    expect(container.querySelector('#group-page')).not.toBeNull()
+  })
 })

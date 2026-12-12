@@ -283,6 +283,12 @@
   color: var(--color-text-muted);
 }
 
+/* While the form saves, leaving would not stop the save. */
+.cancel[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* The preview beside the form. */
 
 .aside {

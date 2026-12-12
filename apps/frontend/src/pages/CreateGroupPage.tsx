@@ -604,7 +604,15 @@ export function GroupForm({ group }: { group?: GroupView }) {
           )}
 
           <div className={styles.actions}>
-            <Link to={back} className={styles.cancel}>
+            <Link
+              to={back}
+              className={styles.cancel}
+              aria-disabled={busy || undefined}
+              tabIndex={busy ? -1 : undefined}
+              onClick={(e) => {
+                if (busy) e.preventDefault()
+              }}
+            >
               {t('groupCreate.cancel')}
             </Link>
             <Button type="submit" disabled={busy}>
