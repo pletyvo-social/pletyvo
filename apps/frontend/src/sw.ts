@@ -64,12 +64,13 @@ self.addEventListener('push', (event) => {
     (async () => {
       await setBadge(message.unread)
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      // The person is looking at Pletyvo: its bell shows it, no system notification.
-      const focused = windows.find((client) => client.focused && client.visibilityState === 'visible')
-      if (focused) {
-        focused.postMessage({ type: 'notification', id: message.id })
-        return
+      // An app in front counts it at once, even with its live stream down.
+      for (const client of windows) {
+        if (client.visibilityState === 'visible') client.postMessage({ type: 'notification', id: message.id })
       }
+      // Shown every time, the app in front or not: a push that shows nothing
+      // breaks `userVisibleOnly` (Chrome shows a notice of its own, Safari
+      // ends the subscription).
       await self.registration.showNotification(message.title, {
         body: message.body,
         icon: '/pwa-192.png',
@@ -80,6 +81,26 @@ self.addEventListener('push', (event) => {
   )
 })
 
+/** How long an open window's app has to say it took a notification's path. */
+const OPEN_ANSWER_MS = 1000
+
+/**
+ * Asks the app in `client` to go to `path` (AppShell, without a reload).
+ * False when nothing answers: a page without it (signing in, the rules) or
+ * one still loading.
+ */
+function askToOpen(client: WindowClient, path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(false), OPEN_ANSWER_MS)
+    channel.port1.onmessage = () => {
+      clearTimeout(timer)
+      resolve(true)
+    }
+    client.postMessage({ type: 'open', path }, [channel.port2])
+  })
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const data = event.notification.data as { url?: unknown } | null
@@ -89,10 +110,10 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
       if (open) {
-        // The open app goes there itself, without a reload.
-        await open.focus()
-        open.postMessage({ type: 'open', path })
-        return
+        const focused = await open.focus().catch(() => open)
+        if (await askToOpen(focused, path)) return
+        // Nothing there took it: the window loads the path itself.
+        if (await focused.navigate(path).catch(() => null)) return
       }
       await self.clients.openWindow(path)
     })(),

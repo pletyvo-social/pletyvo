@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { applicationServerKey, laterAnswer, type PromptCheck, shouldPrompt } from './push'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applicationServerKey, currentSubscription, disablePush, laterAnswer, madeWith, type PromptCheck, shouldPrompt } from './push'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 11, 12)
@@ -49,5 +49,41 @@ describe('applicationServerKey', () => {
     expect(key).toHaveLength(65)
     expect(key[0]).toBe(0x04)
     expect(key[64]).toBe(0xff)
+  })
+})
+
+const KEY = 'BPFUBKQ0H9-ph7CxLe2K0hLna9i9CkJzzvOL1G0tGK_24oDp_3PuFnX3aNo5RgdePLDhb3_e-vc9kSL2FDcFO_8'
+
+describe('madeWith', () => {
+  const made = (key: ArrayBuffer | null) => ({ options: { applicationServerKey: key, userVisibleOnly: true } })
+
+  it("tells a subscription made with the server's key from one made with an old key", () => {
+    const key = applicationServerKey(KEY)
+    expect(madeWith(made(key.buffer), KEY)).toBe(true)
+    const old = new Uint8Array(key)
+    old[1] ^= 1
+    expect(madeWith(made(old.buffer), KEY)).toBe(false)
+  })
+
+  it("counts one whose browser doesn't tell its key as a match", () => {
+    expect(madeWith(made(null), KEY)).toBe(true)
+  })
+})
+
+describe('currentSubscription', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('answers at once where no service worker is registered, so signing out never waits', async () => {
+    vi.stubGlobal('PushManager', class {})
+    vi.stubGlobal('Notification', class {})
+    // `ready` never settles without a worker.
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      serviceWorker: { ready: new Promise(() => {}), getRegistration: () => Promise.resolve(undefined) },
+    })
+    await expect(currentSubscription()).resolves.toBeNull()
+    await expect(disablePush()).resolves.toBeUndefined()
   })
 })

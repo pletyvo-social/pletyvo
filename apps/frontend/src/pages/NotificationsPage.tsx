@@ -14,7 +14,7 @@ import {
   type NotificationTab,
   readAllNotifications,
   useNotifications,
-  withAllRead,
+  withMarks,
 } from '../lib/notifications'
 import type { NotificationView, Page } from '../lib/views'
 import page from './Page.module.css'
@@ -79,12 +79,13 @@ function useNotificationList(tab: NotificationTab) {
 export function NotificationsPage() {
   const { t } = useTranslation()
   const { profile } = useMyProfile()
-  const { count } = useNotifications()
+  // Read here, in another tab or in the bell: the marks lie over every page loaded.
+  const { count, marks } = useNotifications()
   const [tab, setTab] = useState<NotificationTab>('all')
   const notifications = useNotificationList(tab)
   const [error, setError] = useState('')
   const { list } = notifications
-  const items = list.status === 'ready' ? list.page.items : []
+  const items = list.status === 'ready' ? withMarks(list.page.items, marks) : []
 
   async function markAll() {
     if (items.length === 0) return
@@ -93,7 +94,6 @@ export function NotificationsPage() {
     const upTo = items[0].id
     try {
       await readAllNotifications(upTo)
-      notifications.change((all) => withAllRead(all, upTo))
     } catch (failure) {
       setError(errorText(failure))
     }
@@ -103,7 +103,6 @@ export function NotificationsPage() {
     setError('')
     try {
       await dismissNotification(view)
-      notifications.change((all) => all.filter((item) => item.id !== view.id))
     } catch (failure) {
       setError(errorText(failure))
     }

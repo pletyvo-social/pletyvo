@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { refreshSession } from './api'
-import { notificationArrived, readElsewhere, refreshCount } from './notifications'
+import { notificationsChanged, readElsewhere, refreshCount } from './notifications'
 import { accessToken } from './session'
 
 /*
@@ -81,8 +81,9 @@ export function useLiveNotifications(): void {
         if (!res.ok || !res.body) throw new Error(`The stream answered ${res.status}`)
         connected = true
         opened = Date.now()
-        // What came while there was no stream.
-        void refreshCount()
+        // What came or went while there was no stream: the count, and the
+        // bell's lines if it holds them.
+        void notificationsChanged()
         await read(res.body)
       } catch {
         if (controller.signal.aborted) return
@@ -106,7 +107,7 @@ export function useLiveNotifications(): void {
         const { events, rest } = parseSse(buffer + decoder.decode(value, { stream: true }))
         buffer = rest
         for (const { event, data } of events) {
-          if (event === 'notification') void notificationArrived()
+          if (event === 'notification' || event === 'removed') void notificationsChanged()
           else if (event === 'read') void readElsewhere(JSON.parse(data) as { id?: string; upTo?: string })
         }
       }

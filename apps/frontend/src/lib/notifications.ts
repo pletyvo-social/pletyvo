@@ -88,16 +88,6 @@ export function fetchNotifications({
   return api<Page<NotificationView>>(`/notifications?${query}`)
 }
 
-/** `items` with `view`'s group read: it and the ones before it. */
-export function withRead(items: NotificationView[], id: string): NotificationView[] {
-  return items.map((item) => (item.id === id ? { ...item, read: true } : item))
-}
-
-/** `items` with everything up to `upTo` read (ids sort by time). */
-export function withAllRead(items: NotificationView[], upTo: string): NotificationView[] {
-  return items.map((item) => (item.id <= upTo ? { ...item, read: true } : item))
-}
-
 /** The bell's lines: this many of the latest. */
 const RECENT = 15
 
@@ -106,29 +96,76 @@ export type Recent =
   | { status: 'ready'; items: NotificationView[] }
   | { status: 'failed'; error: unknown }
 
-type Snapshot = { count: number | null; recent: Recent }
+/**
+ * What this sign-in did to lines since they loaded, or heard another tab
+ * did: laid over every copy of the list (the bell's, the page's, pages
+ * loaded later), so none shows a line unread or there after it isn't.
+ */
+export type Marks = {
+  /** Lines read: each with its group, up to it. */
+  read: ReadonlySet<string>
+  /** Everything up to this id is read (ids sort by time). */
+  readUpTo: string | null
+  /** Lines taken off the list. */
+  dismissed: ReadonlySet<string>
+}
 
-let snapshot: Snapshot = { count: null, recent: { status: 'idle' } }
+const NO_MARKS: Marks = { read: new Set(), readUpTo: null, dismissed: new Set() }
+
+/** `items` as the marks have them. */
+export function withMarks(items: NotificationView[], marks: Marks): NotificationView[] {
+  return items
+    .filter((item) => !marks.dismissed.has(item.id))
+    .map((item) =>
+      !item.read && (marks.read.has(item.id) || (marks.readUpTo !== null && item.id <= marks.readUpTo))
+        ? { ...item, read: true }
+        : item,
+    )
+}
+
+type Snapshot = { count: number | null; recent: Recent; marks: Marks }
+
+/** The bell's lines as the server sent them: `snapshot.recent` has the marks on. */
+let loaded: Recent = { status: 'idle' }
+let marks = NO_MARKS
+let snapshot: Snapshot = { count: null, recent: loaded, marks }
 const listeners = new Set<() => void>()
 
-function set(change: Partial<Snapshot>) {
-  snapshot = { ...snapshot, ...change }
+function publish({ count = snapshot.count }: { count?: number | null } = {}) {
+  const recent: Recent = loaded.status === 'ready' ? { status: 'ready', items: withMarks(loaded.items, marks) } : loaded
+  snapshot = { count, recent, marks }
   for (const listener of listeners) listener()
 }
 
-function changeRecent(change: (items: NotificationView[]) => NotificationView[]) {
-  if (snapshot.recent.status === 'ready') set({ recent: { status: 'ready', items: change(snapshot.recent.items) } })
+function mark(change: Partial<Marks>) {
+  marks = { ...marks, ...change }
+  publish()
 }
 
+/*
+ * An answer is dropped when it comes after a newer question or a sign-out:
+ * it would bring back what changed since, or show the last account's lines
+ * to the next one.
+ */
+let countAsked = 0
+let recentAsked = 0
+
 // A new sign-in starts from nothing.
-onSignedOut(() => set({ count: null, recent: { status: 'idle' } }))
+onSignedOut(() => {
+  countAsked += 1
+  recentAsked += 1
+  loaded = { status: 'idle' }
+  marks = NO_MARKS
+  publish({ count: null })
+})
 
 /** Asks the server how many are unread. A failure keeps the last count. */
 export async function refreshCount(): Promise<void> {
+  const asked = ++countAsked
   try {
     const { count } = await api<{ count: number }>('/notifications/unread-count')
     // The bell reads its lines again each time it opens.
-    if (count !== snapshot.count) set({ count })
+    if (asked === countAsked && count !== snapshot.count) publish({ count })
   } catch {
     // Offline or signed out: the next poll tries again.
   }
@@ -136,53 +173,78 @@ export async function refreshCount(): Promise<void> {
 
 /** Reads the bell's lines. */
 export async function loadRecent(): Promise<void> {
-  if (snapshot.recent.status !== 'ready') set({ recent: { status: 'loading' } })
+  const asked = ++recentAsked
+  if (loaded.status !== 'ready') {
+    loaded = { status: 'loading' }
+    publish()
+  }
   try {
     const page = await fetchNotifications({ limit: RECENT })
-    set({ recent: { status: 'ready', items: page.items } })
+    if (asked !== recentAsked) return
+    loaded = { status: 'ready', items: page.items }
   } catch (error) {
-    set({ recent: { status: 'failed', error } })
+    if (asked !== recentAsked) return
+    loaded = { status: 'failed', error }
   }
+  publish()
 }
 
-/** Marks a line read on the server and in the bell. */
+/** Marks a line read on the server and wherever it's shown; unread again if that fails. */
 export async function readNotification(view: NotificationView): Promise<void> {
-  if (view.read) return
-  changeRecent((items) => withRead(items, view.id))
-  await api<void>(`/notifications/${view.id}/read`, { method: 'POST' })
+  if (view.read || marks.read.has(view.id)) return
+  mark({ read: new Set(marks.read).add(view.id) })
+  try {
+    await api<void>(`/notifications/${view.id}/read`, { method: 'POST' })
+  } catch (error) {
+    const read = new Set(marks.read)
+    read.delete(view.id)
+    mark({ read })
+    throw error
+  }
   await refreshCount()
 }
 
 /** Marks read everything up to `upTo`: the newest line the person saw. */
 export async function readAllNotifications(upTo: string): Promise<void> {
-  changeRecent((items) => withAllRead(items, upTo))
-  await api<void>('/notifications/read-all', { method: 'POST', body: { upTo } })
+  const before = marks.readUpTo
+  if (before === null || upTo > before) mark({ readUpTo: upTo })
+  try {
+    await api<void>('/notifications/read-all', { method: 'POST', body: { upTo } })
+  } catch (error) {
+    if (marks.readUpTo === upTo) mark({ readUpTo: before })
+    throw error
+  }
   await refreshCount()
 }
 
 /** Takes a line off the list. */
 export async function dismissNotification(view: NotificationView): Promise<void> {
   await api<void>(`/notifications/${view.id}`, { method: 'DELETE' })
-  changeRecent((items) => items.filter((item) => item.id !== view.id))
+  mark({ dismissed: new Set(marks.dismissed).add(view.id) })
   await refreshCount()
 }
 
-/** A notification arrived on the live stream: the count, and the bell's lines when it has them. */
-export async function notificationArrived(): Promise<void> {
-  if (snapshot.recent.status === 'ready') void loadRecent()
+/**
+ * Lines came or went (the live stream, a push, a stream back after a
+ * while): the count, and the bell's lines when it has them.
+ */
+export async function notificationsChanged(): Promise<void> {
+  if (loaded.status === 'ready') void loadRecent()
   await refreshCount()
 }
 
 /** Another tab read a line (`id`, up to it) or everything up to `upTo`. */
 export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }): Promise<void> {
-  if (id) changeRecent((items) => withRead(items, id))
-  if (upTo) changeRecent((items) => withAllRead(items, upTo))
+  if (id) mark({ read: new Set(marks.read).add(id) })
+  if (upTo && (marks.readUpTo === null || upTo > marks.readUpTo)) mark({ readUpTo: upTo })
   await refreshCount()
 }
 
 /** Changes a line in the bell, as a page changed its own copy (a request accepted). */
 export function updateRecent(view: NotificationView): void {
-  changeRecent((items) => items.map((item) => (item.id === view.id ? view : item)))
+  if (loaded.status !== 'ready') return
+  loaded = { status: 'ready', items: loaded.items.map((item) => (item.id === view.id ? view : item)) }
+  publish()
 }
 
 function subscribe(listener: () => void) {
@@ -192,6 +254,11 @@ function subscribe(listener: () => void) {
   }
 }
 
+/** The count, the bell's lines and the marks as they are now, outside React. */
+export function notificationsNow(): Snapshot {
+  return snapshot
+}
+
 export function useNotifications(): Snapshot {
-  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot)
+  return useSyncExternalStore(subscribe, notificationsNow, notificationsNow)
 }

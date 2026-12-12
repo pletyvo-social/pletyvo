@@ -86,19 +86,48 @@ export function isIosTab(): boolean {
   return isAppleMobile(navigator.userAgent, navigator.maxTouchPoints ?? 0) && !isStandalone()
 }
 
-async function registration(): Promise<ServiceWorkerRegistration | null> {
+/** The service worker's registration once it's active: for subscribing, it waits for one. */
+async function readyRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (!pushSupported()) return null
   return navigator.serviceWorker.ready
 }
 
+/**
+ * The registration there is now, without waiting: `ready` never settles
+ * where no worker is registered (development, a first install that failed).
+ */
+async function registrationNow(): Promise<ServiceWorkerRegistration | null> {
+  if (!pushSupported()) return null
+  return (await navigator.serviceWorker.getRegistration()) ?? null
+}
+
 /** The browser's subscription, if it has one. */
 export async function currentSubscription(): Promise<PushSubscription | null> {
-  return (await registration())?.pushManager.getSubscription() ?? null
+  return (await (await registrationNow())?.pushManager.getSubscription()) ?? null
+}
+
+/**
+ * Whether `subscription` was made with the server's `publicKey`: one from
+ * before the server changed its keys gets no pushes anymore. A browser that
+ * doesn't tell its key counts as a match.
+ */
+export function madeWith(subscription: Pick<PushSubscription, 'options'>, publicKey: string): boolean {
+  const key = subscription.options.applicationServerKey
+  if (!key) return true
+  const have = new Uint8Array(key)
+  const want = applicationServerKey(publicKey)
+  return have.length === want.length && have.every((byte, i) => byte === want[i])
 }
 
 /** Tells the server about this browser's subscription (again: a new sign-in, or the browser renewed it). */
 async function send(subscription: PushSubscription): Promise<void> {
   await api<void>('/auth/push-subscription', { method: 'POST', body: subscription.toJSON() })
+}
+
+/** The server forgets the subscription, and the browser drops it. */
+async function drop(subscription: PushSubscription): Promise<void> {
+  await api<void>('/auth/push-subscription', { method: 'DELETE', body: { endpoint: subscription.endpoint } }).catch(() => undefined)
+  await subscription.unsubscribe()
 }
 
 /**
@@ -109,29 +138,39 @@ async function send(subscription: PushSubscription): Promise<void> {
 export async function enablePush(publicKey: string): Promise<NotificationPermission> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission
-  const reg = await registration()
+  const reg = await readyRegistration()
   if (!reg) return 'default'
-  const subscription =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) }))
-  await send(subscription)
+  let subscription = await reg.pushManager.getSubscription()
+  if (subscription && !madeWith(subscription, publicKey)) {
+    await drop(subscription)
+    subscription = null
+  }
+  const created = subscription === null
+  subscription ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) })
+  try {
+    await send(subscription)
+  } catch (error) {
+    // The server didn't take it: a subscription made just now would make
+    // this device look on in settings while nothing comes.
+    if (created) await subscription.unsubscribe().catch(() => undefined)
+    throw error
+  }
   return permission
 }
 
 /** Stops push on this device: the server forgets it, and the browser unsubscribes. */
 export async function disablePush(): Promise<void> {
   const subscription = await currentSubscription()
-  if (!subscription) return
-  await api<void>('/auth/push-subscription', { method: 'DELETE', body: { endpoint: subscription.endpoint } }).catch(() => undefined)
-  await subscription.unsubscribe()
+  if (subscription) await drop(subscription)
 }
 
 /**
  * At start: a subscription the browser holds (renewed by the service
- * worker, or from before signing in again) is given to this sign-in.
+ * worker, or from before signing in again) is given to this sign-in, if it
+ * was made with the server's key.
  */
-export async function syncPush(): Promise<void> {
-  if (!pushSupported() || Notification.permission !== 'granted') return
+export async function syncPush(publicKey: string | null): Promise<void> {
+  if (!publicKey || !pushSupported() || Notification.permission !== 'granted') return
   const subscription = await currentSubscription()
-  if (subscription) await send(subscription)
+  if (subscription && madeWith(subscription, publicKey)) await send(subscription)
 }

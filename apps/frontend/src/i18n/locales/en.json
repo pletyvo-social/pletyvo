@@ -442,7 +442,8 @@
         "label": "Notifications in the browser on this device",
         "blocked": "The browser blocked notifications for this site. Allow them in the site's settings (the icon by the address), then this switch works.",
         "unsupported": "This browser doesn't show notifications from sites.",
-        "ios": "On iPhone and iPad notifications come to the app: add Pletyvo to the Home Screen and open it from there."
+        "ios": "On iPhone and iPad notifications come to the app: add Pletyvo to the Home Screen and open it from there.",
+        "loadFailed": "Couldn't check notifications in the browser on this device."
       }
     }
   },

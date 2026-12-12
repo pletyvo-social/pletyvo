@@ -13,7 +13,8 @@ import { errorText, signOut } from '../lib/api'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { isAppPath } from '../lib/appPath'
 import { useLiveNotifications } from '../lib/liveNotifications'
-import { notificationArrived, useNotifications } from '../lib/notifications'
+import { notificationsChanged, useNotifications } from '../lib/notifications'
+import { loadInstance } from '../lib/instance'
 import { disablePush, syncPush } from '../lib/push'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
@@ -33,18 +34,23 @@ export function AppShell() {
 
   // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).
   useEffect(() => {
-    syncPush().catch(() => undefined)
+    loadInstance()
+      .then((info) => syncPush(info.pushKey))
+      .catch(() => undefined)
   }, [])
 
   // The service worker: a notification clicked leads here, and one pushed
-  // while the app is in front goes to the bell instead of the system.
+  // while the app is in front counts on the bell at once.
   useEffect(() => {
     const worker = navigator.serviceWorker
     if (!worker) return
     function message(event: MessageEvent) {
       const data = event.data as { type?: unknown; path?: unknown } | null
-      if (data?.type === 'open' && typeof data.path === 'string' && isAppPath(data.path)) void navigate(data.path)
-      else if (data?.type === 'notification') void notificationArrived()
+      if (data?.type === 'open' && typeof data.path === 'string' && isAppPath(data.path)) {
+        void navigate(data.path)
+        // Taken: the service worker doesn't load the page itself.
+        event.ports[0]?.postMessage('opened')
+      } else if (data?.type === 'notification') void notificationsChanged()
     }
     worker.addEventListener('message', message)
     return () => worker.removeEventListener('message', message)

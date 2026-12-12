@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
 import { loadInstance } from '../lib/instance'
-import { currentSubscription, disablePush, enablePush, isIosTab, pushSupported, saveAnswer } from '../lib/push'
+import { currentSubscription, disablePush, enablePush, isIosTab, madeWith, pushSupported, saveAnswer } from '../lib/push'
+import { Button } from './Button'
 import styles from './NotificationSettingsCard.module.css'
 
 type State =
   | { status: 'loading' }
+  | { status: 'failed'; error: unknown }
   | { status: 'off-server' }
   | { status: 'unsupported' }
   | { status: 'ios' }
@@ -19,29 +21,60 @@ type State =
 export function PushDeviceSwitch() {
   const { t } = useTranslation()
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let live = true
     void (async () => {
-      const info = await loadInstance().catch(() => null)
       let next: State
-      if (!info?.pushKey) next = { status: 'off-server' }
-      else if (isIosTab()) next = { status: 'ios' }
-      else if (!pushSupported()) next = { status: 'unsupported' }
-      else {
-        const subscription = await currentSubscription().catch(() => null)
-        next = { status: 'ready', publicKey: info.pushKey, permission: Notification.permission, subscribed: subscription !== null }
+      try {
+        // Push off on the server is an answer; not hearing from it isn't.
+        const info = await loadInstance()
+        if (!info.pushKey) next = { status: 'off-server' }
+        else if (isIosTab()) next = { status: 'ios' }
+        else if (!pushSupported()) next = { status: 'unsupported' }
+        else {
+          const subscription = await currentSubscription().catch(() => null)
+          next = {
+            status: 'ready',
+            publicKey: info.pushKey,
+            permission: Notification.permission,
+            // One made with the server's old keys gets nothing: it's off.
+            subscribed: subscription !== null && madeWith(subscription, info.pushKey),
+          }
+        }
+      } catch (failure) {
+        next = { status: 'failed', error: failure }
       }
       if (live) setState(next)
     })()
     return () => {
       live = false
     }
-  }, [])
+  }, [attempt])
 
   if (state.status === 'loading' || state.status === 'off-server') return null
+  if (state.status === 'failed') {
+    return (
+      <div className={styles.group}>
+        <p role="alert" className={styles.error}>
+          {t('settings.notifications.device.loadFailed')} {errorText(state.error)}
+        </p>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setState({ status: 'loading' })
+            setAttempt((n) => n + 1)
+          }}
+        >
+          {t('app.retry')}
+        </Button>
+      </div>
+    )
+  }
   if (state.status !== 'ready') {
     return <p className={styles.hint}>{t(`settings.notifications.device.${state.status}`)}</p>
   }

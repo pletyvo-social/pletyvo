@@ -38,17 +38,22 @@ export function NotificationPrompt() {
     }
   }, [])
 
+  // Once "Turn on" is clicked, it stays until answered: a failed
+  // subscription leaves the permission granted, which alone would close it
+  // with its error.
+  const [trying, setTrying] = useState(false)
   const open =
     !answered &&
-    shouldPrompt({
-      publicKey,
-      supported: pushSupported(),
-      permission: pushSupported() ? Notification.permission : 'denied',
-      iosTab: isIosTab(),
-      installOfferOpen: installOffer !== null,
-      saved: savedAnswer(),
-      now: openedAt,
-    })
+    (trying ||
+      shouldPrompt({
+        publicKey,
+        supported: pushSupported(),
+        permission: pushSupported() ? Notification.permission : 'denied',
+        iosTab: isIosTab(),
+        installOfferOpen: installOffer !== null,
+        saved: savedAnswer(),
+        now: openedAt,
+      }))
 
   useEffect(() => {
     const dialog = ref.current
@@ -64,6 +69,7 @@ export function NotificationPrompt() {
 
   async function enable() {
     if (!publicKey) return
+    setTrying(true)
     setBusy(true)
     setError('')
     try {

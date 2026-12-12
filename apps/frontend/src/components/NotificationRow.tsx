@@ -44,12 +44,9 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   }
 
   function open() {
-    if (!view.read) {
-      changed({ ...view, read: true })
-      readNotification(view).catch(() => {
-        // Stays unread on the server: the next count says so.
-      })
-    }
+    readNotification(view).catch(() => {
+      // Still unread on the server: the line shows it again.
+    })
     onOpen?.()
   }
 
@@ -59,7 +56,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
     try {
       if (accept) await acceptFriend(person)
       else await dropFriendRequest(person, 'incoming')
-      changed({ ...view, read: true, friendship: accept ? 'friends' : 'none' })
+      changed({ ...view, friendship: accept ? 'friends' : 'none' })
       // The buttons are gone: focus stays on the line, not lost to the page.
       link.current?.focus()
       await readNotification(view).catch(() => undefined)
