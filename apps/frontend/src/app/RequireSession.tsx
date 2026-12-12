@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { LoadState } from '../components/LoadState'
-import { refreshSession } from '../lib/api'
+import { errorText, refreshSession } from '../lib/api'
 import type { ReturnState } from '../lib/returnTo'
 import { accessToken, onSignedOut } from '../lib/session'
 
@@ -18,6 +18,7 @@ type State = 'checking' | 'in' | 'out' | 'signedOut' | 'failed'
 export function RequireSession({ children }: { children: ReactNode }) {
   const location = useLocation()
   const [state, setState] = useState<State>(() => (accessToken() ? 'in' : 'checking'))
+  const [failure, setFailure] = useState<string>()
 
   useEffect(() => onSignedOut((reason) => setState(reason === 'signedOut' ? 'signedOut' : 'out')), [])
 
@@ -28,8 +29,11 @@ export function RequireSession({ children }: { children: ReactNode }) {
       (token) => {
         if (live) setState(token ? 'in' : 'out')
       },
-      () => {
-        if (live) setState('failed')
+      (error: unknown) => {
+        if (!live) return
+        // Unreachable, or another account signed in in another tab: each says what to do.
+        setFailure(errorText(error))
+        setState('failed')
       },
     )
     return () => {
@@ -43,5 +47,5 @@ export function RequireSession({ children }: { children: ReactNode }) {
     const from = location.pathname + location.search + location.hash
     return <Navigate to="/login" replace state={{ from } satisfies ReturnState} />
   }
-  return <LoadState failed={state === 'failed'} onRetry={() => setState('checking')} />
+  return <LoadState failed={state === 'failed'} message={failure} onRetry={() => setState('checking')} />
 }
