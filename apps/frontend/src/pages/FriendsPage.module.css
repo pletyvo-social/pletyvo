@@ -398,7 +398,7 @@
   }
 
   /* Buttons for a request go on their own line, under the name. */
-  .actions:has(button:not([aria-haspopup])) {
+  .actions:has(> button:not([aria-haspopup])) {
     width: 100%;
     padding-left: 60px;
   }
