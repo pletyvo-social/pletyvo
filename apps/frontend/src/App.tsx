@@ -11,6 +11,7 @@ import { GroupPage } from './pages/GroupPage'
 import { GroupSettingsPage } from './pages/GroupSettingsPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
+import { UpdateNotice } from './components/UpdateNotice'
 import { MyProfileProvider } from './lib/MyProfileProvider'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
@@ -61,6 +62,8 @@ export default function App() {
             <Route path="*" element={<Navigate to="/feed" replace />} />
           </Route>
         </Routes>
+        {/* Every page, signed in or not: it follows the moves between them. */}
+        <UpdateNotice />
       </BrowserRouter>
     </ThemeProvider>
   )
