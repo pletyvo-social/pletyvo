@@ -37,6 +37,9 @@ export const lookupFriend = (address: string) =>
 /** Most messages a request can carry (the backend's limit). */
 export const FRIEND_MESSAGE_MAX = 300
 
+/** Longest search the friends list accepts (the backend's limit). */
+export const FRIEND_QUERY_MAX = 100
+
 /*
  * The counts of friends and requests, shared by the menus and the friends
  * page: one copy, read again after anything that changes them.

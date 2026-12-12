@@ -10,7 +10,14 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
 import { api, errorText } from '../lib/api'
-import { acceptFriend, dropFriendRequest, refreshFriendSummary, unfriend, useFriendSummary } from '../lib/friends'
+import {
+  acceptFriend,
+  dropFriendRequest,
+  FRIEND_QUERY_MAX,
+  refreshFriendSummary,
+  unfriend,
+  useFriendSummary,
+} from '../lib/friends'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, type FriendSummary, type FriendView, type Page, serverOf } from '../lib/views'
@@ -430,6 +437,7 @@ function FriendFilters({
           type="search"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
+          maxLength={FRIEND_QUERY_MAX}
           placeholder={t('friends.searchLabel')}
           autoComplete="off"
           enterKeyHint="search"
