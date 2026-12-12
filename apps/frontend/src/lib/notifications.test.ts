@@ -155,6 +155,8 @@ describe('SETTING_GROUPS', () => {
       'group_invite',
       'group_join_approved',
       'group_join_request',
+      'like',
+      'repost',
       'wall_post',
     ])
   })

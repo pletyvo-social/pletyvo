@@ -24,11 +24,11 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
 
 /**
  * The switches in settings, by kind: the types the server writes today.
- * Comments, likes, reposts and mentions join them with those features.
+ * Comments and mentions join them with those features.
  */
 export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups'; types: NotificationType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
-  { id: 'posts', types: ['wall_post'] },
+  { id: 'posts', types: ['wall_post', 'like', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
 ]
 
