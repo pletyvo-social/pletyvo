@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -161,6 +162,19 @@ export class PostsService {
   async get(id: string, viewer: User | null): Promise<PostView> {
     const { post } = await this.visible(id, viewer);
     return this.viewOne(post, viewer);
+  }
+
+  /**
+   * Posts whose text has `text` in it, case ignored, newest first: those
+   * the viewer may read, on any wall.
+   */
+  search(viewer: User, text: string, page: PageQuery): Promise<PostPage> {
+    const query = this.posts
+      .createQueryBuilder('post')
+      .where('post.contentSource ILIKE :pattern', {
+        pattern: likePattern(text),
+      });
+    return this.page(query, viewer, page);
   }
 
   async update(
