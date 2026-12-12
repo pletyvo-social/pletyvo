@@ -405,6 +405,7 @@
     "dismiss": "Dismiss notification",
     "more": "Show more",
     "loadFailed": "Couldn't load notifications.",
+    "noWorker": "Couldn't turn on notifications: the app hasn't finished loading in this browser. Reload the page and try again.",
     "tabsLabel": "Which notifications to show",
     "tabs": {
       "all": "All",

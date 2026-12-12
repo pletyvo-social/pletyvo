@@ -1,4 +1,5 @@
-import { api } from './api'
+import i18n from '../i18n'
+import { api, ApiError } from './api'
 import { isAppleMobile, isStandalone } from './installPrompt'
 
 /*
@@ -86,10 +87,32 @@ export function isIosTab(): boolean {
   return isAppleMobile(navigator.userAgent, navigator.maxTouchPoints ?? 0) && !isStandalone()
 }
 
-/** The service worker's registration once it's active: for subscribing, it waits for one. */
+/** How long subscribing waits for a service worker that is still installing. */
+export const READY_MS = 30_000
+
+/** No service worker to subscribe with: reloading the page registers it again. */
+function noWorker(): ApiError {
+  return new ApiError(0, 'NO_SERVICE_WORKER', i18n.t('notifications.noWorker'))
+}
+
+/**
+ * The service worker's registration once it's active, for subscribing.
+ * `ready` never settles where no worker is registered (development, a first
+ * install that failed), so that fails at once; one still installing gets
+ * READY_MS, in case its install fails on the way.
+ */
 async function readyRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (!pushSupported()) return null
-  return navigator.serviceWorker.ready
+  if (!(await navigator.serviceWorker.getRegistration())) throw noWorker()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(noWorker()), READY_MS)
+  })
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, late])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**

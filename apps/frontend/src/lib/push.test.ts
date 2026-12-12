@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applicationServerKey, currentSubscription, disablePush, laterAnswer, madeWith, type PromptCheck, shouldPrompt } from './push'
+import i18n from '../i18n'
+import { api, errorText } from './api'
+import {
+  applicationServerKey,
+  currentSubscription,
+  disablePush,
+  enablePush,
+  laterAnswer,
+  madeWith,
+  type PromptCheck,
+  READY_MS,
+  shouldPrompt,
+} from './push'
+
+vi.mock('./api', async (importOriginal) => ({ ...(await importOriginal<typeof import('./api')>()), api: vi.fn() }))
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 11, 12)
@@ -85,5 +99,55 @@ describe('currentSubscription', () => {
     })
     await expect(currentSubscription()).resolves.toBeNull()
     await expect(disablePush()).resolves.toBeUndefined()
+  })
+})
+
+describe('enablePush', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.mocked(api).mockReset()
+  })
+
+  /** A browser that grants the permission, with `getRegistration()` and `ready` as given. */
+  function browser(registration: unknown, ready: Promise<unknown>) {
+    vi.stubGlobal('PushManager', class {})
+    vi.stubGlobal('Notification', { requestPermission: () => Promise.resolve('granted') })
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { ready, getRegistration: () => Promise.resolve(registration) } })
+  }
+
+  it('fails with a message to reload where no service worker is registered, instead of waiting for ever', async () => {
+    browser(undefined, new Promise(() => {}))
+    const failure = await enablePush(KEY).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'NO_SERVICE_WORKER' })
+    expect(errorText(failure)).toBe(i18n.t('notifications.noWorker'))
+    expect(errorText(failure)).not.toBe('notifications.noWorker')
+  })
+
+  it('waits for a worker that is still installing, then subscribes', async () => {
+    vi.useFakeTimers()
+    let activate: (registration: unknown) => void = () => {}
+    const subscription = { toJSON: () => ({ endpoint: 'https://push.example/1' }), unsubscribe: vi.fn() }
+    const subscribe = vi.fn(() => Promise.resolve(subscription))
+    const registration = { pushManager: { getSubscription: () => Promise.resolve(null), subscribe } }
+    browser(registration, new Promise((resolve) => (activate = resolve)))
+    vi.mocked(api).mockResolvedValue(undefined)
+
+    const enabling = enablePush(KEY)
+    await vi.advanceTimersByTimeAsync(READY_MS - 1)
+    expect(subscribe).not.toHaveBeenCalled()
+    activate(registration)
+    await expect(enabling).resolves.toBe('granted')
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(api).toHaveBeenCalledWith('/auth/push-subscription', { method: 'POST', body: { endpoint: 'https://push.example/1' } })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('gives up on a worker whose install never finishes', async () => {
+    vi.useFakeTimers()
+    browser({}, new Promise(() => {}))
+    const failure = enablePush(KEY).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(READY_MS)
+    await expect(failure).resolves.toMatchObject({ code: 'NO_SERVICE_WORKER' })
   })
 })
