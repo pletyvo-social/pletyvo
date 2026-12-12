@@ -17,9 +17,11 @@ import {
   isWebUrl,
   nameOf,
   LIMITS,
+  OPTIONAL_SECTIONS,
   PROFILE_VISIBILITIES,
   useMyProfile,
   WALL_POLICIES,
+  withSection,
   type MyProfile,
   type PictureFiles,
 } from '../lib/myProfile'
@@ -154,6 +156,8 @@ export function EditProfilePage() {
       displayName: draft.displayName.trim(),
       summary: draft.summary.trim(),
       location: draft.location.trim(),
+      music: draft.music.trim(),
+      quote: draft.quote.trim(),
       // A row left completely empty is just dropped.
       links: draft.links
         .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
@@ -300,6 +304,24 @@ export function EditProfilePage() {
             </div>
             {draft.coverUrl && <p className={styles.note}>{t('profileEdit.patternUnderPhoto')}</p>}
           </fieldset>
+
+          <fieldset className={styles.fieldset}>
+            <legend className={styles.legend}>{t('profileEdit.blocks')}</legend>
+            <div className={styles.chips}>
+              {OPTIONAL_SECTIONS.map((section) => (
+                <label key={section} className={styles.chip}>
+                  <input
+                    type="checkbox"
+                    className="visually-hidden"
+                    checked={draft.sections.includes(section)}
+                    onChange={(e) => set('sections', withSection(draft.sections, section, e.target.checked))}
+                  />
+                  {t(`profile.blocks.${section}`)}
+                </label>
+              ))}
+            </div>
+            <p className={styles.note}>{t('profileEdit.blocksHint')}</p>
+          </fieldset>
         </div>
       </Card>
 
@@ -345,6 +367,26 @@ export function EditProfilePage() {
             value={draft.location}
             onChange={(e) => set('location', e.target.value)}
             placeholder={t('profileEdit.locationPlaceholder')}
+          />
+          <TextAreaField
+            label={t('profile.blocks.music')}
+            name="music"
+            rows={3}
+            maxLength={LIMITS.music}
+            value={draft.music}
+            onChange={(e) => set('music', e.target.value)}
+            placeholder={t('profileEdit.musicPlaceholder')}
+            aside={<Counter value={draft.music} max={LIMITS.music} />}
+          />
+          <TextAreaField
+            label={t('profile.blocks.quote')}
+            name="quote"
+            rows={2}
+            maxLength={LIMITS.quote}
+            value={draft.quote}
+            onChange={(e) => set('quote', e.target.value)}
+            placeholder={t('profileEdit.quotePlaceholder')}
+            aside={<Counter value={draft.quote} max={LIMITS.quote} />}
           />
           <div className={styles.row}>
             <TextField

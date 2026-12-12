@@ -116,6 +116,22 @@ export class FollowsService {
     return this.follows.countBy({ followedActorId, status: 'accepted' });
   }
 
+  /** How many friends the actor has: people it follows who follow it back (both accepted). */
+  friendCount(actorId: string): Promise<number> {
+    return this.follows
+      .createQueryBuilder('mine')
+      .innerJoin(
+        Follow,
+        'theirs',
+        `theirs.followerActorId = mine.followedActorId
+          AND theirs.followedActorId = mine.followerActorId
+          AND theirs.status = 'accepted'`,
+      )
+      .where('mine.followerActorId = :actorId', { actorId })
+      .andWhere("mine.status = 'accepted'")
+      .getCount();
+  }
+
   /**
    * How many other servers the actor is connected to: the distinct servers of
    * the remote actors that follow it or that it follows (accepted follows).

@@ -51,6 +51,11 @@ export function ProfilePage() {
   const isMe = view.isOwner
   const name = actorName(view)
   const { accent, coverPattern, avatar, cover } = view.appearance
+  // The music and quote blocks, in the page's order, when turned on and filled in.
+  const blocks = view.appearance.layout.sections.flatMap((section) => {
+    const text = section === 'music' ? view.music : section === 'quote' ? view.quote : null
+    return text ? [{ section, text }] : []
+  })
   const birthday = view.birthDate
     ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(i18n.resolvedLanguage, {
         day: 'numeric',
@@ -114,6 +119,17 @@ export function ProfilePage() {
           )}
         </div>
         <div className={styles.stats}>
+          {isMe ? (
+            <Link to="/friends" className={styles.statLink}>
+              <b className={styles.statValue}>{view.counts.friends}</b>{' '}
+              {t('profile.friends', { count: view.counts.friends })}
+            </Link>
+          ) : (
+            <div>
+              <b className={styles.statValue}>{view.counts.friends}</b>{' '}
+              {t('profile.friends', { count: view.counts.friends })}
+            </div>
+          )}
           <div>
             <b className={styles.statValue}>{view.counts.groups}</b> {t('profile.groups', { count: view.counts.groups })}
           </div>
@@ -135,6 +151,26 @@ export function ProfilePage() {
           )}
         </div>
       </Card>
+
+      {blocks.length > 0 && (
+        <Card className={styles.blocks}>
+          {blocks.map((block) =>
+            block.section === 'quote' ? (
+              <figure key="quote" className={styles.quote}>
+                <figcaption className="visually-hidden">{t('profile.blocks.quote')}</figcaption>
+                <blockquote className={styles.quoteText}>{block.text}</blockquote>
+              </figure>
+            ) : (
+              <section key="music" className={styles.block} aria-labelledby="profile-music">
+                <h2 id="profile-music" className={styles.blockTitle}>
+                  {t('profile.blocks.music')}
+                </h2>
+                <p className={styles.blockText}>{block.text}</p>
+              </section>
+            ),
+          )}
+        </Card>
+      )}
 
       <Card>
         <CardTitle count={t('profile.wallCount', { count: view.counts.posts })}>{t('profile.wall')}</CardTitle>

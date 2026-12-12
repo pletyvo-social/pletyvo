@@ -47,6 +47,14 @@ export const profileViewSchema = z
       .describe('"About me", plain text with line breaks.'),
     links: z.array(z.object({ label: z.string(), url: z.string() })),
     location: z.string().nullable(),
+    music: z
+      .string()
+      .nullable()
+      .describe('Favourite music, plain text with line breaks.'),
+    quote: z
+      .string()
+      .nullable()
+      .describe('A favourite quote, plain text with line breaks.'),
     birthDate: z
       .string()
       .nullable()
@@ -70,6 +78,10 @@ export const profileViewSchema = z
     counts: z.object({
       posts: z.number().int().describe('Counted as the viewer sees them.'),
       groups: z.number().int().describe('Groups they are an active member of.'),
+      friends: z
+        .number()
+        .int()
+        .describe('People they follow who follow them back.'),
     }),
     isOwner: z.boolean(),
     friendship: z

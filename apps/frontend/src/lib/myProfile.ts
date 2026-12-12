@@ -33,11 +33,29 @@ export type WallPolicy = (typeof WALL_POLICIES)[number]
 
 export type ProfileLink = { label: string; url: string }
 
+/** Blocks of the profile page, shown in this order when listed (the backend's PROFILE_SECTIONS). */
+export const PROFILE_SECTIONS = ['about', 'links', 'groups', 'music', 'quote', 'wall'] as const
+export type ProfileSection = (typeof PROFILE_SECTIONS)[number]
+
+/** The blocks the owner turns on and off in the editor. */
+export const OPTIONAL_SECTIONS = ['music', 'quote'] as const satisfies readonly ProfileSection[]
+
+/** `sections` with `section` shown or hidden; a block shown again goes before the first one that usually follows it. */
+export function withSection(sections: ProfileSection[], section: ProfileSection, shown: boolean): ProfileSection[] {
+  const without = sections.filter((s) => s !== section)
+  if (!shown) return without
+  const order = PROFILE_SECTIONS.indexOf(section)
+  const before = without.findIndex((s) => PROFILE_SECTIONS.indexOf(s) > order)
+  return before === -1 ? [...without, section] : [...without.slice(0, before), section, ...without.slice(before)]
+}
+
 export const LIMITS = {
   displayName: 50,
   summary: 2000,
   location: 100,
   linkLabel: 30,
+  music: 500,
+  quote: 300,
   links: 4,
   /** Same as the backend's MAX_UPLOAD_BYTES. */
   uploadBytes: 10 * 1024 * 1024,
@@ -61,6 +79,12 @@ export type MyProfile = {
   birthDate: string
   birthDateVisibility: BirthDateVisibility
   links: ProfileLink[]
+  /** Favourite music, shown in its block. */
+  music: string
+  /** A favourite quote, shown in its block. */
+  quote: string
+  /** The page's blocks, in order; one not listed is hidden. */
+  sections: ProfileSection[]
   accent: Accent
   coverPattern: CoverPattern
   /** Picture URLs: the server's, or a local preview (`blob:`) while editing. */

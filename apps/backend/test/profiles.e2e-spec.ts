@@ -70,6 +70,88 @@ describe('Profiles (e2e)', () => {
     });
   });
 
+  it('keeps favourite music and a quote, shown in the layout by default', async () => {
+    const { account, auth } = await registerUser(t);
+
+    const fresh = await http().get('/api/v1/profiles/me').set(auth).expect(200);
+    expect(fresh.body).toMatchObject({ music: null, quote: null });
+    expect(fresh.body.appearance.layout.sections).toEqual([
+      'about',
+      'links',
+      'groups',
+      'music',
+      'quote',
+      'wall',
+    ]);
+
+    const res = await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({
+        music: ' Океан Ельзи\r\nDakhaBrakha <i>наживо</i> ',
+        quote: '«Борітеся — поборете!»',
+      })
+      .expect(200);
+    expect(res.body).toMatchObject({
+      music: 'Океан Ельзи\nDakhaBrakha <i>наживо</i>',
+      quote: '«Борітеся — поборете!»',
+    });
+
+    // Others see them too.
+    const other = await registerUser(t);
+    expect(
+      (
+        await http()
+          .get(`/api/v1/profiles/${account.username}`)
+          .set(other.auth)
+          .expect(200)
+      ).body,
+    ).toMatchObject({ music: res.body.music, quote: res.body.quote });
+
+    const cleared = await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({ music: '', quote: null })
+      .expect(200);
+    expect(cleared.body).toMatchObject({ music: null, quote: null });
+
+    const tooLong = await http()
+      .patch('/api/v1/profiles/me')
+      .set(auth)
+      .send({ music: 'м'.repeat(501), quote: 'ц'.repeat(301) })
+      .expect(400);
+    expect(tooLong.body.errorCode).toBe('VALIDATION_FAILED');
+  });
+
+  it('counts friends: people who follow each other, not one-way requests', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+    const count = async (viewer: typeof olena, of: typeof olena) =>
+      (
+        await http()
+          .get(`/api/v1/profiles/${of.account.username}`)
+          .set(viewer.auth)
+          .expect(200)
+      ).body.counts.friends;
+    const ask = (from: typeof olena, to: typeof olena) =>
+      http()
+        .post('/api/v1/friends/requests')
+        .set(from.auth)
+        .send({ address: to.account.username })
+        .expect(200);
+
+    expect(await count(olena, olena)).toBe(0);
+    await ask(olena, ivan);
+    await ask(olena, petro);
+    expect(await count(ivan, olena)).toBe(0);
+
+    await ask(ivan, olena);
+    expect(await count(petro, olena)).toBe(1);
+    expect(await count(olena, ivan)).toBe(1);
+    expect(await count(olena, petro)).toBe(0);
+  });
+
   it("refuses to edit someone else's profile", async () => {
     const owner = await registerUser(t);
     const other = await registerUser(t);

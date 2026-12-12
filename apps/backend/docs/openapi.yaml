@@ -793,6 +793,16 @@ paths:
                   nullable: true
                   maxLength: 100
                   type: string
+                music:
+                  description: Favourite music, shown in the «music» block.
+                  nullable: true
+                  maxLength: 500
+                  type: string
+                quote:
+                  description: A favourite quote, shown in the «quote» block.
+                  nullable: true
+                  maxLength: 300
+                  type: string
                 birthDate:
                   nullable: true
                   type: string
@@ -820,7 +830,7 @@ paths:
                   type: object
                   properties:
                     sections:
-                      maxItems: 4
+                      maxItems: 6
                       type: array
                       items:
                         type: string
@@ -828,6 +838,8 @@ paths:
                           - about
                           - links
                           - groups
+                          - music
+                          - quote
                           - wall
                   required:
                     - sections
@@ -2881,6 +2893,14 @@ components:
         location:
           nullable: true
           type: string
+        music:
+          nullable: true
+          description: Favourite music, plain text with line breaks.
+          type: string
+        quote:
+          nullable: true
+          description: A favourite quote, plain text with line breaks.
+          type: string
         birthDate:
           description: "`YYYY-MM-DD`. Left out when the viewer may not see it."
           nullable: true
@@ -2919,6 +2939,8 @@ components:
                       - about
                       - links
                       - groups
+                      - music
+                      - quote
                       - wall
                   description: Shown in this order; a section not listed is hidden.
               required:
@@ -2948,9 +2970,13 @@ components:
             groups:
               type: integer
               description: Groups they are an active member of.
+            friends:
+              type: integer
+              description: People they follow who follow them back.
           required:
             - posts
             - groups
+            - friends
           additionalProperties: false
         isOwner:
           type: boolean
@@ -2984,6 +3010,8 @@ components:
         - summary
         - links
         - location
+        - music
+        - quote
         - appearance
         - counts
         - isOwner
