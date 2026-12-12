@@ -35,6 +35,14 @@ export function retryDelay(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 60_000)
 }
 
+/** A stream shorter than this, ended by the server, counts as a failure: no tight reconnect loop. */
+const SHORT_MS = 10_000
+
+/** The failures in a row after a stream ended (`failed`: it never opened, or broke). */
+export function nextAttempt(attempt: number, { failed, livedMs }: { failed: boolean; livedMs: number }): number {
+  return failed || livedMs < SHORT_MS ? attempt + 1 : 0
+}
+
 /** How often the count is asked for while there's no stream and the tab is in view. */
 const POLL_MS = 60_000
 
@@ -59,6 +67,8 @@ export function useLiveNotifications(): void {
       if (stopped || abort || !visible()) return
       const controller = new AbortController()
       abort = controller
+      let failed = false
+      let opened = 0
       try {
         const token = accessToken() ?? (await refreshSession())
         if (!token) return // Signed out: RequireSession takes over.
@@ -70,18 +80,19 @@ export function useLiveNotifications(): void {
         if (res.status === 401) await refreshSession()
         if (!res.ok || !res.body) throw new Error(`The stream answered ${res.status}`)
         connected = true
-        attempt = 0
+        opened = Date.now()
         // What came while there was no stream.
         void refreshCount()
         await read(res.body)
       } catch {
         if (controller.signal.aborted) return
-        attempt += 1
+        failed = true
       } finally {
         connected = false
         if (abort === controller) abort = null
       }
       // Ended by the server (the token expired) or failed: again, after a while if it failed.
+      attempt = nextAttempt(attempt, { failed, livedMs: opened ? Date.now() - opened : 0 })
       if (!stopped && visible()) retry = setTimeout(() => void connect(), attempt === 0 ? 0 : retryDelay(attempt - 1))
     }
 

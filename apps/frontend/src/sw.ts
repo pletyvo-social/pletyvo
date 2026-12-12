@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute, type PrecacheEntry } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
+import { isAppPath } from './lib/appPath'
 
 /*
  * Pletyvo's service worker: the app shell offline (as Workbox made it
@@ -82,7 +83,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const data = event.notification.data as { url?: unknown } | null
-  const path = typeof data?.url === 'string' && data.url.startsWith('/') ? data.url : '/notifications'
+  const path = typeof data?.url === 'string' && isAppPath(data.url) ? data.url : '/notifications'
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

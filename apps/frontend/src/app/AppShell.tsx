@@ -11,6 +11,7 @@ import { NotificationBell } from '../components/NotificationBell'
 import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
+import { isAppPath } from '../lib/appPath'
 import { useLiveNotifications } from '../lib/liveNotifications'
 import { notificationArrived, useNotifications } from '../lib/notifications'
 import { disablePush, syncPush } from '../lib/push'
@@ -42,7 +43,7 @@ export function AppShell() {
     if (!worker) return
     function message(event: MessageEvent) {
       const data = event.data as { type?: unknown; path?: unknown } | null
-      if (data?.type === 'open' && typeof data.path === 'string' && data.path.startsWith('/')) void navigate(data.path)
+      if (data?.type === 'open' && typeof data.path === 'string' && isAppPath(data.path)) void navigate(data.path)
       else if (data?.type === 'notification') void notificationArrived()
     }
     worker.addEventListener('message', message)

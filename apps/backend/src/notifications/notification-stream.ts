@@ -134,7 +134,15 @@ export class NotificationStream
         this.open.add(end);
         // The first bytes send the headers: the client knows it's connected.
         send(': connected\n\n');
-        await this.listen(userId, listener);
+        try {
+          await this.listen(userId, listener);
+        } catch (error) {
+          // Redis refused: the stream ends, the client tries again later.
+          this.logger.warn(
+            `Listening for notifications failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          end();
+        }
       },
       cancel: () => cleanup(),
     });
