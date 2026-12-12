@@ -180,7 +180,13 @@ export class NotificationListeners {
           postId: original.id,
           sourceKey: `repost:${postId}`,
         },
-        () => this.posts.existsBy({ id: postId, deletedAt: IsNull() }),
+        // The share and what it shares: the latter's deletion takes back
+        // what's told about it, but may have run before this row was there.
+        async () =>
+          (await this.posts.countBy({
+            id: In([postId, original.id]),
+            deletedAt: IsNull(),
+          })) === 2,
       );
     });
   }

@@ -253,4 +253,33 @@ describe('NotificationListeners (database)', () => {
     await listeners.postShared({ postId: own });
     expect(await rowsOf(author)).toEqual([]);
   });
+
+  it('writes nothing for a share whose post is deleted while it is told', async () => {
+    const [author, sharer] = await Promise.all([person(), person()]);
+    const original = await post(author);
+    const shared = await post(sharer, { sharedPostId: original });
+    const service = notifications as unknown as {
+      canRead(postId: string, actorId: string): Promise<boolean>;
+    };
+    const canRead = service.canRead.bind(notifications);
+    // Read as there; then deleted, and its deletion's listener done, before
+    // the row is written.
+    const spy = vi
+      .spyOn(service, 'canRead')
+      .mockImplementationOnce(async (postId, actorId) => {
+        const readable = await canRead(postId, actorId);
+        await db
+          .getRepository(Post)
+          .update({ id: original }, { deletedAt: new Date() });
+        await listeners.postDeleted({ postId: original });
+        return readable;
+      });
+    try {
+      await listeners.postShared({ postId: shared });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await rowsOf(author)).toEqual([]);
+    expect((await notifications.unreadCount(author)).count).toBe(0);
+  });
 });
