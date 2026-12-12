@@ -384,7 +384,7 @@
       }
     },
     "coverColor": "Cover colour",
-    "picturesLater": "You can add the group's photo and cover after creating it.",
+    "picturesLater": "The group's photo and cover can't be added yet.",
     "cancel": "Cancel",
     "submit": "Create group",
     "creating": "Creating…",
