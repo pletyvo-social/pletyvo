@@ -22,35 +22,58 @@ type Props = {
   onChange?: (membership: Membership | null) => void
 }
 
+/** The fields a card shows that a group's page answers too. */
+const pickShared = ({ slug, handle, name, description, topics, joinPolicy, avatar, counts, membership }: Omit<GroupView, 'appearance'>) => ({
+  slug,
+  handle,
+  name,
+  description,
+  topics,
+  joinPolicy,
+  avatar,
+  counts: { members: counts.members },
+  membership,
+})
+
 /** A group in a list: its colour band, picture, name, topics and what the user can do. */
-export function GroupCard({ group, onChange }: Props) {
+export function GroupCard({ group: initial, onChange }: Props) {
   const { t } = useTranslation()
-  const [membership, setMembership] = useState(group.membership)
+  const [group, setGroup] = useState(initial)
+  const membership = group.membership
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const status = membership?.status
   const role = status === 'active' && membership && isMarked(membership.role) ? membership.role : null
 
   async function act(change: () => Promise<Membership | null>) {
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       const next = await change()
-      setMembership(next)
+      setGroup((shown) => ({ ...shown, membership: next }))
       onChange?.(next)
     } catch (failure) {
-      setError(errorText(failure))
-      // A request approved or an invitation taken back meanwhile: read what it is now, so a retry is not the same mistake.
+      // A request approved or an invitation taken back meanwhile: read the group as it is now, so a retry is not the same mistake.
       if (failure instanceof ApiError && (failure.code === 'MEMBERSHIP_CHANGED' || failure.code === 'NOT_A_MEMBER')) {
-        let current = membership
         try {
-          current = (await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)).membership
-          setMembership(current)
+          const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
+          const { appearance, ...shared } = fresh
+          setGroup((shown) => ({ ...shown, ...pickShared(shared), accent: appearance.accent, coverPattern: appearance.coverPattern }))
+          // The card shows the group as it is now: the error's advice to reload no longer applies.
+          setError('')
+          setNotice(t('groupList.membershipChanged'))
+          onChange?.(fresh.membership)
+          return
         } catch {
-          // Keep what is shown, and the error above.
+          // Keep what is shown, and the error below.
         }
-        onChange?.(current)
+        setError(errorText(failure))
+        onChange?.(membership)
+        return
       }
+      setError(errorText(failure))
     } finally {
       setBusy(false)
     }
@@ -141,6 +164,7 @@ export function GroupCard({ group, onChange }: Props) {
             </Button>
           )}
         </div>
+        {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {error && (
           <p role="alert" className={styles.error}>
             {error}

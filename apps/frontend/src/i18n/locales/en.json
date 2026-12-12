@@ -367,6 +367,7 @@
   },
   "groupList": {
     "title": "Groups",
+    "membershipChanged": "Your membership changed meanwhile. The group is shown as it is now.",
     "tabsLabel": "Which groups to show",
     "tabs": {
       "mine": "My groups",

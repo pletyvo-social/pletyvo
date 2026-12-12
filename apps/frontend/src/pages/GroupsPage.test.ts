@@ -158,7 +158,10 @@ describe('GroupsPage: lists that fail', () => {
 describe('GroupsPage: a card whose membership changed', () => {
   it('reads the membership again, so a cancelled request is not offered after an approval', async () => {
     answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])
-    answers['/groups/found'] = group('found', {}, { role: 'member', status: 'active' })
+    answers['/groups/found'] = {
+      ...group('found', {}, { role: 'member', status: 'active' }),
+      appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
+    }
     vi.mocked(leaveGroup).mockRejectedValue(new ApiError(409, 'MEMBERSHIP_CHANGED', 'Your membership has changed.'))
     await render('/groups?tab=find')
     await click(button('Скасувати запит'))
@@ -166,6 +169,32 @@ describe('GroupsPage: a card whose membership changed', () => {
     expect(paths()).toContain('/groups/found')
     expect(button('Скасувати запит')).toBeUndefined()
     expect(text()).toContain('Ви в групі')
+  })
+
+  it('shows the group as it is now, and no longer asks to reload, once it read it again', async () => {
+    answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])
+    answers['/groups/found'] = {
+      ...group('found', { counts: { members: 5 }, name: 'Нова назва' }, { role: 'member', status: 'active' }),
+      appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
+    }
+    vi.mocked(leaveGroup).mockRejectedValue(new ApiError(409, 'MEMBERSHIP_CHANGED', 'Ваше членство в групі змінилося. Оновіть сторінку.'))
+    await render('/groups?tab=find')
+    await click(button('Скасувати запит'))
+    expect(text()).toContain('Ви в групі')
+    expect(text()).toContain('5 учасників')
+    expect(text()).toContain('Нова назва')
+    expect(text()).not.toContain('Оновіть сторінку')
+    expect(text()).toContain('Ваше членство тим часом змінилося')
+  })
+
+  it('keeps the error when the group cannot be read again', async () => {
+    answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])
+    answers['/groups/found'] = new ApiError(500, 'INTERNAL', 'Down.')
+    vi.mocked(leaveGroup).mockRejectedValue(new ApiError(409, 'MEMBERSHIP_CHANGED', 'Ваше членство в групі змінилося. Оновіть сторінку.'))
+    await render('/groups?tab=find')
+    await click(button('Скасувати запит'))
+    expect(text()).toContain('Оновіть сторінку')
+    expect(text()).toContain('Запит надіслано')
   })
 })
 
