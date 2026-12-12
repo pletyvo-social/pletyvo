@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Brackets, DataSource, type EntityManager } from 'typeorm';
@@ -58,6 +58,8 @@ const personNotFound = () =>
  */
 @Injectable()
 export class FriendsService {
+  private readonly logger = new Logger(FriendsService.name);
+
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly actors: ActorsService,
@@ -531,7 +533,15 @@ export class FriendsService {
   ): Promise<FriendView> {
     const [actors, mutual] = await Promise.all([
       this.profiles.summaries([other.id]),
-      this.mutual(user, [other.id]),
+      // The change is committed by now: a count that fails to load is left
+      // at 0 rather than turning the request or accept into an error.
+      this.mutual(user, [other.id]).catch((error: unknown) => {
+        this.logger.error(
+          'Counting mutual friends failed',
+          error instanceof Error ? error.stack : String(error),
+        );
+        return new Map<string, number>();
+      }),
     ]);
     return {
       actor: actors.get(other.id)!,
