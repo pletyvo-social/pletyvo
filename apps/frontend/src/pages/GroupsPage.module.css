@@ -1,6 +1,24 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 .title {
   font-size: 20px;
   font-weight: 700;
+}
+
+.empty {
+  align-items: center;
+  text-align: center;
+  padding-block: var(--space-6);
+}
+
+.emptyTitle {
+  font-weight: 600;
 }
 
 .row {
@@ -21,7 +39,7 @@
 }
 
 @media (max-width: 599px) {
-  .title {
+  .heading {
     padding: 0 var(--space-4);
   }
 }

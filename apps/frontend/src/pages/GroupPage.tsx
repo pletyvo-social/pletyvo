@@ -6,6 +6,7 @@ import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { buttonClassName } from '../components/buttonClassName'
 import { Composer } from '../components/Composer'
+import coverStyles from '../components/CoverPattern.module.css'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
@@ -14,7 +15,7 @@ import { PhotoButton } from '../components/PhotoButton'
 import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
-import { initialOf } from '../lib/myProfile'
+import { ACCENT_TOKEN, initialOf } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
@@ -110,7 +111,11 @@ export function GroupPage() {
     <div className={page.withAside}>
       <main className={page.stack}>
         <Card padded={false} className={styles.hero}>
-          <div className={styles.cover}>
+          <div
+            className={`${coverStyles.patterned} ${styles.cover}`}
+            data-pattern={view.appearance.cover ? 'none' : view.appearance.coverPattern}
+            style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[view.appearance.accent]})` }}
+          >
             {view.appearance.cover && (
               <PhotoButton image={view.appearance.cover} label={t('photo.openCover')} className={styles.coverButton} insetFocus>
                 <img src={view.appearance.cover.url} alt="" className={styles.coverImage} />
@@ -165,6 +170,13 @@ export function GroupPage() {
             ) : null}
           </div>
           {view.description && <p className={styles.description}>{view.description}</p>}
+          {view.topics.length > 0 && (
+            <ul className={styles.topics} aria-label={t('group.topicsLabel')}>
+              {view.topics.map((topic) => (
+                <li key={topic}>{topic}</li>
+              ))}
+            </ul>
+          )}
           <ConfirmDialog
             open={leaving}
             title={t('group.leaveTitle', { name: view.name })}

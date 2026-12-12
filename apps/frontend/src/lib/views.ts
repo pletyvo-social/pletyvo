@@ -84,6 +84,7 @@ export type GroupSummary = {
   handle: string
   name: string
   description: string | null
+  topics: string[]
   joinPolicy: JoinPolicy
   avatar: Image | null
   counts: { members: number }
@@ -96,6 +97,7 @@ export type GroupView = GroupSummary & {
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
   permissions: { edit: boolean; post: boolean; moderate: boolean }
+  createdAt: string
 }
 
 /** `GroupMember`. */

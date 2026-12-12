@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '../components/Avatar'
+import { buttonClassName } from '../components/buttonClassName'
 import { Card } from '../components/Card'
 import { LoadState } from '../components/LoadState'
 import { errorText } from '../lib/api'
@@ -17,7 +18,12 @@ export function GroupsPage() {
   const { loaded } = groups
   return (
     <main className={page.stack}>
-      <h1 className={styles.title}>{t('group.listTitle')}</h1>
+      <div className={styles.heading}>
+        <h1 className={styles.title}>{t('group.listTitle')}</h1>
+        <Link to="/groups/new" className={buttonClassName('primary')}>
+          {t('group.create')}
+        </Link>
+      </div>
       {loaded.status !== 'ready' ? (
         <LoadState
           failed={loaded.status === 'failed'}
@@ -25,7 +31,10 @@ export function GroupsPage() {
           onRetry={groups.retry}
         />
       ) : loaded.data.items.length === 0 ? (
-        <p className={page.mutedText}>{t('group.listEmpty')}</p>
+        <Card className={styles.empty}>
+          <p className={styles.emptyTitle}>{t('group.listEmpty')}</p>
+          <p className={page.mutedText}>{t('group.listEmptyHint')}</p>
+        </Card>
       ) : (
         loaded.data.items.map((g) => (
           <Card key={g.slug} as="article" className={styles.row}>

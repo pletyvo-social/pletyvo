@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
 import { RequireSession } from './app/RequireSession'
+import { CreateGroupPage } from './pages/CreateGroupPage'
 import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
 import { GroupPage } from './pages/GroupPage'
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="me/edit" element={<EditProfilePage />} />
             <Route path="u/:username" element={<KeyedProfile />} />
             <Route path="groups" element={<GroupsPage />} />
+            <Route path="groups/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />

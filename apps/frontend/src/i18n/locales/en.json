@@ -307,7 +307,69 @@
     "leaveTitle": "Leave “{{name}}”?",
     "leaveConfirm": "Leave",
     "leaveBodyOpen": "You can come back any time: the group is open.",
-    "leaveBodyClosed": "To come back, you'll need to ask again or be invited."
+    "leaveBodyClosed": "To come back, you'll need to ask again or be invited.",
+    "create": "Create group",
+    "listEmptyHint": "Create your own, or join one you're invited to.",
+    "topicsLabel": "Group topics"
+  },
+  "groupCreate": {
+    "back": "Groups",
+    "title": "New group",
+    "name": "Name",
+    "namePlaceholder": "For example, Podil Film Club",
+    "slug": "Group address",
+    "slugPlaceholder": "kino_podil",
+    "slugHint": "Latin letters, digits and _ (3 to 30). The address can't change: people on other servers find the group by it.",
+    "description": "Description",
+    "descriptionPlaceholder": "What the group is about, who it's for, how often you meet",
+    "topics": "Topics",
+    "addTopic": "Add a topic",
+    "removeTopic": "Remove the topic “{{topic}}”",
+    "topicsHint_one": "Up to {{count}} topic. People find the group by them in search.",
+    "topicsHint_other": "Up to {{count}} topics. People find the group by them in search.",
+    "joinPolicy": "Who can join",
+    "join": {
+      "open": {
+        "label": "Anyone",
+        "hint": "People press “Join” and they're in."
+      },
+      "request": {
+        "label": "By request",
+        "hint": "Moderators approve or turn down each request."
+      },
+      "invite": {
+        "label": "Invite only",
+        "hint": "Only people a moderator invited can join."
+      }
+    },
+    "postPolicy": "Who can post",
+    "post": {
+      "members": {
+        "label": "All members",
+        "hint": "Every member posts in the group."
+      },
+      "admins": {
+        "label": "Admins only",
+        "hint": "Members read; admins and owners post."
+      }
+    },
+    "coverColor": "Cover colour",
+    "picturesLater": "You can add the group's photo and cover after creating it.",
+    "cancel": "Cancel",
+    "submit": "Create group",
+    "creating": "Creating…",
+    "previewTitle": "How others will see the group",
+    "nextTitle": "What's next",
+    "nextBody": "You'll be the group's owner and can write the first post right away. The group's address stays forever.",
+    "errors": {
+      "nameRequired": "Give the group a name.",
+      "slugRequired": "Choose the group's address.",
+      "slugShort": "The address needs at least 3 characters.",
+      "slugFormat": "Only Latin letters, digits and _.",
+      "slugTaken": "This address is taken, by a person or another group. Try another.",
+      "topicFormat": "A topic is one word of letters and digits, with _ or - allowed, up to 30 characters.",
+      "topicsMax": "No more than 5 topics."
+    }
   },
   "photo": {
     "title": "Photo",

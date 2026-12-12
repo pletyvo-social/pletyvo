@@ -9,12 +9,14 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'size'> & {
   error?: string
   /** Fixed text after the value, e.g. `@server` for a username. */
   suffix?: string
+  /** Fixed text before the value, e.g. `@` for an address. */
+  lead?: string
   /** Label row extra, e.g. a "Forgot password?" link. */
   aside?: ReactNode
 }
 
 /** Labelled input with hint and error text wired up for screen readers. */
-export function TextField({ label, hint, error, suffix, aside, type = 'text', className, ...rest }: Props) {
+export function TextField({ label, hint, error, suffix, lead, aside, type = 'text', className, ...rest }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const [revealed, setRevealed] = useState(false)
@@ -30,6 +32,11 @@ export function TextField({ label, hint, error, suffix, aside, type = 'text', cl
         {aside}
       </div>
       <div className={[styles.control, error && styles.invalid].filter(Boolean).join(' ')}>
+        {lead && (
+          <span className={styles.lead} aria-hidden="true">
+            {lead}
+          </span>
+        )}
         <input
           id={id}
           type={isPassword && revealed ? 'text' : type}
