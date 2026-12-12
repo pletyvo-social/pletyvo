@@ -17,8 +17,11 @@ type Props = {
   myHandle: string
   /** After the line was opened (it leads away): the bell closes. */
   onOpen?: () => void
-  /** The line changed here (read, a request answered). */
-  onChange?: (view: NotificationView) => void
+  /**
+   * The line changed here (a request answered): only the fields that
+   * changed, so a read shown from a mark isn't stored as the server's.
+   */
+  onChange?: (id: string, change: Partial<NotificationView>) => void
   /** Shows a button that takes the line off the list. */
   onDismiss?: (view: NotificationView) => void
 }
@@ -38,9 +41,9 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   const [first, second] = view.actors
   const person = first?.handle ?? first?.username ?? ''
 
-  function changed(next: NotificationView) {
-    updateRecent(next)
-    onChange?.(next)
+  function changed(change: Partial<NotificationView>) {
+    updateRecent(view.id, change)
+    onChange?.(view.id, change)
   }
 
   function open() {
@@ -56,7 +59,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
     try {
       if (accept) await acceptFriend(person)
       else await dropFriendRequest(person, 'incoming')
-      changed({ ...view, friendship: accept ? 'friends' : 'none' })
+      changed({ friendship: accept ? 'friends' : 'none' })
       // The buttons are gone: focus stays on the line, not lost to the page.
       link.current?.focus()
       await readNotification(view).catch(() => undefined)

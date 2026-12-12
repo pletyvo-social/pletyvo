@@ -164,7 +164,7 @@ export function NotificationsPage() {
                 key={view.id}
                 view={view}
                 myHandle={profile.handle}
-                onChange={(next) => notifications.change((all) => all.map((item) => (item.id === next.id ? next : item)))}
+                onChange={(id, change) => notifications.change((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)))}
                 onDismiss={(next) => void dismiss(next)}
               />
             ))}

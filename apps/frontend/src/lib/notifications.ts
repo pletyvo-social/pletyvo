@@ -241,9 +241,9 @@ export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }
 }
 
 /** Changes a line in the bell, as a page changed its own copy (a request accepted). */
-export function updateRecent(view: NotificationView): void {
+export function updateRecent(id: string, change: Partial<NotificationView>): void {
   if (loaded.status !== 'ready') return
-  loaded = { status: 'ready', items: loaded.items.map((item) => (item.id === view.id ? view : item)) }
+  loaded = { status: 'ready', items: loaded.items.map((item) => (item.id === id ? { ...item, ...change } : item)) }
   publish()
 }
 

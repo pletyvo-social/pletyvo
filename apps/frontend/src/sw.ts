@@ -81,8 +81,11 @@ self.addEventListener('push', (event) => {
   )
 })
 
-/** How long an open window's app has to say it took a notification's path. */
-const OPEN_ANSWER_MS = 1000
+/**
+ * How long an open window's app has to say it took a notification's path:
+ * short, as Firefox lets `openWindow()` follow a click only for a second.
+ */
+const OPEN_ANSWER_MS = 500
 
 /**
  * Asks the app in `client` to go to `path` (AppShell, without a reload).
@@ -107,7 +110,9 @@ self.addEventListener('notificationclick', (event) => {
   const path = typeof data?.url === 'string' && isAppPath(data.url) ? data.url : '/notifications'
   event.waitUntil(
     (async () => {
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      // Only a window this worker controls can be sent elsewhere (`navigate()`);
+      // with none, a new one opens at once.
+      const windows = await self.clients.matchAll({ type: 'window' })
       const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
       if (open) {
         const focused = await open.focus().catch(() => open)
