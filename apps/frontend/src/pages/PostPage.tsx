@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Card } from '../components/Card'
@@ -18,6 +18,14 @@ export function PostPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const [attempt, setAttempt] = useState(0)
+  // The delete takes a moment; leaving meanwhile must not pull the person back.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
   const key = `${id}#${attempt}`
   const [result, setResult] = useState<{ key: string; loaded: Loaded } | null>(null)
 
@@ -60,7 +68,7 @@ export function PostPage() {
           commentsOpenAtStart
           onDelete={async (post) => {
             await deletePost(post)
-            void navigate('/feed', { replace: true })
+            if (here.current) void navigate('/feed', { replace: true })
           }}
         />
       )}

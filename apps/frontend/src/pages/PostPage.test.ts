@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import { ApiError } from '../lib/api'
@@ -95,10 +95,12 @@ describe('PostPage', () => {
           MemoryRouter,
           { initialEntries: ['/p/p1'] },
           createElement(Where),
+          createElement(Link, { to: '/elsewhere' }, 'leave'),
           createElement(
             Routes,
             null,
             createElement(Route, { path: 'p/:id', element: createElement(PostPage) }),
+            createElement(Route, { path: 'elsewhere', element: createElement('p', null, 'elsewhere') }),
             createElement(Route, { path: 'feed', element: createElement('p', null, 'the feed') }),
           ),
         ),
@@ -143,6 +145,20 @@ describe('PostPage', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('dialog button:last-of-type')!.click())
     expect(deletePost).toHaveBeenCalledWith(post)
     expect(at).toBe('/feed')
+  })
+
+  it('does not pull the person back to the feed after they left while it was deleting', async () => {
+    vi.mocked(getPost).mockResolvedValue(post)
+    let done: () => void = () => {}
+    vi.mocked(deletePost).mockImplementation(() => new Promise<void>((resolve) => (done = resolve)))
+    await render()
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click())
+    await act(async () => host.querySelector<HTMLElement>('[role="menuitem"]')!.click())
+    await act(async () => host.querySelector<HTMLButtonElement>('dialog button:last-of-type')!.click())
+    await act(async () => host.querySelector<HTMLAnchorElement>('a[href="/elsewhere"]')!.click())
+    expect(at).toBe('/elsewhere')
+    await act(async () => done())
+    expect(at).toBe('/elsewhere')
   })
 
   it('stays when the delete fails', async () => {
