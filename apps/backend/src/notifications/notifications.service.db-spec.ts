@@ -439,6 +439,41 @@ describe('NotificationsService (database)', () => {
       );
     });
 
+    it('marks no further than the newest notification, whatever id it is given', async () => {
+      const [owner, other] = await Promise.all([person(), person()]);
+      const notify = () =>
+        notifications.notify({
+          type: 'friend_request',
+          recipientActorId: owner.actorId,
+          actorId: other.actorId,
+          sourceKey: `friend_request:${newId()}`,
+        });
+      // A UUIDv7 from thousands of years ahead.
+      const future = 'ffffffff-ffff-7fff-bfff-ffffffffffff';
+      const publish = vi.spyOn(app.get(NotificationStream), 'publish');
+      const told = () =>
+        publish.mock.calls.filter(([, event]) => event.event === 'read');
+      try {
+        // Nothing yet: nothing to mark, nothing to tell.
+        await notifications.readAll(owner, future);
+        expect(told()).toEqual([]);
+
+        const seen = (await notify())!;
+        await notifications.readAll(owner, future);
+        expect(told()).toEqual([[owner.id, { event: 'read', upTo: seen }]]);
+
+        await tick();
+        const later = (await notify())!;
+        expect(await notifications.unreadCount(owner)).toEqual({ count: 1 });
+        const { items } = await notifications.list(owner, { limit: 20 });
+        expect(
+          items.filter((item) => !item.read).map((item) => item.id),
+        ).toEqual([later]);
+      } finally {
+        publish.mockRestore();
+      }
+    });
+
     it('counts at most 100', async () => {
       const [owner, other] = await Promise.all([person(), person()]);
       for (let i = 0; i < 101; i++) {

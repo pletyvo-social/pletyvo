@@ -329,20 +329,35 @@ export class NotificationsService {
     await this.live.publish(user.id, { event: 'read', id });
   }
 
-  /** Everything up to `upTo` is read. A marker never moves back. */
+  /**
+   * Everything up to `upTo` is read. A marker never moves back. It lands on
+   * the person's newest notification at or before `upTo`, not on `upTo`
+   * itself: an id from the future would otherwise mark what comes later read,
+   * for good. With no such notification there is nothing to mark.
+   */
   async readAll(user: User, upTo: string): Promise<void> {
-    await this.db.query(
-      `INSERT INTO notification_settings (user_id, read_upto) VALUES ($1, $2)
+    const rows = await this.db.query<{ read_upto: string }[]>(
+      `INSERT INTO notification_settings (user_id, read_upto)
+       SELECT $1, n.id FROM notifications n
+       WHERE n.recipient_user_id = $1 AND n.id <= $2
+       ORDER BY n.id DESC
+       LIMIT 1
        ON CONFLICT (user_id) DO UPDATE
        SET read_upto = GREATEST(notification_settings.read_upto, EXCLUDED.read_upto),
-           updated_at = now()`,
+           updated_at = now()
+       RETURNING read_upto`,
       [user.id, upTo],
     );
     this.activity.record('notification.read_all', {
       userId: user.id,
       actorId: user.actorId,
     });
-    await this.live.publish(user.id, { event: 'read', upTo });
+    if (rows.length > 0) {
+      await this.live.publish(user.id, {
+        event: 'read',
+        upTo: rows[0].read_upto,
+      });
+    }
   }
 
   /** Removes the notification's group from the list, up to it. */
