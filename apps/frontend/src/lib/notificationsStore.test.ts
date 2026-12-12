@@ -7,6 +7,7 @@ import {
   readAllNotifications,
   readNotification,
   refreshCount,
+  requestAnswered,
   withMarks,
 } from './notifications'
 import { clearSession } from './session'
@@ -152,15 +153,51 @@ describe('the notification store', () => {
     await expect(readAllNotifications('03')).rejects.toThrow('offline')
     expect(notificationsNow().marks.readUpTo).toBe('02')
   })
+
+  it('keeps a request answered while the bell was reading its lines: the older answer brings no buttons back', async () => {
+    apiMock.mockResolvedValueOnce(page(view('01', { friendship: 'incoming' })))
+    await loadRecent()
+    const older = deferred<Page<NotificationView>>()
+    apiMock.mockReturnValueOnce(older.promise)
+    const loading = loadRecent()
+
+    requestAnswered('01', 'friends')
+    older.resolve(page(view('02', { type: 'wall_post' }), view('01', { friendship: 'incoming' })))
+    await loading
+
+    const { recent } = notificationsNow()
+    expect(recent.status === 'ready' && recent.items.map((item) => [item.id, item.friendship])).toEqual([
+      ['02', null],
+      ['01', 'friends'],
+    ])
+
+    clearSession()
+    expect(notificationsNow().marks.answered.size).toBe(0)
+  })
 })
 
 describe('withMarks', () => {
+  const marks = { read: new Set<string>(), readUpTo: null, dismissed: new Set<string>(), answered: new Map() }
+
   it('reads marked lines and lines up to the cutoff, and drops dismissed ones', () => {
     const items = [view('04'), view('03'), view('02'), view('01')]
-    expect(withMarks(items, { read: new Set(['04']), readUpTo: '02', dismissed: new Set(['03']) })).toEqual([
+    expect(withMarks(items, { ...marks, read: new Set(['04']), readUpTo: '02', dismissed: new Set(['03']) })).toEqual([
       view('04', { read: true }),
       view('02', { read: true }),
       view('01', { read: true }),
+    ])
+  })
+
+  it("shows an answered request answered over a copy loaded before, but not over the server's newer word", () => {
+    const items = [view('03', { friendship: 'incoming' }), view('02', { friendship: 'none' }), view('01', { friendship: 'incoming' })]
+    const answered = new Map([
+      ['03', 'friends' as const],
+      ['02', 'friends' as const],
+    ])
+    expect(withMarks(items, { ...marks, answered })).toEqual([
+      view('03', { friendship: 'friends' }),
+      view('02', { friendship: 'none' }),
+      view('01', { friendship: 'incoming' }),
     ])
   })
 })

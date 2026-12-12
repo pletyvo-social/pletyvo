@@ -4,9 +4,9 @@ import { Link } from 'react-router'
 import { errorText } from '../lib/api'
 import { acceptFriend, dropFriendRequest } from '../lib/friends'
 import { initialOf } from '../lib/myProfile'
-import { notificationMessage, notificationPath, readNotification, updateRecent } from '../lib/notifications'
+import { notificationMessage, notificationPath, readNotification, requestAnswered } from '../lib/notifications'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, type NotificationView } from '../lib/views'
+import { actorName, avatarColorOf, type Friendship, type NotificationView } from '../lib/views'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import { Icon } from './Icon'
@@ -41,9 +41,9 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   const [first, second] = view.actors
   const person = first?.handle ?? first?.username ?? ''
 
-  function changed(change: Partial<NotificationView>) {
-    updateRecent(view.id, change)
-    onChange?.(view.id, change)
+  function answered(friendship: Friendship) {
+    requestAnswered(view.id, friendship)
+    onChange?.(view.id, { friendship })
   }
 
   function open() {
@@ -59,7 +59,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
     try {
       if (accept) await acceptFriend(person)
       else await dropFriendRequest(person, 'incoming')
-      changed({ friendship: accept ? 'friends' : 'none' })
+      answered(accept ? 'friends' : 'none')
       // The buttons are gone: focus stays on the line, not lost to the page.
       link.current?.focus()
       await readNotification(view).catch(() => undefined)

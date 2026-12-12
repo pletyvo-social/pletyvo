@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { onSignedOut } from './session'
-import { actorName, actorPath, type NotificationType, type NotificationView, type Page } from './views'
+import { actorName, actorPath, type Friendship, type NotificationType, type NotificationView, type Page } from './views'
 
 /*
  * Notifications: `/api/v1/notifications` (apps/backend/src/notifications).
@@ -108,19 +108,29 @@ export type Marks = {
   readUpTo: string | null
   /** Lines taken off the list. */
   dismissed: ReadonlySet<string>
+  /**
+   * Friend requests answered, by line: where the two stand since. Only over
+   * `incoming`, which a copy loaded before the answer still says; any other
+   * word from the server is newer.
+   */
+  answered: ReadonlyMap<string, Friendship>
 }
 
-const NO_MARKS: Marks = { read: new Set(), readUpTo: null, dismissed: new Set() }
+const NO_MARKS: Marks = { read: new Set(), readUpTo: null, dismissed: new Set(), answered: new Map() }
 
 /** `items` as the marks have them. */
 export function withMarks(items: NotificationView[], marks: Marks): NotificationView[] {
   return items
     .filter((item) => !marks.dismissed.has(item.id))
-    .map((item) =>
-      !item.read && (marks.read.has(item.id) || (marks.readUpTo !== null && item.id <= marks.readUpTo))
-        ? { ...item, read: true }
-        : item,
-    )
+    .map((item) => {
+      let marked = item
+      if (!item.read && (marks.read.has(item.id) || (marks.readUpTo !== null && item.id <= marks.readUpTo))) {
+        marked = { ...marked, read: true }
+      }
+      const answer = item.friendship === 'incoming' ? marks.answered.get(item.id) : undefined
+      if (answer) marked = { ...marked, friendship: answer }
+      return marked
+    })
 }
 
 type Snapshot = { count: number | null; recent: Recent; marks: Marks }
@@ -243,11 +253,13 @@ export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }
   await refreshCount()
 }
 
-/** Changes a line in the bell, as a page changed its own copy (a request accepted). */
-export function updateRecent(id: string, change: Partial<NotificationView>): void {
-  if (loaded.status !== 'ready') return
-  loaded = { status: 'ready', items: loaded.items.map((item) => (item.id === id ? { ...item, ...change } : item)) }
-  publish()
+/**
+ * The friend request on line `id` was answered: every copy shows
+ * `friendship`, the bell's and the page's, and ones loaded before the
+ * answer that come back after it.
+ */
+export function requestAnswered(id: string, friendship: Friendship): void {
+  mark({ answered: new Map(marks.answered).set(id, friendship) })
 }
 
 function subscribe(listener: () => void) {
