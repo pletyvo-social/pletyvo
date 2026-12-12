@@ -148,10 +148,7 @@ describe('Likes and shares (e2e)', () => {
         .set(fan.auth)
         .expect(200);
       expect(unliked.body).toEqual({ count: 1, liked: false });
-      await http()
-        .delete(`/api/v1/posts/${id}/like`)
-        .set(fan.auth)
-        .expect(200);
+      await http().delete(`/api/v1/posts/${id}/like`).set(fan.auth).expect(200);
       await http().put(`/api/v1/posts/${id}/like`).expect(401);
     });
 
@@ -427,6 +424,91 @@ describe('Likes and shares (e2e)', () => {
         one.mockRestore();
         many.mockRestore();
       }
+    });
+  });
+
+  describe('notifications', () => {
+    interface Told {
+      type: string;
+      actorCount: number;
+      actors: { username: string }[];
+      post: { id: string } | null;
+    }
+    const told = async (of: Person) =>
+      (await http().get('/api/v1/notifications').set(of.auth).expect(200)).body
+        .items as Told[];
+    /** Notifications are written after the response, on their own: wait. */
+    const eventually = <T>(check: () => Promise<T>) =>
+      vi.waitFor(check, { timeout: 5000, interval: 50 });
+    const like = (by: Person, id: string) =>
+      http().put(`/api/v1/posts/${id}/like`).set(by.auth).expect(200);
+    const unlike = (by: Person, id: string) =>
+      http().delete(`/api/v1/posts/${id}/like`).set(by.auth).expect(200);
+
+    it('tells an author of a like, takes it back with the unlike, and not twice', async () => {
+      const author = await registerUser(t);
+      const fan = await registerUser(t);
+      const open = await post(author, 'me', 'Like me');
+      await like(fan, open.id);
+      await like(fan, open.id);
+      await eventually(async () => {
+        expect(await told(author)).toMatchObject([
+          {
+            type: 'like',
+            actorCount: 1,
+            actors: [{ username: fan.account.username }],
+            post: { id: open.id },
+          },
+        ]);
+      });
+
+      await unlike(fan, open.id);
+      await eventually(async () => expect(await told(author)).toEqual([]));
+      await like(fan, open.id);
+      await eventually(async () => expect(await told(author)).toHaveLength(1));
+    });
+
+    it('tells nobody of a like of one’s own post, and the comment’s author of a like of the comment', async () => {
+      const author = await registerUser(t);
+      const reader = await registerUser(t);
+      const open = await post(author, 'me', 'Mine');
+      const reply = await comment(reader, open.id, 'Nice');
+      await like(author, open.id);
+      await like(author, reply.id);
+      await eventually(async () => {
+        expect(await told(reader)).toMatchObject([
+          { type: 'like', actors: [{ username: author.account.username }] },
+        ]);
+      });
+      expect(await told(author)).toEqual([]);
+    });
+
+    it('tells an author of a share, and takes it back when the share is deleted', async () => {
+      const author = await registerUser(t);
+      const sharer = await registerUser(t);
+      const open = await post(author, 'me', 'Share me');
+      const shared = await share(sharer, open.id, 'Look');
+      await eventually(async () => {
+        expect(await told(author)).toMatchObject([
+          {
+            type: 'repost',
+            actors: [{ username: sharer.account.username }],
+            post: { id: open.id },
+          },
+        ]);
+      });
+
+      await http()
+        .delete(`/api/v1/posts/${shared.id}`)
+        .set(sharer.auth)
+        .expect(204);
+      await eventually(async () => expect(await told(author)).toEqual([]));
+
+      // Sharing one's own post tells nobody.
+      await share(author, open.id);
+      await like(sharer, open.id);
+      await eventually(async () => expect(await told(author)).toHaveLength(1));
+      expect(await told(author)).toMatchObject([{ type: 'like' }]);
     });
   });
 

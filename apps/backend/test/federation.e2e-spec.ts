@@ -580,6 +580,17 @@ describe('Federation (e2e)', () => {
 
       expect(await deliver(`${path}/inbox`, like)).toBe(202);
       await until(async () => (await likes()) === 1);
+      // The author is told, once, of a like from another server.
+      const told = async () =>
+        (
+          await t
+            .http()
+            .get('/api/v1/notifications')
+            .set(person.auth)
+            .expect(200)
+        ).body.items as { type: string }[];
+      await until(async () => (await told()).length === 1);
+      expect(await told()).toMatchObject([{ type: 'like' }]);
       // A second delivery of the same Like changes nothing.
       expect(await deliver('/inbox', like)).toBe(202);
 
@@ -593,6 +604,7 @@ describe('Federation (e2e)', () => {
         }),
       ).toBe(202);
       await until(async () => (await likes()) === 0);
+      await until(async () => (await told()).length === 0);
     });
 
     describe('Likes and Undos out of order', () => {

@@ -6,8 +6,18 @@ export const POST_EVENTS = {
   created: 'post.created',
   edited: 'post.edited',
   deleted: 'post.deleted',
+  /** A share of another post was made (`postId` is the share). */
+  shared: 'post.shared',
+  liked: 'post.liked',
+  unliked: 'post.unliked',
 } as const;
 
 export interface PostEvent {
   postId: string;
+}
+
+/** A like added or taken back; `postId` is the liked post or comment. */
+export interface LikeEvent {
+  postId: string;
+  actorId: string;
 }

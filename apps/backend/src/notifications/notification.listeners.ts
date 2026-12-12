@@ -8,8 +8,13 @@ import { FRIEND_EVENTS, type FriendEvent } from '../friends/friend.events.js';
 import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import type { MemberStatus } from '../groups/group-options.js';
+import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
-import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import {
+  type LikeEvent,
+  POST_EVENTS,
+  type PostEvent,
+} from '../posts/post.events.js';
 import { User } from '../users/user.entity.js';
 import { NotificationStream } from './notification-stream.js';
 import { MODERATOR_ROLES } from './notification-types.js';
@@ -30,6 +35,7 @@ export class NotificationListeners {
   constructor(
     private readonly notifications: NotificationsService,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
+    @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     @InjectRepository(GroupMember)
     private readonly members: Repository<GroupMember>,
@@ -95,7 +101,66 @@ export class NotificationListeners {
 
   @OnEvent(POST_EVENTS.deleted)
   postDeleted({ postId }: PostEvent): Promise<void> {
-    return this.safely(() => this.notifications.unnotifyPost(postId));
+    return this.safely(async () => {
+      await this.notifications.unnotifyPost(postId);
+      // A deleted share: its repost is told about the original, not about it.
+      await this.notifications.unnotify(`repost:${postId}`);
+    });
+  }
+
+  /** A like of a post or a comment tells its author. */
+  @OnEvent(POST_EVENTS.liked)
+  postLiked({ postId, actorId }: LikeEvent): Promise<void> {
+    return this.safely(async () => {
+      const liked = await this.posts.findOneBy({
+        id: postId,
+        deletedAt: IsNull(),
+      });
+      if (!liked) return;
+      // A comment's likes group under the comment, within its post.
+      await this.notify(
+        {
+          type: 'like',
+          recipientActorId: liked.authorActorId,
+          actorId,
+          postId: liked.replyToPostId ?? liked.id,
+          commentId: liked.replyToPostId ? liked.id : null,
+          sourceKey: `like:${actorId}:${postId}`,
+        },
+        () => this.likes.existsBy({ postId, actorId }),
+      );
+    });
+  }
+
+  @OnEvent(POST_EVENTS.unliked)
+  postUnliked({ postId, actorId }: LikeEvent): Promise<void> {
+    return this.safely(() =>
+      this.notifications.unnotify(`like:${actorId}:${postId}`),
+    );
+  }
+
+  /** A share tells the author of the post it shares. */
+  @OnEvent(POST_EVENTS.shared)
+  postShared({ postId }: PostEvent): Promise<void> {
+    return this.safely(async () => {
+      const share = await this.posts.findOneBy({
+        id: postId,
+        deletedAt: IsNull(),
+      });
+      if (!share?.sharedPostId) return;
+      const original = await this.posts.findOneBy({ id: share.sharedPostId });
+      if (!original) return;
+      await this.notify(
+        {
+          type: 'repost',
+          recipientActorId: original.authorActorId,
+          actorId: share.authorActorId,
+          postId: original.id,
+          sourceKey: `repost:${postId}`,
+        },
+        () => this.posts.existsBy({ id: postId, deletedAt: IsNull() }),
+      );
+    });
   }
 
   @OnEvent(GROUP_EVENTS.invited)

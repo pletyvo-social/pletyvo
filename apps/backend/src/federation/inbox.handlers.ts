@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
 import {
@@ -20,6 +21,7 @@ import { FollowsService } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import { PostLike } from '../posts/post-like.entity.js';
+import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
@@ -48,6 +50,7 @@ export class InboxHandlers {
     private readonly activity: ActivityLog,
     private readonly posts: FederatedPosts,
     @InjectDataSource() private readonly db: DataSource,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -150,6 +153,10 @@ export class InboxHandlers {
         actorId: remote.id,
         postId: post.id,
       });
+      this.events.emit(POST_EVENTS.liked, {
+        postId: post.id,
+        actorId: remote.id,
+      } satisfies LikeEvent);
     }
   }
 
@@ -224,6 +231,10 @@ export class InboxHandlers {
         actorId: removed.actor_id,
         postId: removed.post_id,
       });
+      this.events.emit(POST_EVENTS.unliked, {
+        postId: removed.post_id,
+        actorId: removed.actor_id,
+      } satisfies LikeEvent);
     }
   }
 

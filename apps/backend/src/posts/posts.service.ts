@@ -39,7 +39,7 @@ import {
 } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
-import { POST_EVENTS, type PostEvent } from './post.events.js';
+import { type LikeEvent, POST_EVENTS, type PostEvent } from './post.events.js';
 import type {
   CommentPage,
   CommentView,
@@ -361,6 +361,7 @@ export class PostsService {
       postId: shareId,
     });
     this.emit(POST_EVENTS.created, shareId);
+    this.emit(POST_EVENTS.shared, shareId);
     return this.viewOne(
       await this.posts.findOneByOrFail({ id: shareId }),
       user,
@@ -514,6 +515,10 @@ export class PostsService {
     } else {
       this.activity.record(`post.${change}`, { ...ids, postId: post.id });
     }
+    this.events.emit(POST_EVENTS[change], {
+      postId: post.id,
+      actorId: user.actorId,
+    } satisfies LikeEvent);
   }
 
   /** After the change is committed; listeners run on their own (federation). */
