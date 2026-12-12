@@ -43,6 +43,8 @@ export const FRIEND_MESSAGE_MAX = 300
  */
 let summary: FriendSummary | null = null
 let loading: Promise<void> | null = null
+// Something changed while a read was under way: that read may predate it, so read once more.
+let stale = false
 // Bumped on sign-out, so a read that was under way then is dropped.
 let session = 0
 const listeners = new Set<() => void>()
@@ -52,11 +54,24 @@ onSignedOut(() => {
   session += 1
   summary = null
   loading = null
+  stale = false
   listeners.forEach((listener) => listener())
 })
 
-/** Reads the counts again; a call while one read is under way joins it. */
+/**
+ * Reads the counts again, after a change. A read already under way may have
+ * started before the change, so another follows it.
+ */
 export function refreshFriendSummary(): Promise<void> {
+  if (loading) {
+    stale = true
+    return loading
+  }
+  return readFriendSummary()
+}
+
+/** Reads the counts; a call while one read is under way joins it. */
+function readFriendSummary(): Promise<void> {
   const at = session
   loading ??= api<FriendSummary>('/friends/summary')
     .then(
@@ -69,7 +84,12 @@ export function refreshFriendSummary(): Promise<void> {
       () => {},
     )
     .finally(() => {
-      if (at === session) loading = null
+      if (at !== session) return
+      loading = null
+      if (stale) {
+        stale = false
+        void readFriendSummary()
+      }
     })
   return loading
 }
@@ -83,10 +103,10 @@ function subscribe(listener: () => void) {
 export function useFriendSummary(): FriendSummary | null {
   const value = useSyncExternalStore(subscribe, () => summary)
   useEffect(() => {
-    void refreshFriendSummary()
+    void readFriendSummary()
     // Requests come in while the tab is in the background: count again on return.
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void refreshFriendSummary()
+      if (document.visibilityState === 'visible') void readFriendSummary()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)

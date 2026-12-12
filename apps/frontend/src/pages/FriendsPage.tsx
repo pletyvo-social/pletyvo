@@ -133,6 +133,11 @@ export function FriendsPage() {
   // Requests accepted here stay in place, marked, until the list is read again.
   const [accepted, setAccepted] = useState<{ load: string; ids: string[] }>({ load: '', ids: [] })
   const acceptedIds = accepted.load === people.loadKey ? accepted.ids : []
+  // The load on screen now, for answers that arrive after the list was read again.
+  const shownLoad = useRef(people.loadKey)
+  useEffect(() => {
+    shownLoad.current = people.loadKey
+  }, [people.loadKey])
   const tabIds = useId()
 
   useEffect(() => {
@@ -148,7 +153,8 @@ export function FriendsPage() {
     try {
       await step()
       if (then === 'drop') people.drop(friend.actor.id)
-      else setAccepted((a) => ({ load, ids: [...(a.load === load ? a.ids : []), friend.actor.id] }))
+      else if (shownLoad.current === load)
+        setAccepted((a) => ({ load, ids: [...(a.load === load ? a.ids : []), friend.actor.id] }))
       void refreshFriendSummary()
     } catch (failure) {
       setRowError({ id: friend.actor.id, text: errorText(failure) })

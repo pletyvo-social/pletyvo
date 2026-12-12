@@ -77,7 +77,6 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
       : answer?.key === key
         ? answer.lookup
         : { status: 'searching' }
-  const setLookup = (next: Lookup) => setAnswer({ key, lookup: next })
 
   useEffect(() => {
     if (!value || !valid) return
@@ -106,10 +105,9 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
     setSendError('')
     try {
       const result = await step()
-      setLookup({
-        status: 'found',
-        person: { ...lookup.person, ...result },
-      })
+      const person = { ...lookup.person, ...result }
+      // Only while this address is still the one shown: a newer lookup keeps its answer.
+      setAnswer((current) => (current?.key === key ? { key, lookup: { status: 'found', person } } : current))
       setMessage('')
       onChanged(result)
       void refreshFriendSummary()
