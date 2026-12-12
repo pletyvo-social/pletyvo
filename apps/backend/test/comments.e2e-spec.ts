@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
@@ -23,12 +24,17 @@ describe('Comments (e2e)', () => {
 
   const http = () => t.http();
 
-  const post = async (by: Person, wall: string, content: string) =>
+  const post = async (
+    by: Person,
+    wall: string,
+    content: string,
+    visibility?: 'followers',
+  ) =>
     (
       await http()
         .post(`/api/v1/walls/${wall}/posts`)
         .set(by.auth)
-        .send({ content })
+        .send({ content, visibility })
         .expect(201)
     ).body as { id: string };
 
@@ -210,6 +216,59 @@ describe('Comments (e2e)', () => {
       .delete(`/api/v1/posts/${byMember.id}`)
       .set(owner.auth)
       .expect(204);
+  });
+
+  it("reads a comment by its post's audience, not by its author", async () => {
+    const owner = await registerUser(t);
+    const member = await registerUser(t);
+    const slug = newSlug();
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: `Group ${slug}` })
+      .expect(201);
+    await http()
+      .post(`/api/v1/groups/${slug}/join`)
+      .set(member.auth)
+      .expect((res) => expect(res.status).toBeLessThan(300));
+    const { id } = await post(owner, slug, 'For members', 'followers');
+    const mine = (await comment(member, id, 'Hello').expect(201)).body;
+
+    await http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .set(member.auth)
+      .expect((res) => expect(res.status).toBeLessThan(300));
+    await http().get(`/api/v1/posts/${mine.id}`).set(member.auth).expect(404);
+    await http()
+      .patch(`/api/v1/posts/${mine.id}`)
+      .set(member.auth)
+      .send({ content: 'Rewritten' })
+      .expect(404);
+    await http().get(`/api/v1/posts/${mine.id}`).set(owner.auth).expect(200);
+  });
+
+  it('deletes what comments say along with their post', async () => {
+    const owner = await registerUser(t);
+    const visitor = await registerUser(t);
+    const { id } = await post(owner, 'me', 'Soon gone');
+    const reply = (await comment(visitor, id, 'Words').expect(201)).body;
+    await http().delete(`/api/v1/posts/${id}`).set(owner.auth).expect(204);
+
+    const [row] = (await t.app
+      .get(DataSource)
+      .query(
+        'SELECT content_source, content_html, deleted_at FROM posts WHERE id = $1',
+        [reply.id],
+      )) as {
+      content_source: string;
+      content_html: string;
+      deleted_at: Date | null;
+    }[];
+    expect(row).toEqual({
+      content_source: '',
+      content_html: '',
+      deleted_at: expect.any(Date),
+    });
   });
 
   it('logs comment activity with ids only', async () => {

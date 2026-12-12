@@ -5,6 +5,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
   DataSource,
+  type EntityManager,
   In,
   IsNull,
   Repository,
@@ -192,15 +193,18 @@ export class PostsService {
       throw notAMember();
     }
     const id = newId();
-    await this.posts.insert({
-      id,
-      uri: this.urls.post(id),
-      authorActorId: user.actorId,
-      wallActorId: post.wallActorId,
-      contentSource: input.content,
-      contentHtml: renderPlainText(input.content),
-      visibility: post.visibility,
-      replyToPostId: post.id,
+    await this.db.transaction(async (manager) => {
+      await lockLivePost(manager, post.id);
+      await manager.insert(Post, {
+        id,
+        uri: this.urls.post(id),
+        authorActorId: user.actorId,
+        wallActorId: post.wallActorId,
+        contentSource: input.content,
+        contentHtml: renderPlainText(input.content),
+        visibility: post.visibility,
+        replyToPostId: post.id,
+      });
     });
     this.activity.record('comment.created', {
       userId: user.id,
@@ -269,13 +273,19 @@ export class PostsService {
     };
     // Only a live post changes: deleted since it was read, it's a 404, and
     // what the edit wrote is the answer, whatever happens to the row next.
-    const { affected, raw } = await this.posts
-      .createQueryBuilder()
-      .update()
-      .set({ ...changes, editedAt: () => 'now()' })
-      .where({ id, deletedAt: IsNull() })
-      .returning('edited_at')
-      .execute();
+    // A comment changes only while its post is live too.
+    const { affected, raw } = await this.db.transaction(async (manager) => {
+      if (post.replyToPostId) {
+        await lockLivePost(manager, post.replyToPostId);
+      }
+      return manager
+        .createQueryBuilder()
+        .update(Post)
+        .set({ ...changes, editedAt: () => 'now()' })
+        .where({ id, deletedAt: IsNull() })
+        .returning('edited_at')
+        .execute();
+    });
     if (!affected) throw postNotFound();
     this.record(post, 'edited', user);
     const [{ edited_at: editedAt }] = raw as { edited_at: Date }[];
@@ -304,6 +314,13 @@ export class PostsService {
       );
       if (!affected) return false;
       await manager.delete(PostMedia, { postId: id });
+      // Its comments go with it. Comments written meanwhile waited for the
+      // post's row (lockLivePost), so this sees them too.
+      await manager.update(
+        Post,
+        { replyToPostId: id, deletedAt: IsNull() },
+        { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
+      );
       return true;
     });
     if (!deleted) throw postNotFound();
@@ -343,23 +360,22 @@ export class PostsService {
   ): Promise<{ post: Post; wall: Wall }> {
     const post = await this.posts.findOneBy({ id });
     if (!post || post.deletedAt) throw postNotFound();
-    if (
-      post.replyToPostId &&
-      !(await this.posts.existsBy({
-        id: post.replyToPostId,
-        deletedAt: IsNull(),
-      }))
-    ) {
-      throw postNotFound();
-    }
-    const wall = await this.walls.byActorId(post.wallActorId, viewer);
+    // A comment is read by whoever may read its post, not by its own author.
+    const parent = post.replyToPostId
+      ? await this.posts.findOneBy({
+          id: post.replyToPostId,
+          deletedAt: IsNull(),
+        })
+      : post;
+    if (!parent) throw postNotFound();
+    const wall = await this.walls.byActorId(parent.wallActorId, viewer);
     if (
       !wall ||
       !(await this.authorization.can(
         PostPolicy,
         'view',
         viewer,
-        post,
+        parent,
         wall.role,
       ))
     ) {
@@ -502,4 +518,19 @@ export class PostsService {
       .getRawMany<{ postId: string; count: number }>();
     return new Map(rows.map((row) => [row.postId, row.count]));
   }
+}
+
+/**
+ * Holds a post as live until the transaction ends, so it isn't deleted
+ * while a comment is written under it; a 404 if it's gone already. Its
+ * deletion locks the same row, then deletes the comments it finds.
+ */
+async function lockLivePost(manager: EntityManager, id: string): Promise<void> {
+  const live = await manager
+    .createQueryBuilder(Post, 'post')
+    .select('post.id')
+    .where({ id, deletedAt: IsNull() })
+    .setLock('pessimistic_read')
+    .getOne();
+  if (!live) throw postNotFound();
 }
