@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CaptchaVerifier } from '../captcha/captcha-verifier.js';
 import type { Env } from '../config/env.schema.js';
+import { WebPushService } from '../notifications/web-push.service.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { type Instance, instanceSchema } from './instance.views.js';
 import { Registration } from './registration.js';
@@ -12,12 +13,13 @@ export class InstanceController {
     private readonly config: ConfigService<Env, true>,
     private readonly captcha: CaptchaVerifier,
     private readonly registration: Registration,
+    private readonly webPush: WebPushService,
   ) {}
 
   @ApiRoute({
     summary: 'About this instance',
     description:
-      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any.',
+      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications.',
     access: 'public',
     response: { description: 'The instance.', schema: instanceSchema },
   })
@@ -32,6 +34,9 @@ export class InstanceController {
         this.captcha.enabled && siteKey !== null
           ? { provider: 'hcaptcha', siteKey }
           : null,
+      push: this.webPush.publicKey
+        ? { publicKey: this.webPush.publicKey }
+        : null,
     };
   }
 }

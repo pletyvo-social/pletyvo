@@ -395,6 +395,52 @@
       }
     }
   },
+  "notifications": {
+    "title": "Notifications",
+    "bell": "Notifications",
+    "bellUnread_one": "Notifications: {{count}} unread",
+    "bellUnread_other": "Notifications: {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "seeAll": "All notifications",
+    "unread": "Unread",
+    "dismiss": "Dismiss notification",
+    "more": "Show more",
+    "loadFailed": "Couldn't load notifications.",
+    "noWorker": "Couldn't turn on notifications: the app hasn't finished loading in this browser. Reload the page and try again.",
+    "tabsLabel": "Which notifications to show",
+    "tabs": {
+      "all": "All",
+      "friends": "Friends",
+      "groups": "Groups"
+    },
+    "empty": {
+      "title": "No notifications yet",
+      "body": "Friend requests, posts on your wall and news from your groups will show up here."
+    },
+    "text": {
+      "friend_request": "<b>{{name}}</b> wants to be friends",
+      "friend_accepted": "<b>{{name}}</b> accepted your friend request",
+      "comment": "<b>{{name}}</b> commented on your post",
+      "reply": "<b>{{name}}</b> replied to your comment",
+      "like": "<b>{{name}}</b> liked your post",
+      "likeOthers_one": "<b>{{name}}</b> and {{count}} other liked your post",
+      "likeOthers_other": "<b>{{name}}</b> and {{count}} others liked your post",
+      "repost": "<b>{{name}}</b> shared your post",
+      "repostOthers_one": "<b>{{name}}</b> and {{count}} other shared your post",
+      "repostOthers_other": "<b>{{name}}</b> and {{count}} others shared your post",
+      "mention": "<b>{{name}}</b> mentioned you in a post",
+      "wall_post": "<b>{{name}}</b> wrote on your wall",
+      "group_invite": "<b>{{name}}</b> invited you to “{{group}}”",
+      "group_join_request": "<b>{{name}}</b> asks to join “{{group}}”",
+      "group_join_approved": "Your request to join “{{group}}” was approved"
+    },
+    "prompt": {
+      "title": "Don't miss what's new",
+      "text": "Turn on notifications to hear about friend requests, posts on your wall and news from your groups, even when Pletyvo is closed.",
+      "enable": "Turn on",
+      "later": "Not now"
+    }
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",
@@ -402,7 +448,36 @@
     "themeHint": "Later you'll be able to build your own palette here.",
     "moveProfile": "Move your profile to another server",
     "moveProfileText": "Later you'll be able to move to another Pletyvo server.",
-    "inProgress": "coming soon"
+    "inProgress": "coming soon",
+    "notifications": {
+      "title": "Notifications",
+      "hint": "What's turned off won't show up under the bell or in the browser.",
+      "groups": {
+        "friends": "Friends",
+        "posts": "Posts",
+        "groups": "Groups"
+      },
+      "types": {
+        "friend_request": "Friend requests",
+        "friend_accepted": "Accepted requests",
+        "comment": "Comments on your posts",
+        "reply": "Replies to your comments",
+        "like": "Likes",
+        "repost": "Shares",
+        "mention": "Mentions",
+        "wall_post": "Posts on your wall",
+        "group_invite": "Group invitations",
+        "group_join_request": "Requests to join groups you moderate",
+        "group_join_approved": "Approved requests to join"
+      },
+      "device": {
+        "label": "Notifications in the browser on this device",
+        "blocked": "The browser blocked notifications for this site. Allow them in the site's settings (the icon by the address), then this switch works.",
+        "unsupported": "This browser doesn't show notifications from sites.",
+        "ios": "On iPhone and iPad notifications come to the app: add Pletyvo to the Home Screen and open it from there.",
+        "loadFailed": "Couldn't check notifications in the browser on this device."
+      }
+    }
   },
   "theme": {
     "zatyshok": "Zatyshok (Cosy)"

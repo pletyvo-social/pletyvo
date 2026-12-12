@@ -36,6 +36,13 @@ export type ActivityEvent =
   | 'friend.request_withdrawn'
   | 'friend.removed'
   | 'media.uploaded'
+  | 'notification.settings_updated'
+  | 'notification.read'
+  | 'notification.read_all'
+  | 'notification.dismissed'
+  // A browser took Web Push for a sign-in, or stopped.
+  | 'push.subscribed'
+  | 'push.unsubscribed'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
   | 'federation.unfollowed'

@@ -7,6 +7,8 @@ type InstanceResponse = {
   domain: string
   registrationOpen: boolean
   captcha: { provider: 'hcaptcha'; siteKey: string } | null
+  /** The VAPID key for Web Push; null with push off on the server. */
+  push: { publicKey: string } | null
 }
 
 /** What this server says about itself before sign-in. */
@@ -18,6 +20,8 @@ export type InstanceInfo = {
   registrationOpen: boolean
   /** Set when sign-up and sign-in need an hCaptcha token. */
   captcha: InstanceResponse['captcha']
+  /** Set when the server can push notifications to closed browsers. */
+  pushKey: string | null
   // Not served by the backend yet: shown once it is.
   /** Optional note from the admin, shown when sign-ups are closed. Not translated. */
   registrationClosedMessage?: string
@@ -33,7 +37,14 @@ let request: Promise<InstanceInfo> | null = null
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
   request ??= api<InstanceResponse>('/instance', { auth: false }).then(
-    ({ name, domain, registrationOpen, captcha }) => ({ name, host: domain, registrationOpen, captcha, rules: [] }),
+    ({ name, domain, registrationOpen, captcha, push }) => ({
+      name,
+      host: domain,
+      registrationOpen,
+      captcha,
+      pushKey: push?.publicKey ?? null,
+      rules: [],
+    }),
     (error: unknown) => {
       request = null
       throw error

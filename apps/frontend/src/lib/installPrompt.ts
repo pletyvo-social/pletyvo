@@ -47,11 +47,15 @@ export type Environment = {
  */
 const IOS_IN_APP = /FBAN|FBAV|Instagram|LinkedInApp|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly|BytedanceWebview|GSA\//
 
+/** An iPhone, iPad or iPod. iPadOS asks for desktop sites, so an iPad says it's a Mac: a Mac has no touch screen. */
+export function isAppleMobile(userAgent: string, maxTouchPoints: number): boolean {
+  return /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+}
+
 /** The offer for this browser, or null when there's nothing to offer. */
 export function installKind({ userAgent, maxTouchPoints, standalone, canPrompt }: Environment): InstallKind | null {
   if (standalone) return null
-  // iPadOS asks for desktop sites, so an iPad says it's a Mac: a Mac has no touch screen.
-  const ios = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+  const ios = isAppleMobile(userAgent, maxTouchPoints)
   if (ios) return /Safari\//.test(userAgent) && !IOS_IN_APP.test(userAgent) ? 'ios' : null
   if (canPrompt) return /Android/.test(userAgent) ? 'android' : 'desktop'
   // Add to Dock needs macOS 14 Sonoma, and the user agent never says which
@@ -92,7 +96,8 @@ export function rememberChoice(choice: InstallChoice): void {
   changed()
 }
 
-function isStandalone(): boolean {
+/** Running as the installed app, not in a browser tab. */
+export function isStandalone(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean }
   return (
     nav.standalone === true ||
