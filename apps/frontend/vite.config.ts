@@ -26,8 +26,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       // Registered by src/lib/appUpdate.ts, which also picks the moment an
-      // open tab moves to a new version: the plugin's own reload doesn't
-      // wait for one.
+      // open tab moves to a new version: the plugin's register module
+      // (virtual:pwa-register) reloads the moment a new worker takes over.
       injectRegister: false,
       // Our own service worker (src/sw.ts): Workbox's precaching, plus Web Push.
       strategies: 'injectManifest',

@@ -264,7 +264,7 @@ Restarting `pletyvo-migrate` stops the backend, applies the new release's migrat
 
 A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`) and carry over what changed, keeping your own settings.
 
-Open tabs and installed apps move to the new web app by themselves, without anyone reloading ([what people see](./operations.md#upgrading)).
+Open tabs and installed apps move to the new web app by themselves, without anyone reloading ([what people see](./operations.md#upgrading)). The upgrade to the release that brings this is the exception: tabs and apps opened before it need reloading or reopening by hand, and move by themselves on later upgrades.
 
 ## Logs, bans and backups
 

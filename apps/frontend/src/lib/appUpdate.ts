@@ -9,12 +9,12 @@ import { useSyncExternalStore } from 'react'
  * new sw.js every hour and when it comes back to the front, and once a new
  * worker takes control of this page, the page is on the old version: it
  * loads again at a moment that loses nothing. That is when it's hidden (with
- * nothing typed in it), or on the next move to another page. Meanwhile a
+ * nothing unsent in it), or on the next move to another page. Meanwhile a
  * notice offers to reload at once (UpdateNotice).
  *
  * We register the worker ourselves rather than with vite-plugin-pwa's
- * script: its `autoUpdate` mode reloads the page the moment the new worker
- * takes over, typing or not.
+ * register module (`virtual:pwa-register`): in `autoUpdate` mode it reloads
+ * the page the moment the new worker takes over, typing or not.
  */
 
 /** How often an open app asks for a new version. */

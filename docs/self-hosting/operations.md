@@ -11,7 +11,7 @@ docker compose run --rm migrate && docker compose up -d
 
 With `PLETYVO_VERSION=latest` in `.env`, `pull` fetches the newest release. With a release's tag, change it to the new one first.
 
-People who have Pletyvo open don't need to reload it themselves. An open tab or installed app looks for a new web app every hour and whenever it comes back to the front. Once it has one, it shows "A new version of Pletyvo is ready" with a Reload button, and loads the new version by itself on the next move to another page, or once it's in the background with nothing typed in it.
+People who have Pletyvo open don't need to reload it themselves. An open tab or installed app looks for a new web app every hour and whenever it comes back to the front. Once it has one, it shows "A new version of Pletyvo is ready" with a Reload button, and loads the new version by itself on the next move to another page, or once it's in the background with nothing unsent in it (typed text or pictures picked for a post). The upgrade to the release that brings this is the exception: a tab or installed app opened before it keeps the old web app, which can't move by itself. It needs reloading or reopening by hand, sometimes twice (the first time can still bring up the old version), and moves by itself on every later upgrade.
 
 `migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version: set `PLETYVO_VERSION` to its tag and `pull` again), then run the last line again.
 
