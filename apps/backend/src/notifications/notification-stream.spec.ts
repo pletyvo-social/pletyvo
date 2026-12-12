@@ -27,10 +27,77 @@ describe('NotificationStream', () => {
       chunks.push(value);
     }
 
-    expect(chunks).toEqual([': connected\n\n']);
+    // Nothing sent: the client never took it for a live stream.
+    expect(chunks).toEqual([]);
     // Nothing left for shutdown to end: the stream let go of its timers.
     expect((live as unknown as { open: Set<unknown> }).open.size).toBe(0);
     await live.onModuleDestroy();
+  });
+
+  it('says it is connected only once the subscription is in place', async () => {
+    const live = new NotificationStream(config, new Clock());
+    const subscriber = (
+      live as unknown as { subscriber: { subscribe: unknown } }
+    ).subscriber;
+    let accept: (count: number) => void = () => {};
+    const subscribe = vi
+      .spyOn(subscriber as { subscribe: () => Promise<unknown> }, 'subscribe')
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (accept = resolve)),
+      );
+
+    const reader = live
+      .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+      .getReader();
+    let first: string | undefined;
+    const reading = reader.read().then(({ value }) => (first = value));
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+    // Still subscribing: no bytes, so the client doesn't think it's live yet.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(first).toBeUndefined();
+
+    accept(1);
+    await reading;
+    expect(first).toBe(': connected\n\n');
+    await reader.cancel();
+    await live.onModuleDestroy();
+  });
+
+  it('sends nothing and starts no heartbeat for a stream ended while subscribing', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const live = new NotificationStream(config, new Clock());
+      const subscriber = (
+        live as unknown as { subscriber: { subscribe: unknown } }
+      ).subscriber;
+      let accept: (count: number) => void = () => {};
+      const subscribe = vi
+        .spyOn(subscriber as { subscribe: () => Promise<unknown> }, 'subscribe')
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (accept = resolve)),
+        );
+      const open = () =>
+        live
+          .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+          .getReader();
+
+      // One tab is left by its client, the other ended by shutdown, both
+      // while Redis is still subscribing.
+      const left = open();
+      const shutDown = open();
+      await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+      await left.cancel();
+      live.beforeApplicationShutdown();
+      expect(await shutDown.read()).toEqual({ done: true, value: undefined });
+
+      accept(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(vi.getTimerCount()).toBe(0);
+      expect((live as unknown as { open: Set<unknown> }).open.size).toBe(0);
+      await live.onModuleDestroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ends every stream waiting on a subscription that fails, and subscribes again for the next', async () => {

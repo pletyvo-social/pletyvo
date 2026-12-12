@@ -102,10 +102,10 @@ export class NotificationStream
     endsAt: number,
     render: (event: StreamEvent) => Promise<string | null>,
   ): ReadableStream<string> {
+    let ended = false;
     let cleanup = () => {};
     return new ReadableStream<string>({
       start: async (controller) => {
-        let ended = false;
         const send = (chunk: string) => {
           if (!ended) controller.enqueue(chunk);
         };
@@ -130,7 +130,7 @@ export class NotificationStream
           ended = true;
           controller.close();
         };
-        const heartbeat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
+        let heartbeat: NodeJS.Timeout | undefined;
         const expiry = setTimeout(end, Math.max(0, endsAt - this.clock.now()));
         cleanup = () => {
           clearInterval(heartbeat);
@@ -139,8 +139,6 @@ export class NotificationStream
           void this.unlisten(userId, listener);
         };
         this.open.add(end);
-        // The first bytes send the headers: the client knows it's connected.
-        send(': connected\n\n');
         try {
           await this.listen(userId, listener);
         } catch (error) {
@@ -149,9 +147,20 @@ export class NotificationStream
             `Listening for notifications failed: ${error instanceof Error ? error.message : String(error)}`,
           );
           end();
+          return;
         }
+        // Expired, shut down or left by the client while subscribing.
+        if (ended) return;
+        // The first bytes send the headers: the client knows it's connected
+        // and asks for what came meanwhile. Only once subscribed, so that
+        // nothing published after that question is missed.
+        send(': connected\n\n');
+        heartbeat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
       },
-      cancel: () => cleanup(),
+      cancel: () => {
+        ended = true;
+        cleanup();
+      },
     });
   }
 
