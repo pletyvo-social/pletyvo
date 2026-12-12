@@ -288,9 +288,10 @@ describe('Posts and walls (e2e)', () => {
       'For friends',
       'For everyone',
     ]);
-    expect(texts(await http().get(wall).set(asking.auth).expect(200))).toEqual(
-      ['Only on my wall', 'For everyone'],
-    );
+    expect(texts(await http().get(wall).set(asking.auth).expect(200))).toEqual([
+      'Only on my wall',
+      'For everyone',
+    ]);
     const limited = (await http().get(wall).set(friend.auth).expect(200)).body
       .items[1].id as string;
     await http().get(`/api/v1/posts/${limited}`).set(me.auth).expect(200);
@@ -305,6 +306,82 @@ describe('Posts and walls (e2e)', () => {
       texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
     ).toEqual([]);
     await http().get(`/api/v1/posts/${limited}`).set(me.auth).expect(404);
+  });
+
+  it('shows the owner’s friends only the owner’s friends-only posts, not a guest’s', async () => {
+    const owner = await registerUser(t);
+    const guest = await registerUser(t);
+    const ownerFriend = await registerUser(t);
+    const guestFriend = await registerUser(t);
+    await befriend(owner, ownerFriend);
+    await befriend(guest, guestFriend);
+    // To read, and comment on, the owner's friends-only post.
+    await befriend(guest, owner);
+    await setWallPolicy(owner, 'signed_in');
+
+    const name = owner.account.username;
+    const ownersPost = (
+      await post(owner, 'me', 'Owner, for friends', 'followers').expect(201)
+    ).body.id as string;
+    const guestsPost = (
+      await post(guest, name, 'Guest, for owner', 'followers').expect(201)
+    ).body.id as string;
+    await post(guest, name, 'Guest, for everyone').expect(201);
+    await http()
+      .post(`/api/v1/posts/${ownersPost}/comments`)
+      .set(guest.auth)
+      .send({ content: 'Guest’s comment' })
+      .expect(201);
+
+    const texts = (res: { body: { items: { text: string }[] } }) =>
+      res.body.items.map((p) => p.text);
+    const wall = `/api/v1/walls/${name}/posts`;
+
+    // The owner's friend: the owner's own friends-only post, not the guest's.
+    expect(
+      texts(await http().get('/api/v1/feed').set(ownerFriend.auth).expect(200)),
+    ).toEqual(['Guest, for everyone', 'Owner, for friends']);
+    expect(
+      texts(await http().get(wall).set(ownerFriend.auth).expect(200)),
+    ).toEqual(['Guest, for everyone', 'Owner, for friends']);
+    await http()
+      .get(`/api/v1/posts/${guestsPost}`)
+      .set(ownerFriend.auth)
+      .expect(404);
+    await http()
+      .get(`/api/v1/posts/${ownersPost}`)
+      .set(ownerFriend.auth)
+      .expect(200);
+    // Comments go with their post, whoever wrote them.
+    expect(
+      texts(
+        await http()
+          .get(`/api/v1/posts/${ownersPost}/comments`)
+          .set(ownerFriend.auth)
+          .expect(200),
+      ),
+    ).toEqual(['Guest’s comment']);
+
+    // The guest's friend: not the owner's, so nothing friends-only there.
+    expect(
+      texts(await http().get('/api/v1/feed').set(guestFriend.auth).expect(200)),
+    ).toEqual([]);
+    expect(
+      texts(await http().get(wall).set(guestFriend.auth).expect(200)),
+    ).toEqual(['Guest, for everyone']);
+    await http()
+      .get(`/api/v1/posts/${guestsPost}`)
+      .set(guestFriend.auth)
+      .expect(404);
+
+    // Its author and the wall's owner still read it.
+    await http().get(`/api/v1/posts/${guestsPost}`).set(owner.auth).expect(200);
+    await http().get(`/api/v1/posts/${guestsPost}`).set(guest.auth).expect(200);
+    expect(texts(await http().get(wall).set(owner.auth).expect(200))).toEqual([
+      'Guest, for everyone',
+      'Guest, for owner',
+      'Owner, for friends',
+    ]);
   });
 
   it('serves the API under /api/v1 only, leaving /posts/:id to federation', async () => {

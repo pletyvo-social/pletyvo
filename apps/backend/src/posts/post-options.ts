@@ -2,9 +2,9 @@
  * Who reads a post. `public`: everyone who can see the wall. `wall_only`:
  * the same readers, but it stays on the wall (no feeds of friends or
  * members, no federation). `followers`: on a group's wall, its members (a
- * group's followers); on a person's, its author, the wall's owner and the
- * owner's friends (not yet sent to other servers). Mirrored by
- * posts_visibility_check.
+ * group's followers); on a person's, its author and the wall's owner, and
+ * the owner's friends too when the owner wrote it on their own wall (not
+ * yet sent to other servers). Mirrored by posts_visibility_check.
  */
 export const POST_VISIBILITIES = ['public', 'followers', 'wall_only'] as const;
 export type PostVisibility = (typeof POST_VISIBILITIES)[number];

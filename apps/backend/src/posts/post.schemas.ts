@@ -18,7 +18,7 @@ export const createPostSchema = strictObject({
     .enum(POST_VISIBILITIES)
     .default('public')
     .describe(
-      "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author, the wall owner and the owner's friends (not sent to other servers yet).",
+      "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet).",
     ),
   mediaIds: z
     .array(z.uuid())

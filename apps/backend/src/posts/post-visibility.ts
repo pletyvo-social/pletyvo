@@ -20,9 +20,10 @@ export function friendIdsSql(actorParam: string, as = 'friend'): string {
 /**
  * Limits a query on posts (`alias`) to those `viewerActorId` may read on a
  * wall they can see: not deleted, and open to the wall's readers, written
- * by or for the viewer, on the wall of one of the viewer's friends, or on a
- * group's wall the viewer is an active member of. The one place this rule
- * lives in SQL; PostPolicy.view says the same for one post.
+ * by or for the viewer, written by one of the viewer's friends on their own
+ * wall (not what others wrote there for that friend alone), or on a group's
+ * wall the viewer is an active member of. The one place this rule lives in
+ * SQL; PostPolicy.view says the same for one post.
  */
 export function whereVisible<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
@@ -41,7 +42,8 @@ export function whereVisible<T extends ObjectLiteral>(
             { viewerActorId },
           )
           .orWhere(
-            `${alias}.wallActorId IN (${friendIdsSql('viewerActorId', 'visible_friend')})`,
+            `(${alias}.authorActorId = ${alias}.wallActorId
+              AND ${alias}.wallActorId IN (${friendIdsSql('viewerActorId', 'visible_friend')}))`,
           )
           .orWhere(
             `EXISTS (SELECT 1 FROM "group_members" "visible_member"

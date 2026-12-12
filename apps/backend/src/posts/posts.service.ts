@@ -153,7 +153,10 @@ export class PostsService {
   /**
    * The signed-in user's feed: their own wall, all of it, and the walls of
    * their friends and of the groups they're an active member of, less the
-   * posts meant to stay on those walls (wall_only).
+   * posts meant to stay on those walls (wall_only). Of the rest, only what
+   * the user may read on those walls (`whereVisible()`, through `page()`):
+   * from a friend's wall, `followers` posts the friend wrote there, not
+   * what others wrote there for the friend alone.
    */
   feed(user: User, page: PageQuery): Promise<PostPage> {
     const query = this.posts.createQueryBuilder('post').where(

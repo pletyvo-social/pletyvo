@@ -77,7 +77,7 @@
     "otherWall": {
       "public": "Everyone",
       "wall_only": "Wall only",
-      "followers": "Owner’s friends"
+      "followers": "Me and the owner"
     },
     "group": {
       "public": "Everyone",
@@ -91,7 +91,7 @@
       },
       "otherWall": {
         "wall_only": "It stays on this wall: not in feeds, not sent to other servers.",
-        "followers": "Only the wall’s owner and their friends will see it."
+        "followers": "Only you and the wall’s owner will see it."
       },
       "group": {
         "wall_only": "It stays in the group: not in members’ feeds, not sent to other servers.",
@@ -220,7 +220,8 @@
     "onWallOf": "on the wall of",
     "openImage": "Open photo {{n}} of {{count}}",
     "audience": {
-      "private": "friends",
+      "private": "private",
+      "friends": "friends",
       "members": "members only",
       "wallOnly": "wall only",
       "groupOnly": "group only"
