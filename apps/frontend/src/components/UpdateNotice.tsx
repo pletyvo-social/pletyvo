@@ -13,17 +13,19 @@ import styles from './UpdateNotice.module.css'
 export function UpdateNotice() {
   const { t } = useTranslation()
   const ready = useUpdateReady()
-  const { key } = useLocation()
+  const { pathname } = useLocation()
   const navigationType = useNavigationType()
-  const lastKey = useRef(key)
+  const lastPath = useRef(pathname)
 
   // The next page loads on the new version. A replace is the page changing
   // its own address (search does as you type), so it waits for a real move.
+  // So does a push to the same path (a menu item or a notification for the
+  // page already open): the page stays mounted, with whatever is typed in it.
   useEffect(() => {
-    if (key === lastKey.current) return
-    lastKey.current = key
+    if (pathname === lastPath.current) return
+    lastPath.current = pathname
     if (navigationType !== 'REPLACE') reloadAfterNavigation()
-  }, [key, navigationType])
+  }, [pathname, navigationType])
 
   // The status stays in the page, empty, so screen readers hear it when it fills.
   return (
