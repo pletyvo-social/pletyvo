@@ -68,6 +68,8 @@ interface LatestRow {
   post_id: string | null;
   group_id: string | null;
   created_at: Date;
+  /** The wall of `post_id`'s post. */
+  wall_id: string | null;
 }
 
 interface MemberRow {
@@ -168,10 +170,12 @@ export class NotificationsService {
   ): Promise<NotificationPage> {
     const latest = await this.db.query<LatestRow[]>(
       `SELECT * FROM (
-         SELECT DISTINCT ON (group_key) id, group_key, type, post_id, group_id, created_at
-         FROM notifications
-         WHERE recipient_user_id = $1 AND ($2::text[] IS NULL OR type = ANY($2))
-         ORDER BY group_key, id DESC
+         SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.group_id,
+           n.created_at, p.wall_actor_id AS wall_id
+         FROM notifications n
+         LEFT JOIN posts p ON p.id = n.post_id
+         WHERE n.recipient_user_id = $1 AND ($2::text[] IS NULL OR n.type = ANY($2))
+         ORDER BY n.group_key, n.id DESC
        ) latest
        WHERE $3::uuid IS NULL OR id < $3
        ORDER BY id DESC
@@ -313,6 +317,7 @@ export class NotificationsService {
         page.flatMap((row) => [
           ...groups.get(row.group_key)!.actorIds.slice(0, 3),
           ...(row.group_id ? [row.group_id] : []),
+          ...(row.wall_id ? [row.wall_id] : []),
         ]),
       ),
       this.readablePosts(postIds, user.actorId),
@@ -322,8 +327,9 @@ export class NotificationsService {
     return page.flatMap((row): NotificationView[] => {
       const group = groups.get(row.group_key)!;
       const post = row.post_id ? posts.get(row.post_id) : null;
+      const wall = row.wall_id ? actors.get(row.wall_id) : null;
       // A post deleted or hidden since: its notification isn't shown.
-      if (post === undefined) return [];
+      if (post === undefined || wall === undefined) return [];
       const shown = group.actorIds
         .slice(0, 3)
         .flatMap((id) => actors.get(id) ?? []);
@@ -334,7 +340,12 @@ export class NotificationsService {
           type: row.type,
           actors: shown,
           actorCount: group.actorIds.length,
-          post: post && { id: post.id, excerpt: excerptOf(post.contentSource) },
+          post: post &&
+            wall && {
+              id: post.id,
+              excerpt: excerptOf(post.contentSource),
+              wall,
+            },
           group: (row.group_id && actors.get(row.group_id)) || null,
           friendship: FRIEND_TYPES.has(row.type)
             ? (friendships.get(group.actorIds[0]) ?? 'none')

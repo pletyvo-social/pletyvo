@@ -3858,9 +3858,14 @@ components:
             excerpt:
               type: string
               description: The start of its text.
+            wall:
+              description: The wall it is on.
+              allOf:
+                - $ref: "#/components/schemas/ActorSummary"
           required:
             - id
             - excerpt
+            - wall
           additionalProperties: false
         group:
           nullable: true

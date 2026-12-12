@@ -8,7 +8,7 @@ interface NotificationBody {
   type: string;
   actors: { username: string }[];
   actorCount: number;
-  post: { id: string; excerpt: string } | null;
+  post: { id: string; excerpt: string; wall: { username: string } } | null;
   group: { username: string } | null;
   friendship: string | null;
   read: boolean;
@@ -218,6 +218,7 @@ describe('Notifications (e2e)', () => {
       post: {
         id: created.body.id,
         excerpt: expect.stringMatching(/^Вітаю з днем народження!.*…$/),
+        wall: { username: name(owner) },
       },
     });
 

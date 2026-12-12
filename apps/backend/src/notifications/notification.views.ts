@@ -26,6 +26,7 @@ export const notificationSchema = z
       .object({
         id: z.uuid(),
         excerpt: z.string().describe('The start of its text.'),
+        wall: actorSummarySchema.describe('The wall it is on.'),
       })
       .nullable()
       .describe('The post it is about, if any.'),

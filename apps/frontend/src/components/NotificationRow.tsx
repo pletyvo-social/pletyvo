@@ -1,0 +1,130 @@
+import { useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { errorText } from '../lib/api'
+import { acceptFriend, dropFriendRequest } from '../lib/friends'
+import { initialOf } from '../lib/myProfile'
+import { notificationMessage, notificationPath, readNotification, updateRecent } from '../lib/notifications'
+import { useFormatRelative } from '../lib/time'
+import { actorName, avatarColorOf, type NotificationView } from '../lib/views'
+import { Avatar } from './Avatar'
+import { Button } from './Button'
+import { Icon } from './Icon'
+import styles from './NotificationRow.module.css'
+
+type Props = {
+  view: NotificationView
+  myHandle: string
+  /** After the line was opened (it leads away): the bell closes. */
+  onOpen?: () => void
+  /** The line changed here (read, a request answered). */
+  onChange?: (view: NotificationView) => void
+  /** Shows a button that takes the line off the list. */
+  onDismiss?: (view: NotificationView) => void
+}
+
+/**
+ * One line of notifications: who, what, the start of the post, when, and a
+ * dot while unread. Opening it marks it read. A friend request still waiting
+ * has its answer buttons on the line.
+ */
+export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }: Props) {
+  const { t } = useTranslation()
+  const formatRelative = useFormatRelative()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const link = useRef<HTMLAnchorElement>(null)
+  const { key, values } = notificationMessage(view)
+  const [first, second] = view.actors
+  const person = first?.handle ?? first?.username ?? ''
+
+  function changed(next: NotificationView) {
+    updateRecent(next)
+    onChange?.(next)
+  }
+
+  function open() {
+    if (!view.read) {
+      changed({ ...view, read: true })
+      readNotification(view).catch(() => {
+        // Stays unread on the server: the next count says so.
+      })
+    }
+    onOpen?.()
+  }
+
+  async function answer(accept: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      if (accept) await acceptFriend(person)
+      else await dropFriendRequest(person, 'incoming')
+      changed({ ...view, read: true, friendship: accept ? 'friends' : 'none' })
+      // The buttons are gone: focus stays on the line, not lost to the page.
+      link.current?.focus()
+      await readNotification(view).catch(() => undefined)
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const avatar = (actor: NonNullable<typeof first>, size: number, className?: string) => (
+    <Avatar
+      initial={initialOf(actorName(actor))}
+      color={avatarColorOf(actor.handle ?? actor.id)}
+      src={actor.avatar?.smallUrl}
+      size={size}
+      className={className}
+    />
+  )
+
+  return (
+    <li className={view.read ? styles.row : `${styles.row} ${styles.unread}`}>
+      <Link ref={link} to={notificationPath(view, myHandle)} className={styles.link} onClick={open}>
+        <span className={styles.avatars}>
+          {first && avatar(first, 40)}
+          {second && view.actorCount > 1 && avatar(second, 24, styles.second)}
+        </span>
+        <span className={styles.body}>
+          <span className={styles.text}>
+            <Trans i18nKey={key} values={values} components={{ b: <b /> }} />
+          </span>
+          {view.post?.excerpt && <span className={styles.excerpt}>{view.post.excerpt}</span>}
+          <time dateTime={view.createdAt} className={styles.time}>
+            {formatRelative(view.createdAt)}
+          </time>
+        </span>
+        {!view.read && (
+          <span className={styles.dot}>
+            <span className="visually-hidden">{t('notifications.unread')}</span>
+          </span>
+        )}
+      </Link>
+      {view.type === 'friend_request' && view.friendship === 'friends' && (
+        <p className={styles.state}>{t('friends.areFriends')}</p>
+      )}
+      {view.type === 'friend_request' && view.friendship === 'incoming' && (
+        <div className={styles.actions}>
+          <Button size="sm" disabled={busy} onClick={() => void answer(true)}>
+            {t('friends.accept')}
+          </Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void answer(false)}>
+            {t('friends.decline')}
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+      {onDismiss && (
+        <button type="button" className={styles.dismiss} aria-label={t('notifications.dismiss')} onClick={() => onDismiss(view)}>
+          <Icon name="close" size={16} />
+        </button>
+      )}
+    </li>
+  )
+}

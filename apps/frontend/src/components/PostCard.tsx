@@ -5,7 +5,7 @@ import { initialOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post } from '../lib/posts'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf, type ActorSummary, type Image } from '../lib/views'
+import { actorName, actorPath, avatarColorOf, serverOf, type ActorSummary, type Image } from '../lib/views'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -165,7 +165,7 @@ function ActorLink({ actor, className, children }: { actor: ActorSummary; classN
       </a>
     )
   }
-  const to = actor.type === 'group' ? `/g/${actor.username}` : actor.handle === mine.handle ? '/me' : `/u/${actor.username}`
+  const to = actorPath(actor, mine.handle)
   return (
     <Link to={to} className={className}>
       {children}
