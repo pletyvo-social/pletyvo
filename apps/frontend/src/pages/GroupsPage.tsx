@@ -39,7 +39,7 @@ export function GroupsPage() {
       <main className={page.stack}>
         <div className={styles.heading}>
           <h1 className={styles.title}>{t('groupList.title')}</h1>
-          <Link to="/groups/new" className={buttonClassName('primary')}>
+          <Link to="/g/new" className={buttonClassName('primary')}>
             {t('group.create')}
           </Link>
         </div>
@@ -61,7 +61,7 @@ export function GroupsPage() {
           <Card>
             <CardTitle>{t('groupList.notFoundTitle')}</CardTitle>
             <p className={page.mutedText}>{t('groupList.notFoundBody')}</p>
-            <Link to="/groups/new" className={buttonClassName('secondary', 'sm')}>
+            <Link to="/g/new" className={buttonClassName('secondary', 'sm')}>
               {t('group.create')}
             </Link>
           </Card>
@@ -138,7 +138,7 @@ function MyGroups({ onFind }: { onFind: () => void }) {
             <Button variant="secondary" onClick={onFind}>
               {t('groupList.tabs.find')}
             </Button>
-            <Link to="/groups/new" className={buttonClassName('primary')}>
+            <Link to="/g/new" className={buttonClassName('primary')}>
               {t('group.create')}
             </Link>
           </div>
@@ -271,7 +271,7 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
         <Card className={styles.empty}>
           <p className={styles.emptyTitle}>{t('groupList.nothingFound')}</p>
           <p className={page.mutedText}>{t('groupList.nothingFoundHint')}</p>
-          <Link to="/groups/new" className={buttonClassName('primary')}>
+          <Link to="/g/new" className={buttonClassName('primary')}>
             {t('group.create')}
           </Link>
         </Card>

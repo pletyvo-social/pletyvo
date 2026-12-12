@@ -52,7 +52,7 @@ export default function App() {
             <Route path="u/:username" element={<KeyedProfile />} />
             <Route path="p/:id" element={<KeyedPost />} />
             <Route path="groups" element={<GroupsPage />} />
-            <Route path="groups/new" element={<CreateGroupPage />} />
+            <Route path="g/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
             <Route path="g/:slug/settings" element={<KeyedGroupSettings />} />

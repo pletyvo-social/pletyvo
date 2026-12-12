@@ -51,7 +51,7 @@ type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
 
-/** `/groups/new`: the form for a new group, with a preview of how others will see it. */
+/** `/g/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {
   return <GroupForm />
 }

@@ -34,11 +34,11 @@ function render() {
         { value: store },
         createElement(
           MemoryRouter,
-          { initialEntries: ['/groups/new'] },
+          { initialEntries: ['/g/new'] },
           createElement(
             Routes,
             null,
-            createElement(Route, { path: 'groups/new', element: createElement(CreateGroupPage) }),
+            createElement(Route, { path: 'g/new', element: createElement(CreateGroupPage) }),
             createElement(Route, { path: 'g/:slug', element: createElement('p', { id: 'group-page' }, 'group page') }),
           ),
         ),
