@@ -102,9 +102,10 @@ export class SearchService {
       });
       return (await this.results(user, [actor]))[0];
     }
+    // Their server said no: they're gone, whatever was stored before.
+    if (found.status === 'not_found') throw notFound();
     const known = await this.knownRemote(name, host);
     if (known) return (await this.results(user, [known]))[0];
-    if (found.status === 'not_found') throw notFound();
     throw new AppException(
       HttpStatus.BAD_GATEWAY,
       'SERVER_UNREACHABLE',

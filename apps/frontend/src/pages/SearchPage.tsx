@@ -9,14 +9,12 @@ import { FriendButton } from '../components/FriendButton'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { PostList } from '../components/PostList'
-import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { deletePost, type Post } from '../lib/posts'
 import { addressOf, type PersonResult, SEARCH_TABS, type SearchTab, searchPaths } from '../lib/search'
 import { usePaged } from '../lib/usePaged'
-import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
 import { actorName, avatarColorOf, type GroupSummary, serverOf } from '../lib/views'
 import page from './Page.module.css'
@@ -120,7 +118,7 @@ export function SearchPage() {
             {tab === 'all' && <AllResults q={q} onMore={(value) => show(q, value)} />}
             {tab === 'people' && <PeopleResults q={q} />}
             {tab === 'groups' && <GroupResults q={q} />}
-            {tab === 'posts' && <PostResults key={q} q={q} />}
+            {tab === 'posts' && <PostResults q={q} />}
           </>
         )}
       </div>
@@ -156,7 +154,7 @@ function AllResults({ q, onMore }: { q: string; onMore: (tab: SearchTab) => void
   const empty = (list: { status: string; items: unknown[] }) => list.status === 'ready' && list.items.length === 0
 
   return (
-    <div className={stale ? `${styles.results} ${styles.stale}` : styles.results} aria-busy={stale}>
+    <div className={stale ? `${styles.results} ${styles.stale}` : styles.results} aria-busy={stale} inert={stale}>
       {[
         { kind: 'people' as const, list: people, body: <PeopleList list={people} /> },
         { kind: 'groups' as const, list: groups, body: <GroupList list={groups} /> },
@@ -202,7 +200,7 @@ function PeopleResults({ q }: { q: string }) {
   const people = usePaged<PersonResult>(searchPaths.people(q), PAGE, personId)
   if (people.status === 'ready' && !people.stale && people.items.length === 0) return <NothingFound q={q} />
   return (
-    <Card padded={false} className={people.stale ? styles.stale : undefined} aria-busy={people.stale}>
+    <Card padded={false} className={people.stale ? styles.stale : undefined} aria-busy={people.stale} inert={people.stale}>
       <PeopleList list={people} paged />
     </Card>
   )
@@ -212,16 +210,34 @@ function GroupResults({ q }: { q: string }) {
   const groups = usePaged<GroupSummary>(searchPaths.groups(q), PAGE, groupId)
   if (groups.status === 'ready' && !groups.stale && groups.items.length === 0) return <NothingFound q={q} />
   return (
-    <Card padded={false} className={groups.stale ? styles.stale : undefined} aria-busy={groups.stale}>
+    <Card padded={false} className={groups.stale ? styles.stale : undefined} aria-busy={groups.stale} inert={groups.stale}>
       <GroupList list={groups} paged />
     </Card>
   )
 }
 
 function PostResults({ q }: { q: string }) {
-  const { t } = useTranslation()
-  const stream = usePosts(searchPaths.posts(q))
-  return <PostStream stream={stream} empty={t('search.nothing.title', { q })} />
+  const posts = usePaged<Post>(searchPaths.posts(q), PAGE, (post) => post.id)
+  if (posts.status === 'ready' && !posts.stale && posts.items.length === 0) return <NothingFound q={q} />
+  if (posts.status !== 'ready')
+    return (
+      <Card>
+        <ListState list={posts} />
+      </Card>
+    )
+  // While the next query loads, these posts stay (dimmed), so the page doesn't jump.
+  return (
+    <div className={posts.stale ? styles.stale : undefined} aria-busy={posts.stale} inert={posts.stale}>
+      <PostList
+        posts={posts.items}
+        onDelete={async (post) => {
+          await deletePost(post)
+          posts.retry()
+        }}
+      />
+      <MoreButton list={posts} />
+    </div>
+  )
 }
 
 type List<T> = ReturnType<typeof usePaged<T>>

@@ -244,6 +244,15 @@ describe('Search (e2e)', () => {
       expect(res.body.actor.handle).toBe('@taras@remote.example');
     });
 
+    it('does not show who their server says is gone', async () => {
+      await t.app.get(ActorsService).upsertRemote(remoteActor('bohdan'));
+      vi.spyOn(t.app.get(RemoteActorLookup), 'lookup').mockResolvedValue({
+        status: 'not_found',
+      });
+      const res = await address(olena, '@bohdan@remote.example').expect(404);
+      expect(res.body.errorCode).toBe('ACTOR_NOT_FOUND');
+    });
+
     it('refuses what isn’t an address, with a message', async () => {
       const lookup = vi.spyOn(t.app.get(RemoteActorLookup), 'lookup');
       for (const value of ['olena', 'olena@', '@a@b@c', 'x@exa mple.org']) {

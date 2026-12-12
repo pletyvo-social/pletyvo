@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { Page } from './views'
 
@@ -8,6 +8,8 @@ export const pageOf = (path: string, limit: number, cursor?: string) =>
 
 type State<T> = {
   key: string
+  /** Which read of the list this is; a new one each time the path changes. */
+  generation: number
   status: 'loading' | 'ready' | 'failed'
   error?: unknown
   items: T[]
@@ -18,7 +20,7 @@ type State<T> = {
   stale?: boolean
 }
 
-export type Paged<T> = Omit<State<T>, 'key' | 'cursor'> & {
+export type Paged<T> = Omit<State<T>, 'key' | 'generation' | 'cursor'> & {
   retry: () => void
   loadMore: () => void
   /** Changes one loaded item in place (a friend request sent from the list). */
@@ -34,16 +36,19 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
   const [attempt, setAttempt] = useState(0)
   const key = `${path}#${attempt}`
   const [state, setState] = useState<State<T> | null>(null)
+  const generations = useRef(0)
 
   useEffect(() => {
     if (path === null) return
     let live = true
+    // A path searched again later is a new read; pages of the old one mustn't land in it.
+    const generation = ++generations.current
     api<Page<T>>(pageOf(path, limit)).then(
       (page) => {
-        if (live) setState({ key, status: 'ready', items: page.items, cursor: page.nextCursor, more: page.nextCursor ? 'idle' : 'done' })
+        if (live) setState({ key, generation, status: 'ready', items: page.items, cursor: page.nextCursor, more: page.nextCursor ? 'idle' : 'done' })
       },
       (error: unknown) => {
-        if (live) setState({ key, status: 'failed', error, items: [], cursor: null, more: 'idle' })
+        if (live) setState({ key, generation, status: 'failed', error, items: [], cursor: null, more: 'idle' })
       },
     )
     return () => {
@@ -57,16 +62,19 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
       ? state
       : state?.status === 'ready'
         ? { ...state, key, stale: true }
-        : { key, status: 'loading', items: [], cursor: null, more: 'idle' }
+        : { key, generation: -1, status: 'loading', items: [], cursor: null, more: 'idle' }
   const change = (next: (s: State<T>) => State<T>) => setState((s) => (s?.key === key ? next(s) : s))
+  const changeRead = (generation: number, next: (s: State<T>) => State<T>) =>
+    setState((s) => (s?.generation === generation ? next(s) : s))
 
   function loadMore() {
     const cursor = current.cursor
     if (current.status !== 'ready' || current.stale || !cursor || current.more === 'loading') return
+    const generation = current.generation
     change((s) => ({ ...s, more: 'loading' }))
     api<Page<T>>(pageOf(path!, limit, cursor)).then(
       (page) =>
-        change((s) => {
+        changeRead(generation, (s) => {
           const shown = new Set(s.items.map(idOf))
           return {
             ...s,
@@ -75,11 +83,11 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
             more: page.nextCursor ? 'idle' : 'done',
           }
         }),
-      () => change((s) => ({ ...s, more: 'failed' })),
+      () => changeRead(generation, (s) => ({ ...s, more: 'failed' })),
     )
   }
 
-  const { key: _key, cursor: _cursor, ...shown } = current
+  const { key: _key, generation: _generation, cursor: _cursor, ...shown } = current
   return {
     ...shown,
     retry: () => setAttempt((n) => n + 1),

@@ -55,7 +55,7 @@ describe('RemoteActorLookup', () => {
   });
 
   it('says the server is unreachable when nothing answers', async () => {
-    const { lookup, ctx } = lookupWith(new Error('timed out'), undefined);
+    const { lookup, ctx } = lookupWith(null, undefined);
     expect(await lookup.lookup('olena', 'silent.example')).toEqual({
       status: 'unreachable',
     });
@@ -63,5 +63,43 @@ describe('RemoteActorLookup', () => {
       'https://silent.example/',
       expect.anything(),
     );
+  });
+
+  it('does not call a broken-off lookup a missing person', async () => {
+    // WebFinger timed out, though the server answers NodeInfo.
+    const { lookup, ctx } = lookupWith(new Error('timed out'), someNodeInfo);
+    expect(await lookup.lookup('olena', 'slow.example')).toEqual({
+      status: 'unreachable',
+    });
+    expect(ctx.lookupNodeInfo).not.toHaveBeenCalled();
+  });
+
+  describe('with one deadline', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('gives NodeInfo only the time the lookup left', async () => {
+      const { lookup, ctx } = lookupWith(null, someNodeInfo);
+      ctx.lookupObject.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), 6_000)),
+      );
+      const result = lookup.lookup('nobody', 'a.example');
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(await result).toEqual({ status: 'not_found' });
+      expect(ctx.lookupNodeInfo).toHaveBeenCalledWith('https://a.example/', {
+        timeout: 2_000,
+      });
+    });
+
+    it('stops when a stalled lookup used it all', async () => {
+      const { lookup, ctx } = lookupWith(null, someNodeInfo);
+      ctx.lookupObject.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), 8_000)),
+      );
+      const result = lookup.lookup('nobody', 'stalled.example');
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await result).toEqual({ status: 'unreachable' });
+      expect(ctx.lookupNodeInfo).not.toHaveBeenCalled();
+    });
   });
 });
