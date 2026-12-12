@@ -1,5 +1,7 @@
+import { useEffect, useSyncExternalStore } from 'react'
 import { api } from './api'
-import type { FriendView } from './views'
+import { onSignedOut } from './session'
+import type { FriendLookup, FriendSummary, FriendView } from './views'
 
 /*
  * Friends: `/api/v1/friends` (apps/backend/src/friends). A person is named
@@ -8,9 +10,12 @@ import type { FriendView } from './views'
 
 const person = (handle: string) => encodeURIComponent(handle)
 
-/** Asks someone to be friends; they become friends at once if they had asked first. */
-export const askFriend = (address: string) =>
-  api<FriendView>('/friends/requests', { method: 'POST', body: { address } })
+/**
+ * Asks someone to be friends, with a few words if given; they become friends
+ * at once if they had asked first.
+ */
+export const askFriend = (address: string, message?: string) =>
+  api<FriendView>('/friends/requests', { method: 'POST', body: message ? { address, message } : { address } })
 
 export const acceptFriend = (handle: string) =>
   api<FriendView>(`/friends/requests/${person(handle)}/accept`, { method: 'POST' })
@@ -24,3 +29,67 @@ export const dropFriendRequest = (handle: string, direction: 'incoming' | 'outgo
   api<void>(`/friends/requests/${person(handle)}?direction=${direction}`, { method: 'DELETE' })
 
 export const unfriend = (handle: string) => api<void>(`/friends/${person(handle)}`, { method: 'DELETE' })
+
+/** Who an address belongs to, and where the user stands with them. */
+export const lookupFriend = (address: string) =>
+  api<FriendLookup>(`/friends/lookup?address=${encodeURIComponent(address)}`)
+
+/** Most messages a request can carry (the backend's limit). */
+export const FRIEND_MESSAGE_MAX = 300
+
+/*
+ * The counts of friends and requests, shared by the menus and the friends
+ * page: one copy, read again after anything that changes them.
+ */
+let summary: FriendSummary | null = null
+let loading: Promise<void> | null = null
+// Bumped on sign-out, so a read that was under way then is dropped.
+let session = 0
+const listeners = new Set<() => void>()
+
+// Someone else may sign in next: their counts, not these.
+onSignedOut(() => {
+  session += 1
+  summary = null
+  loading = null
+  listeners.forEach((listener) => listener())
+})
+
+/** Reads the counts again; a call while one read is under way joins it. */
+export function refreshFriendSummary(): Promise<void> {
+  const at = session
+  loading ??= api<FriendSummary>('/friends/summary')
+    .then(
+      (next) => {
+        if (at !== session) return
+        summary = next
+        listeners.forEach((listener) => listener())
+      },
+      // The counts are an extra: the menus go on without them.
+      () => {},
+    )
+    .finally(() => {
+      if (at === session) loading = null
+    })
+  return loading
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** The counts; null until the first read. Reads them when first used. */
+export function useFriendSummary(): FriendSummary | null {
+  const value = useSyncExternalStore(subscribe, () => summary)
+  useEffect(() => {
+    void refreshFriendSummary()
+    // Requests come in while the tab is in the background: count again on return.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshFriendSummary()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+  return value
+}

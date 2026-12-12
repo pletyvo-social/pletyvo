@@ -24,7 +24,9 @@
     "settings": "Settings",
     "me": "Me",
     "unread_one": "{{count}} unread",
-    "unread_other": "{{count}} unread"
+    "unread_other": "{{count}} unread",
+    "friendRequests_one": "{{count}} new friend request",
+    "friendRequests_other": "{{count}} new friend requests"
   },
   "header": {
     "search": "Search",
@@ -343,16 +345,12 @@
     "removeBody": "You'll no longer be friends. You can send a request again later.",
     "more": "Show more",
     "addTitle": "Add a friend",
-    "addressLabel": "Their address",
-    "addressPlaceholder": "olena or @olena@server",
-    "yourAddress": "Your address: {{handle}}. Share it so people can add you.",
+    "addressPlaceholder": "@olena@server or olena",
     "send": "Send request",
-    "sent": "Request sent: {{name}}.",
-    "nowFriends": "{{name}} is now your friend.",
     "empty": {
       "friends": {
         "title": "No friends yet",
-        "body": "Enter someone's address above and send a request."
+        "body": "Press “Add a friend” and send a request."
       },
       "incoming": {
         "title": "No new requests",
@@ -362,7 +360,47 @@
         "title": "No sent requests",
         "body": "Requests that haven't been answered yet show up here."
       }
-    }
+    },
+    "tabCount": "{{label}}: {{count}}",
+    "addIntro": "Paste the person's address. People on your own server can be found by name alone.",
+    "lookupHint": "People on your own server can be found by name alone: olena.",
+    "clear": "Clear",
+    "close": "Close",
+    "lookup": {
+      "searching": "Looking…",
+      "format": "An address looks like name@server, for example @olena@{{server}}.",
+      "notFound": "There's no @{{name}} on {{server}}. Check the name.",
+      "self": "That's your address. Share it so people can add you.",
+      "noAnswer": "The server isn't answering. Check your connection and try again."
+    },
+    "messageLabel": "A few words (optional)",
+    "messagePlaceholder": "Hi! We met at the clean-up in Irpin.",
+    "messageCount": "{{count}} of {{max}}",
+    "mutual_one": "{{count}} mutual friend",
+    "mutual_other": "{{count}} mutual friends",
+    "wantsFriends": "wants to be friends",
+    "youAsked": "request sent",
+    "justNow": "just now",
+    "nowFriendsRow": "You're friends now",
+    "searchLabel": "Search your friends",
+    "serversLabel": "Friends' server",
+    "allServers": "All",
+    "moreServers": "{{count}} more",
+    "noMatches": {
+      "title": "No one found",
+      "body": "Try another name or server."
+    },
+    "yourAddressTitle": "Your address",
+    "yourAddressBody": "Give it to people so they can send you a request.",
+    "copy": "Copy",
+    "copyLabel": "Copy address",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the address and copy it yourself.",
+    "serversTitle_one": "Friends on {{count}} server",
+    "serversTitle_other": "Friends on {{count}} servers",
+    "yourServer": "your server",
+    "requestsAsideTitle": "Where requests come from",
+    "requestsAsideBody": "For now, requests come from people on your server. Once friendship works between servers, you'll see a person's server next to their name."
   },
   "settings": {
     "title": "Settings",

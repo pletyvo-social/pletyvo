@@ -1,34 +1,42 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { AddFriendDialog } from '../components/AddFriendDialog'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { FilterTabs } from '../components/FilterTabs'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
-import { TextField } from '../components/TextField'
 import { api, errorText } from '../lib/api'
-import { acceptFriend, askFriend, dropFriendRequest, unfriend } from '../lib/friends'
+import { acceptFriend, dropFriendRequest, refreshFriendSummary, unfriend, useFriendSummary } from '../lib/friends'
 import { initialOf, useMyProfile } from '../lib/myProfile'
-import { actorName, avatarColorOf, type FriendView, type Page } from '../lib/views'
+import { useFormatRelative } from '../lib/time'
+import { actorName, avatarColorOf, type FriendSummary, type FriendView, type Page, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'
 
 type Tab = 'friends' | 'incoming' | 'outgoing'
+const TABS: Tab[] = ['friends', 'incoming', 'outgoing']
 
-const PATHS: Record<Tab, string> = {
-  friends: '/friends?limit=50',
-  incoming: '/friends/requests?direction=incoming&limit=50',
-  outgoing: '/friends/requests?direction=outgoing&limit=50',
+/** Wait this long after the last keystroke before searching. */
+const SEARCH_DELAY = 300
+/** Servers shown as chips before "N more". */
+const SERVER_CHIPS = 3
+
+function pathOf(tab: Tab, query: string, server: string) {
+  if (tab !== 'friends') return `/friends/requests?direction=${tab}&limit=50`
+  const params = new URLSearchParams({ limit: '50' })
+  if (query) params.set('query', query)
+  if (server) params.set('server', server)
+  return `/friends?${params}`
 }
 
 type List = { status: 'loading' } | { status: 'failed'; error: unknown } | { status: 'ready'; page: Page<FriendView> }
 
-/** One tab's people, page after page. */
-function useFriendList(tab: Tab, version: number) {
+/** One list of people, page after page. A new `path` or `version` reads it afresh. */
+function useFriendList(path: string, version: number) {
   // `gen` is the load that filled the list: a tab left and opened again gets the same key but a new load.
   const [state, setState] = useState<{ key: string; gen: number; list: List }>({ key: '', gen: 0, list: { status: 'loading' } })
   const [attempt, setAttempt] = useState(0)
@@ -40,19 +48,19 @@ function useFriendList(tab: Tab, version: number) {
   })
   // Counts every fresh load, so a late "Show more" from an earlier one is dropped.
   const generation = useRef(0)
-  const key = `${tab}#${version}#${attempt}`
+  const key = `${path}#${version}#${attempt}`
 
   useEffect(() => {
     let live = true
     const gen = (generation.current += 1)
-    api<Page<FriendView>>(PATHS[tab]).then(
+    api<Page<FriendView>>(path).then(
       (page) => live && setState({ key, gen, list: { status: 'ready', page } }),
       (error: unknown) => live && setState({ key, gen, list: { status: 'failed', error } }),
     )
     return () => {
       live = false
     }
-  }, [tab, key])
+  }, [path, key])
 
   const list: List = state.key === key ? state.list : { status: 'loading' }
   // "Show more" state belongs to the load it was pressed on, not to a later one.
@@ -67,7 +75,7 @@ function useFriendList(tab: Tab, version: number) {
     const forKey = key
     setExtra({ key: forKey, gen: at, busy: true, error: null })
     try {
-      const next = await api<Page<FriendView>>(`${PATHS[tab]}&cursor=${list.page.nextCursor}`)
+      const next = await api<Page<FriendView>>(`${path}&cursor=${list.page.nextCursor}`)
       if (generation.current !== at) return
       setState((s) => {
         if (s.key !== forKey || s.gen !== at || s.list.status !== 'ready') return s
@@ -82,13 +90,15 @@ function useFriendList(tab: Tab, version: number) {
   }
 
   return {
+    /** Which load is shown: rows marked on one load don't carry over to the next. */
+    loadKey: `${key}@${state.gen}`,
     list,
     loadingMore,
     moreError,
     retry: () => setAttempt((n) => n + 1),
     more,
     /**
-     * Takes someone out of the list (accepted, declined, removed). When that
+     * Takes someone out of the list (declined, taken back, removed). When that
      * was the last one shown and the server has more, reads the next page.
      */
     drop: (id: string) => {
@@ -105,153 +115,254 @@ function useFriendList(tab: Tab, version: number) {
 /** The user's friends, the requests they got and sent, and a way to ask someone. */
 export function FriendsPage() {
   const { t } = useTranslation()
+  const formatRelative = useFormatRelative()
   const { profile: mine } = useMyProfile()
+  const ownServer = serverOf(mine.handle)
+  const summary = useFriendSummary()
   const [tab, setTab] = useState<Tab>('friends')
-  // Bumped when a change on one tab changes another (a request accepted).
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [server, setServer] = useState('')
+  // Bumped when the dialog changes who is on the lists.
   const [version, setVersion] = useState(0)
-  const people = useFriendList(tab, version)
+  const people = useFriendList(pathOf(tab, query, server), version)
+  const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<FriendView | null>(null)
   const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  // Requests accepted here stay in place, marked, until the list is read again.
+  const [accepted, setAccepted] = useState<{ load: string; ids: string[] }>({ load: '', ids: [] })
+  const acceptedIds = accepted.load === people.loadKey ? accepted.ids : []
+  const tabIds = useId()
 
-  async function act(friend: FriendView, step: () => Promise<unknown>) {
+  useEffect(() => {
+    const value = search.trim()
+    const timer = setTimeout(() => setQuery(value), SEARCH_DELAY)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  async function act(friend: FriendView, step: () => Promise<unknown>, then: 'drop' | 'accepted') {
+    const load = people.loadKey
     setRowError(null)
+    setBusyId(friend.actor.id)
     try {
       await step()
-      people.drop(friend.actor.id)
+      if (then === 'drop') people.drop(friend.actor.id)
+      else setAccepted((a) => ({ load, ids: [...(a.load === load ? a.ids : []), friend.actor.id] }))
+      void refreshFriendSummary()
     } catch (failure) {
       setRowError({ id: friend.actor.id, text: errorText(failure) })
+    } finally {
+      setBusyId(null)
     }
   }
 
+  function choose(next: Tab) {
+    setRowError(null)
+    setTab(next)
+  }
+
+  function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]
+    choose(next)
+    document.getElementById(`${tabIds}-${next}`)?.focus()
+  }
+
   const handleOf = (friend: FriendView) => friend.actor.handle ?? friend.actor.username ?? ''
+  const filtering = tab === 'friends' && (query !== '' || server !== '')
 
   return (
-    <main className={page.stack}>
-      <h1 className={styles.title}>{t('friends.title')}</h1>
+    <div className={page.withAside}>
+      <main className={page.stack}>
+        <div className={styles.head}>
+          <h1 className={styles.title}>{t('friends.title')}</h1>
+          <Button className={styles.addButton} onClick={() => setAdding(true)} aria-haspopup="dialog">
+            <Icon name="userPlus" size={20} className={styles.addIcon} />
+            <span className={styles.addLabel}>{t('friends.addTitle')}</span>
+          </Button>
+        </div>
 
-      <AddFriend
-        ownHandle={mine.handle}
-        onAsked={(result) => {
-          setTab(result.friendship === 'friends' ? 'friends' : 'outgoing')
-          setVersion((v) => v + 1)
-        }}
-      />
-
-      <FilterTabs<Tab>
-        label={t('friends.tabsLabel')}
-        value={tab}
-        onChange={(value) => {
-          setRowError(null)
-          setTab(value)
-        }}
-        options={[
-          { value: 'friends', label: t('friends.tabs.friends') },
-          { value: 'incoming', label: t('friends.tabs.incoming') },
-          { value: 'outgoing', label: t('friends.tabs.outgoing') },
-        ]}
-      />
-
-      {people.list.status !== 'ready' ? (
-        <LoadState
-          failed={people.list.status === 'failed'}
-          message={people.list.status === 'failed' ? errorText(people.list.error) : undefined}
-          onRetry={people.retry}
-        />
-      ) : people.list.page.items.length === 0 && !people.list.page.nextCursor ? (
-        <Card className={styles.empty}>
-          <Icon name={tab === 'friends' ? 'userPlus' : 'clock'} size={28} />
-          <p className={styles.emptyTitle}>{t(`friends.empty.${tab}.title`)}</p>
-          <p className={page.mutedText}>{t(`friends.empty.${tab}.body`)}</p>
-        </Card>
-      ) : (
-        <Card padded={false}>
-          <ul className={styles.list}>
-            {people.list.page.items.map((friend) => {
-              const name = actorName(friend.actor)
-              return (
-                <li key={friend.actor.id} className={styles.row}>
-                  <Avatar
-                    initial={initialOf(name)}
-                    color={avatarColorOf(friend.actor.handle ?? friend.actor.id)}
-                    src={friend.actor.avatar?.smallUrl}
-                    size={48}
-                  />
-                  <div className={styles.info}>
-                    <Link to={`/u/${friend.actor.username}`} className={styles.name}>
-                      {name}
-                    </Link>
-                    <span className={page.mutedText}>{friend.actor.handle}</span>
-                    {rowError?.id === friend.actor.id && (
-                      <span role="alert" className={styles.error}>
-                        {rowError.text}
-                      </span>
-                    )}
-                  </div>
-                  <div className={styles.actions}>
-                    {tab === 'incoming' && (
-                      <>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            void act(friend, async () => {
-                              await acceptFriend(handleOf(friend))
-                              setVersion((v) => v + 1)
-                              setTab('friends')
-                            })
-                          }
-                        >
-                          {t('friends.accept')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), tab))}
-                        >
-                          {t('friends.decline')}
-                        </Button>
-                      </>
-                    )}
-                    {tab === 'outgoing' && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), tab))}
-                      >
-                        {t('friends.cancelRequest')}
-                      </Button>
-                    )}
-                    {tab === 'friends' && (
-                      <Menu
-                        label={t('friends.rowMenu', { name })}
-                        items={[
-                          {
-                            id: 'remove',
-                            label: t('friends.remove'),
-                            icon: 'userMinus',
-                            onSelect: () => setRemoving(friend),
-                          },
-                        ]}
-                      />
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-          {people.list.page.nextCursor && (
-            <div className={styles.more}>
-              {people.moreError ? (
-                <span role="alert" className={styles.error}>
-                  {errorText(people.moreError)}
+        <div role="tablist" aria-label={t('friends.tabsLabel')} className={styles.tabs}>
+          {TABS.map((value) => {
+            const count = summary?.[value]
+            return (
+              <button
+                key={value}
+                id={`${tabIds}-${value}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                aria-controls={`${tabIds}-panel`}
+                tabIndex={tab === value ? 0 : -1}
+                className={styles.tab}
+                onKeyDown={onTabKey}
+                onClick={() => choose(value)}
+              >
+                {t(`friends.tabs.${value}`)}
+                {/* Its place is kept while the counts load, so the tabs don't shift. */}
+                <span className={styles.count} data-empty={count ? undefined : true} aria-hidden={count ? undefined : true}>
+                  {count || ''}
                 </span>
-              ) : null}
-              <Button variant="secondary" disabled={people.loadingMore} onClick={() => void people.more()}>
-                {people.moreError ? t('app.retry') : t('friends.more')}
-              </Button>
+              </button>
+            )
+          })}
+        </div>
+
+        <Card padded={false} id={`${tabIds}-panel`} role="tabpanel" aria-labelledby={`${tabIds}-${tab}`}>
+          {tab === 'friends' && (
+            <FriendFilters summary={summary} search={search} onSearch={setSearch} server={server} onServer={setServer} />
+          )}
+
+          {people.list.status !== 'ready' ? (
+            <LoadState
+              failed={people.list.status === 'failed'}
+              message={people.list.status === 'failed' ? errorText(people.list.error) : undefined}
+              onRetry={people.retry}
+            />
+          ) : people.list.page.items.length === 0 && !people.list.page.nextCursor ? (
+            <div className={styles.empty}>
+              <Icon name={filtering ? 'search' : tab === 'friends' ? 'userPlus' : 'clock'} size={28} />
+              <p className={styles.emptyTitle}>{filtering ? t('friends.noMatches.title') : t(`friends.empty.${tab}.title`)}</p>
+              <p className={page.mutedText}>{filtering ? t('friends.noMatches.body') : t(`friends.empty.${tab}.body`)}</p>
             </div>
+          ) : (
+            <>
+              <ul className={styles.list}>
+                {people.list.page.items.map((friend) => {
+                  const name = actorName(friend.actor)
+                  const theirServer = serverOf(friend.actor.handle)
+                  const remote = theirServer !== undefined && theirServer !== ownServer
+                  const nowFriends = acceptedIds.includes(friend.actor.id)
+                  const busy = busyId === friend.actor.id
+                  return (
+                    <li key={friend.actor.id} className={styles.row}>
+                      <Avatar
+                        initial={initialOf(name)}
+                        color={avatarColorOf(friend.actor.handle ?? friend.actor.id)}
+                        src={friend.actor.avatar?.smallUrl}
+                        size={48}
+                      />
+                      <div className={styles.info}>
+                        <div className={styles.nameLine}>
+                          <Link to={`/u/${friend.actor.username}`} className={styles.name}>
+                            {name}
+                          </Link>
+                          {remote && <span className={styles.server}>{theirServer}</span>}
+                        </div>
+                        {tab === 'friends' ? (
+                          <span className={page.mutedText}>{remote ? friend.actor.handle : `@${friend.actor.username}`}</span>
+                        ) : (
+                          <span className={page.mutedText}>
+                            {nowFriends
+                              ? t('friends.justNow')
+                              : [
+                                  t(tab === 'incoming' ? 'friends.wantsFriends' : 'friends.youAsked'),
+                                  formatRelative(friend.since),
+                                  friend.mutualFriends > 0 ? t('friends.mutual', { count: friend.mutualFriends }) : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                          </span>
+                        )}
+                        {friend.message && tab !== 'friends' && !nowFriends && <p className={styles.message}>{friend.message}</p>}
+                        {rowError?.id === friend.actor.id && (
+                          <span role="alert" className={styles.error}>
+                            {rowError.text}
+                          </span>
+                        )}
+                      </div>
+                      <div className={styles.actions}>
+                        {tab === 'incoming' &&
+                          (nowFriends ? (
+                            <span className={styles.nowFriends} role="status">
+                              <Icon name="check" size={18} />
+                              {t('friends.nowFriendsRow')}
+                            </span>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), 'incoming'), 'drop')}
+                              >
+                                {t('friends.decline')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => void act(friend, () => acceptFriend(handleOf(friend)), 'accepted')}
+                              >
+                                {t('friends.accept')}
+                              </Button>
+                            </>
+                          ))}
+                        {tab === 'outgoing' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => void act(friend, () => dropFriendRequest(handleOf(friend), 'outgoing'), 'drop')}
+                          >
+                            {t('friends.cancelRequest')}
+                          </Button>
+                        )}
+                        {tab === 'friends' && (
+                          <Menu
+                            label={t('friends.rowMenu', { name })}
+                            items={[
+                              {
+                                id: 'remove',
+                                label: t('friends.remove'),
+                                icon: 'userMinus',
+                                onSelect: () => setRemoving(friend),
+                              },
+                            ]}
+                          />
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+              {people.list.page.nextCursor && (
+                <div className={styles.more}>
+                  {people.moreError ? (
+                    <span role="alert" className={styles.error}>
+                      {errorText(people.moreError)}
+                    </span>
+                  ) : null}
+                  <Button variant="secondary" disabled={people.loadingMore} onClick={() => void people.more()}>
+                    {people.moreError ? t('app.retry') : t('friends.more')}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </Card>
-      )}
+      </main>
+
+      <aside className={page.aside}>
+        <AddressCard handle={mine.handle} />
+        {tab === 'friends' ? (
+          summary && summary.servers.length > 0 && <ServersCard summary={summary} />
+        ) : (
+          <Card className={styles.wideOnly}>
+            <CardTitle>{t('friends.requestsAsideTitle')}</CardTitle>
+            <p className={page.mutedText}>{t('friends.requestsAsideBody')}</p>
+          </Card>
+        )}
+      </aside>
+
+      <AddFriendDialog
+        open={adding}
+        ownHandle={mine.handle}
+        onClose={() => setAdding(false)}
+        onChanged={() => setVersion((v) => v + 1)}
+      />
 
       <ConfirmDialog
         open={removing !== null}
@@ -260,69 +371,143 @@ export function FriendsPage() {
         onConfirm={() => {
           const friend = removing
           setRemoving(null)
-          if (friend) void act(friend, () => unfriend(handleOf(friend)))
+          if (friend) void act(friend, () => unfriend(handleOf(friend)), 'drop')
         }}
         onCancel={() => setRemoving(null)}
       >
         <p>{t('friends.removeBody')}</p>
       </ConfirmDialog>
-    </main>
+    </div>
   )
 }
 
-/** Asks someone by their address: `olena` here, or `@olena@server`. */
-function AddFriend({ ownHandle, onAsked }: { ownHandle: string; onAsked: (result: FriendView) => void }) {
+/** Search among friends, and a choice of their servers when there are several. */
+function FriendFilters({
+  summary,
+  search,
+  onSearch,
+  server,
+  onServer,
+}: {
+  summary: FriendSummary | null
+  search: string
+  onSearch: (value: string) => void
+  server: string
+  onServer: (value: string) => void
+}) {
   const { t } = useTranslation()
-  const [address, setAddress] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [done, setDone] = useState('')
+  const searchId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const servers = summary?.servers ?? []
+  // "1 more" takes as much room as the server itself: show it instead.
+  const collapsed = !expanded && servers.length > SERVER_CHIPS + 1
+  let shown = collapsed ? servers.slice(0, SERVER_CHIPS) : servers
+  // The chosen server stays in sight, even past the first few.
+  if (collapsed && server && !shown.some((s) => s.domain === server))
+    shown = [...shown, ...servers.filter((s) => s.domain === server)]
+  const rest = servers.length - shown.length
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    const value = address.trim()
-    if (!value) return
-    setBusy(true)
-    setError('')
-    setDone('')
+  return (
+    <div className={styles.filters}>
+      <div className={styles.search}>
+        <Icon name="search" size={18} />
+        <label htmlFor={searchId} className="visually-hidden">
+          {t('friends.searchLabel')}
+        </label>
+        <input
+          id={searchId}
+          type="search"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder={t('friends.searchLabel')}
+          autoComplete="off"
+          enterKeyHint="search"
+        />
+      </div>
+      {servers.length > 1 && (
+        <div role="group" aria-label={t('friends.serversLabel')} className={styles.chips}>
+          <button type="button" className={styles.chip} aria-pressed={server === ''} onClick={() => onServer('')}>
+            {t('friends.allServers')}
+          </button>
+          {shown.map((s) => (
+            <button
+              key={s.domain}
+              type="button"
+              className={styles.chip}
+              aria-pressed={server === s.domain}
+              onClick={() => onServer(server === s.domain ? '' : s.domain)}
+            >
+              {s.domain}
+            </button>
+          ))}
+          {rest > 0 && (
+            <button type="button" className={styles.chip} onClick={() => setExpanded(true)}>
+              {t('friends.moreServers', { count: rest })}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The user's own address, to give to people, with a copy button. */
+function AddressCard({ handle }: { handle: string }) {
+  const { t } = useTranslation()
+  const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+
+  useEffect(() => {
+    if (copied !== 'done') return
+    const timer = setTimeout(() => setCopied('idle'), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  async function copy() {
     try {
-      const result = await askFriend(value)
-      const name = actorName(result.actor)
-      setDone(result.friendship === 'friends' ? t('friends.nowFriends', { name }) : t('friends.sent', { name }))
-      setAddress('')
-      onAsked(result)
-    } catch (failure) {
-      setError(errorText(failure))
-    } finally {
-      setBusy(false)
+      await navigator.clipboard.writeText(handle)
+      setCopied('done')
+    } catch {
+      setCopied('failed')
     }
   }
 
   return (
-    <Card>
-      <CardTitle>{t('friends.addTitle')}</CardTitle>
-      <form className={styles.add} onSubmit={(e) => void submit(e)}>
-        <TextField
-          label={t('friends.addressLabel')}
-          placeholder={t('friends.addressPlaceholder')}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          error={error || undefined}
-          hint={t('friends.yourAddress', { handle: ownHandle })}
-          className={styles.addField}
-        />
-        <Button type="submit" disabled={busy || !address.trim()}>
-          {t('friends.send')}
-        </Button>
-      </form>
-      {done && (
-        <p role="status" className={styles.done}>
-          {done}
-        </p>
-      )}
+    <Card className={styles.addressCard}>
+      <CardTitle>{t('friends.yourAddressTitle')}</CardTitle>
+      <div className={styles.address}>
+        <span className={styles.handle}>{handle}</span>
+        <button type="button" className={styles.copy} onClick={() => void copy()} aria-label={t('friends.copyLabel')}>
+          <Icon name={copied === 'done' ? 'check' : 'copy'} size={18} />
+          <span className={styles.copyText} aria-hidden="true">
+            {copied === 'done' ? t('friends.copied') : t('friends.copy')}
+          </span>
+        </button>
+      </div>
+      <p className={`${page.mutedText} ${styles.addressBody}`}>{t('friends.yourAddressBody')}</p>
+      <span role="status" className={copied === 'failed' ? styles.error : 'visually-hidden'}>
+        {copied === 'done' ? t('friends.copied') : copied === 'failed' ? t('friends.copyFailed') : ''}
+      </span>
+    </Card>
+  )
+}
+
+/** On which servers the user's friends are, and how many on each. */
+function ServersCard({ summary }: { summary: FriendSummary }) {
+  const { t } = useTranslation()
+  return (
+    <Card className={styles.wideOnly}>
+      <CardTitle>{t('friends.serversTitle', { count: summary.servers.length })}</CardTitle>
+      <ul className={styles.servers}>
+        {summary.servers.map((s) => (
+          <li key={s.domain}>
+            <span className={styles.serverName}>
+              {s.domain}
+              {s.local && <span className={page.mutedText}>{t('friends.yourServer')}</span>}
+            </span>
+            <span className={page.mutedText}>{s.friends}</span>
+          </li>
+        ))}
+      </ul>
     </Card>
   )
 }

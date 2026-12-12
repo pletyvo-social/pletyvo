@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager } from 'typeorm';
-import type { Actor } from '../actors/actor.entity.js';
+import { Brackets, DataSource, type EntityManager } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
@@ -16,7 +16,30 @@ import type {
   FriendsQuery,
   RequestDirection,
 } from './friend.schemas.js';
-import type { FriendPage, FriendView } from './friend.views.js';
+import type {
+  FriendLookup,
+  FriendPage,
+  FriendSummary,
+  FriendView,
+} from './friend.views.js';
+
+/** `%` and `_` match themselves in a LIKE pattern built from `text`. */
+function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
+ * The user's friends (`$1`, an actor id) as a subquery of actor ids: the
+ * people the user follows who follow back, both follows accepted.
+ */
+const FRIENDS_OF = `
+  SELECT mine.followed_actor_id AS id
+  FROM follows mine
+  JOIN follows theirs
+    ON theirs.follower_actor_id = mine.followed_actor_id
+    AND theirs.followed_actor_id = mine.follower_actor_id
+    AND theirs.status = 'accepted'
+  WHERE mine.follower_actor_id = $1 AND mine.status = 'accepted'`;
 
 const personNotFound = () =>
   new AppException(
@@ -44,7 +67,7 @@ export class FriendsService {
   /** The user's friends, the latest first. */
   async friends(
     user: User,
-    { cursor, limit }: FriendsQuery,
+    { query, server, cursor, limit }: FriendsQuery,
   ): Promise<FriendPage> {
     const builder = this.db
       .getRepository(Follow)
@@ -58,12 +81,106 @@ export class FriendsService {
       )
       .where('mine.followerActorId = :me', { me: user.actorId })
       .andWhere("mine.status = 'accepted'");
+    if (query || server)
+      builder.innerJoin(Actor, 'actor', 'actor.id = mine.followedActorId');
+    if (query)
+      builder.andWhere(
+        new Brackets((match) =>
+          match
+            .where('actor.displayName ILIKE :pattern')
+            .orWhere('actor.username ILIKE :pattern'),
+        ),
+        { pattern: likePattern(query) },
+      );
+    if (server) {
+      if (server === this.urls.domain.toLowerCase())
+        builder.andWhere('actor.domain IS NULL');
+      else builder.andWhere('actor.domain = :server', { server });
+    }
     if (cursor) builder.andWhere('mine.id < :cursor', { cursor });
     const rows = await builder
       .orderBy('mine.id', 'DESC')
       .limit(limit + 1)
       .getMany();
-    return this.page(rows, limit, (row) => row.followedActorId, 'friends');
+    return this.page(
+      user,
+      rows,
+      limit,
+      (row) => row.followedActorId,
+      'friends',
+    );
+  }
+
+  /** How many friends and requests the user has, and on which servers. */
+  async summary(user: User): Promise<FriendSummary> {
+    const [servers, [pending]] = await Promise.all([
+      this.db.query<{ domain: string | null; friends: number }[]>(
+        `SELECT actor.domain, COUNT(*)::int AS friends
+          FROM (${FRIENDS_OF}) friend
+          JOIN actors actor ON actor.id = friend.id
+          GROUP BY actor.domain`,
+        [user.actorId],
+      ),
+      this.db.query<{ incoming: number; outgoing: number }[]>(
+        `SELECT
+            COUNT(*) FILTER (WHERE followed_actor_id = $1)::int AS incoming,
+            COUNT(*) FILTER (WHERE follower_actor_id = $1)::int AS outgoing
+          FROM follows
+          WHERE status = 'pending'
+            AND (followed_actor_id = $1 OR follower_actor_id = $1)`,
+        [user.actorId],
+      ),
+    ]);
+    const local = this.urls.domain.toLowerCase();
+    return {
+      friends: servers.reduce((sum, row) => sum + row.friends, 0),
+      incoming: pending?.incoming ?? 0,
+      outgoing: pending?.outgoing ?? 0,
+      servers: servers
+        .map((row) => ({
+          domain: row.domain ?? local,
+          local: row.domain === null,
+          friends: row.friends,
+        }))
+        // This server first, then the most friends.
+        .sort(
+          (a, b) =>
+            Number(b.local) - Number(a.local) ||
+            b.friends - a.friends ||
+            a.domain.localeCompare(b.domain),
+        ),
+    };
+  }
+
+  /**
+   * Someone by address, and where the user stands with them: whom a request
+   * would go to, before it is sent.
+   */
+  async lookup(user: User, address: string): Promise<FriendLookup> {
+    const other = await this.person(user, address);
+    const [{ mine, theirs }, actors, mutual] = await Promise.all([
+      this.follows(this.db.manager, user, other),
+      this.profiles.summaries([other.id]),
+      this.mutual(user, [other.id]),
+    ]);
+    const friendship = friendshipOf(mine, theirs);
+    const pending =
+      friendship === 'incoming'
+        ? theirs
+        : friendship === 'requested'
+          ? mine
+          : null;
+    return {
+      actor: actors.get(other.id)!,
+      friendship,
+      since:
+        friendship === 'friends'
+          ? mine!.updatedAt
+          : (pending?.createdAt ?? null),
+      mutualFriends: mutual.get(other.id) ?? 0,
+      message: pending?.message ?? null,
+      summary: other.summary,
+    };
   }
 
   /** Requests the user got (`incoming`) or made (`outgoing`), the latest first. */
@@ -88,6 +205,7 @@ export class FriendsService {
       .limit(limit + 1)
       .getMany();
     return this.page(
+      user,
       rows,
       limit,
       (row) => (incoming ? row.followerActorId : row.followedActorId),
@@ -97,11 +215,16 @@ export class FriendsService {
 
   /**
    * Asks `address` to be friends. Asking someone who already asked the user
-   * accepts their request; asking again changes nothing.
+   * accepts their request; asking again changes nothing. `message` goes
+   * with a new request.
    */
-  async request(user: User, address: string): Promise<FriendView> {
+  async request(
+    user: User,
+    address: string,
+    message?: string,
+  ): Promise<FriendView> {
     const other = await this.person(user, address);
-    const { friendship, since, event } = await this.db.transaction(
+    const { friendship, since, event, sent } = await this.db.transaction(
       async (manager) => {
         const { mine, theirs } = await this.pair(manager, user, other);
         if (friendshipOf(mine, theirs) === 'friends')
@@ -115,7 +238,11 @@ export class FriendsService {
           };
         }
         if (mine?.status === 'pending')
-          return { friendship: 'requested' as const, since: mine.createdAt };
+          return {
+            friendship: 'requested' as const,
+            since: mine.createdAt,
+            sent: mine.message,
+          };
         // An accepted follow of someone who doesn't follow back (left from
         // before): a request again.
         if (mine) await manager.delete(Follow, { id: mine.id });
@@ -125,17 +252,19 @@ export class FriendsService {
           followedActorId: other.id,
           status: 'pending',
           uri: null,
+          message: message ?? null,
         });
         await manager.insert(Follow, row);
         return {
           friendship: 'requested' as const,
           since: row.createdAt,
           event: 'friend.requested' as const,
+          sent: row.message,
         };
       },
     );
     if (event) this.record(event, user, other);
-    return this.view(other, friendship, since);
+    return this.view(user, other, friendship, since, sent ?? null);
   }
 
   /** Accepts the request `handle` sent the user. */
@@ -152,7 +281,7 @@ export class FriendsService {
       };
     });
     if (accepted) this.record('friend.accepted', user, other);
-    return this.view(other, 'friends', since);
+    return this.view(user, other, 'friends', since, null);
   }
 
   /**
@@ -225,6 +354,7 @@ export class FriendsService {
         followedActorId,
         status: 'accepted',
         uri: null,
+        message: null,
       }),
     );
     await manager.insert(Follow, rows);
@@ -246,6 +376,15 @@ export class FriendsService {
       'SELECT id FROM actors WHERE id = ANY($1) ORDER BY id FOR UPDATE',
       [[user.actorId, other.id]],
     );
+    return this.follows(manager, user, other);
+  }
+
+  /** The follows between the two, either way. */
+  private async follows(
+    manager: EntityManager,
+    user: User,
+    other: Actor,
+  ): Promise<{ mine: Follow | null; theirs: Follow | null }> {
     const [mine, theirs] = await Promise.all([
       manager.findOneBy(Follow, {
         followerActorId: user.actorId,
@@ -287,14 +426,44 @@ export class FriendsService {
     return actor;
   }
 
+  /**
+   * How many friends the user has in common with each of `others`: people
+   * who are friends of both. Those with none are left out.
+   */
+  private async mutual(
+    user: User,
+    others: readonly string[],
+  ): Promise<Map<string, number>> {
+    if (others.length === 0) return new Map();
+    const rows = await this.db.query<{ other: string; count: number }[]>(
+      `SELECT theirs.follower_actor_id AS other, COUNT(*)::int AS count
+        FROM follows theirs
+        JOIN follows back
+          ON back.follower_actor_id = theirs.followed_actor_id
+          AND back.followed_actor_id = theirs.follower_actor_id
+          AND back.status = 'accepted'
+        WHERE theirs.follower_actor_id = ANY($2::uuid[])
+          AND theirs.status = 'accepted'
+          AND theirs.followed_actor_id IN (${FRIENDS_OF})
+        GROUP BY theirs.follower_actor_id`,
+      [user.actorId, [...new Set(others)]],
+    );
+    return new Map(rows.map((row) => [row.other, row.count]));
+  }
+
   private async page(
+    user: User,
     rows: Follow[],
     limit: number,
     otherOf: (row: Follow) => string,
     friendship: Friendship,
   ): Promise<FriendPage> {
     const page = rows.slice(0, limit);
-    const actors = await this.profiles.summaries(page.map(otherOf));
+    const ids = page.map(otherOf);
+    const [actors, mutual] = await Promise.all([
+      this.profiles.summaries(ids),
+      this.mutual(user, ids),
+    ]);
     return {
       items: page.flatMap((row) => {
         const actor = actors.get(otherOf(row));
@@ -304,6 +473,8 @@ export class FriendsService {
             actor,
             friendship,
             since: friendship === 'friends' ? row.updatedAt : row.createdAt,
+            mutualFriends: mutual.get(otherOf(row)) ?? 0,
+            message: friendship === 'friends' ? null : row.message,
           },
         ];
       }),
@@ -312,12 +483,23 @@ export class FriendsService {
   }
 
   private async view(
+    user: User,
     other: Actor,
     friendship: Friendship,
     since: Date,
+    message: string | null,
   ): Promise<FriendView> {
-    const actors = await this.profiles.summaries([other.id]);
-    return { actor: actors.get(other.id)!, friendship, since };
+    const [actors, mutual] = await Promise.all([
+      this.profiles.summaries([other.id]),
+      this.mutual(user, [other.id]),
+    ]);
+    return {
+      actor: actors.get(other.id)!,
+      friendship,
+      since,
+      mutualFriends: mutual.get(other.id) ?? 0,
+      message,
+    };
   }
 
   private record(event: ActivityEvent, user: User, other: Actor): void {

@@ -15,6 +15,25 @@ const limitSchema = z.coerce
 
 /** `GET /friends`. */
 export const friendsQuerySchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((value) => value || undefined)
+    .describe(
+      'Only friends whose name or username contains this (case ignored).',
+    ),
+  server: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(253)
+    .optional()
+    .transform((value) => value || undefined)
+    .describe(
+      'Only friends from this server, by domain (`pletyvo.social`); this server’s own domain for its people.',
+    ),
   cursor: cursorSchema,
   limit: limitSchema,
 });
@@ -45,8 +64,28 @@ export const friendRequestSchema = strictObject({
     .describe(
       'Whom to ask: a username (`olena`) or address (`@olena@example.org`).',
     ),
+  message: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .transform((value) => value || undefined)
+    .describe('A few words for the person asked; shown with the request.'),
 });
 export type FriendRequestInput = z.infer<typeof friendRequestSchema>;
+
+/** `GET /friends/lookup?address=`. */
+export const friendLookupQuerySchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .min(1)
+    .max(320)
+    .describe(
+      'Whom to look up: a username (`olena`) or address (`@olena@example.org`).',
+    ),
+});
+export type FriendLookupQuery = z.infer<typeof friendLookupQuerySchema>;
 
 export const friendParamSchema = z
   .string()
