@@ -64,7 +64,8 @@ describe('Web Push (e2e)', () => {
       .send({ address: name(to) })
       .expect(200);
   const pathOf = (device: FakeBrowser) => new URL(device.endpoint).pathname;
-  const subscriptions = () => t.app.get(DataSource).getRepository(PushSubscription);
+  const subscriptions = () =>
+    t.app.get(DataSource).getRepository(PushSubscription);
   const eventually = <T>(check: () => T | Promise<T>) =>
     vi.waitFor(check, { timeout: 5000, interval: 50 });
 
@@ -122,6 +123,17 @@ describe('Web Push (e2e)', () => {
     expect(device.decrypt(request.body)).toMatchObject({
       body: 'хоче дружити з вами',
     });
+  });
+
+  it('keeps the subscription the app sends again at each start', async () => {
+    const ivan = await register();
+    const device = browser();
+    await subscribe(ivan, device).expect(204);
+    const [first] = await subscriptions().findBy({ endpoint: device.endpoint });
+    await subscribe(ivan, device).expect(204);
+    expect(await subscriptions().findBy({ endpoint: device.endpoint })).toEqual(
+      [expect.objectContaining({ id: first.id })],
+    );
   });
 
   it('drops a subscription the push service no longer knows', async () => {

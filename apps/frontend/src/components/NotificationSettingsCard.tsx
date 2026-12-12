@@ -11,6 +11,7 @@ import { useResource } from '../lib/useResource'
 import type { NotificationType } from '../lib/views'
 import { Card, CardTitle } from './Card'
 import { LoadState } from './LoadState'
+import { PushDeviceSwitch } from './PushDeviceSwitch'
 import styles from './NotificationSettingsCard.module.css'
 
 /**
@@ -43,6 +44,7 @@ export function NotificationSettingsCard() {
   return (
     <Card>
       <CardTitle>{t('settings.notifications.title')}</CardTitle>
+      <PushDeviceSwitch />
       {settings.loaded.status !== 'ready' ? (
         <LoadState
           failed={settings.loaded.status === 'failed'}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -8,9 +8,12 @@ import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
 import { Menu } from '../components/Menu'
 import { NotificationBell } from '../components/NotificationBell'
+import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { useLiveNotifications } from '../lib/liveNotifications'
+import { notificationArrived, useNotifications } from '../lib/notifications'
+import { disablePush, syncPush } from '../lib/push'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
 import styles from './AppShell.module.css'
@@ -25,6 +28,33 @@ export function AppShell() {
   const navigate = useNavigate()
   const [signOutError, setSignOutError] = useState('')
   useLiveNotifications()
+  const { count: unreadNotifications } = useNotifications()
+
+  // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).
+  useEffect(() => {
+    syncPush().catch(() => undefined)
+  }, [])
+
+  // The service worker: a notification clicked leads here, and one pushed
+  // while the app is in front goes to the bell instead of the system.
+  useEffect(() => {
+    const worker = navigator.serviceWorker
+    if (!worker) return
+    function message(event: MessageEvent) {
+      const data = event.data as { type?: unknown; path?: unknown } | null
+      if (data?.type === 'open' && typeof data.path === 'string' && data.path.startsWith('/')) void navigate(data.path)
+      else if (data?.type === 'notification') void notificationArrived()
+    }
+    worker.addEventListener('message', message)
+    return () => worker.removeEventListener('message', message)
+  }, [navigate])
+
+  // The number on the installed app's icon.
+  useEffect(() => {
+    if (unreadNotifications === null || !('setAppBadge' in navigator)) return
+    const badge = unreadNotifications > 0 ? navigator.setAppBadge(unreadNotifications) : navigator.clearAppBadge()
+    badge.catch(() => undefined)
+  }, [unreadNotifications])
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
@@ -78,8 +108,13 @@ export function AppShell() {
                   icon: 'signOut',
                   onSelect: () => {
                     setSignOutError('')
-                    // Signed out, `RequireSession` takes every tab to /login.
-                    signOut().catch((error: unknown) => setSignOutError(errorText(error)))
+                    // This device stops getting the person's notifications first,
+                    // while there's still a token. Signed out, `RequireSession`
+                    // takes every tab to /login.
+                    disablePush()
+                      .catch(() => undefined)
+                      .then(() => signOut())
+                      .catch((error: unknown) => setSignOutError(errorText(error)))
                   },
                 },
               ]}
@@ -134,6 +169,7 @@ export function AppShell() {
       </nav>
 
       <InstallPrompt />
+      <NotificationPrompt />
     </div>
   )
 }

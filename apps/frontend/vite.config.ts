@@ -18,12 +18,18 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    // Installable web app: manifest + Workbox service worker generated at build
-    // time. The app is served from our own origin; the one third-party service
-    // is hCaptcha's widget (hcaptcha.com), and only on instances that turn it on.
+    // Installable web app: manifest + service worker (src/sw.ts, with Workbox's
+    // precache manifest injected at build time). The app is served from our own
+    // origin; the third parties are hCaptcha's widget (hcaptcha.com), and the
+    // browser's own push service for notifications, each only on instances that
+    // turn it on.
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer',
+      // Our own service worker (src/sw.ts): Workbox's precaching, plus Web Push.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
@@ -50,19 +56,9 @@ export default defineConfig({
           { name: 'Messages', url: '/messages', icons: [{ src: '/pwa-192.png', sizes: '192x192' }] },
         ],
       },
-      workbox: {
-        // App shell: precache the built JS/CSS/fonts/icons; SPA routes fall back to index.html.
+      injectManifest: {
+        // App shell: precache the built JS/CSS/fonts/icons. Routing lives in src/sw.ts.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        navigateFallback: '/index.html',
-        // What the reverse proxy sends to the backend (docs/self-hosting/reverse-proxy.md)
-        // must always hit the network: the API, pictures opened in a new tab, and
-        // ActivityPub ids someone opens in the browser.
-        navigateFallbackDenylist: [
-          /^\/(api|media|nodeinfo|users|groups|posts)\//,
-          /^\/\.well-known\//,
-          /^\/inbox/,
-        ],
-        cleanupOutdatedCaches: true,
       },
     }),
   ],

@@ -96,6 +96,15 @@ export class PushSubscriptionsService {
         'PUSH_ENDPOINT_UNSUPPORTED',
         'errors.notifications.pushEndpointUnsupported',
       );
+    // The app sends it again at each start: the same one changes nothing.
+    const same = await this.subscriptions.existsBy({
+      userId: user.id,
+      sessionFamilyId: familyId,
+      endpoint: input.endpoint,
+      p256dh: input.keys.p256dh,
+      auth: input.keys.auth,
+    });
+    if (same) return;
     await this.db.transaction(async (manager) => {
       await manager
         .createQueryBuilder()

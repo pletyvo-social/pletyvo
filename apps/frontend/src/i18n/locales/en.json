@@ -401,6 +401,12 @@
       "group_invite": "<b>{{name}}</b> invited you to “{{group}}”",
       "group_join_request": "<b>{{name}}</b> asks to join “{{group}}”",
       "group_join_approved": "Your request to join “{{group}}” was approved"
+    },
+    "prompt": {
+      "title": "Don't miss what's new",
+      "text": "Turn on notifications to hear about friend requests, posts on your wall and news from your groups, even when Pletyvo is closed.",
+      "enable": "Turn on",
+      "later": "Not now"
     }
   },
   "settings": {
@@ -413,7 +419,7 @@
     "inProgress": "coming soon",
     "notifications": {
       "title": "Notifications",
-      "hint": "What's turned off won't show up under the bell.",
+      "hint": "What's turned off won't show up under the bell or in the browser.",
       "groups": {
         "friends": "Friends",
         "posts": "Posts",
@@ -431,6 +437,12 @@
         "group_invite": "Group invitations",
         "group_join_request": "Requests to join groups you moderate",
         "group_join_approved": "Approved requests to join"
+      },
+      "device": {
+        "label": "Notifications in the browser on this device",
+        "blocked": "The browser blocked notifications for this site. Allow them in the site's settings (the icon by the address), then this switch works.",
+        "unsupported": "This browser doesn't show notifications from sites.",
+        "ios": "On iPhone and iPad notifications come to the app: add Pletyvo to the Home Screen and open it from there."
       }
     }
   },
