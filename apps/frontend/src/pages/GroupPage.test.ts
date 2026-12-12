@@ -173,6 +173,22 @@ describe('GroupMembersPage', () => {
     expect(text()).toContain('Людина 3')
     expect(button('Показати ще')).toBeUndefined()
   })
+
+  it('shows a member once when they come back on a later page, and names the avatar link', async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === '/groups/kino') return view
+      return path.includes('cursor=')
+        ? { items: [member(2), member(3)], nextCursor: 'more' }
+        : { items: [member(1, 'owner'), member(2)], nextCursor: 'next' }
+    })
+    await render('/g/kino/members')
+    await act(async () => button('Показати ще')!.click())
+    const rows = [...container.querySelectorAll('li')]
+    expect(rows.filter((r) => r.textContent?.includes('Людина 2'))).toHaveLength(1)
+    expect(rows).toHaveLength(3)
+    expect(button('Показати ще')).toBeDefined()
+    expect(rows[0].querySelector('a[title="Людина 1"]')).not.toBeNull()
+  })
 })
 
 describe('GroupPage: rules', () => {
