@@ -28,7 +28,7 @@
   },
   "header": {
     "search": "Search",
-    "searchPlaceholder": "Search people, groups, servers",
+    "searchPlaceholder": "Search people, groups, posts",
     "server": "server: {{host}}",
     "account": "Your profile",
     "signOut": "Sign out",
@@ -595,5 +595,49 @@
       "broken": "“{{name}}” couldn’t be opened as a picture."
     },
     "publishing": "Posting…"
+  },
+  "search": {
+    "title": "Search",
+    "fieldLabel": "What to look for",
+    "placeholder": "A name, @address, group name or word from a post",
+    "tabsLabel": "What to show",
+    "tabs": {
+      "all": "All",
+      "people": "People",
+      "groups": "Groups",
+      "posts": "Posts"
+    },
+    "all": {
+      "people": "All people",
+      "groups": "All groups",
+      "posts": "All posts"
+    },
+    "more": "Show more",
+    "moreFailed": "That didn't work. Try again?",
+    "you": "That's you",
+    "member": "You're a member",
+    "openOn": "Open on {{server}}",
+    "pressEnter": "Press Enter to look up {{address}}.",
+    "empty": {
+      "title": "What are you looking for?",
+      "body": "A name, @address, group name or word from a post."
+    },
+    "nothing": {
+      "title": "Nothing for “{{q}}”",
+      "body": "Try another word, or a full address like @name@server."
+    },
+    "aside": {
+      "title": "Looking for someone on another server?",
+      "body": "Type their full address, like @olena@example.org, and press Enter. Searching by name only finds people this server already knows."
+    },
+    "address": {
+      "title": "At this address",
+      "looking": "Looking on {{server}}…",
+      "notFound": "{{server}} has nobody called {{name}}. Check the name.",
+      "unreachable": "{{server}} isn't answering. It may be down. Try again later.",
+      "self": "This is your address. Share it so people can find you.",
+      "here": "This person is on your server.",
+      "elsewhere": "Found on {{server}}. Their page opens on that server."
+    }
   }
 }
