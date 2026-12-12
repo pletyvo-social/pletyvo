@@ -10,7 +10,7 @@ import { Menu } from '../components/Menu'
 import { NotificationBell } from '../components/NotificationBell'
 import { errorText, signOut } from '../lib/api'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
-import { useUnreadCountPolling } from '../lib/notifications'
+import { useLiveNotifications } from '../lib/liveNotifications'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
 import styles from './AppShell.module.css'
@@ -24,7 +24,7 @@ export function AppShell() {
   const { profile } = useMyProfile()
   const navigate = useNavigate()
   const [signOutError, setSignOutError] = useState('')
-  useUnreadCountPolling()
+  useLiveNotifications()
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { onSignedOut } from './session'
 import { actorName, actorPath, type NotificationType, type NotificationView, type Page } from './views'
@@ -127,10 +127,8 @@ onSignedOut(() => set({ count: null, recent: { status: 'idle' } }))
 export async function refreshCount(): Promise<void> {
   try {
     const { count } = await api<{ count: number }>('/notifications/unread-count')
-    if (count !== snapshot.count) {
-      // Something came or went: the bell's lines are read again when it opens.
-      set({ count, ...(snapshot.recent.status === 'ready' && count > (snapshot.count ?? 0) && { recent: { status: 'idle' } }) })
-    }
+    // The bell reads its lines again each time it opens.
+    if (count !== snapshot.count) set({ count })
   } catch {
     // Offline or signed out: the next poll tries again.
   }
@@ -169,6 +167,19 @@ export async function dismissNotification(view: NotificationView): Promise<void>
   await refreshCount()
 }
 
+/** A notification arrived on the live stream: the count, and the bell's lines when it has them. */
+export async function notificationArrived(): Promise<void> {
+  if (snapshot.recent.status === 'ready') void loadRecent()
+  await refreshCount()
+}
+
+/** Another tab read a line (`id`, up to it) or everything up to `upTo`. */
+export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }): Promise<void> {
+  if (id) changeRecent((items) => withRead(items, id))
+  if (upTo) changeRecent((items) => withAllRead(items, upTo))
+  await refreshCount()
+}
+
 /** Changes a line in the bell, as a page changed its own copy (a request accepted). */
 export function updateRecent(view: NotificationView): void {
   changeRecent((items) => items.map((item) => (item.id === view.id ? view : item)))
@@ -183,26 +194,4 @@ function subscribe(listener: () => void) {
 
 export function useNotifications(): Snapshot {
   return useSyncExternalStore(subscribe, () => snapshot, () => snapshot)
-}
-
-/** How often the count is asked for while the tab is in view. */
-const POLL_MS = 60_000
-
-/**
- * Keeps the bell's count fresh: at once, every minute while the tab is in
- * view, and as soon as it comes back into view.
- */
-export function useUnreadCountPolling(): void {
-  useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refreshCount()
-    }
-    poll()
-    const timer = setInterval(poll, POLL_MS)
-    document.addEventListener('visibilitychange', poll)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', poll)
-    }
-  }, [])
 }

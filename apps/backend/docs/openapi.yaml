@@ -2548,6 +2548,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/notifications/stream:
+    get:
+      summary: Live notifications
+      description: |-
+        Server-Sent Events, with the access token in the `Authorization` header (read it with `fetch`; `EventSource` can’t send it):
+
+        - `notification`: a new notification, as the `Notification` line of the list it is now in.
+        - `read`: another tab read (`id`: that line, up to it; also sent when it was dismissed) or read everything up to `upTo`.
+
+        A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.
+      operationId: notificationsStream
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The stream of events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/notifications/settings:
     get:
       summary: Notification settings

@@ -1,0 +1,195 @@
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Redis } from 'ioredis';
+import { z } from 'zod';
+import { Clock } from '../common/clock.js';
+import type { Env } from '../config/env.schema.js';
+
+/**
+ * What one person's open tabs hear, through Redis so every instance of the
+ * backend hears it: a new notification (by id; the instance holding the
+ * stream renders it), or notifications read in another tab.
+ */
+const streamEventSchema = z.discriminatedUnion('event', [
+  z.object({ event: z.literal('notification'), id: z.uuid() }),
+  z.object({
+    event: z.literal('read'),
+    id: z.uuid().optional(),
+    upTo: z.uuid().optional(),
+  }),
+]);
+export type StreamEvent = z.infer<typeof streamEventSchema>;
+
+/** A comment line this often keeps proxies from closing a quiet stream. */
+const HEARTBEAT_MS = 25_000;
+
+/** One Server-Sent Events message. */
+export function sseMessage(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/**
+ * Live notifications: `publish()` after a change, `open()` for a person's
+ * Server-Sent Events stream. One Redis connection publishes, one listens to
+ * the channels of the people with a stream open on this instance.
+ */
+@Injectable()
+export class NotificationStream
+  implements BeforeApplicationShutdown, OnModuleDestroy
+{
+  private readonly logger = new Logger('Notifications');
+  private readonly prefix: string;
+  private readonly publisher: Redis;
+  private readonly subscriber: Redis;
+  /** Who listens on each channel of this instance. */
+  private readonly listeners = new Map<
+    string,
+    Set<(event: StreamEvent) => void>
+  >();
+  /** Ends each open stream: at shutdown, the server waits for none. */
+  private readonly open = new Set<() => void>();
+
+  constructor(
+    config: ConfigService<Env, true>,
+    private readonly clock: Clock,
+  ) {
+    const url = config.get('REDIS_URL', { infer: true });
+    this.prefix = config.get('REDIS_PREFIX', { infer: true });
+    // ioredis reconnects by itself (and subscribes again); without a
+    // listener, each failed attempt would be an unhandled 'error' event.
+    const connect = () =>
+      new Redis(url, { lazyConnect: true }).on('error', (error: Error) =>
+        this.logger.warn(`Redis: ${error.message}`),
+      );
+    this.publisher = connect();
+    this.subscriber = connect();
+    this.subscriber.on('message', (channel: string, message: string) =>
+      this.deliver(channel, message),
+    );
+  }
+
+  /** Tells the person's open tabs. Never throws: a stream is a convenience. */
+  async publish(userId: string, event: StreamEvent): Promise<void> {
+    try {
+      await this.publisher.publish(this.channel(userId), JSON.stringify(event));
+    } catch (error) {
+      this.logger.warn(
+        `Publishing a notification event failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * The person's stream until `endsAt` (their access token's expiry: the
+   * client then signs the next one with a fresh token). `render` turns each
+   * event into a message; null sends nothing. A comment every 25 seconds
+   * keeps it open through proxies.
+   */
+  stream(
+    userId: string,
+    endsAt: number,
+    render: (event: StreamEvent) => Promise<string | null>,
+  ): ReadableStream<string> {
+    let cleanup = () => {};
+    return new ReadableStream<string>({
+      start: async (controller) => {
+        let ended = false;
+        const send = (chunk: string) => {
+          if (!ended) controller.enqueue(chunk);
+        };
+        // In order, even when one takes longer to render than the next.
+        let queue = Promise.resolve();
+        const listener = (event: StreamEvent) => {
+          queue = queue
+            .then(async () => {
+              const message = await render(event);
+              if (message) send(message);
+            })
+            .catch((error: unknown) =>
+              this.logger.error(
+                'Sending a notification event failed',
+                error instanceof Error ? error.stack : String(error),
+              ),
+            );
+        };
+        const end = () => {
+          if (ended) return;
+          cleanup();
+          ended = true;
+          controller.close();
+        };
+        const heartbeat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
+        const expiry = setTimeout(end, Math.max(0, endsAt - this.clock.now()));
+        cleanup = () => {
+          clearInterval(heartbeat);
+          clearTimeout(expiry);
+          this.open.delete(end);
+          void this.unlisten(userId, listener);
+        };
+        this.open.add(end);
+        // The first bytes send the headers: the client knows it's connected.
+        send(': connected\n\n');
+        await this.listen(userId, listener);
+      },
+      cancel: () => cleanup(),
+    });
+  }
+
+  beforeApplicationShutdown(): void {
+    for (const end of this.open) end();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.publisher.disconnect();
+    this.subscriber.disconnect();
+  }
+
+  private channel(userId: string): string {
+    return `${this.prefix}notifications:${userId}`;
+  }
+
+  private async listen(
+    userId: string,
+    listener: (event: StreamEvent) => void,
+  ): Promise<void> {
+    const channel = this.channel(userId);
+    const listeners = this.listeners.get(channel) ?? new Set();
+    listeners.add(listener);
+    if (!this.listeners.has(channel)) {
+      this.listeners.set(channel, listeners);
+      await this.subscriber.subscribe(channel);
+    }
+  }
+
+  private async unlisten(
+    userId: string,
+    listener: (event: StreamEvent) => void,
+  ): Promise<void> {
+    const channel = this.channel(userId);
+    const listeners = this.listeners.get(channel);
+    if (!listeners) return;
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    this.listeners.delete(channel);
+    await this.subscriber.unsubscribe(channel).catch(() => undefined);
+  }
+
+  private deliver(channel: string, message: string): void {
+    const listeners = this.listeners.get(channel);
+    if (!listeners) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      return;
+    }
+    const event = streamEventSchema.safeParse(parsed);
+    if (!event.success) return;
+    for (const listener of listeners) listener(event.data);
+  }
+}

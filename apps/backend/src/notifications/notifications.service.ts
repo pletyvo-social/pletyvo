@@ -11,6 +11,11 @@ import { whereVisible } from '../posts/post-visibility.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { User } from '../users/user.entity.js';
 import { NotificationSettings } from './notification-settings.entity.js';
+import {
+  NotificationStream,
+  sseMessage,
+  type StreamEvent,
+} from './notification-stream.js';
 import { groupKeyOf, type NotificationType } from './notification-types.js';
 import { Notification } from './notification.entity.js';
 import type {
@@ -96,6 +101,7 @@ export class NotificationsService {
     @InjectRepository(Follow) private readonly follows: Repository<Follow>,
     private readonly profiles: ProfilesService,
     private readonly activity: ActivityLog,
+    private readonly live: NotificationStream,
   ) {}
 
   /**
@@ -141,7 +147,9 @@ export class NotificationsService {
       .orIgnore()
       .returning('id')
       .execute();
-    return (raw as unknown[]).length > 0 ? id : null;
+    if ((raw as unknown[]).length === 0) return null;
+    await this.live.publish(recipient.id, { event: 'notification', id });
+    return id;
   }
 
   /** Takes back what `sourceKey` told, from everyone it told: a like taken back, a request withdrawn. */
@@ -168,25 +176,49 @@ export class NotificationsService {
       limit: number;
     },
   ): Promise<NotificationPage> {
-    const latest = await this.db.query<LatestRow[]>(
-      `SELECT * FROM (
-         SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.group_id,
-           n.created_at, p.wall_actor_id AS wall_id
-         FROM notifications n
-         LEFT JOIN posts p ON p.id = n.post_id
-         WHERE n.recipient_user_id = $1 AND ($2::text[] IS NULL OR n.type = ANY($2))
-         ORDER BY n.group_key, n.id DESC
-       ) latest
-       WHERE $3::uuid IS NULL OR id < $3
-       ORDER BY id DESC
-       LIMIT $4`,
-      [user.id, types ?? null, cursor ?? null, limit + 1],
-    );
+    const latest = await this.latestRows(user, {
+      types: types ?? null,
+      groupKey: null,
+      cursor: cursor ?? null,
+      limit: limit + 1,
+    });
     const page = latest.slice(0, limit);
     return {
       items: await this.views(user, page),
       nextCursor: latest.length > limit ? page[page.length - 1].id : null,
     };
+  }
+
+  /** The line of the list `id` is in now, or null when it's gone. */
+  async viewOf(user: User, id: string): Promise<NotificationView | null> {
+    const row = await this.notifications.findOne({
+      select: { groupKey: true },
+      where: { id, recipientUserId: user.id },
+    });
+    if (!row) return null;
+    const latest = await this.latestRows(user, {
+      types: null,
+      groupKey: row.groupKey,
+      cursor: null,
+      limit: 1,
+    });
+    const [view] = await this.views(user, latest);
+    return view ?? null;
+  }
+
+  /**
+   * The user's stream (`GET /notifications/stream`) until `endsAt`: each new
+   * notification as the line it's now in, and what another tab read.
+   */
+  stream(user: User, endsAt: number): ReadableStream<string> {
+    return this.live.stream(user.id, endsAt, async (event: StreamEvent) => {
+      if (event.event === 'read') {
+        const { event: name, ...data } = event;
+        return sseMessage(name, data);
+      }
+      const view = await this.viewOf(user, event.id);
+      return view && sseMessage('notification', view);
+    });
   }
 
   /** Unread lines of the list (a group counts once), at most UNREAD_COUNT_LIMIT. */
@@ -216,6 +248,7 @@ export class NotificationsService {
       .andWhere('id <= :id', { id })
       .andWhere('read_at IS NULL')
       .execute();
+    await this.live.publish(user.id, { event: 'read', id });
   }
 
   /** Everything up to `upTo` is read. A marker never moves back. */
@@ -227,6 +260,7 @@ export class NotificationsService {
            updated_at = now()`,
       [user.id, upTo],
     );
+    await this.live.publish(user.id, { event: 'read', upTo });
   }
 
   /** Removes the notification's group from the list, up to it. */
@@ -239,6 +273,8 @@ export class NotificationsService {
       .andWhere('group_key = :groupKey', { groupKey })
       .andWhere('id <= :id', { id })
       .execute();
+    // Gone from the list: the other tabs count it out like a read one.
+    await this.live.publish(user.id, { event: 'read', id });
   }
 
   async settings(user: User): Promise<NotificationSettingsView> {
@@ -261,6 +297,39 @@ export class NotificationsService {
       actorId: user.actorId,
     });
     return { mutedTypes };
+  }
+
+  /** The latest row of each group, the latest first. */
+  private latestRows(
+    user: User,
+    {
+      types,
+      groupKey,
+      cursor,
+      limit,
+    }: {
+      types: NotificationType[] | null;
+      groupKey: string | null;
+      cursor: string | null;
+      limit: number;
+    },
+  ): Promise<LatestRow[]> {
+    return this.db.query<LatestRow[]>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.group_id,
+           n.created_at, p.wall_actor_id AS wall_id
+         FROM notifications n
+         LEFT JOIN posts p ON p.id = n.post_id
+         WHERE n.recipient_user_id = $1
+           AND ($2::text[] IS NULL OR n.type = ANY($2))
+           AND ($3::text IS NULL OR n.group_key = $3)
+         ORDER BY n.group_key, n.id DESC
+       ) latest
+       WHERE $4::uuid IS NULL OR id < $4
+       ORDER BY id DESC
+       LIMIT $5`,
+      [user.id, types, groupKey, cursor, limit],
+    );
   }
 
   private async groupKeyOf(user: User, id: string): Promise<string> {

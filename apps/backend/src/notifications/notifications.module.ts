@@ -10,6 +10,7 @@ import { User } from '../users/user.entity.js';
 import { NotificationSettings } from './notification-settings.entity.js';
 import { Notification } from './notification.entity.js';
 import { NotificationListeners } from './notification.listeners.js';
+import { NotificationStream } from './notification-stream.js';
 import { NotificationsCleanup } from './notifications.cleanup.js';
 import { NotificationsController } from './notifications.controller.js';
 import { NotificationsService } from './notifications.service.js';
@@ -37,6 +38,7 @@ import { NotificationsService } from './notifications.service.js';
     NotificationsService,
     NotificationListeners,
     NotificationsCleanup,
+    NotificationStream,
   ],
   exports: [NotificationsService],
 })

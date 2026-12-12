@@ -3,14 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpStatus,
   Param,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
-import { CurrentUser } from '@nestjs/authentication';
+import { CurrentSession, CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
+import { z } from 'zod';
 import { ApiRoute } from '../openapi/api-route.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -31,6 +33,9 @@ import {
   unreadCountSchema,
 } from './notification.views.js';
 import { NotificationsService } from './notifications.service.js';
+
+/** What the stream reads of the access token's claims (verified by then): when it expires. */
+const expirySchema = z.object({ exp: z.number().int() });
 
 const NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
@@ -69,6 +74,37 @@ export class NotificationsController {
   @Get('unread-count')
   unreadCount(@CurrentUser() user: User): Promise<UnreadCount> {
     return this.notifications.unreadCount(user);
+  }
+
+  @ApiRoute({
+    summary: 'Live notifications',
+    description: [
+      'Server-Sent Events, with the access token in the `Authorization` header (read it with `fetch`; `EventSource` can’t send it):',
+      '',
+      '- `notification`: a new notification, as the `Notification` line of the list it is now in.',
+      '- `read`: another tab read (`id`: that line, up to it; also sent when it was dismissed) or read everything up to `upTo`.',
+      '',
+      'A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.',
+    ].join('\n'),
+    response: {
+      description: 'The stream of events.',
+      contentType: 'text/event-stream',
+    },
+  })
+  @Can.Anyone()
+  @Get('stream')
+  @Header('Content-Type', 'text/event-stream; charset=utf-8')
+  @Header('Cache-Control', 'no-cache, no-transform')
+  // nginx would hold the events back in its buffer.
+  @Header('X-Accel-Buffering', 'no')
+  stream(
+    @CurrentUser() user: User,
+    @CurrentSession() claims: unknown,
+  ): ReadableStream<string> {
+    return this.notifications.stream(
+      user,
+      expirySchema.parse(claims).exp * 1000,
+    );
   }
 
   @ApiRoute({
