@@ -13,7 +13,8 @@ let current: { token: string; expiresAt: number } | null = null
  * here, or by the first token after a load. The tabs share the refresh
  * cookie, so after someone signs in as another account in another tab, a
  * refresh here brings that account's token: it isn't kept, `switched` is
- * set, and the tab gets no new token until it reloads or signs in again.
+ * set, and the tab drops its own token and gets no new one until it
+ * reloads or signs in again.
  */
 let account: string | null = null
 let switched = false
@@ -51,11 +52,15 @@ export function signedIn(access: AccessToken): void {
 /**
  * A token from the refresh cookie: kept when it's this tab's account, or
  * when none is known yet (a reload, a new tab), which makes it this tab's.
- * Another account's is not kept: false, and see `switchedAccount()`.
+ * Another account's is not kept, and neither is this tab's own: false,
+ * and see `switchedAccount()`.
  */
 export function refreshed(access: AccessToken): boolean {
   const owner = accountOf(access.accessToken)
   if (account !== null && owner !== account) {
+    // The tab's own token goes too, though it may still be good (the
+    // refresh came after a 401): nothing more goes out from this tab.
+    current = null
     switched = true
     return false
   }

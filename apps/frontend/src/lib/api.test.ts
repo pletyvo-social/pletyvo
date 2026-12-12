@@ -23,6 +23,7 @@ function server(answers: Record<string, () => Response>) {
 /** Olena signed in here; her token has expired, so the next request refreshes. */
 const olenaSignedIn = () => signedIn({ accessToken: tokenFor(OLENA), expiresIn: 0 })
 const changed = { code: 'ACCOUNT_CHANGED' }
+const refused = json({ errorCode: 'UNAUTHORIZED', message: 'Sign in.' }, 401)
 
 afterEach(() => {
   clearSession()
@@ -64,6 +65,16 @@ describe('api after a sign-in as another account in another tab', () => {
     })
     await expect(api('/groups/kino', { method: 'PATCH', body: { name: 'Кіно' } })).rejects.toMatchObject(changed)
     expect(requests()).toEqual(['PATCH /groups/kino', 'POST /auth/refresh'])
+  })
+
+  it('keeps no token after a refused request whose refresh brings that account, though it was still good', async () => {
+    signedIn({ accessToken: tokenFor(OLENA), expiresIn: 900 })
+    const { requests } = server({ '/groups/kino': refused, '/auth/refresh': refreshAs(TARAS), '/groups/mine': json({ items: [] }) })
+    await expect(api('/groups/kino')).rejects.toMatchObject(changed)
+    // What the live notifications stream asks for, and every later request.
+    expect(accessToken()).toBeNull()
+    await expect(api('/groups/mine')).rejects.toMatchObject(changed)
+    expect(requests()).toEqual(['GET /groups/kino', 'POST /auth/refresh'])
   })
 
   it('hands out no token after that, and does not spend the refresh cookie again', async () => {
