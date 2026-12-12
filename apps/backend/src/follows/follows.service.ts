@@ -5,6 +5,33 @@ import { Actor } from '../actors/actor.entity.js';
 import { newId } from '../common/ids.js';
 import { Follow } from './follow.entity.js';
 
+/**
+ * Where two people stand, seen by one of them:
+ * - `none`: not friends, and no request either way.
+ * - `friends`: each follows the other (both follows accepted).
+ * - `requested`: the viewer asked, and the other hasn't answered.
+ * - `incoming`: the other asked the viewer.
+ */
+export const FRIENDSHIPS = [
+  'none',
+  'friends',
+  'requested',
+  'incoming',
+] as const;
+export type Friendship = (typeof FRIENDSHIPS)[number];
+
+/** Reads where two actors stand from their follows (FRIENDSHIPS). */
+export function friendshipOf(
+  mine: Pick<Follow, 'status'> | null,
+  theirs: Pick<Follow, 'status'> | null,
+): Friendship {
+  if (mine?.status === 'accepted' && theirs?.status === 'accepted')
+    return 'friends';
+  if (theirs?.status === 'pending') return 'incoming';
+  if (mine?.status === 'pending') return 'requested';
+  return 'none';
+}
+
 /** Where to deliver to a follower on another server. */
 export interface RemoteFollower {
   /** The follower's ActivityPub id. */
@@ -63,6 +90,25 @@ export class FollowsService {
       ...(uri === undefined ? {} : { uri }),
     });
     return !!affected;
+  }
+
+  /** Where `viewerActorId` and `otherActorId` stand (FRIENDSHIPS). */
+  async friendship(
+    viewerActorId: string,
+    otherActorId: string,
+  ): Promise<Friendship> {
+    if (viewerActorId === otherActorId) return 'none';
+    const rows = await this.follows.find({
+      select: { followerActorId: true, status: true },
+      where: [
+        { followerActorId: viewerActorId, followedActorId: otherActorId },
+        { followerActorId: otherActorId, followedActorId: viewerActorId },
+      ],
+    });
+    return friendshipOf(
+      rows.find((row) => row.followerActorId === viewerActorId) ?? null,
+      rows.find((row) => row.followerActorId === otherActorId) ?? null,
+    );
   }
 
   /** How many follow the actor (accepted follows). */

@@ -5,6 +5,7 @@ import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
+import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
 import { updateIfAny } from '../common/update-if-any.js';
 import type { Locale } from '../i18n/locales.js';
@@ -50,6 +51,7 @@ export class ProfilesService {
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
+    private readonly follows: FollowsService,
   ) {}
 
   /** The default rows for a new local person, in the registration's transaction. */
@@ -223,7 +225,8 @@ export class ProfilesService {
     viewer: User | null,
   ): Promise<ProfileView> {
     const settings = await this.visibleSettings(actor.id, viewer);
-    const [profile, appearance, groups, posts] = await Promise.all([
+    const isOwner = viewer?.actorId === actor.id;
+    const [profile, appearance, groups, posts, friendship] = await Promise.all([
       this.profiles.findOneBy({ actorId: actor.id }),
       this.appearances.findOneBy({ actorId: actor.id }),
       this.db
@@ -237,6 +240,9 @@ export class ProfilesService {
         'post',
         viewer?.actorId ?? null,
       ).getCount(),
+      viewer && !isOwner
+        ? this.follows.friendship(viewer.actorId, actor.id)
+        : undefined,
     ]);
     if (!profile || !appearance) throw notFound();
     const images = await this.media.images([
@@ -245,7 +251,6 @@ export class ProfilesService {
     ]);
 
     const username = actor.username ?? '';
-    const isOwner = viewer?.actorId === actor.id;
     const birthDateShown =
       isOwner ||
       profile.birthDateVisibility === 'everyone' ||
@@ -270,6 +275,7 @@ export class ProfilesService {
       },
       counts: { posts, groups },
       isOwner,
+      ...(friendship && { friendship }),
       permissions: {
         post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),
       },

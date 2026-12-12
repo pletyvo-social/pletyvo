@@ -121,7 +121,11 @@ export class GroupMembersService {
    * Leaves the group, takes back a request, or turns down an invitation.
    * The last owner can't leave: they make someone else owner first.
    */
-  async leave(user: User, name: string): Promise<void> {
+  async leave(
+    user: User,
+    name: string,
+    expect?: 'active' | 'pending' | 'invited',
+  ): Promise<void> {
     const { actor } = await this.groups.find(name);
     await this.inGroup(actor, async (manager) => {
       const row = await manager.findOneBy(GroupMember, {
@@ -134,6 +138,14 @@ export class GroupMembersService {
           HttpStatus.NOT_FOUND,
           'NOT_A_MEMBER',
           'errors.groups.notAMember',
+        );
+      }
+      // The user chose from what they saw: a request approved meanwhile isn't left.
+      if (expect && row.status !== expect) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'MEMBERSHIP_CHANGED',
+          'errors.groups.membershipChanged',
         );
       }
       if (row.status === 'active' && row.role === 'owner') {

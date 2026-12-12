@@ -11,6 +11,7 @@ import { Card } from './Card'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
+import { PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import { VerifiedBadge } from './VerifiedBadge'
 import styles from './PostCard.module.css'
 
@@ -172,9 +173,13 @@ function ActorLink({ actor, className, children }: { actor: ActorSummary; classN
   )
 }
 
-/** Up to four pictures in a grid; the last one says how many more there are. */
+/**
+ * Up to four pictures in a grid; the last one says how many more there are.
+ * A picture opens in the viewer, which goes through all of them.
+ */
 function Gallery({ media }: { media: Image[] }) {
   const { t } = useTranslation()
+  const [viewing, setViewing] = useState<PhotoViewing | null>(null)
   const shown = media.slice(0, 4)
   const more = media.length - shown.length
   const single = media.length === 1 ? media[0] : undefined
@@ -192,6 +197,13 @@ function Gallery({ media }: { media: Image[] }) {
           rel="noopener"
           className={styles.tile}
           aria-label={image.altText ? undefined : t('post.openImage', { n: n + 1, count: media.length })}
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            // A new tab when asked for one (Ctrl, ⌘, Shift, middle button).
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+            e.preventDefault()
+            setViewing({ photos: media, index: n })
+          }}
         >
           <img
             src={image.smallUrl}
@@ -213,6 +225,7 @@ function Gallery({ media }: { media: Image[] }) {
           )}
         </a>
       ))}
+      <PhotoViewer viewing={viewing} onChange={setViewing} />
     </div>
   )
 }

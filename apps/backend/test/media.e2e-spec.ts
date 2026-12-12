@@ -184,8 +184,8 @@ describe('Media (e2e)', () => {
       .expect(200);
     expect(res.body.appearance.avatar).toMatchObject({
       id: avatar,
-      width: 400,
-      height: 400,
+      width: 1200,
+      height: 675,
     });
     expect(new URL(res.body.appearance.avatar.url).pathname).toMatch(
       KEY('avatars', 'full'),

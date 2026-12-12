@@ -15,6 +15,7 @@ import { createValidationPipe } from './common/validation.pipe.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { FederationModule } from './federation/federation.module.js';
+import { FriendsModule } from './friends/friends.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
@@ -46,6 +47,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     ProfilesModule,
     GroupsModule,
+    FriendsModule,
     PostsModule,
     FederationModule,
   ],

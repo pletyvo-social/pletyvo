@@ -27,6 +27,11 @@ export type ActivityEvent =
   | 'group.member_role_changed'
   | 'group.member_banned'
   | 'group.member_removed'
+  | 'friend.requested'
+  | 'friend.accepted'
+  | 'friend.request_declined'
+  | 'friend.request_withdrawn'
+  | 'friend.removed'
   | 'media.uploaded'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'

@@ -1,10 +1,27 @@
+/* Not overflow: hidden, which would cut off the menus under the buttons. */
 .hero {
-  overflow: hidden;
+  overflow: visible;
 }
 
 .cover {
+  overflow: hidden;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
   height: 130px;
   background: var(--color-header-control);
+}
+
+.coverButton {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.coverImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .identity {
@@ -15,7 +32,8 @@
   gap: var(--space-5);
 }
 
-.avatar {
+/* Places the avatar over the cover; the size itself is on .avatar, the Avatar's own class. */
+.avatarSpot {
   margin-top: -44px;
   position: relative;
 }
@@ -72,9 +90,12 @@
     gap: var(--space-3);
   }
 
+  .avatarSpot {
+    margin-top: -36px;
+  }
+
   .avatar {
     --avatar-size: 72px !important;
-    margin-top: -36px;
     border-width: 3px;
   }
 

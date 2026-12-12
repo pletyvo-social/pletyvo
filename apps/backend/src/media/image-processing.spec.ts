@@ -27,10 +27,10 @@ describe('processImage', () => {
     }
   });
 
-  it('sizes each kind: avatars and covers cropped, post images fitted inside', async () => {
+  it('sizes each kind: small avatars and covers cropped, full avatars and post images fitted inside', async () => {
     const input = await geotaggedJpeg(3000, 1000);
     const avatar = await processImage(input, 'avatar');
-    expect(avatar.variants.full).toMatchObject({ width: 400, height: 400 });
+    expect(avatar.variants.full).toMatchObject({ width: 1200, height: 400 });
     expect(avatar.variants.small).toMatchObject({ width: 96, height: 96 });
     const cover = await processImage(input, 'cover');
     expect(cover.variants.full).toMatchObject({ width: 1500, height: 500 });

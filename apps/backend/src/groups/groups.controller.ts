@@ -27,6 +27,8 @@ import {
   memberParamSchema,
   type MembersQuery,
   membersQuerySchema,
+  type LeaveQuery,
+  leaveQuerySchema,
   type MyGroupsQuery,
   myGroupsQuerySchema,
   type UpdateGroupInput,
@@ -210,6 +212,8 @@ export class GroupMembersController {
       },
       [HttpStatus.CONFLICT]: {
         LAST_OWNER: 'The user is the only owner.',
+        MEMBERSHIP_CHANGED:
+          'The membership is no longer the one in `expect` (a request approved meanwhile).',
       },
     },
   })
@@ -217,9 +221,10 @@ export class GroupMembersController {
   @Post(':slug/leave')
   leave(
     @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Query({ schema: leaveQuerySchema }) query: LeaveQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
-    return this.members.leave(user, slug);
+    return this.members.leave(user, slug, query.expect);
   }
 
   @ApiRoute({

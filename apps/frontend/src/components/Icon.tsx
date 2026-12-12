@@ -80,6 +80,22 @@ const paths = {
     </>
   ),
   signOut: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
+  chevronLeft: <path d="M15 5l-7 7 7 7" />,
+  chevronRight: <path d="M9 5l7 7-7 7" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  userPlus: (
+    <>
+      <circle cx="10" cy="8" r="4" />
+      <path d="M3 20c1.4-3.8 4-5.6 7-5.6s5.6 1.8 7 5.6M18 6v6M15 9h6" />
+    </>
+  ),
+  userMinus: (
+    <>
+      <circle cx="10" cy="8" r="4" />
+      <path d="M3 20c1.4-3.8 4-5.6 7-5.6s5.6 1.8 7 5.6M15 9h6" />
+    </>
+  ),
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
 }
 
 export type IconName = keyof typeof paths
