@@ -27,7 +27,10 @@ function server(answers: Record<string, () => Response | Promise<Response>>) {
   }
 }
 
-/** Web Locks as the browser grants them: one holder at a time, in the order asked. */
+/**
+ * Web Locks as the browser grants them: one holder at a time, in the order
+ * asked. Only `navigator.locks` is added; the test's `afterEach` takes it away.
+ */
 function webLocks() {
   let last: Promise<unknown> = Promise.resolve()
   const request = (_name: string, task: () => Promise<unknown>) => {
@@ -35,8 +38,11 @@ function webLocks() {
     last = run.catch(() => {})
     return run
   }
-  vi.stubGlobal('navigator', { locks: { request } })
+  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
 }
+
+/** Lets everything already due run: fetches, lock grants, timers set for now. */
+const settle = () => new Promise((resolve) => setTimeout(resolve))
 
 /** Olena signed in here; her token has expired, so the next request refreshes. */
 const olenaSignedIn = () => signedIn({ accessToken: tokenFor(OLENA), expiresIn: 0 })
@@ -47,6 +53,7 @@ const refused = json({ errorCode: 'UNAUTHORIZED', message: 'Sign in.' }, 401)
 afterEach(() => {
   clearSession()
   vi.unstubAllGlobals()
+  Reflect.deleteProperty(navigator, 'locks')
 })
 
 describe('api: the account a tab is for', () => {
@@ -206,7 +213,7 @@ describe('signIn', () => {
     const before = api('/groups/mine')
     clearSession()
     const signingIn = signIn('/auth/login', { email: 'taras@example.com', password: 'secret' })
-    await Promise.resolve()
+    await settle()
     expect(requests()).toEqual(['POST /auth/refresh'])
     stale.answer(json({ errorCode: 'SESSION_ENDED', message: 'Sign in again.' }, 401))
     await signingIn
