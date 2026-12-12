@@ -83,7 +83,7 @@ export class NotificationsController {
       '',
       '- `notification`: a new notification, as the `Notification` line of the list it is now in.',
       '- `read`: another tab read (`id`: that line, up to it; also sent when it was dismissed) or read everything up to `upTo`.',
-      '- `removed`: notifications were taken back (a request withdrawn, a post deleted): ask `unread-count` and the list again.',
+      '- `removed`: notifications were taken back (a request withdrawn, a post deleted), or hidden or shown again (requests to join, to who stopped or started moderating a group): ask `unread-count` and the list again.',
       '',
       'A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.',
     ].join('\n'),

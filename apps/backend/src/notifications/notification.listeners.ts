@@ -10,6 +10,8 @@ import { GroupMember } from '../groups/group-member.entity.js';
 import type { MemberStatus } from '../groups/group-options.js';
 import { Post } from '../posts/post.entity.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import { User } from '../users/user.entity.js';
+import { NotificationStream } from './notification-stream.js';
 import { MODERATOR_ROLES } from './notification-types.js';
 import {
   type NotifyInput,
@@ -32,6 +34,8 @@ export class NotificationListeners {
     @InjectRepository(GroupMember)
     private readonly members: Repository<GroupMember>,
     @InjectRepository(Follow) private readonly follows: Repository<Follow>,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly live: NotificationStream,
   ) {}
 
   @OnEvent(FRIEND_EVENTS.requested)
@@ -142,6 +146,18 @@ export class NotificationListeners {
         `group_join_request:${event.membershipId}`,
       );
       await this.notifications.unnotify(`group_invite:${event.membershipId}`);
+    });
+  }
+
+  /**
+   * Requests to join show only to who moderates (`shownTo()`): someone who
+   * started or stopped counts again, in every open tab.
+   */
+  @OnEvent(GROUP_EVENTS.accessChanged)
+  groupAccessChanged(event: GroupEvent): Promise<void> {
+    return this.safely(async () => {
+      const user = await this.users.findOneBy({ actorId: event.memberActorId });
+      if (user) await this.live.publish(user.id, { event: 'removed' });
     });
   }
 

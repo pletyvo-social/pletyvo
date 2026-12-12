@@ -20,6 +20,7 @@ import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import { GroupMember } from './group-member.entity.js';
+import { atLeast } from './group-options.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
 import type {
@@ -43,6 +44,10 @@ const statusConflict = () =>
     'MEMBER_STATUS_CONFLICT',
     'errors.groups.statusConflict',
   );
+
+/** Whether the row (null: none) lets its member moderate (`GroupPolicy.moderate`). */
+const moderates = (row: GroupMember | null | undefined): boolean =>
+  row?.status === 'active' && atLeast(row.role, 'moderator');
 
 /** Joining, leaving, and what moderators and admins do with members. */
 @Injectable()
@@ -167,6 +172,7 @@ export class GroupMembersService {
     });
     this.record('group.left', user, actor.id);
     this.emitWithdrawn(left, user.actorId);
+    this.emitAccessChanged(left, null, user.actorId);
   }
 
   /**
@@ -332,6 +338,7 @@ export class GroupMembersService {
     }
     if (before && events.includes('group.member_banned'))
       this.emitWithdrawn(before, user.actorId);
+    if (before) this.emitAccessChanged(before, row, user.actorId);
     const [view] = await this.views([row]);
     return view;
   }
@@ -359,6 +366,7 @@ export class GroupMembersService {
     });
     this.record('group.member_removed', user, actor.id, person.id);
     this.emitWithdrawn(removed, user.actorId);
+    this.emitAccessChanged(removed, null, user.actorId);
   }
 
   /** Runs `work` in a transaction holding the group's lock (`lockGroup`). */
@@ -432,6 +440,25 @@ export class GroupMembersService {
       membershipId: row.id,
       actorId,
       memberActorId: row.memberActorId,
+    });
+  }
+
+  /**
+   * The member started or stopped moderating (`before`, `after`: their row;
+   * null, gone). Notifications show requests to join only to who moderates,
+   * so their bell counts again. Apart from `withdrawn`: the request stands.
+   */
+  private emitAccessChanged(
+    before: GroupMember,
+    after: GroupMember | null,
+    actorId: string,
+  ): void {
+    if (moderates(before) === moderates(after)) return;
+    this.emit(GROUP_EVENTS.accessChanged, {
+      groupId: before.groupActorId,
+      membershipId: before.id,
+      actorId,
+      memberActorId: before.memberActorId,
     });
   }
 

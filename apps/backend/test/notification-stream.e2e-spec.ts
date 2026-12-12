@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -17,6 +18,8 @@ class EventReader {
   private buffer = '';
   private readonly events: StreamEvent[] = [];
   private readonly decoder = new TextDecoder();
+  /** A read that a timeout left waiting: the next one takes its chunk. */
+  private pending: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
   ended = false;
 
   private constructor(
@@ -66,9 +69,11 @@ class EventReader {
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), timeoutMs);
     });
-    const result = await Promise.race([this.reader.read(), timeout]);
+    this.pending ??= this.reader.read();
+    const result = await Promise.race([this.pending, timeout]);
     clearTimeout(timer);
     if (result === 'timeout') return;
+    this.pending = null;
     if (result.done) {
       this.ended = true;
       return;
@@ -183,6 +188,54 @@ describe('Notification stream (e2e)', () => {
       event: 'removed',
       data: {},
     });
+  });
+
+  it('tells who started or stopped moderating a group to count again', async () => {
+    const owner = await registerUser(t);
+    const ivan = await registerUser(t);
+    const slug = `g_${randomBytes(4).toString('hex')}`;
+    await t
+      .http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: 'Group', joinPolicy: 'open' })
+      .expect(201);
+    await t
+      .http()
+      .post(`/api/v1/groups/${slug}/join`)
+      .set(ivan.auth)
+      .expect(200);
+    const setRole = (role: string) =>
+      t
+        .http()
+        .patch(`/api/v1/groups/${slug}/members/${ivan.account.username}`)
+        .set(owner.auth)
+        .send({ role })
+        .expect(200);
+    const stream = await open(ivan);
+    const removed = () => stream.next((e) => e.event === 'removed');
+
+    // Requests to join show to him now, and are hidden again.
+    await setRole('moderator');
+    expect(await removed()).toEqual({ event: 'removed', data: {} });
+    await setRole('member');
+    await removed();
+
+    // Still moderating: nothing changes for him.
+    await setRole('admin');
+    await removed();
+    await setRole('moderator');
+    await expect(
+      stream.next((e) => e.event === 'removed', 300),
+    ).rejects.toThrow('No such event in time');
+
+    // Leaving as a moderator.
+    await t
+      .http()
+      .post(`/api/v1/groups/${slug}/leave`)
+      .set(ivan.auth)
+      .expect(204);
+    await removed();
   });
 
   it("sends nothing of another person's", async () => {
