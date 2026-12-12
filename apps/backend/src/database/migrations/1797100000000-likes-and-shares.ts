@@ -5,8 +5,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * here or on another server. posts.shared_post_id: a post that shares
  * another; a comment shares nothing.
  */
-export class LikesAndShares1796940000000 implements MigrationInterface {
-  name = 'LikesAndShares1796940000000';
+export class LikesAndShares1797100000000 implements MigrationInterface {
+  name = 'LikesAndShares1797100000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
