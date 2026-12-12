@@ -107,6 +107,8 @@ export function CreateGroupPage() {
   }
 
   function topicKey(e: KeyboardEvent<HTMLInputElement>) {
+    // While an input method is composing, Enter picks a candidate: leave it alone.
+    if (e.nativeEvent.isComposing) return
     // Enter adds the topic rather than sending the whole form.
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault()
