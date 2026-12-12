@@ -168,6 +168,13 @@ describe('PostCard sharing', () => {
     expect(embed()!.querySelector('a')!.getAttribute('href')).toBe('/p/p1')
   })
 
+  it('names the shared post by its time in words, never as an object', () => {
+    render({ ...post, id: 's1', content: '<p>Look</p>', share: { post } })
+    const label = embed()!.querySelector('a')!.getAttribute('aria-label')!
+    expect(label).toBe(`Open the shared post, ${embed()!.querySelector('time')!.textContent}`)
+    expect(label).not.toContain('[object')
+  })
+
   it('opens a shared post from another server there', () => {
     const remote = { ...olena, handle: '@ivan@far.example', url: 'https://far.example/@ivan' }
     const original = { ...post, author: remote, wall: remote, url: 'https://far.example/notes/1' }

@@ -349,7 +349,8 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
 
   const author = post.author
   const name = actorName(author)
-  const time = <time dateTime={post.createdAt}>{formatTime(post.createdAt)}</time>
+  const timeText = formatTime(post.createdAt)
+  const time = <time dateTime={post.createdAt}>{timeText}</time>
   const local = serverOf(author.handle) === serverOf(mine.handle)
   return (
     <div className={styles.embed} role="group" aria-label={t('share.embedLabel')} data-preview={preview || undefined}>
@@ -370,7 +371,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
             {preview ? (
               time
             ) : local ? (
-              <Link to={`/p/${post.id}`} className={styles.embedLink} aria-label={t('share.openEmbed', { time })}>
+              <Link to={`/p/${post.id}`} className={styles.embedLink} aria-label={t('share.openEmbed', { time: timeText })}>
                 {time}
               </Link>
             ) : (
@@ -379,7 +380,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
                 className={styles.embedLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={t('share.openEmbed', { time })}
+                aria-label={t('share.openEmbed', { time: timeText })}
               >
                 {time}
               </a>
