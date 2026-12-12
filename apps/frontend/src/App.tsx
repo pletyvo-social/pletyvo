@@ -6,6 +6,7 @@ import { RequireSession } from './app/RequireSession'
 import { CreateGroupPage } from './pages/CreateGroupPage'
 import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
+import { GroupMembersPage } from './pages/GroupMembersPage'
 import { GroupPage } from './pages/GroupPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
@@ -47,6 +48,7 @@ export default function App() {
             <Route path="groups" element={<GroupsPage />} />
             <Route path="groups/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
+            <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
             <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
@@ -68,4 +70,9 @@ function KeyedProfile() {
 function KeyedGroup() {
   const { slug } = useParams()
   return <GroupPage key={slug} />
+}
+
+function KeyedGroupMembers() {
+  const { slug } = useParams()
+  return <GroupMembersPage key={slug} />
 }

@@ -287,13 +287,11 @@
     "about": "About",
     "groupServer": "Group server: <b>{{host}}</b>. Members can join from any server.",
     "moderators": "Moderators: <names/>",
-    "rules": "Group rules",
     "listTitle": "My groups",
     "notFound": "This group was not found.",
     "requested": "Request sent",
     "askToJoin": "Ask to join",
     "join": "Join",
-    "joinToPost": "Join the group to post here.",
     "adminsPost": "Only the group’s admins post here.",
     "listEmpty": "You're not in any group yet.",
     "joinPolicy": {
@@ -310,7 +308,21 @@
     "leaveBodyClosed": "To come back, you'll need to ask again or be invited.",
     "create": "Create group",
     "listEmptyHint": "Create your own, or join one you're invited to.",
-    "topicsLabel": "Group topics"
+    "topicsLabel": "Group topics",
+    "acceptInvitation": "Accept invitation",
+    "declineInvitation": "Decline",
+    "closedTitle": "Closed group",
+    "closedPosts": "You'll see the posts for members once you join.",
+    "state": {
+      "open": "Join the group to post here.",
+      "request": "To join, send a request: the admins will look at it.",
+      "invite": "People join here only when a member invites them.",
+      "pending": "Your request is waiting for the admins.",
+      "invited": "You're invited to this group.",
+      "banned": "You can't join this group."
+    },
+    "allMembers": "All members",
+    "created": "Created {{date}}"
   },
   "groupList": {
     "title": "Groups",
@@ -346,6 +358,10 @@
     "notFoundTitle": "Didn't find yours?",
     "notFoundBody": "Start a group, and people from any server can join it.",
     "popularTitle": "Popular topics"
+  },
+  "groupMembers": {
+    "title": "Members",
+    "joined": "member since {{date}}"
   },
   "groupCreate": {
     "back": "Groups",

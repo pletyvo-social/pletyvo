@@ -104,7 +104,12 @@ export type GroupView = GroupBase & {
 }
 
 /** `GroupMember`. */
-export type MemberView = { actor: ActorSummary; role: GroupRole }
+export type MemberView = {
+  actor: ActorSummary
+  role: GroupRole
+  status: Membership['status']
+  joinedAt: string | null
+}
 
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
