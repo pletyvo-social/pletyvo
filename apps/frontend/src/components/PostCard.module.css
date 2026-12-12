@@ -218,3 +218,128 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/* Sharing */
+
+/* The menu puts the button on a line of its own box: aligned to its top, the row keeps its height. */
+.share .action {
+  vertical-align: top;
+}
+
+.copyFailed {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.shared {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.shared > svg {
+  flex: none;
+  color: var(--color-link);
+}
+
+.shared a {
+  font-weight: 600;
+}
+
+/* The post a share shares: a quiet frame that opens it. */
+.embed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition: background-color 120ms ease;
+}
+
+.embed:has(.embedLink:hover) {
+  background: var(--color-surface-muted);
+}
+
+.embedHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.embedByline {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.embedTime {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* The time is the link; stretched over the whole frame, so a click anywhere opens the post. */
+.embedLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+}
+
+/* Muted like the rest of the line, even while the frame is hovered. */
+.embedLink,
+.embedLink:hover {
+  color: inherit;
+}
+
+.embedLink:focus-visible {
+  outline: none;
+}
+
+.embedLink:focus-visible::after {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* What has its own action stays above the stretched link. */
+.embedHead button,
+.embedText a,
+.embed .tile {
+  position: relative;
+  z-index: 1;
+}
+
+.embedText {
+  font-size: 14px;
+}
+
+/* In the share dialog: enough to know the post, not all of it. */
+.embed[data-preview] .embedText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.embed .gallery {
+  max-height: 280px;
+}
+
+.gone {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 14px;
+}

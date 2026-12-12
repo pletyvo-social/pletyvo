@@ -120,3 +120,16 @@ export function deletePost(post: Post): Promise<void> {
 export function setLiked(id: string, liked: boolean): Promise<Likes> {
   return api<Likes>(`/posts/${id}/like`, { method: liked ? 'PUT' : 'DELETE' })
 }
+
+/** What sharing takes: the sharer's own words above the post (null for none), and who reads the share. */
+export type ShareDraft = { content?: string | null; visibility: PostVisibility }
+
+/**
+ * Shares a post on the user's own wall; the answer is the new post. Sharing
+ * a share shares what it shares. 403 `NOT_SHAREABLE` when the post isn't
+ * public, or the one it shares is gone; `WALL_CLOSED` when the user closed
+ * their own wall.
+ */
+export function sharePost(id: string, body: ShareDraft): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}/shares`, { method: 'POST', body })
+}
