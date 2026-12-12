@@ -1,12 +1,14 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import i18n from '../i18n'
 import { ApiError } from '../lib/api'
 import { createGroup, updateGroup } from '../lib/groups'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
+import { clearSession } from '../lib/session'
 import type { GroupView } from '../lib/views'
+import { signedInElsewhere } from '../test/session'
 import { CreateGroupPage, GroupForm } from './CreateGroupPage'
 
 vi.mock('../lib/groups', async (original) => ({
@@ -81,7 +83,11 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  clearSession()
+  vi.unstubAllGlobals()
 })
+
+const accountChanged = 'В іншій вкладці ви увійшли в інший акаунт'
 
 describe('CreateGroupPage', () => {
   it('suggests the address from the name until the person types their own', () => {
@@ -148,6 +154,18 @@ describe('CreateGroupPage', () => {
       coverPattern: 'weave',
     })
     expect(container.querySelector('#group-page')).not.toBeNull()
+  })
+
+  it('sends nothing, and says to reload, once another account signed in in another tab', async () => {
+    const { createGroup: send } = await vi.importActual<typeof import('../lib/groups')>('../lib/groups')
+    vi.mocked(createGroup).mockImplementation(send)
+    const fetch = await signedInElsewhere()
+    type(field('name'), 'Кіноклуб')
+    type(field('slug'), 'kino_podil')
+    await submit()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain(accountChanged)
+    expect(container.querySelector('#group-page')).toBeNull()
   })
 
   it('says when the address is taken', async () => {
@@ -306,6 +324,24 @@ describe('GroupForm in settings', () => {
     expect(topicBox().matches(':disabled')).toBe(true)
     await act(async () => finish())
     expect(container.querySelector('#group-page')).not.toBeNull()
+  })
+
+  it('uploads no picture and saves nothing once another account signed in in another tab', async () => {
+    const fetch = await signedInElsewhere()
+    const { createObjectURL, revokeObjectURL } = URL
+    onTestFinished(() => void Object.assign(URL, { createObjectURL, revokeObjectURL }))
+    URL.createObjectURL = vi.fn(() => 'blob:avatar')
+    URL.revokeObjectURL = vi.fn()
+    renderSettings()
+    const [avatarInput] = container.querySelectorAll<HTMLInputElement>('input[type="file"]')
+    Object.defineProperty(avatarInput, 'files', { value: [new File(['x'], 'a.png', { type: 'image/png' })] })
+    act(() => {
+      avatarInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await submit()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(updateGroup).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(accountChanged)
   })
 
   it('lets the fields be edited again when saving fails', async () => {
