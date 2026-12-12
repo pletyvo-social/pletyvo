@@ -82,7 +82,8 @@ async function click(target: HTMLElement) {
 beforeEach(async () => {
   await i18n.changeLanguage('uk')
   answers = {
-    '/groups/topics?limit=12': { items: [{ topic: 'кіно', groups: 4 }, { topic: 'шиття', groups: 2 }] },
+    // Beside /groups/:slug it would shadow a group called `topics`.
+    '/group-topics?limit=12': { items: [{ topic: 'кіно', groups: 4 }, { topic: 'шиття', groups: 2 }] },
     '/groups/mine?status=active&limit=50': page([
       group('kino', { topics: ['кіно'] }, { role: 'admin', status: 'active' }),
     ]),
@@ -188,6 +189,7 @@ describe('GroupsPage: finding groups', () => {
 
   it('filters by a popular topic, and offers no join to a group by invitation', async () => {
     await render('/groups?tab=find')
+    expect(paths()).toContain('/group-topics?limit=12')
     await click(button('#шиття'))
     expect(paths()).toContain('/groups?limit=24&topic=%D1%88%D0%B8%D1%82%D1%82%D1%8F')
     expect(button('#шиття').getAttribute('aria-pressed')).toBe('true')

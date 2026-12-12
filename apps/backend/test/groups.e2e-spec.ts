@@ -288,7 +288,7 @@ describe('Groups (e2e)', () => {
     await createGroup(owner, { topics: [often] });
 
     const res = await http()
-      .get('/api/v1/groups/topics')
+      .get('/api/v1/group-topics')
       .query({ limit: 50 })
       .expect(200);
     const mine = (res.body as { items: { topic: string }[] }).items.filter(
@@ -299,7 +299,16 @@ describe('Groups (e2e)', () => {
       { topic: rare, groups: 1 },
       { topic: other, groups: 1 },
     ]);
-    await http().get('/api/v1/groups/topics').query({ limit: 0 }).expect(400);
+    await http().get('/api/v1/group-topics').query({ limit: 0 }).expect(400);
+
+    // The list isn't under /groups/, so `topics` stays a group's address.
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug: 'topics', name: 'Topics' })
+      .expect(201);
+    const named = await http().get('/api/v1/groups/topics').expect(200);
+    expect(named.body).toMatchObject({ slug: 'topics', name: 'Topics' });
 
     const found = await http()
       .get('/api/v1/groups')

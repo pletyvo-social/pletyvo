@@ -112,22 +112,6 @@ export class GroupsController {
     return this.groups.search(query, viewer ?? null);
   }
 
-  // Before :slug, which would take `topics` as a slug (it's a reserved name).
-  @ApiRoute({
-    summary: 'Topics in use',
-    description:
-      'The topics local groups use most, each with how many groups have it: for browsing groups by topic.',
-    access: 'optional',
-    response: { description: 'The topics.', schema: topicListSchema },
-  })
-  @Can.Anyone()
-  @Get('topics')
-  topics(
-    @Query({ schema: topicsQuerySchema }) query: TopicsQuery,
-  ): Promise<TopicList> {
-    return this.groups.topics(query);
-  }
-
   // Before :slug, which would take `mine` as a slug (it's a reserved name).
   @ApiRoute({
     summary: "The signed-in user's groups",
@@ -350,5 +334,29 @@ export class GroupMembersController {
     @CurrentUser() user: User,
   ): Promise<void> {
     return this.members.remove(user, slug, member);
+  }
+}
+
+/**
+ * The topics groups use. Not under `/groups`, where any name may be a group's
+ * slug: one called `topics` was possible before the list existed.
+ */
+@Controller('group-topics')
+export class GroupTopicsController {
+  constructor(private readonly groups: GroupsService) {}
+
+  @ApiRoute({
+    summary: 'Topics in use',
+    description:
+      'The topics local groups use most, each with how many groups have it: for browsing groups by topic.',
+    access: 'optional',
+    response: { description: 'The topics.', schema: topicListSchema },
+  })
+  @Can.Anyone()
+  @Get()
+  list(
+    @Query({ schema: topicsQuerySchema }) query: TopicsQuery,
+  ): Promise<TopicList> {
+    return this.groups.topics(query);
   }
 }

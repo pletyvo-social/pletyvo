@@ -1060,51 +1060,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /api/v1/groups/topics:
-    get:
-      summary: Topics in use
-      description: "The topics local groups use most, each with how many groups have it: for browsing groups by topic."
-      operationId: groupsTopics
-      tags:
-        - Groups
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: limit
-          required: false
-          in: query
-          description: How many topics.
-          schema:
-            default: 20
-            type: integer
-            minimum: 1
-            maximum: 50
-      responses:
-        "200":
-          description: The topics.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GroupTopicList"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
   /api/v1/groups/mine:
     get:
       summary: The signed-in user's groups
@@ -1790,6 +1745,51 @@ paths:
           description: |-
             - `GROUP_NOT_FOUND`: No local group by that name.
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-topics:
+    get:
+      summary: Topics in use
+      description: "The topics local groups use most, each with how many groups have it: for browsing groups by topic."
+      operationId: groupTopicsList
+      tags:
+        - GroupTopics
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: limit
+          required: false
+          in: query
+          description: How many topics.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: The topics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupTopicList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
           content:
             application/json:
               schema:
@@ -4469,29 +4469,6 @@ components:
         - counts
         - membership
       additionalProperties: false
-    GroupTopicList:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/GroupTopic"
-          description: The most used first; equal counts in alphabetical order.
-      required:
-        - items
-      additionalProperties: false
-    GroupTopic:
-      type: object
-      properties:
-        topic:
-          type: string
-        groups:
-          type: integer
-          description: Groups with this topic.
-      required:
-        - topic
-        - groups
-      additionalProperties: false
     GroupMemberPage:
       type: object
       properties:
@@ -4578,6 +4555,29 @@ components:
         - verified
         - url
         - avatar
+      additionalProperties: false
+    GroupTopicList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupTopic"
+          description: The most used first; equal counts in alphabetical order.
+      required:
+        - items
+      additionalProperties: false
+    GroupTopic:
+      type: object
+      properties:
+        topic:
+          type: string
+        groups:
+          type: integer
+          description: Groups with this topic.
+      required:
+        - topic
+        - groups
       additionalProperties: false
     FriendPage:
       type: object

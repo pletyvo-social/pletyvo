@@ -55,7 +55,7 @@ export function topicHref(topic: string) {
   return `/groups?tab=find&topic=${encodeURIComponent(topic)}`
 }
 
-/** `GET /api/v1/groups/topics`: a topic and how many groups have it. */
+/** `GET /api/v1/group-topics`: a topic and how many groups have it. */
 export type GroupTopic = { topic: string; groups: number }
 
 /** Joins, asks to join or accepts an invitation, as the group allows. */

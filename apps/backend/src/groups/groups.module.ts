@@ -12,6 +12,7 @@ import { GroupPolicy } from './group.policy.js';
 import {
   GroupMembersController,
   GroupsController,
+  GroupTopicsController,
 } from './groups.controller.js';
 import { GroupsService } from './groups.service.js';
 
@@ -23,7 +24,11 @@ import { GroupsService } from './groups.service.js';
     InstanceModule,
     MediaModule,
   ],
-  controllers: [GroupsController, GroupMembersController],
+  controllers: [
+    GroupsController,
+    GroupMembersController,
+    GroupTopicsController,
+  ],
   providers: [GroupsService, GroupMembersService, GroupPolicy],
   exports: [GroupsService],
 })

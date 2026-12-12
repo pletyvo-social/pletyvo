@@ -117,7 +117,7 @@ export const groupSearchSchema = z.object({
 });
 export type GroupSearch = z.infer<typeof groupSearchSchema>;
 
-/** `GET /groups/topics?limit=`. */
+/** `GET /group-topics?limit=`. */
 export const topicsQuerySchema = z.object({
   limit: z.coerce
     .number()

@@ -31,7 +31,7 @@ export function GroupsPage() {
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'find' || params.has('q') || params.has('topic') ? 'find' : 'mine'
-  const topics = useResource<{ items: GroupTopic[] }>(`/groups/topics?limit=${TOPICS_SHOWN}`)
+  const topics = useResource<{ items: GroupTopic[] }>(`/group-topics?limit=${TOPICS_SHOWN}`)
   const popular = topics.loaded.status === 'ready' ? topics.loaded.data.items : []
 
   return (
