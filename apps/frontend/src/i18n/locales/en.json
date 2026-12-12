@@ -407,6 +407,7 @@
     "more": "Show more",
     "loadFailed": "Couldn't load notifications.",
     "noWorker": "Couldn't turn on notifications: the app hasn't finished loading in this browser. Reload the page and try again.",
+    "pushService": "Couldn't turn on notifications: the browser couldn't reach its push service. In Brave, turn on “Use Google services for push messaging” at brave://settings/privacy, restart the browser, then open Settings in Pletyvo and turn on “Notifications in the browser on this device”.",
     "tabsLabel": "Which notifications to show",
     "tabs": {
       "all": "All",
