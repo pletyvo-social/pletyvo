@@ -143,6 +143,18 @@ describe('enablePush', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("says the browser couldn't reach its push service, as Brave does with Google's push service off", async () => {
+    const subscribe = vi.fn(() => Promise.reject(new DOMException('Registration failed - push service error', 'AbortError')))
+    const registration = { pushManager: { getSubscription: () => Promise.resolve(null), subscribe } }
+    browser(registration, Promise.resolve(registration))
+
+    const failure = await enablePush(KEY).catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'PUSH_SERVICE_ERROR' })
+    expect(errorText(failure)).toBe(i18n.t('notifications.pushService'))
+    expect(errorText(failure)).not.toBe('notifications.pushService')
+    expect(api).not.toHaveBeenCalled()
+  })
+
   it('gives up on a worker whose install never finishes', async () => {
     vi.useFakeTimers()
     browser({}, new Promise(() => {}))
