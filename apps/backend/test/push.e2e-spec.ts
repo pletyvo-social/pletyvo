@@ -71,6 +71,21 @@ describe('Web Push (e2e)', () => {
     t.app.get(DataSource).getRepository(PushSubscription);
   const eventually = <T>(check: () => T | Promise<T>) =>
     vi.waitFor(check, { timeout: 5000, interval: 50 });
+  /**
+   * The browser's subscription once its one push has been sent and the job
+   * has recorded it: the push service has the request before the job writes
+   * its success, which would undo a count a test sets meanwhile.
+   */
+  const delivered = async (device: FakeBrowser) => {
+    await eventually(() => expect(service.to(pathOf(device))).toHaveLength(1));
+    return eventually(async () => {
+      const row = await subscriptions().findOneByOrFail({
+        endpoint: device.endpoint,
+      });
+      expect(row.lastSuccessAt).not.toBeNull();
+      return row;
+    });
+  };
 
   it('gives the web app the public key, or null with push off', async () => {
     const on = await http().get('/api/v1/instance').expect(200);
@@ -163,9 +178,7 @@ describe('Web Push (e2e)', () => {
     const device = browser();
     await subscribe(ivan, device).expect(204);
     await askFriend(olena, ivan);
-    await eventually(() => expect(service.to(pathOf(device))).toHaveLength(1));
-    const { id: subscriptionId, userId } =
-      await subscriptions().findOneByOrFail({ endpoint: device.endpoint });
+    const { id: subscriptionId, userId } = await delivered(device);
     const { id: notificationId } = await t.app
       .get(DataSource)
       .getRepository(Notification)
@@ -198,9 +211,7 @@ describe('Web Push (e2e)', () => {
     const device = browser();
     await subscribe(ivan, device).expect(204);
     await askFriend(olena, ivan);
-    await eventually(() => expect(service.to(pathOf(device))).toHaveLength(1));
-    const { id: subscriptionId, userId } =
-      await subscriptions().findOneByOrFail({ endpoint: device.endpoint });
+    const { id: subscriptionId, userId } = await delivered(device);
     const { id: notificationId } = await t.app
       .get(DataSource)
       .getRepository(Notification)
