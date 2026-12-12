@@ -11,7 +11,11 @@
       "signedOut": "Your session has ended. Sign in again."
     },
     "retry": "Try again",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "update": {
+      "ready": "A new version of Pletyvo is ready",
+      "reload": "Reload"
+    }
   },
   "nav": {
     "main": "Main menu",
