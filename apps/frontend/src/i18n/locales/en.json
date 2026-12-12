@@ -485,6 +485,13 @@
     "language": "Language",
     "theme": "Palette",
     "themeHint": "Later you'll be able to build your own palette here.",
+    "install": {
+      "title": "App",
+      "android": "Add to home screen",
+      "ios": "Add to Home Screen",
+      "desktop": "Install on this computer",
+      "macSafari": "Add to the Dock"
+    },
     "moveProfile": "Move your profile to another server",
     "moveProfileText": "Later you'll be able to move to another Pletyvo server.",
     "inProgress": "coming soon",
