@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { refreshSession } from './api'
-import { notificationsChanged, readElsewhere, refreshCount } from './notifications'
+import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
 import { accessToken } from './session'
 
 /*
@@ -113,6 +113,7 @@ export function startLiveNotifications(): () => void {
       for (const { event, data } of events) {
         if (event === 'notification' || event === 'removed') void notificationsChanged()
         else if (event === 'read') void readElsewhere(JSON.parse(data) as { id?: string; upTo?: string })
+        else if (event === 'dismissed') void dismissedElsewhere((JSON.parse(data) as { id: string }).id)
       }
     }
   }

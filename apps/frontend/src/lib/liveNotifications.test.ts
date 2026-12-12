@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isAppPath } from './appPath'
 import { nextAttempt, parseSse, retryDelay, startLiveNotifications } from './liveNotifications'
-import { notificationsChanged, refreshCount } from './notifications'
+import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
 
 vi.mock('./api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
 vi.mock('./session', () => ({ accessToken: () => 'token' }))
 vi.mock('./notifications', () => ({
+  dismissedElsewhere: vi.fn(() => Promise.resolve()),
   notificationsChanged: vi.fn(() => Promise.resolve()),
   readElsewhere: vi.fn(() => Promise.resolve()),
   refreshCount: vi.fn(() => Promise.resolve()),
@@ -82,6 +83,16 @@ describe('startLiveNotifications', () => {
     expect(notificationsChanged).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(notificationsChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a line dismissed in another tab off the list, and reads one read there', async () => {
+    const events = 'event: dismissed\ndata: {"id":"01"}\n\nevent: read\ndata: {"id":"02"}\n\n'
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(events)) })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(body, { status: 200 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dismissedElsewhere).toHaveBeenCalledWith('01')
+    expect(readElsewhere).toHaveBeenCalledWith({ id: '02' })
   })
 })
 

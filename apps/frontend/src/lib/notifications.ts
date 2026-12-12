@@ -300,6 +300,12 @@ export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }
   await refreshCount()
 }
 
+/** Another tab dismissed line `id`: it goes from every copy of the list here too. */
+export async function dismissedElsewhere(id: string): Promise<void> {
+  mark({ dismissed: new Set(marks.dismissed).add(id) })
+  await refreshCount()
+}
+
 /**
  * The friend request on line `id` was answered: every copy shows
  * `friendship`, the bell's and the page's, and ones loaded before the

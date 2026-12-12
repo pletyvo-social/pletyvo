@@ -13,7 +13,7 @@ import type { Env } from '../config/env.schema.js';
 /**
  * What one person's open tabs hear, through Redis so every instance of the
  * backend hears it: a new notification (by id; the instance holding the
- * stream renders it), or notifications read in another tab.
+ * stream renders it), or notifications read or dismissed in another tab.
  */
 const streamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('notification'), id: z.uuid() }),
@@ -22,6 +22,8 @@ const streamEventSchema = z.discriminatedUnion('event', [
     id: z.uuid().optional(),
     upTo: z.uuid().optional(),
   }),
+  // A line dismissed in another tab: its group, up to `id`, is gone.
+  z.object({ event: z.literal('dismissed'), id: z.uuid() }),
   // Notifications were taken back (a request withdrawn, a post deleted).
   z.object({ event: z.literal('removed') }),
 ]);

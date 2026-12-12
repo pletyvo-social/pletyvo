@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import {
+  dismissedElsewhere,
   fetchShown,
   loadRecent,
   notificationsChanged,
@@ -179,6 +180,21 @@ describe('the notification store', () => {
     apiMock.mockRejectedValueOnce(new Error('offline'))
     await expect(readAllNotifications('03')).rejects.toThrow('offline')
     expect(notificationsNow().marks.readUpTo).toBe('02')
+  })
+
+  it('takes a line dismissed in another tab off the bell and the lines loaded later, and counts again', async () => {
+    apiMock.mockResolvedValueOnce(page(view('02'), view('01')))
+    await loadRecent()
+
+    apiMock.mockResolvedValueOnce({ count: 1 })
+    await dismissedElsewhere('02')
+    expect(ids()).toEqual([['01', false]])
+    expect(apiMock).toHaveBeenLastCalledWith('/notifications/unread-count')
+    expect(notificationsNow().count).toBe(1)
+
+    apiMock.mockResolvedValueOnce(page(view('02'), view('01')))
+    await loadRecent()
+    expect(ids()).toEqual([['01', false]])
   })
 
   it('keeps a request answered while the bell was reading its lines: the older answer brings no buttons back', async () => {

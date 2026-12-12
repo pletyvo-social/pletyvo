@@ -282,11 +282,12 @@ export class NotificationsService {
 
   /**
    * The user's stream (`GET /notifications/stream`) until `endsAt`: each new
-   * notification as the line it's now in, and what another tab read.
+   * notification as the line it's now in, and what another tab read or
+   * dismissed.
    */
   stream(user: User, endsAt: number): ReadableStream<string> {
     return this.live.stream(user.id, endsAt, async (event: StreamEvent) => {
-      if (event.event === 'read' || event.event === 'removed') {
+      if (event.event !== 'notification') {
         const { event: name, ...data } = event;
         return sseMessage(name, data);
       }
@@ -374,8 +375,8 @@ export class NotificationsService {
       userId: user.id,
       actorId: user.actorId,
     });
-    // Gone from the list: the other tabs count it out like a read one.
-    await this.live.publish(user.id, { event: 'read', id });
+    // Gone from the list: the other tabs take the line off theirs too.
+    await this.live.publish(user.id, { event: 'dismissed', id });
   }
 
   async settings(user: User): Promise<NotificationSettingsView> {

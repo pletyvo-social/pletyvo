@@ -167,6 +167,29 @@ describe('Notification stream (e2e)', () => {
     });
   });
 
+  it('tells the other tabs which line was dismissed, not that it was read', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const stream = await open(ivan);
+    await t
+      .http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: ivan.account.username })
+      .expect(200);
+    const { data } = await stream.next((e) => e.event === 'notification');
+    const id = (data as { id: string }).id;
+
+    await t
+      .http()
+      .delete(`/api/v1/notifications/${id}`)
+      .set(ivan.auth)
+      .expect(204);
+    expect(
+      await stream.next((e) => e.event === 'dismissed' || e.event === 'read'),
+    ).toEqual({ event: 'dismissed', data: { id } });
+  });
+
   it('says when a notification was taken back', async () => {
     const olena = await registerUser(t);
     const ivan = await registerUser(t);
