@@ -29,16 +29,17 @@ type List =
 function useNotificationList(tab: NotificationTab) {
   const [attempt, setAttempt] = useState(0)
   const key = `${tab}#${attempt}`
-  const [state, setState] = useState<{ key: string; list: List }>({ key: '', list: { status: 'loading' } })
-  // The load a "Show more" belongs to: a later load drops its answer.
-  const current = useRef(key)
+  // `load` numbers each first-page load: `key` comes back when the user returns to a tab, `load` never does.
+  const [state, setState] = useState<{ key: string; load: number; list: List }>({ key: '', load: 0, list: { status: 'loading' } })
+  // The latest first-page load: a "Show more" begun under an earlier one drops its answer.
+  const loads = useRef(0)
 
   useEffect(() => {
-    current.current = key
+    const load = ++loads.current
     let live = true
     fetchNotifications({ tab }).then(
-      (first) => live && setState({ key, list: { status: 'ready', page: first, more: 'idle' } }),
-      (error: unknown) => live && setState({ key, list: { status: 'failed', error } }),
+      (first) => live && setState({ key, load, list: { status: 'ready', page: first, more: 'idle' } }),
+      (error: unknown) => live && setState({ key, load, list: { status: 'failed', error } }),
     )
     return () => {
       live = false
@@ -55,20 +56,21 @@ function useNotificationList(tab: NotificationTab) {
 
   async function more() {
     if (list.status !== 'ready' || !list.page.nextCursor || list.more === 'loading') return
-    const forKey = key
-    setState((s) => (s.list.status === 'ready' ? { ...s, list: { ...s.list, more: 'loading' } } : s))
+    // `list` is ready, so it is `state.list` and `state.load` is the load it came from.
+    const forLoad = state.load
+    setState((s) => (s.load === forLoad && s.list.status === 'ready' ? { ...s, list: { ...s.list, more: 'loading' } } : s))
     try {
       const next = await fetchNotifications({ tab, cursor: list.page.nextCursor })
-      if (current.current !== forKey) return
+      if (loads.current !== forLoad) return
       setState((s) => {
-        if (s.key !== forKey || s.list.status !== 'ready') return s
+        if (s.load !== forLoad || s.list.status !== 'ready') return s
         const shown = new Set(s.list.page.items.map((item) => item.id))
         const items = [...s.list.page.items, ...next.items.filter((item) => !shown.has(item.id))]
-        return { key: forKey, list: { status: 'ready', page: { items, nextCursor: next.nextCursor }, more: 'idle' } }
+        return { ...s, list: { status: 'ready', page: { items, nextCursor: next.nextCursor }, more: 'idle' } }
       })
     } catch {
-      if (current.current === forKey)
-        setState((s) => (s.list.status === 'ready' ? { ...s, list: { ...s.list, more: 'failed' } } : s))
+      if (loads.current === forLoad)
+        setState((s) => (s.load === forLoad && s.list.status === 'ready' ? { ...s, list: { ...s.list, more: 'failed' } } : s))
     }
   }
 
