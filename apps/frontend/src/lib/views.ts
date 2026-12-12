@@ -78,8 +78,8 @@ export type Membership = {
   status: 'active' | 'pending' | 'invited' | 'banned'
 }
 
-/** `GroupSummary`: a group in lists. */
-export type GroupSummary = {
+/** What a group's card and its page share. */
+type GroupBase = {
   slug: string
   handle: string
   name: string
@@ -91,8 +91,11 @@ export type GroupSummary = {
   membership: Membership | null
 }
 
+/** `GroupSummary`: a group in lists. */
+export type GroupSummary = GroupBase & { accent: Accent; coverPattern: CoverPattern }
+
 /** `Group`: a group's page, for the viewer. */
-export type GroupView = GroupSummary & {
+export type GroupView = GroupBase & {
   postPolicy: 'members' | 'admins'
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
@@ -101,7 +104,12 @@ export type GroupView = GroupSummary & {
 }
 
 /** `GroupMember`. */
-export type MemberView = { actor: ActorSummary; role: GroupRole }
+export type MemberView = {
+  actor: ActorSummary
+  role: GroupRole
+  status: Membership['status']
+  joinedAt: string | null
+}
 
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }

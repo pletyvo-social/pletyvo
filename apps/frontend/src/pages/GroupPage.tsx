@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
+import { ActorLink } from '../components/ActorLink'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
@@ -27,7 +28,7 @@ import styles from './GroupPage.module.css'
 const MEMBERS_SHOWN = 12
 
 export function GroupPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { slug = '' } = useParams()
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
@@ -81,7 +82,7 @@ export function GroupPage() {
    * Leaves the group, or takes back a request. `expect` is the membership the
    * user saw: a request approved meanwhile isn't left by "Cancel request".
    */
-  async function leave(expect: 'active' | 'pending') {
+  async function leave(expect: 'active' | 'pending' | 'invited') {
     if (joining) return
     setLeaving(false)
     setJoining(true)
@@ -163,9 +164,18 @@ export function GroupPage() {
                   ]}
                 />
               </div>
-            ) : status !== 'banned' && (view.joinPolicy !== 'invite' || status === 'invited') ? (
+            ) : status === 'invited' ? (
+              <div className={`${styles.join} ${styles.joinPair}`}>
+                <Button disabled={joining} onClick={() => void join()}>
+                  {t('group.acceptInvitation')}
+                </Button>
+                <Button variant="secondary" disabled={joining} onClick={() => void leave('invited')}>
+                  {t('group.declineInvitation')}
+                </Button>
+              </div>
+            ) : status !== 'banned' && view.joinPolicy !== 'invite' ? (
               <Button className={styles.join} disabled={joining} onClick={() => void join()}>
-                {view.joinPolicy === 'request' && status !== 'invited' ? t('group.askToJoin') : t('group.join')}
+                {view.joinPolicy === 'request' ? t('group.askToJoin') : t('group.join')}
               </Button>
             ) : null}
           </div>
@@ -205,8 +215,20 @@ export function GroupPage() {
                 recount(1)
               }}
             />
+          ) : status !== 'active' && view.joinPolicy !== 'open' ? (
+            <div className={styles.closed}>
+              <Icon name="lock" size={22} />
+              <div>
+                <p className={styles.closedTitle}>{t('group.closedTitle')}</p>
+                <p className={page.mutedText}>
+                  {t(`group.state.${status ?? view.joinPolicy}`)} {t('group.closedPosts')}
+                </p>
+              </div>
+            </div>
           ) : (
-            <p className={page.mutedText}>{status === 'active' ? t('group.adminsPost') : t('group.joinToPost')}</p>
+            <p className={page.mutedText}>
+              {status === 'active' ? t('group.adminsPost') : t(`group.state.${status ?? 'open'}`)}
+            </p>
           )}
         </Card>
 
@@ -224,16 +246,21 @@ export function GroupPage() {
           <CardTitle count={view.counts.members}>{t('group.membersTitle')}</CardTitle>
           <ul className={styles.members}>
             {memberList.slice(0, MEMBERS_SHOWN).map((m) => (
-              <li key={m.actor.id} title={actorName(m.actor)}>
-                <Avatar
-                  initial={initialOf(actorName(m.actor))}
-                  color={avatarColorOf(m.actor.handle ?? m.actor.id)}
-                  src={m.actor.avatar?.smallUrl}
-                  size={48}
-                />
+              <li key={m.actor.id}>
+                <ActorLink actor={m.actor} title={actorName(m.actor)}>
+                  <Avatar
+                    initial={initialOf(actorName(m.actor))}
+                    color={avatarColorOf(m.actor.handle ?? m.actor.id)}
+                    src={m.actor.avatar?.smallUrl}
+                    size={48}
+                  />
+                </ActorLink>
               </li>
             ))}
           </ul>
+          <Link to={`/g/${slug}/members`} className={styles.small}>
+            {t('group.allMembers')}
+          </Link>
         </Card>
         <Card>
           <CardTitle>{t('group.about')}</CardTitle>
@@ -260,9 +287,15 @@ export function GroupPage() {
               />
             </p>
           )}
-          <Link to="#" className={styles.small}>
-            {t('group.rules')}
-          </Link>
+          <p className={page.mutedText}>
+            {t('group.created', {
+              date: new Date(view.createdAt).toLocaleDateString(i18n.resolvedLanguage, {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+              }),
+            })}
+          </p>
         </Card>
       </aside>
     </div>

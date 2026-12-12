@@ -104,6 +104,31 @@
   font-size: 13px;
 }
 
+.joinPair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Instead of the composer, for someone not in a closed group. */
+.closed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.closed > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.closedTitle {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
 @media (max-width: 599px) {
   .cover {
     height: 88px;
@@ -138,6 +163,10 @@
 
   .join {
     width: 100%;
+  }
+
+  .joinPair > * {
+    flex: 1;
   }
 
   .description,

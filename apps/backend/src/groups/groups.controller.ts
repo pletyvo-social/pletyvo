@@ -31,6 +31,8 @@ import {
   leaveQuerySchema,
   type MyGroupsQuery,
   myGroupsQuerySchema,
+  type TopicsQuery,
+  topicsQuerySchema,
   type UpdateGroupInput,
   updateGroupSchema,
   type UpdateMemberInput,
@@ -47,6 +49,8 @@ import {
   membershipSchema,
   type MemberView,
   memberViewSchema,
+  type TopicList,
+  topicListSchema,
 } from './group.views.js';
 import { GroupsService } from './groups.service.js';
 
@@ -106,6 +110,22 @@ export class GroupsController {
     @CurrentUser() viewer: User | undefined,
   ): Promise<GroupPage> {
     return this.groups.search(query, viewer ?? null);
+  }
+
+  // Before :slug, which would take `topics` as a slug (it's a reserved name).
+  @ApiRoute({
+    summary: 'Topics in use',
+    description:
+      'The topics local groups use most, each with how many groups have it: for browsing groups by topic.',
+    access: 'optional',
+    response: { description: 'The topics.', schema: topicListSchema },
+  })
+  @Can.Anyone()
+  @Get('topics')
+  topics(
+    @Query({ schema: topicsQuerySchema }) query: TopicsQuery,
+  ): Promise<TopicList> {
+    return this.groups.topics(query);
   }
 
   // Before :slug, which would take `mine` as a slug (it's a reserved name).

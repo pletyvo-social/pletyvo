@@ -252,6 +252,38 @@ describe('Groups (e2e)', () => {
     await http().get('/api/v1/groups').query({ topic: '#bad' }).expect(400);
   });
 
+  it('lists the topics in use, the most used first, and gives cards their colour', async () => {
+    const owner = await registerUser(t);
+    const [often, rare, other] = ['a', 'b', 'c'].map(
+      (n) => `${n}${process.pid}x`,
+    );
+    await createGroup(owner, { topics: [often, rare], accent: 'beige' });
+    await createGroup(owner, { topics: [often, other] });
+    await createGroup(owner, { topics: [often] });
+
+    const res = await http()
+      .get('/api/v1/groups/topics')
+      .query({ limit: 50 })
+      .expect(200);
+    const mine = (res.body as { items: { topic: string }[] }).items.filter(
+      (item) => [often, rare, other].includes(item.topic),
+    );
+    expect(mine).toEqual([
+      { topic: often, groups: 3 },
+      { topic: rare, groups: 1 },
+      { topic: other, groups: 1 },
+    ]);
+    await http().get('/api/v1/groups/topics').query({ limit: 0 }).expect(400);
+
+    const found = await http()
+      .get('/api/v1/groups')
+      .query({ topic: rare })
+      .expect(200);
+    expect(found.body.items).toEqual([
+      expect.objectContaining({ accent: 'beige', coverPattern: 'weave' }),
+    ]);
+  });
+
   it('takes requests to join a closed group, for moderators to answer', async () => {
     const owner = await registerUser(t);
     const olena = await registerUser(t);
