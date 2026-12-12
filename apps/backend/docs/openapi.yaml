@@ -2731,6 +2731,179 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/search/people:
+    get:
+      summary: Find people
+      description: "By part of the username or display name, case ignored: people here, and people of other servers this one already knows. Newest accounts first."
+      operationId: searchPeople
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: q
+          required: true
+          in: query
+          description: "What to look for: part of a name, a username or a post."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/search/posts:
+    get:
+      summary: Find posts
+      description: "By part of the text, case ignored: the posts the user may read, newest first, without comments (read under their post) or the posts meant to stay on their wall (`wall_only`)."
+      operationId: searchPosts
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: q
+          required: true
+          in: query
+          description: "What to look for: part of a name, a username or a post."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/search/address:
+    get:
+      summary: Find someone by address
+      description: A person or group at `@name@server`. One on another server is asked of that server (up to a few seconds) and kept here, so it can be shown and followed.
+      operationId: searchAddress
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: address
+          required: true
+          in: query
+          description: "Whom to find: `@name@server`, here or on another server."
+          schema:
+            type: string
+            maxLength: 320
+            pattern: ^@?([^@\s/:]{1,100})@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?::\d{1,5})?)$
+      responses:
+        "200":
+          description: Who is at the address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonResult"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ACTOR_NOT_FOUND`: Nobody has that name on that server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server didn’t answer, or isn’t a fediverse server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     bearer:
@@ -3694,4 +3867,46 @@ components:
         - createdAt
         - editedAt
         - permissions
+      additionalProperties: false
+    PersonPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonResult"
+          description: The newest accounts first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    PersonResult:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+          description: "none: nothing between them. friends: friends. requested: the user asked and waits for an answer. incoming: they asked the user."
+        local:
+          type: boolean
+          description: Whether they are on this server.
+        self:
+          type: boolean
+          description: Whether it is the signed-in user.
+      required:
+        - actor
+        - friendship
+        - local
+        - self
       additionalProperties: false
