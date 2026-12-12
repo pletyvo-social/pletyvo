@@ -46,8 +46,14 @@ export function mayReloadAgain(now: number, lastReload: number | null): boolean 
   return lastReload === null || now - lastReload >= RELOAD_GUARD_MS
 }
 
-/** Whether a field in `root` holds text someone may still be writing: a hidden tab like that stays as it is. */
+/**
+ * Whether `root` holds something someone may still be writing: a hidden tab
+ * like that stays as it is. That is text in a field, or a form marked with
+ * `data-unsent`. A form whose draft lives outside text fields (pictures
+ * picked, an audience chosen) marks itself so while it has one.
+ */
 export function hasUnsentText(root: ParentNode): boolean {
+  if (root.querySelector('[data-unsent]')) return true
   for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
     if (field.disabled || field.readOnly) continue
     if (field instanceof HTMLInputElement && !TEXT_INPUTS.has(field.type)) continue
@@ -105,7 +111,7 @@ function reloadOnce(asked: boolean): boolean {
   return true
 }
 
-/** A hidden page on the old version reloads, unless something is typed in it. */
+/** A hidden page on the old version reloads, unless it holds something not yet sent. */
 function reloadIfHidden() {
   if (ready && document.visibilityState === 'hidden' && !hasUnsentText(document)) reloadOnce(false)
 }

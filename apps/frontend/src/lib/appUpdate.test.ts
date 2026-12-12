@@ -121,6 +121,16 @@ describe('startAppUpdates', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a hidden tab whose form marks a draft that is not text, such as picked pictures', async () => {
+    document.body.innerHTML = '<form data-unsent="true"><input type="file"><select><option>Friends</option></select></form>'
+    await open()
+    worker.takeOver()
+    setVisibility('hidden')
+    expect(reload).not.toHaveBeenCalled()
+    reloadForUpdate()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('does a full load on the next move to another page', async () => {
     await open()
     reloadAfterNavigation()
@@ -271,5 +281,10 @@ describe('hasUnsentText', () => {
   it('sees text in an editable element', () => {
     expect(hasUnsentText(page('<div contenteditable="true">Hi</div>'))).toBe(true)
     expect(hasUnsentText(page('<div contenteditable="false">Hi</div>'))).toBe(false)
+  })
+
+  it('sees a form that marks its draft as unsent', () => {
+    expect(hasUnsentText(page('<form data-unsent="true"><input type="file"></form>'))).toBe(true)
+    expect(hasUnsentText(page('<form><input type="file"></form>'))).toBe(false)
   })
 })

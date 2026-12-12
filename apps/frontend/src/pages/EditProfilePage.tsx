@@ -182,7 +182,13 @@ export function EditProfilePage() {
   }
 
   return (
-    <form className={`${page.stack} ${styles.page}`} onSubmit={(e) => void onSubmit(e)} noValidate>
+    <form
+      className={`${page.stack} ${styles.page}`}
+      onSubmit={(e) => void onSubmit(e)}
+      noValidate
+      // Picked pictures and choices aren't text: a hidden tab keeps them too (lib/appUpdate.ts).
+      data-unsent={dirty || undefined}
+    >
       <div className={styles.heading}>
         <h1 className={styles.title}>{t('profileEdit.title')}</h1>
         <Link to="/me" className={page.secondaryLink}>
