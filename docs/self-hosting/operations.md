@@ -26,7 +26,7 @@ docker run --rm ghcr.io/pletyvo-social/pletyvo-backend:OLDER_TAG ls dist/databas
 docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:show
 ```
 
-The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Stop the backend, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
+The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Stop the backend, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
 
 ```bash
 docker compose stop backend
