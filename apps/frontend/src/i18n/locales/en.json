@@ -8,7 +8,8 @@
     "errors": {
       "network": "Can't reach the server. Check your connection and try again.",
       "unexpected": "Something went wrong. Try again.",
-      "signedOut": "Your session has ended. Sign in again."
+      "signedOut": "Your session has ended. Sign in again.",
+      "accountChanged": "You signed in to another account in another tab. Reload the page to continue."
     },
     "retry": "Try again",
     "loading": "Loading…",

@@ -8,6 +8,15 @@ const EARLY_MS = 30_000
 export type SignOutReason = 'ended' | 'signedOut'
 
 let current: { token: string; expiresAt: number } | null = null
+/**
+ * The account this tab is for (the `sub` of its tokens): set by a sign-in
+ * here, or by the first token after a load. The tabs share the refresh
+ * cookie, so after someone signs in as another account in another tab, a
+ * refresh here brings that account's token: it isn't kept, `switched` is
+ * set, and the tab gets no new token until it reloads or signs in again.
+ */
+let account: string | null = null
+let switched = false
 const signedOutListeners = new Set<(reason: SignOutReason) => void>()
 
 /** The app's other tabs: signing out in one signs them all out. */
@@ -18,6 +27,9 @@ tabs?.addEventListener('message', (e: MessageEvent) => {
 
 function end(reason: SignOutReason) {
   current = null
+  // Whoever signs in next, here, is this tab's account.
+  account = null
+  switched = false
   for (const listener of signedOutListeners) listener(reason)
 }
 
@@ -25,13 +37,54 @@ function end(reason: SignOutReason) {
  * Keeps the access token in memory only (never localStorage): a reload
  * forgets it, and the refresh cookie gets a new one.
  */
-export function signedIn({ accessToken, expiresIn }: AccessToken): void {
+function keep({ accessToken, expiresIn }: AccessToken) {
   current = { token: accessToken, expiresAt: Date.now() + expiresIn * 1000 - EARLY_MS }
+}
+
+/** Signed in or up here: this tab is now that account's. */
+export function signedIn(access: AccessToken): void {
+  keep(access)
+  account = accountOf(access.accessToken)
+  switched = false
+}
+
+/**
+ * A token from the refresh cookie: kept when it's this tab's account, or
+ * when none is known yet (a reload, a new tab), which makes it this tab's.
+ * Another account's is not kept: false, and see `switchedAccount()`.
+ */
+export function refreshed(access: AccessToken): boolean {
+  const owner = accountOf(access.accessToken)
+  if (account !== null && owner !== account) {
+    switched = true
+    return false
+  }
+  keep(access)
+  account = owner
+  return true
+}
+
+/** A refresh brought another account's token: no more refreshes until a reload or a sign-in here. */
+export function switchedAccount(): boolean {
+  return switched
 }
 
 /** The access token while it's still good, else null. */
 export function accessToken(): string | null {
   return current && current.expiresAt > Date.now() ? current.token : null
+}
+
+/**
+ * The account a token is for: its `sub` claim, read without checking the
+ * signature (the server does that). Null when it can't be read.
+ */
+function accountOf(token: string): string | null {
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown }
+    return typeof claims.sub === 'string' ? claims.sub : null
+  } catch {
+    return null
+  }
 }
 
 /**

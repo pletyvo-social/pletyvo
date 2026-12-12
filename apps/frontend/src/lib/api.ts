@@ -1,13 +1,15 @@
 import i18n from '../i18n'
-import { accessToken, clearSession, signedIn, type AccessToken } from './session'
+import { accessToken, clearSession, refreshed, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
 export type FieldIssue = { path: string; message: string }
 
 /**
  * A failed API call. `code` is the backend's stable `errorCode`
- * (`EMAIL_TAKEN`, `CAPTCHA_FAILED`, ...), or `NETWORK_ERROR` when the server
- * couldn't be reached; `message` is for people, in the app's language.
+ * (`EMAIL_TAKEN`, `CAPTCHA_FAILED`, ...), `NETWORK_ERROR` when the server
+ * couldn't be reached, or `ACCOUNT_CHANGED` when it wasn't sent because
+ * another account signed in in another tab (see `refreshSession`);
+ * `message` is for people, in the app's language.
  */
 export class ApiError extends Error {
   readonly status: number
@@ -81,13 +83,21 @@ let refreshing: Promise<string | null> | null = null
  * sign-in everywhere, so refreshes never overlap: callers in this tab share
  * one request, and tabs take turns through a Web Lock, each sending the
  * cookie the previous one left.
+ *
+ * The cookie is the same in every tab, so once someone signs in as another
+ * account in another tab, it brings that account's token. This tab keeps
+ * to its own account: it rejects with `ACCOUNT_CHANGED` and keeps nothing,
+ * then and on every call until the page reloads or someone signs in here,
+ * without spending the cookie again. So no request, and no notification
+ * stream, goes out as the other account.
  */
 export function refreshSession(): Promise<string | null> {
+  if (switchedAccount()) return Promise.reject(accountChanged())
   const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
   refreshing ??= (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
     .then(
       (access) => {
-        signedIn(access)
+        if (!refreshed(access)) throw accountChanged()
         return access.accessToken
       },
       (error: unknown) => {
@@ -118,6 +128,10 @@ export async function signOut(): Promise<void> {
 
 function signedOut() {
   return new ApiError(401, 'SESSION_ENDED', i18n.t('app.errors.signedOut'))
+}
+
+function accountChanged() {
+  return new ApiError(0, 'ACCOUNT_CHANGED', i18n.t('app.errors.accountChanged'))
 }
 
 async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
