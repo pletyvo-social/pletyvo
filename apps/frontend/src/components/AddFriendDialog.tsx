@@ -49,6 +49,10 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState('')
+  // Each opening of the dialog: a late answer from an earlier one changes nothing here.
+  const session = useRef(0)
+  // Requests sent or accepted so far, so a lookup can tell it may have read too early.
+  const writes = useRef(0)
   const ownServer = serverOf(ownHandle) ?? ''
 
   useEffect(() => {
@@ -64,6 +68,8 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
     setAnswer(null)
     setMessage('')
     setSendError('')
+    setBusy(false)
+    session.current += 1
     onClose()
   }
 
@@ -77,16 +83,29 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
       : answer?.key === key
         ? answer.lookup
         : { status: 'searching' }
+  // The address on screen now, for answers that arrive after it changed.
+  const shownKey = useRef(key)
+  useEffect(() => {
+    shownKey.current = key
+  }, [key])
 
   useEffect(() => {
     if (!value || !valid) return
     let live = true
-    const timer = setTimeout(() => {
+    const look = () => {
+      const writesBefore = writes.current
+      const settle = (lookup: Lookup) => {
+        if (!live) return
+        // A request sent or accepted meanwhile may be missing from this answer: read again.
+        if (writes.current !== writesBefore) look()
+        else setAnswer({ key, lookup })
+      }
       lookupFriend(value).then(
-        (person) => live && setAnswer({ key, lookup: { status: 'found', person } }),
-        (error: unknown) => live && setAnswer({ key, lookup: { status: 'failed', error } }),
+        (person) => settle({ status: 'found', person }),
+        (error: unknown) => settle({ status: 'failed', error }),
       )
-    }, LOOKUP_DELAY)
+    }
+    const timer = setTimeout(look, LOOKUP_DELAY)
     return () => {
       live = false
       clearTimeout(timer)
@@ -101,20 +120,27 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
 
   async function act(step: () => Promise<FriendView>) {
     if (lookup.status !== 'found') return
+    const opened = session.current
+    // The draft, the card and its error now may belong to someone else, or a later opening.
+    const stillHere = () => session.current === opened && shownKey.current === key
     setBusy(true)
     setSendError('')
     try {
       const result = await step()
+      writes.current += 1
       const person = { ...lookup.person, ...result }
       // Only while this address is still the one shown: a newer lookup keeps its answer.
-      setAnswer((current) => (current?.key === key ? { key, lookup: { status: 'found', person } } : current))
-      setMessage('')
+      if (stillHere()) {
+        setAnswer({ key, lookup: { status: 'found', person } })
+        setMessage('')
+      }
       onChanged(result)
       void refreshFriendSummary()
     } catch (failure) {
-      setSendError(errorText(failure))
+      if (stillHere()) setSendError(errorText(failure))
     } finally {
-      setBusy(false)
+      // Busy disables every card, so in one opening the request ending is the only one.
+      if (session.current === opened) setBusy(false)
     }
   }
 
