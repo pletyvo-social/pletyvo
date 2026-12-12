@@ -62,12 +62,21 @@ function useFriendList(path: string, version: number) {
   const reloads = useRef(0)
   // A reload is under way: a change made meanwhile may be missing from its answer.
   const reloading = useRef(false)
+  // A fresh load is on its way: its answer may predate a change saved meanwhile.
+  const loading = useRef(false)
+  // A change was saved while the list was loading: read it again once that answer lands.
+  const refreshLater = useRef(false)
 
   useEffect(() => {
     let live = true
     const gen = (generation.current += 1)
+    loading.current = true
     // A reload begun after this load may have answered first: keep its rows.
-    const show = (list: List) => live && setState((s) => (s.key === key && s.gen > gen ? s : { key, gen, list }))
+    const show = (list: List) => {
+      if (!live) return
+      loading.current = false
+      setState((s) => (s.key === key && s.gen > gen ? s : { key, gen, list }))
+    }
     api<Page<FriendView>>(path).then(
       (page) => show({ status: 'ready', page }),
       (error: unknown) => show({ status: 'failed', error }),
@@ -107,6 +116,24 @@ function useFriendList(path: string, version: number) {
         if (reloads.current === asked) reloading.current = false
       })
   }, [])
+
+  // The load a change waited on has landed: now read the list again.
+  useEffect(() => {
+    if (state.key !== key || !refreshLater.current) return
+    refreshLater.current = false
+    refresh()
+  }, [key, state.key, refresh])
+
+  /**
+   * A change was just saved. Reads the list on screen again if a read of it may
+   * have missed the change: one under way, or one made since the change began (`moved`).
+   */
+  function saved(moved: boolean) {
+    if (!moved && !reloading.current && !loading.current) return
+    if (shown.current.settled) refresh()
+    // Still loading: that answer may predate the change.
+    else refreshLater.current = true
+  }
 
   // Requests come in while the tab is in the background: read the list again on return.
   useEffect(() => {
@@ -152,19 +179,20 @@ function useFriendList(path: string, version: number) {
     moreError,
     retry: () => setAttempt((n) => n + 1),
     refresh,
+    saved,
     more,
     /**
      * Takes someone out of the list (declined, taken back, removed). When that
      * was the last one shown and the server has more, reads the next page.
      */
-    drop: (id: string) => {
+    drop: (id: string, moved: boolean) => {
       setState((s) =>
         s.list.status === 'ready'
           ? { ...s, list: { status: 'ready', page: { ...s.list.page, items: s.list.page.items.filter((f) => f.actor.id !== id) } } }
           : s,
       )
       // A reload under way may have read the list before this change: ask again.
-      if (reloading.current) refresh()
+      saved(moved)
       if (list.status === 'ready' && list.page.nextCursor && list.page.items.every((f) => f.actor.id === id)) void more()
     },
   }
@@ -211,9 +239,13 @@ export function FriendsPage() {
     setBusyIds((ids) => new Set(ids).add(friend.actor.id))
     try {
       await step()
-      if (then === 'drop') people.drop(friend.actor.id)
-      else if (shownLoad.current === load)
-        setAccepted((a) => ({ load, ids: [...(a.load === load ? a.ids : []), friend.actor.id] }))
+      // Read again since this began: that read may predate the change.
+      const moved = shownLoad.current !== load
+      if (then === 'drop') people.drop(friend.actor.id, moved)
+      else {
+        if (!moved) setAccepted((a) => ({ load, ids: [...(a.load === load ? a.ids : []), friend.actor.id] }))
+        people.saved(moved)
+      }
       void refreshFriendSummary()
     } catch (failure) {
       setRowError({ id: friend.actor.id, text: errorText(failure) })
