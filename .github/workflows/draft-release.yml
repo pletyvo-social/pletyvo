@@ -4,7 +4,9 @@ name: draft-release
 # a draft: its version and changelog come from the commits since the last
 # release tag (.github/scripts/release-notes.mjs). There is one draft at a
 # time, updated by every merge, until someone publishes it. Publishing it
-# creates the tag and deploys the docs (docs.yml).
+# creates the tag and deploys the docs (docs.yml). The tag is main as it is
+# then: publish only once this workflow has finished for the last merge, and
+# reload the draft first, or its version and notes can miss that merge.
 #
 # On push, not on a closed pull_request: a merged pull request from a fork
 # gets a read-only token there, and the draft couldn't be written.
