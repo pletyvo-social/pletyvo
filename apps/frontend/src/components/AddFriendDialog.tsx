@@ -193,6 +193,8 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
               onChange={(e) => {
                 setAddress(e.target.value)
                 setSendError('')
+                // The note was written for the previous address, not whoever this one names.
+                setMessage('')
               }}
               placeholder={t('friends.addressPlaceholder')}
               autoComplete="off"
@@ -207,7 +209,10 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                 type="button"
                 className={styles.iconButton}
                 aria-label={t('friends.clear')}
-                onClick={() => setAddress('')}
+                onClick={() => {
+                  setAddress('')
+                  setMessage('')
+                }}
               >
                 <Icon name="close" size={18} />
               </button>
