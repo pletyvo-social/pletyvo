@@ -99,15 +99,19 @@ let refreshing: { generation: number; token: Promise<string | null> } | null = n
  * stream, goes out as the other account.
  *
  * A refresh is for the sign-in it was started in. One that ends after a
- * sign-out or a sign-in here keeps nothing and changes nothing: it
- * rejects with `SESSION_ENDED`, and a caller in the new sign-in waits for
- * its own refresh instead of sharing it.
+ * sign-out or a sign-in here keeps nothing and changes nothing, and one
+ * whose turn at the lock comes after them isn't sent: it rejects with
+ * `SESSION_ENDED`. A caller in the new sign-in waits for its own refresh
+ * instead of sharing it.
  */
 export function refreshSession(): Promise<string | null> {
   if (switchedAccount()) return Promise.reject(accountChanged())
   const generation = sessionGeneration()
   if (refreshing?.generation === generation) return refreshing.token
-  const spend = () => api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
+  // Checked again once the lock is granted: a refresh that waited behind a
+  // sign-out or a sign-in isn't sent, so it doesn't spend the next one's cookie.
+  const spend = () =>
+    sessionGeneration() === generation ? api<AccessToken>('/auth/refresh', { method: 'POST', auth: false }) : Promise.reject(signedOut())
   const token: Promise<string | null> = (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
     .then(
       (access) => {

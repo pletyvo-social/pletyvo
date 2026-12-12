@@ -211,6 +211,8 @@ describe('signIn', () => {
     const stale = held()
     const { requests } = server({ '/auth/refresh': stale.reply, '/auth/login': json({ accessToken: tokenFor(TARAS), expiresIn: 900 }) })
     const before = api('/groups/mine')
+    // Its refresh has the lock and is on its way when the tab signs out.
+    await settle()
     clearSession()
     const signingIn = signIn('/auth/login', { email: 'taras@example.com', password: 'secret' })
     await settle()
@@ -219,6 +221,22 @@ describe('signIn', () => {
     await signingIn
     await expect(before).rejects.toMatchObject(ended)
     expect(requests()).toEqual(['POST /auth/refresh', 'POST /auth/login'])
+    expect(accessToken()).toBe(tokenFor(TARAS))
+  })
+
+  it('sends no refresh that waited for it, once it has signed in', async () => {
+    webLocks()
+    const login = held()
+    const { requests } = server({ '/auth/login': login.reply, '/auth/refresh': refreshAs(TARAS) })
+    const signingIn = signIn('/auth/login', { email: 'taras@example.com', password: 'secret' })
+    await settle()
+    // A request begun before the sign-in, with no token: its refresh waits for the lock.
+    const before = api('/groups/mine')
+    await settle()
+    login.answer(json({ accessToken: tokenFor(TARAS), expiresIn: 900 }))
+    await signingIn
+    await expect(before).rejects.toMatchObject(ended)
+    expect(requests()).toEqual(['POST /auth/login'])
     expect(accessToken()).toBe(tokenFor(TARAS))
   })
 })
