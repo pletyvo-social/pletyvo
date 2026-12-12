@@ -30,7 +30,7 @@ export function errorText(error: unknown): string {
 }
 
 type Options = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   /** Sent as JSON. */
   body?: unknown
   /** Sent as multipart/form-data instead (uploads). */

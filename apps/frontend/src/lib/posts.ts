@@ -16,6 +16,22 @@ export const POST_LIMITS = { text: 5000, media: 10 } as const
 export type PostVisibility = 'public' | 'wall_only' | 'followers'
 export const POST_VISIBILITIES: readonly PostVisibility[] = ['public', 'wall_only', 'followers']
 
+/** `Likes`: how many people like a post or comment, and whether the viewer does. */
+export type Likes = { count: number; liked: boolean }
+
+/** `SharedPost`: the post another one shares, as much of it as is shown inside. */
+export type SharedPost = {
+  id: string
+  url: string
+  author: ActorSummary
+  wall: ActorSummary
+  /** Safe HTML, like a post's `content`. */
+  content: string
+  media: Image[]
+  createdAt: string
+  editedAt: string | null
+}
+
 /** `Post`: one post as the viewer sees it. */
 export type Post = {
   id: string
@@ -35,8 +51,14 @@ export type Post = {
   editedAt: string | null
   /** How many comments it has. */
   comments: number
-  /** `comment`: anyone signed in on a person's wall, active members on a group's. */
-  permissions: { edit: boolean; delete: boolean; comment: boolean }
+  likes: Likes
+  /** The post it shares; null when it shares none, and its `post` is null once that one is gone or unreadable. */
+  share: { post: SharedPost | null } | null
+  /**
+   * `comment`: anyone signed in on a person's wall, active members on a group's.
+   * `share`: a public post, which may go on the viewer's own wall.
+   */
+  permissions: { edit: boolean; delete: boolean; comment: boolean; share: boolean }
 }
 
 /** Where a post goes or lives: the author's own wall, someone else's, or a group. */
@@ -84,4 +106,12 @@ export async function publishPost(wall: string, draft: PostDraft): Promise<Post>
 
 export function deletePost(post: Post): Promise<void> {
   return api<void>(`/posts/${post.id}`, { method: 'DELETE' })
+}
+
+/**
+ * Likes or unlikes a post or a comment (comments are liked on the same route).
+ * Both are idempotent; the answer is how it stands now.
+ */
+export function setLiked(id: string, liked: boolean): Promise<Likes> {
+  return api<Likes>(`/posts/${id}/like`, { method: liked ? 'PUT' : 'DELETE' })
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post } from '../lib/posts'
+import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, serverOf, type Image } from '../lib/views'
 import { ActorLink } from './ActorLink'
@@ -33,9 +34,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const author = post.author
   const name = actorName(author)
   const html = useMemo(() => cleanPostHtml(post.content), [post.content])
-  // Likes aren't on the server yet: the button only answers in this tab.
-  const [liked, setLiked] = useState(false)
-  const likes = liked ? 1 : 0
+  const like = useLike(post.id, post.likes)
   const [confirming, setConfirming] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
   // Once opened, the list stays mounted when collapsed, so a draft isn't lost.
@@ -127,12 +126,12 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         <button
           type="button"
           className={[styles.action, styles.like].join(' ')}
-          aria-pressed={liked}
-          aria-label={`${t('post.like')}, ${t('post.likes', { count: likes })}`}
-          onClick={() => setLiked((v) => !v)}
+          aria-pressed={like.liked}
+          aria-label={`${t('post.like')}, ${t('post.likes', { count: like.count })}`}
+          onClick={like.toggle}
         >
-          <Icon name="heart" size={18} filled={liked} />
-          {likes}
+          <Icon name="heart" size={18} filled={like.liked} />
+          <span className={styles.count}>{like.count}</span>
         </button>
         <button
           type="button"
@@ -152,6 +151,11 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           {t('post.share')}
         </button>
       </footer>
+      {like.failed && (
+        <p className={styles.likeError} role="alert">
+          {t('post.likeFailed')}
+        </p>
+      )}
 
       {commentsShown && (
         <Comments

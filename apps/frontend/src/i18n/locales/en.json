@@ -220,6 +220,7 @@
     "wroteOnWall": "wrote on the wall",
     "like": "Like",
     "likes": "{{count}} likes",
+    "likeFailed": "Couldn't save your like. Try again.",
     "comments": "Comments {{count}}",
     "share": "Share",
     "menu": "Post actions",

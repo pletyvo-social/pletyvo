@@ -1,4 +1,5 @@
 import { api } from './api'
+import type { Likes } from './posts'
 import type { ActorSummary, Page } from './views'
 
 /*
@@ -19,6 +20,7 @@ export type Comment = {
   content: string
   createdAt: string
   editedAt: string | null
+  likes: Likes
   permissions: { edit: boolean; delete: boolean }
 }
 
