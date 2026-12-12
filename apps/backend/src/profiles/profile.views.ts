@@ -82,6 +82,12 @@ export const profileViewSchema = z
         .number()
         .int()
         .describe('People they follow who follow them back.'),
+      photos: z
+        .number()
+        .int()
+        .describe(
+          'In their albums, plus the pictures of their own posts on their wall that the viewer may read.',
+        ),
     }),
     isOwner: z.boolean(),
     friendship: z

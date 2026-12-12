@@ -63,5 +63,11 @@
     "fileRequired": "Attach an image in the \"file\" field.",
     "invalidMedia": "Some of these pictures don't exist, aren't yours, or don't fit here.",
     "notFound": "This picture doesn't exist."
+  },
+  "albums": {
+    "notFound": "This album doesn't exist, or its owner's profile is hidden from you.",
+    "photoNotFound": "This photo isn't in the album.",
+    "tooMany": "You already have {max} albums, the most there can be.",
+    "full": "An album holds up to {max} photos."
   }
 }

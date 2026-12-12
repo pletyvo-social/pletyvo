@@ -1,0 +1,293 @@
+import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { geotaggedJpeg } from './support/images.js';
+
+describe('Albums (e2e)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const http = () => t.http();
+  type Person = Awaited<ReturnType<typeof registerUser>>;
+
+  const upload = async (
+    person: Person,
+    kind: 'avatar' | 'post_image' = 'post_image',
+  ): Promise<string> => {
+    const res = await http()
+      .post('/api/v1/media')
+      .set(person.auth)
+      .field('kind', kind)
+      .attach('file', await geotaggedJpeg(320, 240), 'photo.jpg')
+      .expect(201);
+    return res.body.id as string;
+  };
+
+  const newAlbum = async (person: Person, title = 'Трамваї') =>
+    (
+      await http()
+        .post('/api/v1/albums')
+        .set(person.auth)
+        .send({ title })
+        .expect(201)
+    ).body as { id: string };
+
+  const ids = (photos: { image: { id: string } }[]) =>
+    photos.map((photo) => photo.image.id);
+
+  it('keeps an album: photos in order, a cover, captions, and taking one out', async () => {
+    const me = await registerUser(t);
+    const other = await registerUser(t);
+
+    const created = await http()
+      .post('/api/v1/albums')
+      .set(me.auth)
+      .send({ title: '  Трамваї ', description: 'Старі вагони\n\n\n\nвзимку' })
+      .expect(201);
+    expect(created.body).toMatchObject({
+      title: 'Трамваї',
+      description: 'Старі вагони\n\nвзимку',
+      cover: null,
+      previews: [],
+      photoCount: 0,
+      photos: [],
+      isOwner: true,
+      owner: { username: me.account.username },
+    });
+    const id = created.body.id as string;
+
+    const [a, b, c] = [await upload(me), await upload(me), await upload(me)];
+    const added = await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [a, b] })
+      .expect(200);
+    expect(ids(added.body.photos)).toEqual([a, b]);
+    await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [c] })
+      .expect(200);
+
+    // The newest shows first, until a cover is chosen.
+    let album = (await http().get(`/api/v1/albums/${id}`).expect(200)).body;
+    expect(ids(album.photos)).toEqual([a, b, c]);
+    expect(album).toMatchObject({ photoCount: 3, isOwner: false });
+    expect(album.cover.id).toBe(c);
+    expect(album.previews.map((image: { id: string }) => image.id)).toEqual([
+      c,
+      b,
+      a,
+    ]);
+
+    album = (
+      await http()
+        .patch(`/api/v1/albums/${id}`)
+        .set(me.auth)
+        .send({ coverMediaId: a, title: 'Трамваї Львова' })
+        .expect(200)
+    ).body;
+    expect(album.cover.id).toBe(a);
+    expect(album.title).toBe('Трамваї Львова');
+
+    album = (
+      await http()
+        .patch(`/api/v1/albums/${id}/photos/${b}`)
+        .set(me.auth)
+        .send({ caption: ' Біля Оперного ' })
+        .expect(200)
+    ).body;
+    expect(album.photos[1]).toMatchObject({ caption: 'Біля Оперного' });
+
+    // Taking out the cover goes back to the newest.
+    await http()
+      .delete(`/api/v1/albums/${id}/photos/${a}`)
+      .set(me.auth)
+      .expect(204);
+    album = (await http().get(`/api/v1/albums/${id}`).expect(200)).body;
+    expect(ids(album.photos)).toEqual([b, c]);
+    expect(album.cover.id).toBe(c);
+    await http()
+      .delete(`/api/v1/albums/${id}/photos/${a}`)
+      .set(me.auth)
+      .expect(404)
+      .expect((res) => expect(res.body.errorCode).toBe('PHOTO_NOT_FOUND'));
+
+    // Listed for everyone, but only the owner may add one.
+    const mine = await http()
+      .get('/api/v1/profiles/me/albums')
+      .set(me.auth)
+      .expect(200);
+    expect(mine.body).toMatchObject({
+      items: [{ id, photoCount: 2, title: 'Трамваї Львова' }],
+      fromPosts: { photoCount: 0, previews: [] },
+      canCreate: true,
+    });
+    const theirs = await http()
+      .get(`/api/v1/profiles/${me.account.username}/albums`)
+      .set(other.auth)
+      .expect(200);
+    expect(theirs.body.canCreate).toBe(false);
+    expect(theirs.body.items).toHaveLength(1);
+
+    await http().delete(`/api/v1/albums/${id}`).set(me.auth).expect(204);
+    await http()
+      .get(`/api/v1/albums/${id}`)
+      .expect(404)
+      .expect((res) => expect(res.body.errorCode).toBe('ALBUM_NOT_FOUND'));
+  });
+
+  it('lets only the owner change an album, with their own new uploads', async () => {
+    const me = await registerUser(t);
+    const other = await registerUser(t);
+    const { id } = await newAlbum(me);
+
+    await http().post('/api/v1/albums').send({ title: 'x' }).expect(401);
+    for (const request of [
+      http().patch(`/api/v1/albums/${id}`).send({ title: 'mine' }),
+      http().delete(`/api/v1/albums/${id}`),
+      http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .send({ mediaIds: [await upload(other)] }),
+    ]) {
+      const res = await request.set(other.auth).expect(403);
+      expect(res.body.errorCode).toBe('FORBIDDEN');
+    }
+
+    const inPost = await upload(me);
+    await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'with a photo', mediaIds: [inPost] })
+      .expect(201);
+    const inOtherAlbum = await upload(me);
+    const { id: second } = await newAlbum(me, 'Інший');
+    await http()
+      .post(`/api/v1/albums/${second}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [inOtherAlbum] })
+      .expect(200);
+    for (const mediaId of [
+      await upload(other),
+      await upload(me, 'avatar'),
+      inPost,
+      inOtherAlbum,
+    ]) {
+      const res = await http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .set(me.auth)
+        .send({ mediaIds: [mediaId] })
+        .expect(400);
+      expect(res.body.errorCode).toBe('INVALID_MEDIA');
+    }
+    // A cover has to be one of the album's photos.
+    await http()
+      .patch(`/api/v1/albums/${id}`)
+      .set(me.auth)
+      .send({ coverMediaId: inOtherAlbum })
+      .expect(400);
+    await http()
+      .patch(`/api/v1/albums/${id}`)
+      .set(me.auth)
+      .send({})
+      .expect(400);
+    await http()
+      .post('/api/v1/albums')
+      .set(me.auth)
+      .send({ title: 'x'.repeat(101) })
+      .expect(400);
+  });
+
+  it('shows albums to whoever may see the profile', async () => {
+    const me = await registerUser(t);
+    const { id } = await newAlbum(me);
+    await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(me.auth)
+      .send({ profileVisibility: 'signed_in' })
+      .expect(200);
+
+    await http().get(`/api/v1/albums/${id}`).expect(404);
+    await http()
+      .get(`/api/v1/profiles/${me.account.username}/albums`)
+      .expect(404);
+    await http()
+      .get(`/api/v1/albums/${id}`)
+      .set((await registerUser(t)).auth)
+      .expect(200);
+  });
+
+  it('collects the photos of their own posts and counts every photo', async () => {
+    const me = await registerUser(t);
+    const stranger = await registerUser(t);
+    const [p1, p2, p3, p4] = [
+      await upload(me),
+      await upload(me),
+      await upload(me),
+      await upload(me),
+    ];
+    const post = (mediaIds: string[], visibility: string) =>
+      http()
+        .post('/api/v1/walls/me/posts')
+        .set(me.auth)
+        .send({ content: 'photos', mediaIds, visibility })
+        .expect(201);
+    await post([p1, p2], 'public');
+    await post([p3], 'followers');
+    const { id } = await newAlbum(me);
+    await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [p4] })
+      .expect(200);
+    // Someone else's post on their wall isn't theirs.
+    await http()
+      .post(`/api/v1/walls/${me.account.username}/posts`)
+      .set(stranger.auth)
+      .send({ content: 'hi', mediaIds: [await upload(stranger)] })
+      .expect((res) => expect([201, 403]).toContain(res.status));
+
+    const count = async (viewer?: Person) => {
+      const request = http().get(`/api/v1/profiles/${me.account.username}`);
+      if (viewer) request.set(viewer.auth);
+      return (await request.expect(200)).body.counts.photos as number;
+    };
+    expect(await count(me)).toBe(4);
+    expect(await count(stranger)).toBe(3);
+    expect(await count()).toBe(3);
+
+    const first = await http()
+      .get('/api/v1/profiles/me/photos?limit=1')
+      .set(me.auth)
+      .expect(200);
+    expect(
+      first.body.items.map((item: { image: { id: string } }) => item.image.id),
+    ).toEqual([p3]);
+    const second = await http()
+      .get(`/api/v1/profiles/me/photos?limit=1&cursor=${first.body.nextCursor}`)
+      .set(me.auth)
+      .expect(200);
+    expect(
+      second.body.items.map((item: { image: { id: string } }) => item.image.id),
+    ).toEqual([p1, p2]);
+    expect(second.body.nextCursor).toBeNull();
+
+    const seen = await http()
+      .get(`/api/v1/profiles/${me.account.username}/photos`)
+      .set(stranger.auth)
+      .expect(200);
+    expect(seen.body.items).toHaveLength(2);
+    const list = await http()
+      .get(`/api/v1/profiles/${me.account.username}/albums`)
+      .expect(200);
+    expect(list.body.fromPosts.photoCount).toBe(2);
+    expect(
+      list.body.fromPosts.previews.map((image: { id: string }) => image.id),
+    ).toEqual([p1, p2]);
+  });
+});
