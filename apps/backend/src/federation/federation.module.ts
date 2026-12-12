@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorKey } from '../actors/actor-key.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ClockModule } from '../common/clock.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
@@ -24,6 +25,8 @@ import {
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
+import { UndoneLike } from './undone-like.entity.js';
+import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
 
 /**
  * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
@@ -40,9 +43,11 @@ import { RemoteActorLookup } from './remote-actor-lookup.js';
       PostLike,
       PostMedia,
       ProfileAppearance,
+      UndoneLike,
       User,
     ]),
     ActorsModule,
+    ClockModule,
     FollowsModule,
     InstanceModule,
     MediaModule,
@@ -61,6 +66,7 @@ import { RemoteActorLookup } from './remote-actor-lookup.js';
     FederationRoutes,
     FederationDelivery,
     RemoteActorLookup,
+    UndoneLikesCleanup,
   ],
   exports: [FederationService, RemoteActorLookup],
 })

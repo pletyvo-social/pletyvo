@@ -3,7 +3,9 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Likes and shares (src/posts). post_likes: who likes a post or a comment,
  * here or on another server. posts.shared_post_id: a post that shares
- * another; a comment shares nothing.
+ * another; a comment shares nothing. undone_likes: Likes other servers took
+ * back, for a day, so a Like processed after its Undo is dropped
+ * (src/federation).
  *
  * Code before this migration reads every row in posts as a post of its own,
  * and a share without words would show there as an empty one. So `down`
@@ -40,6 +42,14 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX "post_likes_actor_id_idx" ON "post_likes" ("actor_id")`,
     );
+    await queryRunner.query(`
+      CREATE TABLE "undone_likes" (
+        "uri" text NOT NULL,
+        "actor_uri" text NOT NULL,
+        "created_at" timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT "undone_likes_pkey" PRIMARY KEY ("uri", "actor_uri")
+      )
+    `);
     await queryRunner.query(`
       ALTER TABLE "posts"
         ADD "shared_post_id" uuid,
@@ -139,6 +149,7 @@ export class LikesAndShares1797100000000 implements MigrationInterface {
         DROP CONSTRAINT "posts_shared_post_id_fkey",
         DROP COLUMN "shared_post_id"
     `);
+    await queryRunner.query(`DROP TABLE "undone_likes"`);
     await queryRunner.query(`DROP TABLE "post_likes"`);
   }
 }

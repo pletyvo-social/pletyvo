@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
 import {
   Accept,
@@ -10,13 +10,15 @@ import {
   Like,
   type Undo,
 } from '@fedify/vocab';
-import { Repository } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
+import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import type { Post } from '../posts/post.entity.js';
 import {
@@ -26,6 +28,7 @@ import {
 import { FederatedPosts } from './federated-posts.service.js';
 import { parseActorIdentifier } from './actor-identifier.js';
 import { toRemoteActor } from './remote-actor.js';
+import { UndoneLike } from './undone-like.entity.js';
 
 /**
  * What other servers' activities do here. Fedify has already checked each
@@ -44,7 +47,7 @@ export class InboxHandlers {
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
     private readonly posts: FederatedPosts,
-    @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
+    @InjectDataSource() private readonly db: DataSource,
   ) {}
 
   /**
@@ -87,10 +90,13 @@ export class InboxHandlers {
 
   /**
    * A remote actor likes a local post or comment other servers may see.
-   * Liking twice is liking once.
+   * Liking twice is liking once, and the like is then the newer Like's:
+   * an Undo takes it back by naming that one.
    */
   async like(ctx: InboxContext<void>, like: Like): Promise<void> {
     if (!like.id || !like.actorId) return;
+    const uri = like.id.href;
+    const actorUri = like.actorId.href;
     const post = await this.localPost(ctx, like.objectId);
     if (!post) return this.ignore(like, 'its object is no post here');
     const author = await this.federated.findById(post.authorActorId);
@@ -106,14 +112,40 @@ export class InboxHandlers {
       return this.ignore(like, 'its actor is unusable');
 
     const remote = await this.actors.upsertRemote(input);
-    const { raw } = await this.likes
-      .createQueryBuilder()
-      .insert()
-      .values({ postId: post.id, actorId: remote.id, uri: like.id.href })
-      .orIgnore()
-      .returning('post_id')
-      .execute();
-    if ((raw as unknown[]).length > 0) {
+    let stored: 'added' | 'kept' | 'undone' | 'deleted';
+    try {
+      stored = await this.db.transaction(async (manager) => {
+        await lockLike(manager, uri);
+        if (await manager.existsBy(UndoneLike, { uri, actorUri })) {
+          return 'undone';
+        }
+        // The post may have been deleted, and its likes cleared, while who
+        // liked was fetched: this like mustn't come back after that. Held
+        // live, it makes a deletion wait and clear this one too.
+        if (!(await lockLivePostOrComment(manager, post))) return 'deleted';
+        const { raw } = await manager
+          .createQueryBuilder()
+          .insert()
+          .into(PostLike)
+          .values({ postId: post.id, actorId: remote.id, uri })
+          .orUpdate(['uri'], ['post_id', 'actor_id'], {
+            skipUpdateIfNoValuesChanged: true,
+          })
+          // `old` is the row an update found; none when this inserted.
+          .returning('old.post_id IS NULL AS "added"')
+          .execute();
+        const [row] = raw as { added: boolean }[];
+        return row?.added ? 'added' : 'kept';
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error, 'post_likes_uri_key')) throw error;
+      return this.ignore(like, 'its id names another like');
+    }
+    if (stored === 'undone') return this.ignore(like, 'it was undone');
+    if (stored === 'deleted') {
+      return this.ignore(like, 'its object is no post here');
+    }
+    if (stored === 'added') {
       this.activity.record('federation.liked', {
         actorId: remote.id,
         postId: post.id,
@@ -146,6 +178,11 @@ export class InboxHandlers {
     }
   }
 
+  /**
+   * Takes back the like that Like stored, whatever became of its post since
+   * (deleted likes are gone already). A late Undo of an earlier Like leaves
+   * a newer one standing. Remembered for a Like not stored yet.
+   */
   private async undoLike(
     ctx: InboxContext<void>,
     undo: Undo,
@@ -154,19 +191,38 @@ export class InboxHandlers {
     // Only who liked takes their like back.
     if (like.actorId?.href !== undo.actorId?.href)
       return this.ignore(undo, 'its actor is not who liked');
-    const [remote, post] = await Promise.all([
-      this.actors.findRemote(undo.actorId!.href),
-      this.localPost(ctx, like.objectId),
-    ]);
-    if (!remote || !post) return;
-    const { affected } = await this.likes.delete({
-      postId: post.id,
-      actorId: remote.id,
+    if (!like.id) return this.ignore(undo, 'its Like has no id');
+    const parsed = like.objectId && ctx.parseUri(like.objectId);
+    if (parsed?.type !== 'object')
+      return this.ignore(undo, 'its object is no post here');
+    const uri = like.id.href;
+    const actorUri = undo.actorId!.href;
+    const removed = await this.db.transaction(async (manager) => {
+      await lockLike(manager, uri);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(UndoneLike)
+        .values({ uri, actorUri })
+        .orIgnore()
+        .execute();
+      const { raw } = await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PostLike)
+        .where('uri = :uri', { uri })
+        .andWhere(
+          `actor_id = (SELECT "id" FROM "actors" WHERE "uri" = :actorUri AND "domain" IS NOT NULL)`,
+          { actorUri },
+        )
+        .returning('post_id, actor_id')
+        .execute();
+      return (raw as { post_id: string; actor_id: string }[])[0];
     });
-    if (affected) {
+    if (removed) {
       this.activity.record('federation.unliked', {
-        actorId: remote.id,
-        postId: post.id,
+        actorId: removed.actor_id,
+        postId: removed.post_id,
       });
     }
   }
@@ -215,4 +271,18 @@ export class InboxHandlers {
     const actor = ref && (await this.actors.findLocal(ref.name));
     return actor?.type === ref?.type ? actor : null;
   }
+}
+
+/**
+ * Lets one Like or Undo of the Like `uri` names go at a time, until the
+ * transaction ends. An Undo can run while its Like still fetches who sent
+ * it, find nothing to delete, and the Like store its like after. With this
+ * lock, either the Like waits until the Undo has noted itself (UndoneLike)
+ * and finds the note, or the Undo waits and deletes the like. A number (a
+ * hash of `uri`) is locked: there's no row to lock before either is stored.
+ */
+async function lockLike(manager: EntityManager, uri: string): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    uri,
+  ]);
 }
