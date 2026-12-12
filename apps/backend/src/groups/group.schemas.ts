@@ -117,13 +117,16 @@ export const groupSearchSchema = z.object({
 });
 export type GroupSearch = z.infer<typeof groupSearchSchema>;
 
+/** The most topics `GET /group-topics` lists. */
+export const MAX_TOPICS_LISTED = 50;
+
 /** `GET /group-topics?limit=`. */
 export const topicsQuerySchema = z.object({
   limit: z.coerce
     .number()
     .int()
     .min(1)
-    .max(50)
+    .max(MAX_TOPICS_LISTED)
     .default(20)
     .describe('How many topics.'),
 });

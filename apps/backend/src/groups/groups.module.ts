@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ClockModule } from '../common/clock.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
@@ -20,6 +21,7 @@ import { GroupsService } from './groups.service.js';
   imports: [
     TypeOrmModule.forFeature([Group, GroupMember, ProfileAppearance]),
     ActorsModule,
+    ClockModule,
     ProfilesModule,
     InstanceModule,
     MediaModule,

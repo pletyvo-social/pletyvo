@@ -1758,7 +1758,7 @@ paths:
   /api/v1/group-topics:
     get:
       summary: Topics in use
-      description: "The topics local groups use most, each with how many groups have it: for browsing groups by topic."
+      description: "The topics local groups use most, each with how many groups have it, as counted up to a minute ago: for browsing groups by topic."
       operationId: groupTopicsList
       tags:
         - GroupTopics

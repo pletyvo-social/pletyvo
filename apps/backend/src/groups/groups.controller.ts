@@ -348,7 +348,7 @@ export class GroupTopicsController {
   @ApiRoute({
     summary: 'Topics in use',
     description:
-      'The topics local groups use most, each with how many groups have it: for browsing groups by topic.',
+      'The topics local groups use most, each with how many groups have it, as counted up to a minute ago: for browsing groups by topic.',
     access: 'optional',
     response: { description: 'The topics.', schema: topicListSchema },
   })
