@@ -226,10 +226,13 @@ export async function dismissNotification(view: NotificationView): Promise<void>
 
 /**
  * Lines came or went (the live stream, a push, a stream back after a
- * while): the count, and the bell's lines when it has them.
+ * while): the count, and the bell's lines when it has them or is reading
+ * them (that answer may predate the change; the new read drops it). Not
+ * before the bell opens or after a failure: there are no lines to correct,
+ * and the bell reads them when it opens.
  */
 export async function notificationsChanged(): Promise<void> {
-  if (loaded.status === 'ready') void loadRecent()
+  if (loaded.status === 'ready' || loaded.status === 'loading') void loadRecent()
   await refreshCount()
 }
 

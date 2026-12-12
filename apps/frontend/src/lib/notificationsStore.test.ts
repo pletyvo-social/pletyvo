@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
-import { loadRecent, notificationsNow, readAllNotifications, readNotification, refreshCount, withMarks } from './notifications'
+import {
+  loadRecent,
+  notificationsChanged,
+  notificationsNow,
+  readAllNotifications,
+  readNotification,
+  refreshCount,
+  withMarks,
+} from './notifications'
 import { clearSession } from './session'
 import type { NotificationView, Page } from './views'
 
@@ -76,6 +84,43 @@ describe('the notification store', () => {
       ['02', false],
       ['01', false],
     ])
+  })
+
+  it('reads the lines again when they change during the first read, and drops that older answer', async () => {
+    const older = deferred<Page<NotificationView>>()
+    const newer = deferred<Page<NotificationView>>()
+    apiMock.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise).mockResolvedValueOnce({ count: 2 })
+    const loading = loadRecent()
+    const changing = notificationsChanged()
+
+    older.resolve(page(view('01')))
+    await loading
+    expect(ids()).toBe('loading')
+
+    newer.resolve(page(view('02'), view('01')))
+    await vi.waitFor(() =>
+      expect(ids()).toEqual([
+        ['02', false],
+        ['01', false],
+      ]),
+    )
+    await changing
+    expect(notificationsNow().count).toBe(2)
+  })
+
+  it('reads only the count when the bell has no lines yet or failed to read them: it reads them when it opens', async () => {
+    apiMock.mockResolvedValueOnce({ count: 1 })
+    await notificationsChanged()
+    expect(apiMock).toHaveBeenCalledTimes(1)
+    expect(ids()).toBe('idle')
+
+    apiMock.mockRejectedValueOnce(new Error('offline'))
+    await loadRecent()
+    apiMock.mockResolvedValueOnce({ count: 2 })
+    await notificationsChanged()
+    expect(apiMock).toHaveBeenCalledTimes(3)
+    expect(apiMock).toHaveBeenLastCalledWith('/notifications/unread-count')
+    expect(ids()).toBe('failed')
   })
 
   it('shows a line unread again when reading it fails, so a second click tries again', async () => {
