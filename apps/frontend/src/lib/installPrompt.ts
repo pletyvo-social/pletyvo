@@ -13,6 +13,10 @@ import { useSyncExternalStore } from 'react'
  *
  * Once the person installs or says no, the answer is kept in localStorage
  * and the offer never comes back in this browser.
+ *
+ * Settings can still open the same offer on request, after a no too
+ * (`requestInstall`). Closing it keeps an answer again, so the offer after
+ * sign-in stays away.
  */
 
 /** The localStorage key that keeps the person's answer. */
@@ -70,6 +74,8 @@ export function installKind({ userAgent, maxTouchPoints, standalone, canPrompt }
 let deferred: BeforeInstallPromptEvent | null = null
 /** Set at sign-in or sign-up; the app shows the offer once it can. */
 let pending = false
+/** Asked for in Settings: shown even after an answer, until closed. */
+let requested = false
 const listeners = new Set<() => void>()
 
 function changed() {
@@ -93,6 +99,7 @@ export function rememberChoice(choice: InstallChoice): void {
     // Storage is off (a private window): the offer may come back next sign-in.
   }
   pending = false
+  requested = false
   changed()
 }
 
@@ -152,8 +159,19 @@ export async function installApp(): Promise<void> {
   } catch {
     // The browser refused to show its dialog: don't ask again this time.
     pending = false
+    requested = false
     changed()
   }
+}
+
+/**
+ * Opens the offer now, from the entry in Settings, even if the person said no
+ * to it before. Does nothing where there's nothing to offer.
+ */
+export function requestInstall(): void {
+  if (!availableInstall()) return
+  requested = true
+  changed()
 }
 
 /** Calls `listener` whenever the offer may have changed. */
@@ -164,9 +182,12 @@ export function subscribeToOffer(listener: () => void): () => void {
   }
 }
 
-/** The offer to show now, or null. */
-export function currentOffer(): InstallKind | null {
-  if (!pending || savedChoice()) return null
+/**
+ * What this browser can install now, whatever the person answered before:
+ * null inside the installed app, once Chromium no longer offers it (it's
+ * installed, or its dialog was just used), or where it can't be installed.
+ */
+export function availableInstall(): InstallKind | null {
   return installKind({
     userAgent: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints ?? 0,
@@ -175,6 +196,17 @@ export function currentOffer(): InstallKind | null {
   })
 }
 
+/** The offer to show now, or null. */
+export function currentOffer(): InstallKind | null {
+  if (!requested && (!pending || savedChoice())) return null
+  return availableInstall()
+}
+
 export function useInstallOffer(): InstallKind | null {
   return useSyncExternalStore(subscribeToOffer, currentOffer, () => null)
+}
+
+/** For the entry in Settings: shown while there's something to install. */
+export function useAvailableInstall(): InstallKind | null {
+  return useSyncExternalStore(subscribeToOffer, availableInstall, () => null)
 }

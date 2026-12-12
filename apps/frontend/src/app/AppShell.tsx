@@ -10,6 +10,7 @@ import { Menu } from '../components/Menu'
 import { NotificationBell } from '../components/NotificationBell'
 import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
+import { useFriendSummary } from '../lib/friends'
 import { showAppBadge } from '../lib/appBadge'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { isAppPath } from '../lib/appPath'
@@ -34,6 +35,7 @@ export function AppShell() {
   const { profile } = useMyProfile()
   const navigate = useNavigate()
   const [signOutError, setSignOutError] = useState('')
+  const requests = useFriendSummary()?.incoming ?? 0
   useLiveNotifications()
   const { count: unreadNotifications } = useNotifications()
 
@@ -73,19 +75,24 @@ export function AppShell() {
   const cxBottom = (to: string) => ({ isActive }: { isActive: boolean }) =>
     inSection(to, isActive) ? `${styles.bottomLink} ${styles.bottomActive}` : styles.bottomLink
 
-  const side = [
+  // What a number on a menu item stands for, read out instead of the number.
+  const friendBadge = { badge: requests, badgeLabel: t('nav.friendRequests', { count: requests }) }
+  const messageBadge = { badge: unreadMessages, badgeLabel: t('nav.unread', { count: unreadMessages }) }
+
+  const side: { to: string; label: string; badge?: number; badgeLabel?: string }[] = [
     { to: '/me', label: t('nav.myPage') },
     { to: '/feed', label: t('nav.feed') },
-    { to: '/friends', label: t('nav.friends') },
+    { to: '/friends', label: t('nav.friends'), ...friendBadge },
     { to: '/groups', label: t('nav.groups') },
-    { to: '/messages', label: t('nav.messages'), badge: unreadMessages },
+    { to: '/messages', label: t('nav.messages'), ...messageBadge },
     { to: '/settings', label: t('nav.settings') },
   ]
 
-  const bottom: { to: string; label: string; icon: IconName; badge?: number }[] = [
+  const bottom: { to: string; label: string; icon: IconName; badge?: number; badgeLabel?: string }[] = [
     { to: '/feed', label: t('nav.feed'), icon: 'feed' },
+    { to: '/friends', label: t('nav.friends'), icon: 'friends', ...friendBadge },
     { to: '/groups', label: t('nav.groups'), icon: 'groups' },
-    { to: '/messages', label: t('nav.messages'), icon: 'messages', badge: unreadMessages },
+    { to: '/messages', label: t('nav.messages'), icon: 'messages', ...messageBadge },
     { to: '/me', label: t('nav.me'), icon: 'me' },
   ]
 
@@ -153,7 +160,7 @@ export function AppShell() {
               {item.badge ? (
                 <span className={styles.badge}>
                   <span aria-hidden="true">{item.badge}</span>
-                  <span className="visually-hidden">{t('nav.unread', { count: item.badge })}</span>
+                  <span className="visually-hidden">{item.badgeLabel}</span>
                 </span>
               ) : null}
             </NavLink>
@@ -177,12 +184,12 @@ export function AppShell() {
               <Icon name={item.icon} />
               {item.badge ? (
                 <span className={styles.dot}>
-                  <span aria-hidden="true">{item.badge}</span>
-                  <span className="visually-hidden">{t('nav.unread', { count: item.badge })}</span>
+                  <span aria-hidden="true">{item.badge > 99 ? '99+' : item.badge}</span>
+                  <span className="visually-hidden">{item.badgeLabel}</span>
                 </span>
               ) : null}
             </span>
-            {item.label}
+            <span className={styles.bottomLabel}>{item.label}</span>
           </NavLink>
         ))}
       </nav>
