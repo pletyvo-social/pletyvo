@@ -38,6 +38,8 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const likes = liked ? 1 : 0
   const [confirming, setConfirming] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  // Once opened, the list stays mounted when collapsed, so a draft isn't lost.
+  const [commentsShown, setCommentsShown] = useState(false)
   const [comments, setComments] = useState(post.comments)
   const commentsId = useId()
   const right = onDelete ? deleteRight(post, mine.handle) : null
@@ -130,8 +132,11 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           type="button"
           className={styles.action}
           aria-expanded={commentsOpen}
-          aria-controls={commentsOpen ? commentsId : undefined}
-          onClick={() => setCommentsOpen((v) => !v)}
+          aria-controls={commentsShown ? commentsId : undefined}
+          onClick={() => {
+            setCommentsShown(true)
+            setCommentsOpen((v) => !v)
+          }}
         >
           <Icon name="comment" size={18} />
           {t('post.comments', { count: comments })}
@@ -142,13 +147,14 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         </button>
       </footer>
 
-      {commentsOpen && (
+      {commentsShown && (
         <Comments
           post={post}
           id={commentsId}
           count={comments}
           onCountChange={(by) => setComments((n) => Math.max(0, n + by))}
-          autoFocus
+          autoFocus={commentsOpen}
+          hidden={!commentsOpen}
         />
       )}
 

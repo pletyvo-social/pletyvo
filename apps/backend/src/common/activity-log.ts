@@ -88,6 +88,7 @@ const ACTIVITY_ID_KEYS = [
   'groupId',
   'targetActorId',
   'postId',
+  'commentId',
   'mediaId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];

@@ -134,6 +134,11 @@ describe('Comments (e2e)', () => {
     await edit(owner, mine.id, 'Changed').expect(403);
     const tooLong = await edit(visitor, mine.id, 'x'.repeat(2001)).expect(400);
     expect(tooLong.body.errorCode).toBe('COMMENT_TOO_LONG');
+    // Characters, not UTF-16 units: 2000 emoji fit on edit as on create.
+    const emoji = '😀'.repeat(2000);
+    const elsewhere = (await post(owner, 'me', 'Another post')).id;
+    const wide = (await comment(visitor, elsewhere, emoji).expect(201)).body;
+    await edit(visitor, wide.id, emoji).expect(200);
     await edit(visitor, mine.id, 'Changed').expect(200);
 
     const asOwner = await comments(owner, id).expect(200);

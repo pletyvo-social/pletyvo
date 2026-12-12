@@ -30,6 +30,8 @@ type Props = {
   onCountChange: (by: number) => void
   /** Puts the cursor in the field once the list opens. */
   autoFocus?: boolean
+  /** Collapsed: still mounted, so a draft or a comment being sent is kept. */
+  hidden?: boolean
 }
 
 type State = {
@@ -45,7 +47,7 @@ type State = {
  * A post's comments: a flat list, oldest to newest, the latest few first,
  * and the form for a new one when the viewer may comment.
  */
-export function Comments({ post, id, count, onCountChange, autoFocus = false }: Props) {
+export function Comments({ post, id, count, onCountChange, autoFocus = false, hidden = false }: Props) {
   const { t } = useTranslation()
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
@@ -56,7 +58,15 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false }: 
     let live = true
     fetchComments(post.id, FIRST_PAGE).then(
       (page) => {
-        if (live) setState({ status: 'ready', items: [...page.items].reverse(), cursor: page.nextCursor, more: 'idle' })
+        if (!live) return
+        const loaded = [...page.items].reverse()
+        // Keeps a comment sent while the list was loading, and doesn't show it twice.
+        setState((s) => ({
+          status: 'ready',
+          items: [...loaded, ...s.items.filter((c) => !loaded.some((d) => d.id === c.id))],
+          cursor: page.nextCursor,
+          more: 'idle',
+        }))
       },
       () => {
         if (live) setState((s) => ({ ...s, status: 'failed' }))
@@ -97,7 +107,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false }: 
   const earlier = state.cursor ? Math.max(count - state.items.length, 1) : 0
 
   return (
-    <section id={id} className={styles.comments} aria-label={t('comments.title')}>
+    <section id={id} className={styles.comments} aria-label={t('comments.title')} hidden={hidden}>
       {state.status === 'loading' && <p className={styles.note}>{t('comments.loading')}</p>}
       {state.status === 'failed' && (
         <p className={styles.note}>
@@ -137,7 +147,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false }: 
           postId={post.id}
           autoFocus={autoFocus}
           onPosted={(comment) => {
-            setState((s) => ({ ...s, items: [...s.items, comment] }))
+            setState((s) => (s.items.some((c) => c.id === comment.id) ? s : { ...s, items: [...s.items, comment] }))
             onCountChange(1)
           }}
         />

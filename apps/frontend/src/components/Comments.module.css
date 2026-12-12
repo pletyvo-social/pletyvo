@@ -6,6 +6,10 @@
   padding-top: var(--space-3);
 }
 
+.comments[hidden] {
+  display: none;
+}
+
 .note {
   margin: 0;
   font-size: 13px;

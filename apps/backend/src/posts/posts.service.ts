@@ -251,7 +251,11 @@ export class PostsService {
   ): Promise<PostView> {
     const { post } = await this.visible(id, user);
     await this.authorization.authorize(PostPolicy, 'edit', user, post);
-    if (post.replyToPostId && input.content.length > MAX_COMMENT_LENGTH) {
+    // Code points, as the create schema and the form count them.
+    if (
+      post.replyToPostId &&
+      Array.from(input.content).length > MAX_COMMENT_LENGTH
+    ) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'COMMENT_TOO_LONG',
