@@ -33,7 +33,10 @@ export type Post = {
   media: Image[]
   createdAt: string
   editedAt: string | null
-  permissions: { edit: boolean; delete: boolean }
+  /** How many comments it has. */
+  comments: number
+  /** `comment`: anyone signed in on a person's wall, active members on a group's. */
+  permissions: { edit: boolean; delete: boolean; comment: boolean }
 }
 
 /** Where a post goes or lives: the author's own wall, someone else's, or a group. */

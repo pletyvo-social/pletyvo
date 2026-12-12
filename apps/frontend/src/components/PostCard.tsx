@@ -1,13 +1,14 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post } from '../lib/posts'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf, type ActorSummary, type Image } from '../lib/views'
+import { actorName, avatarColorOf, serverOf, type Image } from '../lib/views'
+import { ActorLink } from './ActorLink'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
+import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
@@ -36,6 +37,9 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const [liked, setLiked] = useState(false)
   const likes = liked ? 1 : 0
   const [confirming, setConfirming] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [comments, setComments] = useState(post.comments)
+  const commentsId = useId()
   const right = onDelete ? deleteRight(post, mine.handle) : null
   const place = placeOf(post)
 
@@ -122,15 +126,31 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           <Icon name="heart" size={18} filled={liked} />
           {likes}
         </button>
-        <button type="button" className={styles.action}>
+        <button
+          type="button"
+          className={styles.action}
+          aria-expanded={commentsOpen}
+          aria-controls={commentsOpen ? commentsId : undefined}
+          onClick={() => setCommentsOpen((v) => !v)}
+        >
           <Icon name="comment" size={18} />
-          {t('post.comments', { count: 0 })}
+          {t('post.comments', { count: comments })}
         </button>
         <button type="button" className={styles.action}>
           <Icon name="share" size={18} />
           {t('post.share')}
         </button>
       </footer>
+
+      {commentsOpen && (
+        <Comments
+          post={post}
+          id={commentsId}
+          count={comments}
+          onCountChange={(by) => setComments((n) => Math.max(0, n + by))}
+          autoFocus
+        />
+      )}
 
       {right && (
         <ConfirmDialog
@@ -148,28 +168,6 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         </ConfirmDialog>
       )}
     </Card>
-  )
-}
-
-/**
- * A person's or group's page: in the app when they're on this server
- * (`/me` for the viewer), else their own server's page.
- */
-function ActorLink({ actor, className, children }: { actor: ActorSummary; className?: string; children: ReactNode }) {
-  const { profile: mine } = useMyProfile()
-  const local = actor.username && serverOf(actor.handle) === serverOf(mine.handle)
-  if (!local) {
-    return (
-      <a href={actor.url} className={className} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    )
-  }
-  const to = actor.type === 'group' ? `/g/${actor.username}` : actor.handle === mine.handle ? '/me' : `/u/${actor.username}`
-  return (
-    <Link to={to} className={className}>
-      {children}
-    </Link>
   )
 }
 

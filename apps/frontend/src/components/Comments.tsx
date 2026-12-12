@@ -1,0 +1,329 @@
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { errorText } from '../lib/api'
+import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, postComment } from '../lib/comments'
+import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
+import { cleanPostHtml } from '../lib/postHtml'
+import type { Post } from '../lib/posts'
+import { useFormatRelative } from '../lib/time'
+import { actorName, avatarColorOf, serverOf } from '../lib/views'
+import { ActorLink } from './ActorLink'
+import { Avatar } from './Avatar'
+import { ConfirmDialog } from './ConfirmDialog'
+import { Icon } from './Icon'
+import styles from './Comments.module.css'
+
+/** Comments shown when the list opens; older ones come a page at a time. */
+const FIRST_PAGE = 3
+const PAGE_SIZE = 20
+/** The counter shows once this few characters are left. */
+const COUNTER_FROM = 200
+
+type Props = {
+  post: Post
+  /** The id of the list, for the button that opens it (`aria-controls`). */
+  id: string
+  /** How many comments the post has now, as the card shows it. */
+  count: number
+  /** The viewer added (1) or deleted (-1) one. */
+  onCountChange: (by: number) => void
+  /** Puts the cursor in the field once the list opens. */
+  autoFocus?: boolean
+}
+
+type State = {
+  status: 'loading' | 'ready' | 'failed'
+  /** Oldest first, as shown. */
+  items: Comment[]
+  /** For the next, older page; null once there is none. */
+  cursor: string | null
+  more: 'idle' | 'loading' | 'failed'
+}
+
+/**
+ * A post's comments: a flat list, oldest to newest, the latest few first,
+ * and the form for a new one when the viewer may comment.
+ */
+export function Comments({ post, id, count, onCountChange, autoFocus = false }: Props) {
+  const { t } = useTranslation()
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
+  const [deleting, setDeleting] = useState<Comment | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    fetchComments(post.id, FIRST_PAGE).then(
+      (page) => {
+        if (live) setState({ status: 'ready', items: [...page.items].reverse(), cursor: page.nextCursor, more: 'idle' })
+      },
+      () => {
+        if (live) setState((s) => ({ ...s, status: 'failed' }))
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [post.id, attempt])
+
+  function loadEarlier() {
+    if (!state.cursor || state.more === 'loading') return
+    setState((s) => ({ ...s, more: 'loading' }))
+    fetchComments(post.id, PAGE_SIZE, state.cursor).then(
+      (page) =>
+        setState((s) => ({
+          ...s,
+          items: [...[...page.items].reverse().filter((c) => !s.items.some((d) => d.id === c.id)), ...s.items],
+          cursor: page.nextCursor,
+          more: 'idle',
+        })),
+      () => setState((s) => ({ ...s, more: 'failed' })),
+    )
+  }
+
+  async function remove(comment: Comment) {
+    setDeleting(null)
+    setDeleteError('')
+    try {
+      await deleteComment(comment)
+      setState((s) => ({ ...s, items: s.items.filter((c) => c.id !== comment.id) }))
+      onCountChange(-1)
+    } catch {
+      setDeleteError(t('comments.delete.failed'))
+    }
+  }
+
+  const earlier = state.cursor ? Math.max(count - state.items.length, 1) : 0
+
+  return (
+    <section id={id} className={styles.comments} aria-label={t('comments.title')}>
+      {state.status === 'loading' && <p className={styles.note}>{t('comments.loading')}</p>}
+      {state.status === 'failed' && (
+        <p className={styles.note}>
+          {t('comments.loadFailed')}{' '}
+          <button type="button" className={styles.linkButton} onClick={() => setAttempt((n) => n + 1)}>
+            {t('comments.retry')}
+          </button>
+        </p>
+      )}
+
+      {state.status === 'ready' && (
+        <>
+          {earlier > 0 && (
+            <button type="button" className={styles.linkButton} onClick={loadEarlier} disabled={state.more === 'loading'}>
+              {state.more === 'failed' ? t('comments.earlierFailed') : t('comments.earlier', { count: earlier })}
+            </button>
+          )}
+          {state.items.length === 0 ? (
+            <p className={styles.note}>{post.permissions.comment ? t('comments.empty') : t('comments.emptyReadOnly')}</p>
+          ) : (
+            <ul className={styles.list}>
+              {state.items.map((comment) => (
+                <CommentItem key={comment.id} comment={comment} onDelete={() => setDeleting(comment)} />
+              ))}
+            </ul>
+          )}
+          {deleteError && (
+            <p className={styles.error} role="alert">
+              {deleteError}
+            </p>
+          )}
+        </>
+      )}
+
+      {post.permissions.comment ? (
+        <CommentForm
+          postId={post.id}
+          autoFocus={autoFocus}
+          onPosted={(comment) => {
+            setState((s) => ({ ...s, items: [...s.items, comment] }))
+            onCountChange(1)
+          }}
+        />
+      ) : (
+        post.wall.type === 'group' &&
+        post.wall.username && (
+          <p className={styles.note}>
+            {t('comments.membersOnly')} <Link to={`/g/${post.wall.username}`}>{t('comments.join')}</Link>
+          </p>
+        )
+      )}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t('comments.delete.title')}
+        confirmLabel={t('comments.delete.confirm')}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void remove(deleting)
+        }}
+      >
+        <p>{t('comments.delete.body')}</p>
+      </ConfirmDialog>
+    </section>
+  )
+}
+
+function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => void }) {
+  const { t } = useTranslation()
+  const formatTime = useFormatRelative()
+  const author = comment.author
+  const name = actorName(author)
+  const server = serverOf(author.handle)
+  const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
+  return (
+    <li className={styles.item}>
+      <Avatar
+        initial={initialOf(name)}
+        color={avatarColorOf(author.handle ?? author.id)}
+        src={author.avatar?.smallUrl}
+        size={32}
+        shape={author.type === 'group' ? 'square' : 'round'}
+      />
+      <div className={styles.body}>
+        <div className={styles.bubble}>
+          <div className={styles.byline}>
+            <ActorLink actor={author} className={styles.author}>
+              {name}
+            </ActorLink>
+            {server && <span className={styles.server}>{server}</span>}
+          </div>
+          {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
+          <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
+        <div className={styles.meta}>
+          <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
+          {comment.permissions.delete && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className={styles.metaButton}
+                onClick={onDelete}
+                aria-label={t('comments.delete.actionOf', { name })}
+              >
+                {t('comments.delete.action')}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+/** Mac keyboards send with ⌘, others with Ctrl. */
+const isApple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+
+function CommentForm({
+  postId,
+  autoFocus,
+  onPosted,
+}: {
+  postId: string
+  autoFocus: boolean
+  onPosted: (comment: Comment) => void
+}) {
+  const { t } = useTranslation()
+  const { profile: mine } = useMyProfile()
+  const fieldId = useId()
+  const hintId = useId()
+  const errorId = useId()
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  // Grows with the text, up to the height CSS allows.
+  useEffect(() => {
+    const el = field.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
+
+  useEffect(() => {
+    if (autoFocus) field.current?.focus()
+  }, [autoFocus])
+
+  const length = [...text.trim()].length
+  const left = COMMENT_LIMIT - length
+  const canSend = length > 0 && left >= 0 && !busy
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault()
+    if (!canSend) return
+    setBusy(true)
+    setError('')
+    try {
+      onPosted(await postComment(postId, text))
+      setText('')
+    } catch (err) {
+      setError(t('comments.sendFailed', { reason: errorText(err) }))
+    } finally {
+      setBusy(false)
+    }
+    field.current?.focus()
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      void send()
+    }
+  }
+
+  const name = nameOf(mine)
+  const describedBy = [hintId, error && errorId].filter(Boolean).join(' ')
+
+  return (
+    <form className={styles.form} onSubmit={(e) => void send(e)} aria-busy={busy}>
+      <Avatar initial={initialOf(name)} color={avatarColorOf(mine.handle)} src={mine.avatarUrl} size={32} />
+      <div className={styles.formBody}>
+        <label htmlFor={fieldId} className="visually-hidden">
+          {t('comments.label')}
+        </label>
+        <div className={styles.row}>
+          <textarea
+            ref={field}
+            id={fieldId}
+            rows={1}
+            className={styles.field}
+            value={text}
+            placeholder={t('comments.placeholder')}
+            readOnly={busy}
+            aria-invalid={left < 0 || error ? true : undefined}
+            aria-describedby={describedBy}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <button
+            type="submit"
+            className={styles.send}
+            aria-label={t('comments.send')}
+            aria-disabled={!canSend}
+            disabled={busy}
+          >
+            <Icon name="send" size={18} />
+          </button>
+        </div>
+        <div className={styles.under}>
+          <span id={hintId} className={styles.hint}>
+            {t(isApple ? 'comments.hintMac' : 'comments.hint')}
+          </span>
+          {left <= COUNTER_FROM && (
+            <span className={left < 0 ? styles.over : styles.counter} aria-live="polite">
+              {left < 0 ? t('comments.over', { count: -left }) : t('comments.left', { count: left })}
+            </span>
+          )}
+        </div>
+        {error && (
+          <p id={errorId} className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </form>
+  )
+}
