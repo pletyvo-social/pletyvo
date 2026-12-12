@@ -324,7 +324,8 @@ export class PostsService {
    * Shares a public post on the user's own wall, as a post of their own
    * with their words above it, or none. Sharing a share shares its original
    * when the user may read that; when it's gone, or hidden from the user,
-   * there's nothing to share (the share's own words aren't shared on).
+   * there's nothing to share (the share's own words aren't shared on). A
+   * share is shared on only if it is public itself, as any post.
    */
   async share(
     user: User,
@@ -332,6 +333,9 @@ export class PostsService {
     input: SharePostInput,
   ): Promise<PostView> {
     const { post } = await this.visible(id, user);
+    if (!(await this.authorization.can(PostPolicy, 'share', user, post))) {
+      throw notShareable();
+    }
     const original = post.sharedPostId
       ? (await this.sharedPosts([post], user)).get(post.sharedPostId)
       : post;
@@ -685,21 +689,23 @@ export class PostsService {
                     roles.get(post.wallActorId) ?? null,
                   )),
                 // A share is shared by sharing what it shares: nothing, when
-                // that's gone or hidden from the viewer.
-                share: post.sharedPostId
-                  ? !!original &&
-                    (await this.authorization.can(
-                      PostPolicy,
-                      'share',
-                      viewer,
-                      original,
-                    ))
-                  : await this.authorization.can(
-                      PostPolicy,
-                      'share',
-                      viewer,
-                      post,
-                    ),
+                // that's gone or hidden from the viewer. It must be one that
+                // could be shared itself, as any post.
+                share:
+                  (await this.authorization.can(
+                    PostPolicy,
+                    'share',
+                    viewer,
+                    post,
+                  )) &&
+                  (!post.sharedPostId ||
+                    (!!original &&
+                      (await this.authorization.can(
+                        PostPolicy,
+                        'share',
+                        viewer,
+                        original,
+                      )))),
               }
             : { edit: false, delete: false, comment: false, share: false },
         };

@@ -390,6 +390,37 @@ describe('Likes and shares (e2e)', () => {
       expect(wall.body.items).toEqual([]);
     });
 
+    it('shares on a share only when it is public itself', async () => {
+      const author = await registerUser(t);
+      const sharer = await registerUser(t);
+      const reader = await registerUser(t);
+      const original = await post(author, 'me', 'For everyone');
+      const onWall = (
+        await http()
+          .post(`/api/v1/posts/${original.id}/shares`)
+          .set(sharer.auth)
+          .send({ content: 'Just here', visibility: 'wall_only' })
+          .expect(201)
+      ).body as { id: string };
+
+      const seen = await http()
+        .get(`/api/v1/posts/${onWall.id}`)
+        .set(reader.auth)
+        .expect(200);
+      expect(seen.body).toMatchObject({
+        share: { post: { id: original.id } },
+        permissions: { share: false },
+      });
+      const res = await http()
+        .post(`/api/v1/posts/${onWall.id}/shares`)
+        .set(reader.auth)
+        .send({})
+        .expect(403);
+      expect(res.body.errorCode).toBe('NOT_SHAREABLE');
+      // What it shares may be shared all the same.
+      await share(reader, original.id);
+    });
+
     it('keeps a share a share once its post’s row is gone', async () => {
       const author = await registerUser(t);
       const sharer = await registerUser(t);
