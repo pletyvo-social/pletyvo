@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { ApiError, errorText } from '../lib/api'
+import { api, ApiError, errorText } from '../lib/api'
 import { joinGroup, leaveGroup, topicHref } from '../lib/groups'
 import { ACCENT_TOKEN, initialOf } from '../lib/myProfile'
-import { avatarColorOf, type GroupRole, type GroupSummary, type Membership } from '../lib/views'
+import { avatarColorOf, type GroupRole, type GroupSummary, type GroupView, type Membership } from '../lib/views'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import coverStyles from './CoverPattern.module.css'
@@ -40,9 +40,16 @@ export function GroupCard({ group, onChange }: Props) {
       onChange?.(next)
     } catch (failure) {
       setError(errorText(failure))
-      // A request approved or an invitation taken back meanwhile: show it as it is now.
+      // A request approved or an invitation taken back meanwhile: read what it is now, so a retry is not the same mistake.
       if (failure instanceof ApiError && (failure.code === 'MEMBERSHIP_CHANGED' || failure.code === 'NOT_A_MEMBER')) {
-        onChange?.(membership)
+        let current = membership
+        try {
+          current = (await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)).membership
+          setMembership(current)
+        } catch {
+          // Keep what is shown, and the error above.
+        }
+        onChange?.(current)
       }
     } finally {
       setBusy(false)

@@ -10,8 +10,10 @@ import { LoadState } from '../components/LoadState'
 import { TextField } from '../components/TextField'
 import { api, errorText } from '../lib/api'
 import { topicHref, type GroupTopic } from '../lib/groups'
+import { useMyProfile } from '../lib/myProfile'
+import { addressOf } from '../lib/search'
 import { useResource } from '../lib/useResource'
-import type { GroupSummary, Page } from '../lib/views'
+import { type GroupSummary, type Page, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupsPage.module.css'
 
@@ -92,6 +94,9 @@ function MyGroups({ onFind }: { onFind: () => void }) {
   const { loaded } = active
   const invitations = invited.loaded.status === 'ready' ? invited.loaded.data.items : []
   const requests = pending.loaded.status === 'ready' ? pending.loaded.data.items : []
+  const failures = [invited, pending].flatMap(({ loaded: other, retry }) =>
+    other.status === 'failed' ? [{ message: errorText(other.error), retry }] : [],
+  )
 
   // A card's change moves it between the lists: read them all again.
   const reload = () => {
@@ -112,6 +117,9 @@ function MyGroups({ onFind }: { onFind: () => void }) {
   const groups = loaded.data.items
   return (
     <>
+      {failures.map(({ message, retry }, index) => (
+        <LoadState key={index} failed message={message} onRetry={retry} />
+      ))}
       {invitations.length > 0 && (
         <GroupSection title={t('groupList.invitationsTitle')} groups={invitations} onChange={reload} />
       )}
@@ -157,6 +165,16 @@ function GroupSection({ title, groups, onChange }: { title?: string; groups: Gro
   )
 }
 
+/**
+ * What to search for: the slug of an address on this server (`@kino@host`),
+ * since the backend matches names and bare slugs. A foreign address, or any
+ * other text, is searched as typed.
+ */
+function searchTerm(query: string, host: string | undefined): string {
+  const address = addressOf(query)
+  return address && address.host === host?.toLowerCase() ? address.name.toLowerCase() : query
+}
+
 /** Search by name or address, or by topic; both live in the address, so a result can be shared. */
 function FindGroups({ popular }: { popular: GroupTopic[] }) {
   const { t } = useTranslation()
@@ -199,8 +217,10 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
       return changed
     })
 
+  // This server is the one in the user's own address.
+  const { profile } = useMyProfile()
   const search = new URLSearchParams({ limit: String(PAGE_SIZE) })
-  if (query) search.set('query', query)
+  if (query) search.set('query', searchTerm(query, serverOf(profile.handle)))
   if (topic) search.set('topic', topic)
   const results = usePagedGroups(`/groups?${search}`)
   const chips = topic && !popular.some((p) => p.topic === topic) ? [{ topic, groups: 0 }, ...popular] : popular
@@ -289,37 +309,55 @@ type Paged =
       loadMore: () => void
     }
 
-/** The first page of `path`, and the pages after it on "Show more". */
+/**
+ * The first page of `path`, and the pages after it on "Show more". What was
+ * added belongs to the first page it was added to: a fresh first page (another
+ * filter, or the same one again) starts over, and a late answer for an older
+ * one is dropped.
+ */
 function usePagedGroups(path: string): Paged {
   const first = useResource<Page<GroupSummary>>(path)
-  const [extra, setExtra] = useState<{ path: string; items: GroupSummary[]; cursor: string | null }>({
-    path: '',
-    items: [],
-    cursor: null,
-  })
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [moreError, setMoreError] = useState('')
+  const [more, setMore] = useState<{
+    base: Page<GroupSummary> | null
+    items: GroupSummary[]
+    cursor: string | null
+    loading: boolean
+    error: string
+  }>({ base: null, items: [], cursor: null, loading: false, error: '' })
   const { loaded } = first
   if (loaded.status !== 'ready') {
     return { status: loaded.status, error: loaded.status === 'failed' ? loaded.error : undefined, retry: first.retry }
   }
-  const own = extra.path === path
-  const items = own ? [...loaded.data.items, ...extra.items] : loaded.data.items
-  const cursor = own ? extra.cursor : loaded.data.nextCursor
+  const base = loaded.data
+  const own = more.base === base
+  const items = own ? [...base.items, ...more.items] : base.items
+  const cursor = own ? more.cursor : base.nextCursor
+  const loadingMore = own && more.loading
 
   async function loadMore() {
     if (!cursor || loadingMore) return
-    setLoadingMore(true)
-    setMoreError('')
+    const before = own ? more.items : []
+    setMore({ base, items: before, cursor, loading: true, error: '' })
     try {
       const next = await api<Page<GroupSummary>>(`${path}&cursor=${encodeURIComponent(cursor)}`)
-      setExtra({ path, items: [...(own ? extra.items : []), ...next.items], cursor: next.nextCursor })
+      setMore((current) =>
+        current.base === base
+          ? { base, items: [...before, ...next.items], cursor: next.nextCursor, loading: false, error: '' }
+          : current,
+      )
     } catch (failure) {
-      setMoreError(errorText(failure))
-    } finally {
-      setLoadingMore(false)
+      setMore((current) =>
+        current.base === base ? { base, items: before, cursor, loading: false, error: errorText(failure) } : current,
+      )
     }
   }
 
-  return { status: 'ready', items, hasMore: cursor !== null, loadingMore, moreError, loadMore: () => void loadMore() }
+  return {
+    status: 'ready',
+    items,
+    hasMore: cursor !== null,
+    loadingMore,
+    moreError: own ? more.error : '',
+    loadMore: () => void loadMore(),
+  }
 }

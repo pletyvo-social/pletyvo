@@ -3,8 +3,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { joinGroup, leaveGroup } from '../lib/groups'
+import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import type { GroupSummary, Membership } from '../lib/views'
 import { GroupsPage } from './GroupsPage'
 
@@ -42,6 +43,9 @@ function group(slug: string, fields: Partial<GroupSummary> = {}, membership: Mem
 let answers: Record<string, unknown>
 const page = (items: GroupSummary[]) => ({ items, nextCursor: null })
 
+/** Olena, signed in on pletyvo.net.ua. */
+const store = { profile: { username: 'olena', handle: '@olena@pletyvo.net.ua' }, save: vi.fn() } as unknown as MyProfileStore
+
 let container: HTMLDivElement
 let root: Root
 
@@ -52,9 +56,13 @@ async function render(entry: string) {
   await act(async () =>
     root.render(
       createElement(
-        MemoryRouter,
-        { initialEntries: [entry] },
-        createElement(Routes, null, createElement(Route, { path: 'groups', element: createElement(GroupsPage) })),
+        MyProfileContext,
+        { value: store },
+        createElement(
+          MemoryRouter,
+          { initialEntries: [entry] },
+          createElement(Routes, null, createElement(Route, { path: 'groups', element: createElement(GroupsPage) })),
+        ),
       ),
     ),
   )
@@ -83,7 +91,11 @@ beforeEach(async () => {
   }
   vi.mocked(api).mockReset()
   vi.mocked(api).mockImplementation(async (path: string) => {
-    if (path in answers) return answers[path]
+    if (path in answers) {
+      const answer = answers[path]
+      if (answer instanceof Error) throw answer
+      return answer
+    }
     if (path.startsWith('/groups?')) return page([group('found'), group('closed', { joinPolicy: 'invite' })])
     throw new Error(`unexpected ${path}`)
   })
@@ -129,6 +141,33 @@ describe('GroupsPage: my groups', () => {
   })
 })
 
+describe('GroupsPage: lists that fail', () => {
+  it('shows a failed invitations list with its own retry, next to the groups', async () => {
+    answers['/groups/mine?status=invited&limit=50'] = new ApiError(500, 'INTERNAL', 'Invitations are down.')
+    await render('/groups')
+    expect(text()).toContain('Invitations are down.')
+    expect(text()).toContain('Група kino')
+    answers['/groups/mine?status=invited&limit=50'] = page([group('vyshyvka', {}, { role: 'member', status: 'invited' })])
+    await click(button('Спробувати ще раз'))
+    expect(text()).not.toContain('Invitations are down.')
+    expect(text()).toContain('Група vyshyvka')
+  })
+})
+
+describe('GroupsPage: a card whose membership changed', () => {
+  it('reads the membership again, so a cancelled request is not offered after an approval', async () => {
+    answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])
+    answers['/groups/found'] = group('found', {}, { role: 'member', status: 'active' })
+    vi.mocked(leaveGroup).mockRejectedValue(new ApiError(409, 'MEMBERSHIP_CHANGED', 'Your membership has changed.'))
+    await render('/groups?tab=find')
+    await click(button('Скасувати запит'))
+    expect(leaveGroup).toHaveBeenCalledWith('found', 'pending')
+    expect(paths()).toContain('/groups/found')
+    expect(button('Скасувати запит')).toBeUndefined()
+    expect(text()).toContain('Ви в групі')
+  })
+})
+
 describe('GroupsPage: finding groups', () => {
   it('searches after a pause in typing, and keeps the spaces being typed', async () => {
     vi.useFakeTimers()
@@ -154,5 +193,36 @@ describe('GroupsPage: finding groups', () => {
     expect(button('#шиття').getAttribute('aria-pressed')).toBe('true')
     expect(text()).toContain('Лише за запрошенням')
     expect(button('Вступити')).toBeDefined()
+  })
+
+  it('searches an address on this server by its slug, and any other as typed', async () => {
+    await render('/groups?tab=find&q=%40kino%40Pletyvo.net.ua')
+    expect(paths()).toContain('/groups?limit=24&query=kino')
+    // At once: the address isn't searched as typed first.
+    expect(paths().filter((path) => path.startsWith('/groups?'))).toEqual(['/groups?limit=24&query=kino'])
+    await act(async () => root.unmount())
+    container.remove()
+    vi.mocked(api).mockClear()
+    await render('/groups?tab=find&q=%40kino%40other.example')
+    expect(paths()).toContain('/groups?limit=24&query=%40kino%40other.example')
+    expect(paths()).not.toContain('/groups?limit=24&query=kino')
+  })
+
+  it('starts over when a filter is picked again, not keeping the pages added before', async () => {
+    const all = (items: GroupSummary[], nextCursor: string | null) => ({ items, nextCursor })
+    answers['/groups?limit=24'] = all([group('a1')], 'c1')
+    answers['/groups?limit=24&cursor=c1'] = all([group('a2')], null)
+    await render('/groups?tab=find')
+    await click(button('Показати ще'))
+    expect(text()).toContain('Група a2')
+    answers['/groups?limit=24&topic=%D0%BA%D1%96%D0%BD%D0%BE'] = all([group('k1')], null)
+    await click(button('#кіно'))
+    expect(text()).toContain('Група k1')
+    // Back on the unfiltered list, whose first page has changed meanwhile.
+    answers['/groups?limit=24'] = all([group('a0'), group('a1')], 'c9')
+    await click(button('#кіно'))
+    expect(text()).toContain('Група a0')
+    expect(text()).not.toContain('Група a2')
+    expect(button('Показати ще')).toBeDefined()
   })
 })
