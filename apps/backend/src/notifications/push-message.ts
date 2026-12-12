@@ -38,3 +38,11 @@ export function pathOf(view: NotificationView, ownActorId: string): string {
     ? actorPath(view.actors[0], ownActorId)
     : '/notifications';
 }
+
+/**
+ * The key, under `notifications.push.body`, of what the push says: a like of
+ * a comment says so, as the post it is on isn't what was liked.
+ */
+export function pushBodyKey(view: NotificationView): string {
+  return view.type === 'like' && view.comment ? 'like_comment' : view.type;
+}
