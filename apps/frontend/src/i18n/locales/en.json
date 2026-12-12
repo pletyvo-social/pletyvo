@@ -253,6 +253,36 @@
     "olderFailed": "Couldn't load older posts. Try again",
     "inGroup": "in the group"
   },
+  "comments": {
+    "title": "Comments",
+    "loading": "Loading comments…",
+    "loadFailed": "Couldn't load the comments.",
+    "retry": "Try again",
+    "earlier": "Show earlier comments ({{count}})",
+    "earlierFailed": "Couldn't load earlier ones. Try again",
+    "empty": "No comments yet. Write the first one.",
+    "emptyReadOnly": "No comments yet.",
+    "label": "Your comment",
+    "placeholder": "Write a comment…",
+    "send": "Send comment",
+    "hint": "Ctrl+Enter to send",
+    "hintMac": "⌘+Enter to send",
+    "left_one": "{{count}} character left",
+    "left_other": "{{count}} characters left",
+    "over_one": "{{count}} character too long",
+    "over_other": "{{count}} characters too long",
+    "sendFailed": "Couldn't send the comment: {{reason}} Your text is kept.",
+    "membersOnly": "Only the group's members can comment.",
+    "join": "Join",
+    "delete": {
+      "action": "Delete",
+      "actionOf": "Delete comment by {{name}}",
+      "title": "Delete this comment?",
+      "body": "No one will see it anymore. This can't be undone.",
+      "confirm": "Delete",
+      "failed": "Couldn't delete the comment. Try again."
+    }
+  },
   "verified": {
     "label": "Verified user",
     "tooltip": "Verified user, confirmed by the administrators of {{server}}",

@@ -1,0 +1,256 @@
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.comments[hidden] {
+  display: none;
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.note a {
+  color: var(--color-link);
+  font-weight: 600;
+}
+
+.linkButton {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-link);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.linkButton:hover {
+  color: var(--color-link-hover);
+  text-decoration: underline;
+}
+
+.linkButton:disabled {
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bubble {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  font-size: 13px;
+}
+
+.author {
+  font-weight: 600;
+}
+
+.server {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.text {
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* The server's HTML: a <p> per paragraph, <br> for line breaks. */
+.text p {
+  margin: 0;
+}
+
+.text p + p {
+  margin-top: 0.5em;
+}
+
+.text a {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.meta {
+  padding-left: var(--space-3);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.metaButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.metaButton:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+/* The form */
+
+.form {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.formBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 200px;
+  padding: 9px var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+  overflow-y: auto;
+}
+
+.field::placeholder {
+  color: var(--color-text-muted);
+}
+
+.field:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--color-like);
+}
+
+.field:read-only {
+  color: var(--color-text-muted);
+}
+
+.send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-header);
+  color: var(--color-text);
+}
+
+.send:hover {
+  background: var(--color-header-control);
+}
+
+.send[aria-disabled='true'],
+.send:disabled {
+  background: var(--color-active);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: 0 var(--space-3);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.counter {
+  margin-left: auto;
+}
+
+.over {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.error {
+  margin: 0;
+  padding: 0 var(--space-3);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+/* Bigger targets on touch screens. */
+@media (max-width: 899px) {
+  .send {
+    width: 44px;
+    height: 44px;
+  }
+
+  .linkButton,
+  .metaButton {
+    min-height: 32px;
+  }
+
+  /* Ctrl+Enter means little on a phone. */
+  .hint {
+    display: none;
+  }
+}

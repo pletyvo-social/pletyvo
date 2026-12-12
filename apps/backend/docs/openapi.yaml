@@ -2394,7 +2394,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     patch:
       summary: Edit a post
-      description: The author only. Changes the text; the visibility stays.
+      description: The author only. Changes the text; the visibility stays. A comment is edited here too.
       operationId: postsUpdate
       tags:
         - Posts
@@ -2433,6 +2433,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
           content:
             application/json:
               schema:
@@ -2469,7 +2470,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a post
-      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.
+      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.
       operationId: postsRemove
       tags:
         - Posts
@@ -2506,6 +2507,146 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/comments:
+    get:
+      summary: A post's comments
+      description: Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.
+      operationId: postsComments
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments have none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Comment on a post
+      description: Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).
+      operationId: postsComment
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 2000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments take none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
             application/json:
               schema:
@@ -3642,6 +3783,81 @@ components:
           nullable: true
           type: string
           format: date-time
+        comments:
+          type: integer
+          description: How many comments it has; `GET /posts/{id}/comments` lists them.
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            comment:
+              type: boolean
+              description: "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's."
+          required:
+            - edit
+            - delete
+            - comment
+          additionalProperties: false
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - text
+        - visibility
+        - media
+        - createdAt
+        - editedAt
+        - comments
+        - permissions
+      additionalProperties: false
+    CommentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+          description: Newest first; show them the other way round.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        postId:
+          type: string
+          format: uuid
+          description: The post it is under.
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
         permissions:
           type: object
           properties:
@@ -3655,13 +3871,10 @@ components:
           additionalProperties: false
       required:
         - id
-        - url
+        - postId
         - author
-        - wall
         - content
         - text
-        - visibility
-        - media
         - createdAt
         - editedAt
         - permissions

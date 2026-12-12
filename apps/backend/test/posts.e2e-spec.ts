@@ -83,7 +83,11 @@ describe('Posts and walls (e2e)', () => {
       .get(`/api/v1/posts/${id}`)
       .set(owner.auth)
       .expect(200);
-    expect(ownersView.body.permissions).toEqual({ edit: false, delete: true });
+    expect(ownersView.body.permissions).toEqual({
+      edit: false,
+      delete: true,
+      comment: true,
+    });
     await http()
       .patch(`/api/v1/posts/${id}`)
       .set(owner.auth)

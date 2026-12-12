@@ -37,7 +37,8 @@ const postIdSchema = z.uuid();
  * everyone, on their own wall, a group's, or the wall of another person
  * whose profile is open to everyone. That is what an anonymous visitor of
  * the web app sees (`whereVisible`, `WallsService`), less what stays on the
- * wall, and less posts whose author other servers can't look up.
+ * wall, less posts whose author other servers can't look up, and less
+ * comments, which don't federate yet.
  */
 export function whereFederable<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
@@ -48,6 +49,7 @@ export function whereFederable<T extends ObjectLiteral>(
     `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
       WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')`;
   return query
+    .andWhere(`${alias}.replyToPostId IS NULL`)
     .andWhere(`${alias}.visibility = 'public'`)
     .andWhere(openProfile(`${alias}.authorActorId`, 'federable_author'))
     .andWhere(
