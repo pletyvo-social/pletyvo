@@ -22,15 +22,17 @@ type Props = {
   onChange?: (membership: Membership | null) => void
 }
 
-/** The fields a card shows that a group's page answers too. */
-const pickShared = ({ slug, handle, name, description, topics, joinPolicy, avatar, counts, membership }: Omit<GroupView, 'appearance'>) => ({
+/** The fields a card shows that a group's page answers too; the page keeps its picture and colours in `appearance`. */
+const fromView = ({ slug, handle, name, description, topics, joinPolicy, appearance, counts, membership }: GroupView): GroupSummary => ({
   slug,
   handle,
   name,
   description,
   topics,
   joinPolicy,
-  avatar,
+  avatar: appearance.avatar,
+  accent: appearance.accent,
+  coverPattern: appearance.coverPattern,
   counts: { members: counts.members },
   membership,
 })
@@ -54,13 +56,21 @@ export function GroupCard({ group: initial, onChange }: Props) {
       const next = await change()
       setGroup((shown) => ({ ...shown, membership: next }))
       onChange?.(next)
+      // A join or an accepted invitation changed the member count: read the group as it is now. A failed read keeps the new membership.
+      if (next?.status === 'active' && status !== 'active') {
+        try {
+          const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
+          setGroup(fromView(fresh))
+        } catch {
+          // The join worked; the count catches up on the next load.
+        }
+      }
     } catch (failure) {
       // A request approved or an invitation taken back meanwhile: read the group as it is now, so a retry is not the same mistake.
       if (failure instanceof ApiError && (failure.code === 'MEMBERSHIP_CHANGED' || failure.code === 'NOT_A_MEMBER')) {
         try {
           const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
-          const { appearance, ...shared } = fresh
-          setGroup((shown) => ({ ...shown, ...pickShared(shared), accent: appearance.accent, coverPattern: appearance.coverPattern }))
+          setGroup(fromView(fresh))
           // The card shows the group as it is now: the error's advice to reload no longer applies.
           setError('')
           setNotice(t('groupList.membershipChanged'))

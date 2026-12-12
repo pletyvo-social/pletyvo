@@ -43,7 +43,6 @@ function groupView(
     topics: [],
     joinPolicy,
     postPolicy: 'members',
-    avatar: null,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,

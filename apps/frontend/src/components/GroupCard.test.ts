@@ -73,3 +73,84 @@ describe('GroupCard: declining an invitation', () => {
     expect(onChange).toHaveBeenCalledWith(null)
   })
 })
+
+const show = (group: GroupSummary) =>
+  act(() => root.render(createElement(MemoryRouter, null, createElement(GroupCard, { key: Math.random(), group, onChange }))))
+
+const press = (label: string) => act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+
+/** What `GET /groups/:slug` answers; the picture sits in `appearance`. */
+const view = (fields: Record<string, unknown> = {}, members = 3) => ({
+  ...invitation,
+  avatar: undefined,
+  rules: null,
+  postPolicy: 'members',
+  appearance: { accent: 'sand', coverPattern: 'weave', avatar: { smallUrl: 'a-small' }, cover: null },
+  counts: { members, posts: 0 },
+  permissions: { edit: false, post: true, moderate: false },
+  createdAt: '2026-12-01T10:00:00.000Z',
+  ...fields,
+})
+
+const withPicture: GroupSummary = { ...invitation, avatar: { smallUrl: 'a-small' } as GroupSummary['avatar'] }
+const open: GroupSummary = { ...withPicture, joinPolicy: 'open', membership: null }
+
+function route(routes: Record<string, () => Response>) {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const answer = routes[`${init?.method ?? 'GET'} ${url}`]
+    if (!answer) throw new Error(`unexpected ${init?.method} ${url}`)
+    return answer()
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+describe('GroupCard: the group as it is now', () => {
+  beforeEach(() => signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 }))
+
+  it('keeps the picture through a re-read after the membership changed', async () => {
+    show(withPicture)
+    route({
+      'POST /api/v1/groups/vyshyvka/leave?expect=invited': () =>
+        answer({ errorCode: 'MEMBERSHIP_CHANGED', message: 'changed' }, 409),
+      'GET /api/v1/groups/vyshyvka': () => answer(view({ membership: { role: 'member', status: 'active' } })),
+    })
+    await press('Відхилити')
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('a-small')
+    expect(container.textContent).toContain('Ви в групі')
+  })
+
+  it('shows the new member count after an open join', async () => {
+    show(open)
+    const fetch = route({
+      'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }),
+      'GET /api/v1/groups/vyshyvka': () => answer(view({ joinPolicy: 'open', membership: { role: 'member', status: 'active' } }, 4)),
+    })
+    expect(container.textContent).toContain('3 учасники')
+    await press('Вступити')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain('4 учасники')
+    expect(container.textContent).toContain('Ви в групі')
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('a-small')
+  })
+
+  it('keeps the new membership and shows no error when the re-read fails', async () => {
+    show(open)
+    route({
+      'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }),
+      'GET /api/v1/groups/vyshyvka': () => answer({ errorCode: 'INTERNAL', message: 'boom' }, 500),
+    })
+    await press('Вступити')
+    expect(container.textContent).toContain('Ви в групі')
+    expect(container.textContent).toContain('3 учасники')
+    expect(container.querySelector('[role=alert]')).toBeNull()
+  })
+
+  it('reads nothing when the request to join stays pending', async () => {
+    show({ ...open, joinPolicy: 'request' })
+    const fetch = route({ 'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'pending' }) })
+    await press('Попросити вступ')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('3 учасники')
+  })
+})
