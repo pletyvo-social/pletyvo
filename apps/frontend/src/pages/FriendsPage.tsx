@@ -66,16 +66,21 @@ function useFriendList(path: string, version: number) {
   const loading = useRef(false)
   // A change was saved while the list was loading: read it again once that answer lands.
   const refreshLater = useRef(false)
+  // A change was saved over the rows on screen while a fresh load of them was under way:
+  // loads up to this generation may predate it, so the read that followed decides.
+  const staleLoad = useRef(0)
 
   useEffect(() => {
     let live = true
     const gen = (generation.current += 1)
     loading.current = true
     // A reload begun after this load may have answered first: keep its rows.
+    // A change saved meanwhile may be missing from this answer: keep the rows it was saved over.
     const show = (list: List) => {
       if (!live) return
       loading.current = false
-      setState((s) => (s.key === key && s.gen > gen ? s : { key, gen, list }))
+      const stale = staleLoad.current >= gen
+      setState((s) => (s.key === key && (s.gen > gen || stale) ? s : { key, gen, list }))
     }
     api<Page<FriendView>>(path).then(
       (page) => show({ status: 'ready', page }),
@@ -130,7 +135,11 @@ function useFriendList(path: string, version: number) {
    */
   function saved(moved: boolean) {
     if (!moved && !reloading.current && !loading.current) return
-    if (shown.current.settled) refresh()
+    if (shown.current.settled) {
+      // A fresh load under way over these rows may predate the change: only the read below may replace them.
+      if (loading.current) staleLoad.current = generation.current
+      refresh()
+    }
     // Still loading: that answer may predate the change.
     else refreshLater.current = true
   }
