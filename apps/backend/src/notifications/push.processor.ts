@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { type OnApplicationBootstrap } from '@nestjs/common';
+import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import {
   PUSH_QUEUE,
@@ -18,6 +18,8 @@ export class PushProcessor
   extends WorkerHost
   implements OnApplicationBootstrap
 {
+  private readonly logger = new Logger('Notifications');
+
   constructor(
     private readonly push: PushSubscriptionsService,
     private readonly webPush: WebPushService,
@@ -26,7 +28,18 @@ export class PushProcessor
   }
 
   onApplicationBootstrap(): void {
-    if (this.webPush.enabled) void this.worker.run();
+    if (!this.webPush.enabled) return;
+    // Started by hand, so nothing else catches a failed run: unhandled, it
+    // would end the process. Logged, not emitted as the worker's 'error':
+    // that event has no listener here and would only reach console.error.
+    this.worker
+      .run()
+      .catch((error: unknown) =>
+        this.logger.error(
+          'The push worker stopped',
+          error instanceof Error ? error.stack : String(error),
+        ),
+      );
   }
 
   async process(job: Job<PushJob>): Promise<void> {
