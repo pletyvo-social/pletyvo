@@ -177,7 +177,8 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           media={post.media}
           about={() => ({
             name,
-            detail: [shownWall && actorName(shownWall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
+            // The viewer covers the page, so it names the wall even where the card leaves it out.
+            detail: [onOtherWall && actorName(post.wall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
             avatar: {
               initial: initialOf(name),
               color: avatarColorOf(author.handle ?? author.id),
