@@ -1,7 +1,11 @@
 import { type Context, FetchError } from '@fedify/fedify';
 import { Person } from '@fedify/vocab';
 import type { Actor } from '../actors/actor.entity.js';
-import { FederatedPosts } from './federated-posts.service.js';
+import {
+  FederatedPosts,
+  ReadersGoneError,
+  ReadersUnknownError,
+} from './federated-posts.service.js';
 
 const uri = 'https://there.example/users/bob';
 const bob = {
@@ -63,5 +67,71 @@ describe('FederatedPosts.followersOf', () => {
     await expect(
       posts.followersOf(answering(failing(503)), bob),
     ).rejects.toBeInstanceOf(FetchError);
+  });
+});
+
+describe('FederatedPosts.notes', () => {
+  const comment = {
+    id: 'c',
+    authorActorId: 'l',
+    wallActorId: 'l',
+    replyToPostId: 'p',
+    visibility: 'followers',
+    deletedAt: null,
+    content: 'hi',
+  };
+  const under = (answer: () => Promise<unknown>) => {
+    const parent = {
+      id: 'p',
+      authorActorId: 'b',
+      visibility: 'followers',
+      uri: 'https://there.example/posts/p',
+    };
+    const local = {
+      id: 'l',
+      type: 'person',
+      username: 'olena',
+      domain: null,
+      uri: 'https://here.example/users/olena',
+    };
+    const posts = new FederatedPosts(
+      { findBy: async () => [parent] } as never,
+      { find: async () => [] } as never,
+      { findBy: async () => [local, bob] } as never,
+      {} as never,
+      { images: async () => new Map() } as never,
+      {} as never,
+      {} as never,
+    );
+    const ctx = {
+      ...answering(answer),
+      getActorUri: () => new URL(local.uri),
+      getFollowersUri: () => new URL(`${local.uri}/followers`),
+    } as unknown as Context<void>;
+    return { posts, ctx };
+  };
+
+  it('throws ReadersGoneError, which never works out, for an author naming no followers', async () => {
+    const { posts, ctx } = under(async () =>
+      new Person({ id: new URL(uri), inbox: new URL(`${uri}/inbox`) }).toJsonLd(
+        { format: 'expand' },
+      ),
+    );
+    await expect(posts.notes(ctx, [comment as never])).rejects.toBeInstanceOf(
+      ReadersGoneError,
+    );
+  });
+
+  it('throws plain ReadersUnknownError while their server fails', async () => {
+    const { posts, ctx } = under(() =>
+      Promise.reject(
+        new FetchError(uri, 'HTTP 503', new Response(null, { status: 503 })),
+      ),
+    );
+    const error = await posts
+      .notes(ctx, [comment as never])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ReadersUnknownError);
+    expect(error).not.toBeInstanceOf(ReadersGoneError);
   });
 });

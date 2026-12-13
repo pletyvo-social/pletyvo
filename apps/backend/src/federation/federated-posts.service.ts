@@ -191,6 +191,19 @@ export class ReadersUnknownError extends Error {
   }
 }
 
+/**
+ * What a ReadersUnknownError is when it can't change: the author's server
+ * says they are gone, or names no followers collection for them. Trying
+ * again won't help; a fetch that failed (the cause of a plain
+ * ReadersUnknownError) might.
+ */
+export class ReadersGoneError extends ReadersUnknownError {
+  constructor() {
+    super();
+    this.name = 'ReadersGoneError';
+  }
+}
+
 /** Posts as ActivityPub Notes, and the activities that carry them. */
 @Injectable()
 export class FederatedPosts {
@@ -441,7 +454,7 @@ export class FederatedPosts {
    * Under a post on another server that isn't public, it is addressed to
    * the followers collection that server names for the post's author
    * (`followersOf()`), and throws ReadersUnknownError while that can't be
-   * fetched. `signal` aborts what is fetched.
+   * fetched, or ReadersGoneError when it names none. `signal` aborts what is fetched.
    */
   async notes(
     ctx: Context<void>,
@@ -522,7 +535,7 @@ export class FederatedPosts {
         );
       }
       const followers = followersElsewhere.get(actorId);
-      if (!followers) throw new ReadersUnknownError();
+      if (!followers) throw new ReadersGoneError();
       return followers;
     };
     return posts.map((post) => {

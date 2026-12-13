@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Activity, Recipient } from '@fedify/vocab';
+import type { Activity, Note, Recipient } from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import {
@@ -14,7 +14,7 @@ import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
-import { FederatedPosts } from './federated-posts.service.js';
+import { FederatedPosts, ReadersGoneError } from './federated-posts.service.js';
 import { consumer, POST_TOPICS } from './federation-outbox.js';
 import { secureRecipients } from './secure-recipients.js';
 import { FederationService } from './federation.service.js';
@@ -211,9 +211,20 @@ export class FederationDelivery {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
     const servers = await this.serversOf(post);
-    const [note] = await this.posts.notes(handOff.ctx, [comment], {
-      signal: handOff.signal,
-    });
+    let note: Note;
+    try {
+      [note] = await this.posts.notes(handOff.ctx, [comment], {
+        signal: handOff.signal,
+      });
+    } catch (error) {
+      // Whom it is for can't be told, and won't be: nothing to send, and
+      // no use trying again. A failed fetch is thrown, to be retried.
+      if (!(error instanceof ReadersGoneError)) throw error;
+      this.logger.warn(
+        `Comment ${comment.id} is not sent: ${post.uri}'s author names no readers`,
+      );
+      return;
+    }
     await this.send(
       handOff,
       comment,

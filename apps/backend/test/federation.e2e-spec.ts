@@ -270,13 +270,15 @@ describe('Federation (e2e)', () => {
         .query({ resource: `acct:${name}@${domain}` })
         .expect(404);
       // Their actor keeps what checks what they still send (the Undo or
-      // Delete of what they started), and nothing else.
+      // Delete of what they started), and nothing else: the address of
+      // their followers collection is named, and not served (404 below).
       const actorId = `${base}/users/${name}`;
       const res = await get(`/users/${name}`).expect(200);
       expect(Object.keys(res.body).sort()).toEqual([
         '@context',
         'assertionMethod',
         'endpoints',
+        'followers',
         'id',
         'inbox',
         'publicKey',
@@ -284,6 +286,7 @@ describe('Federation (e2e)', () => {
       ]);
       const actor = await Person.fromJsonLd(res.body);
       expect(actor.id?.href).toBe(actorId);
+      expect(actor.followersId?.href).toBe(`${actorId}/followers`);
       expect(actor.inboxId?.href).toBe(`${actorId}/inbox`);
       expect(actor.endpoints?.sharedInbox?.href).toBe(`${base}/inbox`);
       const key = await actor.getPublicKey();

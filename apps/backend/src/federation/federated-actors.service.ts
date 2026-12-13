@@ -31,7 +31,7 @@ export interface FederatedActor {
   identifier: string;
   /**
    * A person who shows their profile to signed-in people only: other
-   * servers get their keys alone, to check what ends what they started
+   * servers get their keys, inbox and followers address alone, to check what ends what they started
    * (`withHidden`).
    */
   hidden: boolean;
@@ -109,7 +109,8 @@ export class FederatedActors {
 
   /**
    * The actor document: a Person or a Group. A hidden person's has their
-   * address, inbox and keys alone: enough for other servers to check what
+   * address, inbox, the address of their followers collection (which isn't
+   * served to anyone) and keys alone: enough for other servers to check what
    * they still send, and to send them what ends something from there.
    */
   async document(
@@ -125,6 +126,11 @@ export class FederatedActors {
       id,
       inbox: ctx.getInboxUri(identifier),
       endpoints: new Endpoints({ sharedInbox: ctx.getInboxUri() }),
+      // Only the address: the collection lists nobody, and for a hidden
+      // person it isn't served (404). Without it Fedify warns on every
+      // fetch, and other servers can't address what they send under
+      // this person's posts to their readers.
+      followers: ctx.getFollowersUri(identifier),
       publicKey: keys[0]?.cryptographicKey ?? null,
       assertionMethods: keys.map((key) => key.multikey),
     };
@@ -146,7 +152,6 @@ export class FederatedActors {
       url: id,
       published: toInstant(actor.createdAt),
       outbox: ctx.getCollectionUri(OUTBOX, { identifier }),
-      followers: ctx.getFollowersUri(identifier),
       icon: image(appearance?.avatarMediaId),
       image: image(appearance?.coverMediaId),
       // A Follow of a person is a friend request, which they answer; a group

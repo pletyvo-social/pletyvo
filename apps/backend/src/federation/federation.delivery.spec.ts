@@ -7,7 +7,11 @@ import type { Actor } from '../actors/actor.entity.js';
 import type { FollowsService } from '../follows/follows.service.js';
 import type { Post } from '../posts/post.entity.js';
 import type { FederatedActors } from './federated-actors.service.js';
-import type { FederatedPosts } from './federated-posts.service.js';
+import {
+  type FederatedPosts,
+  ReadersGoneError,
+  ReadersUnknownError,
+} from './federated-posts.service.js';
 import { FederationDelivery } from './federation.delivery.js';
 import type { FederationService } from './federation.service.js';
 import { FederationHandOffs } from './hand-offs.js';
@@ -137,6 +141,49 @@ describe('FederationDelivery', () => {
       release();
       await delivery.commented({ postId: comment.id }, attempt(comment.id));
       expect(sent).toEqual([{ type: 'Create', orderingKey: live.uri }]);
+    });
+  });
+
+  describe('a comment whose readers are unknown', () => {
+    const comment = {
+      ...row,
+      id: 'c1',
+      uri: 'https://pletyvo.test/posts/c1',
+      deletedAt: null,
+      replyToPostId: live.id,
+    } as Post;
+    const under = (error: Error) => {
+      const { delivery, sent, release } = setUp();
+      const inner = delivery as unknown as {
+        posts: { find: Mock; notes: Mock };
+        postRows: { findOneBy: Mock };
+        actorRows: { findOneBy: Mock };
+      };
+      inner.posts.find.mockReset();
+      inner.posts.find.mockResolvedValue(comment);
+      inner.posts.notes.mockRejectedValue(error);
+      inner.postRows.findOneBy = vi.fn(async () => live);
+      inner.actorRows.findOneBy = vi.fn(async () => ({
+        id: 'a1',
+        domain: null,
+      }));
+      release();
+      return { delivery, sent };
+    };
+
+    it('sends nothing, and is done, when they never will be', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { delivery, sent } = under(new ReadersGoneError());
+      await delivery.commented({ postId: 'c1' }, attempt('c1'));
+      expect(sent).toEqual([]);
+    });
+
+    it('throws for the outbox to try again, when they may be', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { delivery } = under(new ReadersUnknownError());
+      await expect(
+        delivery.commented({ postId: 'c1' }, attempt('c1')),
+      ).rejects.toThrow('failed');
     });
   });
 
