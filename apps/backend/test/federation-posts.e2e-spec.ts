@@ -106,7 +106,9 @@ describe('Posts from other servers (e2e)', () => {
     times: number,
   ) => {
     await until(async () => spy.mock.results.length >= times);
-    await spy.mock.results[times - 1].value;
+    await Promise.all(
+      spy.mock.results.slice(0, times).map((result) => result.value),
+    );
   };
 
   const feed = async (of: Person) =>

@@ -466,7 +466,9 @@ describe('Federation (e2e)', () => {
       times: number,
     ) => {
       await until(async () => spy.mock.results.length >= times);
-      await spy.mock.results[times - 1].value;
+      await Promise.all(
+        spy.mock.results.slice(0, times).map((result) => result.value),
+      );
     };
     const remoteHandle = () => `@remote@${new URL(remote.origin).host}`;
     const actorOf = (person: Person_) =>

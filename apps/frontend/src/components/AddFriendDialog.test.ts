@@ -89,6 +89,7 @@ describe('AddFriendDialog', () => {
 
   const text = () => host.textContent ?? ''
   const note = () => host.querySelector('textarea')
+  const retryButton = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')
   const send = () => act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
 
   it('keeps the note as sent while the request is on its way', async () => {
@@ -151,10 +152,14 @@ describe('AddFriendDialog', () => {
   it('tells nobody by that name on another server from a server that does not answer', async () => {
     await lookUp('bobby@b.localhost:3102', new ApiError(404, 'ACTOR_NOT_FOUND', 'Nobody has that name on that server.'))
     expect(text()).toContain("There's no @bobby on b.localhost:3102. Check the name.")
-    expect(text()).not.toContain('Try again')
+    expect(retryButton()).toBeUndefined()
 
     await lookUp('bob@c.localhost:3103', new ApiError(502, 'SERVER_UNREACHABLE', "That server isn't answering. Try again later."))
     expect(text()).toContain("That server isn't answering. Try again later.")
-    expect(text()).toContain('Try again')
+    expect(lookupFriend).toHaveBeenLastCalledWith('bob@c.localhost:3103')
+    vi.mocked(lookupFriend).mockClear()
+    act(() => retryButton()!.click())
+    await act(() => vi.advanceTimersByTimeAsync(400))
+    expect(lookupFriend).toHaveBeenCalledWith('bob@c.localhost:3103')
   })
 })

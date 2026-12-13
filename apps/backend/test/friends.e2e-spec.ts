@@ -705,6 +705,12 @@ describe('Friends (e2e)', () => {
       const olena = await registerUser(t);
       const actor = actorUri(t, olena);
       const { follow, back } = await befriendRemote(t, olena, remote);
+      // The handshake is over once our Accept of their Follow back is there.
+      await sent(
+        olena,
+        'Accept',
+        (a) => (a.object as { id?: string })?.id === back,
+      );
 
       await http()
         .delete(`/api/v1/friends/${path()}`)

@@ -76,12 +76,24 @@ export const remoteActivity = (
   object,
 });
 
-/** Waits until `check` holds, for up to 10 s. */
+/**
+ * Waits until `check` holds, for up to 10 s in all: the deadline also covers
+ * a check that is still running or never settles.
+ */
 export async function until(check: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error('Timed out');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Timed out')), 10_000);
+  });
+  const poll = async () => {
+    while (!(await check())) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  try {
+    await Promise.race([poll(), expired]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
