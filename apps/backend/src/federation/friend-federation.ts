@@ -236,6 +236,7 @@ export class FriendFederation {
           recipientOf(remote),
           activity,
           this.logger,
+          this.federation.allowInsecure,
         );
       }
     } catch (error) {

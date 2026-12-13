@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { FetchError, type InboxContext } from '@fedify/fedify';
@@ -33,6 +33,11 @@ import {
 import { FederatedPosts, postIdSchema } from './federated-posts.service.js';
 import { logFailure } from './federation-logging.js';
 import { parseActorIdentifier } from './actor-identifier.js';
+import {
+  FEDERATION_SETTINGS,
+  type FederationSettings,
+} from './federation.service.js';
+import { secureRecipients } from './secure-recipients.js';
 import { sendFriendActivity } from './friend-activities.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
@@ -60,6 +65,8 @@ export class InboxHandlers {
     @InjectDataSource() private readonly db: DataSource,
     private readonly events: EventEmitter2,
     private readonly friendships: RemoteFriendships,
+    @Inject(FEDERATION_SETTINGS)
+    private readonly settings: FederationSettings,
   ) {}
 
   /**
@@ -82,7 +89,11 @@ export class InboxHandlers {
     const follower = await follow.getActor({ documentLoader });
     if (!isActor(follower) || follower.id?.href !== follow.actorId.href)
       return this.ignore(follow, 'its actor is unknown');
-    const input = await toRemoteActor(follower, documentLoader);
+    const input = await toRemoteActor(
+      follower,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
     if (!input || input.domain === this.urls.domain)
       return this.ignore(follow, 'its actor is unusable');
 
@@ -102,16 +113,23 @@ export class InboxHandlers {
     const remote = await this.actors.upsertRemote(input);
     await this.follows.accept(remote.id, target.actor.id, follow.id.href);
     const actorUri = ctx.getActorUri(target.identifier);
-    await ctx.sendActivity(
-      { identifier: target.identifier },
-      follower,
-      new Accept({
-        // An actor can follow, unfollow and follow again: each answer is new.
-        id: new URL(`#accepts/${newId()}`, actorUri),
-        actor: actorUri,
-        object: follow,
-      }),
+    const [to] = secureRecipients(
+      [follower],
+      this.settings.allowInsecure,
+      this.logger,
     );
+    // No Accept for an inbox that isn't https: the follow stands here.
+    if (to)
+      await ctx.sendActivity(
+        { identifier: target.identifier },
+        to,
+        new Accept({
+          // An actor can follow, unfollow and follow again: each answer is new.
+          id: new URL(`#accepts/${newId()}`, actorUri),
+          actor: actorUri,
+          object: follow,
+        }),
+      );
     this.activity.record('federation.followed', {
       actorId: remote.id,
       targetActorId: target.actor.id,
@@ -147,6 +165,7 @@ export class InboxHandlers {
         }),
       }),
       this.logger,
+      this.settings.allowInsecure,
     );
   }
 
@@ -172,7 +191,11 @@ export class InboxHandlers {
     const liker = await like.getActor({ documentLoader });
     if (!isActor(liker) || liker.id?.href !== like.actorId.href)
       return this.ignore(like, 'its actor is unknown');
-    const input = await toRemoteActor(liker, documentLoader);
+    const input = await toRemoteActor(
+      liker,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
     if (!input || input.domain === this.urls.domain)
       return this.ignore(like, 'its actor is unusable');
 

@@ -3,6 +3,7 @@ import type { Context } from '@fedify/fedify';
 import { type Activity, getTypeId, type Recipient } from '@fedify/vocab';
 import type { Actor } from '../actors/actor.entity.js';
 import { logFailure } from './federation-logging.js';
+import { secureRecipients } from './secure-recipients.js';
 
 /** Where to deliver to a remote actor, from its row. */
 export function recipientOf(actor: Actor): Recipient {
@@ -19,7 +20,8 @@ export function recipientOf(actor: Actor): Recipient {
  * Sends `activity` from the local actor `identifier` to `remote`. Follow
  * traffic between the two goes out in order: one ordering key per pair,
  * whichever side's change it tells. A failure is logged, never thrown: the
- * change it tells stands either way.
+ * change it tells stands either way. Not sent at all to an inbox that isn't
+ * https unless `allowInsecure` (secureRecipients()).
  */
 export async function sendFriendActivity(
   ctx: Context<void>,
@@ -28,10 +30,13 @@ export async function sendFriendActivity(
   recipient: Recipient,
   activity: Activity,
   logger: Logger,
+  allowInsecure: boolean,
 ): Promise<void> {
+  const [to] = secureRecipients([recipient], allowInsecure, logger);
+  if (!to) return;
   const local = ctx.getActorUri(identifier).href;
   try {
-    await ctx.sendActivity({ identifier }, recipient, activity, {
+    await ctx.sendActivity({ identifier }, to, activity, {
       preferSharedInbox: true,
       orderingKey: `friend:${[local, remote.uri].sort().join(' ')}`,
     });

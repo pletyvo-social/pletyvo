@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { Activity } from '@fedify/vocab';
 import type { Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
@@ -18,25 +19,32 @@ const row = {
 const live = { ...row, deletedAt: null } as Post;
 const deleted = { ...row, deletedAt: new Date() } as Post;
 const author = { identifier: 'olena', actor: { id: 'a1', type: 'person' } };
-const follower = {
+type Follower = {
+  uri: string;
+  inboxUrl: string;
+  sharedInboxUrl: string | null;
+};
+const follower: Follower = {
   uri: 'https://remote.test/users/r',
   inboxUrl: 'https://remote.test/users/r/inbox',
   sharedInboxUrl: null,
 };
 
 /** The post is live when the first delivery reads it, deleted afterwards. */
-function setUp() {
+function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   let release!: () => void;
   const authorLookup = new Promise<void>((resolve) => (release = resolve));
   const sent: { type: string; orderingKey?: string }[] = [];
+  const recipients: unknown[] = [];
   const ctx = {
     sendActivity: vi.fn(
       async (
         _sender: unknown,
-        _to: unknown,
+        to: unknown,
         activity: { type: string },
         options: { orderingKey?: string },
       ) => {
+        recipients.push(to);
         sent.push({ type: activity.type, orderingKey: options.orderingKey });
       },
     ),
@@ -59,9 +67,14 @@ function setUp() {
       })
       .mockResolvedValue(author),
   };
-  const follows = { remoteFollowers: vi.fn(async () => [follower]) };
+  const follows = {
+    remoteFollowers: vi.fn(async () => [options.remote ?? follower]),
+  };
   const delivery = new FederationDelivery(
-    { context: () => ctx } as unknown as FederationService,
+    {
+      context: () => ctx,
+      allowInsecure: options.allowInsecure ?? true,
+    } as unknown as FederationService,
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
@@ -69,7 +82,7 @@ function setUp() {
     {} as Repository<Post>,
     {} as Repository<Actor>,
   );
-  return { delivery, sent, release };
+  return { delivery, sent, recipients, release };
 }
 
 describe('FederationDelivery', () => {
@@ -93,5 +106,46 @@ describe('FederationDelivery', () => {
       { type: 'Create', orderingKey: live.uri },
       { type: 'Delete', orderingKey: live.uri },
     ]);
+  });
+
+  describe('with plain http not allowed', () => {
+    // The skip is logged as a warning, which these tests need not show.
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const plain = {
+      uri: 'http://remote.test/users/r',
+      inboxUrl: 'http://remote.test/users/r/inbox',
+      sharedInboxUrl: 'http://remote.test/inbox',
+    };
+
+    it('skips a stored http inbox', async () => {
+      const { delivery, sent, release } = setUp({
+        allowInsecure: false,
+        remote: plain,
+      });
+      release();
+      await delivery.created({ postId: live.id });
+      expect(sent).toEqual([]);
+    });
+
+    it('sends to an https inbox, without its http shared inbox', async () => {
+      const { delivery, sent, recipients, release } = setUp({
+        allowInsecure: false,
+        remote: { ...follower, sharedInboxUrl: plain.sharedInboxUrl },
+      });
+      release();
+      await delivery.created({ postId: live.id });
+      expect(sent).toHaveLength(1);
+      expect(recipients[0]).toEqual([
+        {
+          id: new URL(follower.uri),
+          inboxId: new URL(follower.inboxUrl),
+          endpoints: { sharedInbox: null },
+        },
+      ]);
+    });
   });
 });

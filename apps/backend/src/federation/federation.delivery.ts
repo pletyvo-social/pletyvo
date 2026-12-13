@@ -17,6 +17,7 @@ import {
 } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { logFailure } from './federation-logging.js';
+import { secureRecipients } from './secure-recipients.js';
 import { FederationService } from './federation.service.js';
 
 /**
@@ -255,15 +256,16 @@ export class FederationDelivery {
     // one per follower. Otherwise to each recipient's own inbox, which
     // tells their server whom it was sent to: a shared inbox is for what
     // a server may give any of its people who follow the sender.
-    await ctx.sendActivity(
-      { identifier: sender.identifier },
+    const to = secureRecipients(
       unique(recipients).map(toRecipient),
-      activity,
-      {
-        preferSharedInbox: post.visibility === 'public',
-        orderingKey: post.uri,
-      },
+      this.federation.allowInsecure,
+      this.logger,
     );
+    if (to.length === 0) return;
+    await ctx.sendActivity({ identifier: sender.identifier }, to, activity, {
+      preferSharedInbox: post.visibility === 'public',
+      orderingKey: post.uri,
+    });
   }
 }
 

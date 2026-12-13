@@ -38,6 +38,14 @@ export interface FederationSettings {
    * so two local instances on http can't find each other without it.
    */
   httpLookup: boolean;
+  /**
+   * Take in, and deliver to, servers whose actor or inbox is plain http.
+   * Off, as in production: such an actor is refused (toRemoteActor()), and
+   * nothing is sent to an inbox that isn't https, so friends-only posts and
+   * messages never go out unencrypted. The e2e tests turn it on for their
+   * fake remote server.
+   */
+  allowInsecure: boolean;
 }
 
 export const FEDERATION_SETTINGS = Symbol('FEDERATION_SETTINGS');
@@ -97,6 +105,8 @@ export class FederationService
   private readonly redis: Redis;
   private readonly queue: FederationQueue;
   private readonly base: URL;
+  /** Whether plain-http inboxes are delivered to (FederationSettings). */
+  readonly allowInsecure: boolean;
   private readonly stopping = new AbortController();
   private worker: Promise<void> | undefined;
 
@@ -107,6 +117,7 @@ export class FederationService
     const url = config.get('REDIS_URL', { infer: true });
     const prefix = config.get('REDIS_PREFIX', { infer: true });
     this.base = new URL(config.get('INSTANCE_URL', { infer: true }));
+    this.allowInsecure = settings.allowInsecure;
     // ioredis reconnects by itself; without a listener, each failed attempt
     // would be an unhandled 'error' event.
     const connect = () =>

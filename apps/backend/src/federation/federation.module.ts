@@ -76,6 +76,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       useFactory: (config: ConfigService<Env, true>): FederationSettings => ({
         allowPrivateAddress: config.get('FEDERATION_ALLOW_INSECURE'),
         httpLookup: config.get('FEDERATION_ALLOW_INSECURE'),
+        allowInsecure: config.get('FEDERATION_ALLOW_INSECURE'),
       }),
     },
     FederationService,

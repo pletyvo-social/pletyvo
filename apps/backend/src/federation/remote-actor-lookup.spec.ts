@@ -29,6 +29,7 @@ function lookupWith(
   settings: FederationSettings = {
     allowPrivateAddress: false,
     httpLookup: false,
+    allowInsecure: false,
   },
 ) {
   const ctx = {
@@ -249,7 +250,11 @@ describe('RemoteActorLookup', () => {
   });
 
   describe('over plain http (development)', () => {
-    const insecure = { allowPrivateAddress: true, httpLookup: true };
+    const insecure = {
+      allowPrivateAddress: true,
+      httpLookup: true,
+      allowInsecure: true,
+    };
     const jrd = (links: object[]) =>
       new Response(JSON.stringify({ links }), {
         headers: { 'Content-Type': 'application/jrd+json' },

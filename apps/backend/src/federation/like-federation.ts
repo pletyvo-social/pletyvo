@@ -14,6 +14,7 @@ import {
 import { logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
 import { recipientOf } from './friend-activities.js';
+import { secureRecipients } from './secure-recipients.js';
 
 /**
  * Tells the server of a post or comment written there that a local person
@@ -110,9 +111,15 @@ export class LikeFederation {
         actor: actorUri,
         object: new URL(post.uri),
       });
+      const [to] = secureRecipients(
+        [recipientOf(author)],
+        this.federation.allowInsecure,
+        this.logger,
+      );
+      if (!to) return;
       await ctx.sendActivity(
         { identifier: liker.identifier },
-        recipientOf(author),
+        to,
         build(like, actorUri),
         {
           preferSharedInbox: true,

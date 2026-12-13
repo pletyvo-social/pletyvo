@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
@@ -22,6 +22,10 @@ import {
   type FriendRemovedEvent,
   type FriendRequestEvents,
 } from '../friends/friend.events.js';
+import {
+  FEDERATION_SETTINGS,
+  type FederationSettings,
+} from './federation.service.js';
 import { actorIdentifier } from './actor-identifier.js';
 import type { FederatedActor } from './federated-actors.service.js';
 import {
@@ -63,6 +67,8 @@ export class RemoteFriendships {
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
     private readonly chain: FriendActivityChain,
+    @Inject(FEDERATION_SETTINGS)
+    private readonly settings: FederationSettings,
   ) {}
 
   /**
@@ -400,6 +406,7 @@ export class RemoteFriendships {
         recipient,
         activity,
         this.logger,
+        this.settings.allowInsecure,
       ),
     );
   }

@@ -122,7 +122,10 @@ export class RemoteActorLookup {
       if (href) object = await until(signal, ctx.lookupObject(href, options));
     }
     if (isActor(object)) {
-      const actor = await until(signal, toRemoteActor(object, documentLoader));
+      const actor = await until(
+        signal,
+        toRemoteActor(object, documentLoader, this.settings.allowInsecure),
+      );
       if (actor) return { status: 'found', actor };
     } else if (failures.length > 0) {
       // WebFinger named the actor, but fetching it failed: only "no such

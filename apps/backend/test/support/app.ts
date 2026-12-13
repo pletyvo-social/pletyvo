@@ -82,6 +82,7 @@ export async function createTestApp({
     .useValue({
       allowPrivateAddress: true,
       httpLookup: true,
+      allowInsecure: true,
     } satisfies FederationSettings)
     // Off unless asked for, even when the developer's .env sets VAPID keys.
     .overrideProvider(VAPID_KEYS)

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
@@ -38,6 +38,10 @@ import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { logFailure } from './federation-logging.js';
+import {
+  FEDERATION_SETTINGS,
+  type FederationSettings,
+} from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { toRemoteActor } from './remote-actor.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
@@ -77,6 +81,8 @@ export class RemotePosts {
     private readonly inbox: InboxHandlers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    @Inject(FEDERATION_SETTINGS)
+    private readonly settings: FederationSettings,
   ) {}
 
   /**
@@ -431,7 +437,11 @@ export class RemotePosts {
       this.inbox.ignore(create, 'its actor is unknown');
       return null;
     }
-    const input = await toRemoteActor(actor, ctx.documentLoader);
+    const input = await toRemoteActor(
+      actor,
+      ctx.documentLoader,
+      this.settings.allowInsecure,
+    );
     if (
       !input ||
       input.domain === this.urls.domain ||
