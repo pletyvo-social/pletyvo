@@ -85,6 +85,13 @@ const notAMember = () =>
     'errors.groups.notAMember',
   );
 
+const invalidMedia = () =>
+  new AppException(
+    HttpStatus.BAD_REQUEST,
+    'INVALID_MEDIA',
+    'errors.media.invalidMedia',
+  );
+
 @Injectable()
 export class PostsService {
   constructor(
@@ -133,6 +140,16 @@ export class PostsService {
         input.mediaIds,
         'post_image',
       );
+      // A photo in an album is in no post. An album taking one of these
+      // claims it exclusively (AlbumsService.addPhotos): this waited for it,
+      // so its row is seen here.
+      if (input.mediaIds.length > 0) {
+        const inAlbums = await manager.query<unknown[]>(
+          'SELECT 1 FROM "album_photos" WHERE "media_id" = ANY($1) LIMIT 1',
+          [input.mediaIds],
+        );
+        if (inAlbums.length > 0) throw invalidMedia();
+      }
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),

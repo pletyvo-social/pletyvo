@@ -258,6 +258,11 @@ export class AlbumsService {
   /**
    * Puts uploads into the album, after its other photos. Each must be the
    * user's `post_image` upload that isn't in a post or another album.
+   *
+   * The claim is exclusive: a post being written with one of the photos
+   * (PostsService.createOnWall, which claims them shared) commits first, so
+   * the check below sees it; and one that comes later waits for this
+   * transaction, then sees the photo in the album.
    */
   async addPhotos(
     user: User,
@@ -267,7 +272,9 @@ export class AlbumsService {
     const unique = [...new Set(mediaIds)];
     await this.db.transaction(async (manager) => {
       await this.ownAlbum(manager, user, id);
-      await this.media.claim(manager, user.actorId, unique, 'post_image');
+      await this.media.claim(manager, user.actorId, unique, 'post_image', {
+        exclusive: true,
+      });
       const inPosts = await manager.query<unknown[]>(
         'SELECT 1 FROM "post_media" WHERE "media_id" = ANY($1) LIMIT 1',
         [unique],

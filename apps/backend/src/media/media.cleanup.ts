@@ -22,10 +22,10 @@ const UNATTACHED = `
  * ones never used, and ones a deleted post or album or a new avatar left
  * behind.
  *
- * Attaching locks the picture (`MediaService.claim`, FOR SHARE). Here rows
- * are locked first (FOR UPDATE SKIP LOCKED: one being attached is skipped),
- * then checked again in a later statement, which sees every attachment
- * committed meanwhile. So a picture is never deleted from under a post or
+ * Attaching locks the picture (`MediaService.claim`, FOR SHARE, or FOR NO
+ * KEY UPDATE when it goes into an album). Here rows are locked first (FOR
+ * UPDATE SKIP LOCKED: one being attached is skipped), then checked again in
+ * a later statement, which sees every attachment committed meanwhile. So a picture is never deleted from under a post or
  * profile. Safe on several instances at once.
  */
 @Injectable()

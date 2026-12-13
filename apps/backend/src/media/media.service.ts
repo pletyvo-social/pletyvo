@@ -96,12 +96,18 @@ export class MediaService {
    * picture of `kind` that `ownerActorId` uploaded, and locks them (FOR
    * SHARE) until it commits, so the cleanup can't delete one being attached.
    * Anything else is a 400 INVALID_MEDIA.
+   *
+   * `exclusive` locks them FOR NO KEY UPDATE instead, which waits for every
+   * other transaction that claimed one of them, and makes those wait: so a
+   * check that runs after it sees what they attached. Locked in id order,
+   * so two claims of the same pictures can't deadlock.
    */
   async claim(
     manager: EntityManager,
     ownerActorId: string,
     ids: readonly string[],
     kind: MediaKind,
+    { exclusive = false }: { exclusive?: boolean } = {},
   ): Promise<void> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return;
@@ -112,7 +118,8 @@ export class MediaService {
       .andWhere('media.ownerActorId = :owner', { owner: ownerActorId })
       .andWhere('media.kind = :kind', { kind })
       .andWhere('media.storageKey IS NOT NULL')
-      .setLock('pessimistic_read')
+      .orderBy('media.id')
+      .setLock(exclusive ? 'for_no_key_update' : 'pessimistic_read')
       .getMany();
     if (found.length !== unique.length) {
       throw new AppException(

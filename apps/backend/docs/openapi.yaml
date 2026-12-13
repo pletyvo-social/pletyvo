@@ -3117,7 +3117,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
           content:
             application/json:
               schema:

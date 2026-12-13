@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
 
@@ -201,6 +202,62 @@ describe('Albums (e2e)', () => {
       .set(me.auth)
       .send({ title: 'x'.repeat(101) })
       .expect(400);
+  });
+
+  it('keeps a photo in an album out of posts', async () => {
+    const me = await registerUser(t);
+    const { id } = await newAlbum(me);
+    const photo = await upload(me);
+    await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [photo] })
+      .expect(200);
+
+    const res = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'from the album', mediaIds: [photo] })
+      .expect(400);
+    expect(res.body.errorCode).toBe('INVALID_MEDIA');
+  });
+
+  it('waits for a post being written with the photo, then refuses it', async () => {
+    const me = await registerUser(t);
+    const { id } = await newAlbum(me);
+    const photo = await upload(me);
+    const post = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'the photo comes next' })
+      .expect(201);
+    // A post taking the photo, not committed yet: the photo locked as
+    // MediaService.claim locks it for a post, and its post_media row written.
+    const writing = t.app.get(DataSource).createQueryRunner();
+    await writing.startTransaction();
+    try {
+      await writing.query('SELECT 1 FROM "media" WHERE "id" = $1 FOR SHARE', [
+        photo,
+      ]);
+      await writing.query(
+        'INSERT INTO "post_media" ("post_id", "position", "media_id") VALUES ($1, 0, $2)',
+        [post.body.id, photo],
+      );
+      const adding = http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .set(me.auth)
+        .send({ mediaIds: [photo] })
+        .then((res) => res);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await writing.commitTransaction();
+
+      const res = await adding;
+      expect(res.status).toBe(400);
+      expect(res.body.errorCode).toBe('INVALID_MEDIA');
+    } finally {
+      if (writing.isTransactionActive) await writing.rollbackTransaction();
+      await writing.release();
+    }
   });
 
   it('shows albums to whoever may see the profile', async () => {
