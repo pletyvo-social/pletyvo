@@ -1,0 +1,71 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { ActivityLog } from '../common/activity-log.js';
+import { AppException } from '../common/app.exception.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import type { User } from '../users/user.entity.js';
+import { RemoteActorLookup } from './remote-actor-lookup.js';
+
+const notFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'ACTOR_NOT_FOUND',
+    'errors.search.notFound',
+  );
+
+/**
+ * People and groups on other servers, by address (`@name@host`), for what a
+ * signed-in user does with them: find them, ask them to be friends.
+ */
+@Injectable()
+export class RemoteActors {
+  constructor(
+    @InjectRepository(Actor) private readonly rows: Repository<Actor>,
+    private readonly actors: ActorsService,
+    private readonly lookup: RemoteActorLookup,
+    private readonly urls: InstanceUrls,
+    private readonly activity: ActivityLog,
+  ) {}
+
+  /**
+   * The actor at `@name@host`, asked of its server and stored, so it can be
+   * shown and followed; the lookup is logged as the user's. When that
+   * server is silent, what is already known of them is used. Nobody there
+   * (or someone of this server's) is a 404, a silent server with nobody
+   * known a 502.
+   */
+  async resolve(user: User, name: string, host: string): Promise<Actor> {
+    const found = await this.lookup.lookup(name, host);
+    if (found.status === 'found') {
+      if (found.actor.domain === this.urls.domain) throw notFound();
+      const actor = await this.actors.upsertRemote(found.actor);
+      this.activity.record('federation.actor_looked_up', {
+        userId: user.id,
+        actorId: user.actorId,
+        targetActorId: actor.id,
+      });
+      return actor;
+    }
+    // Their server said no: they're gone, whatever was stored before.
+    if (found.status === 'not_found') throw notFound();
+    const known = await this.known(name, host);
+    if (known) return known;
+    throw new AppException(
+      HttpStatus.BAD_GATEWAY,
+      'SERVER_UNREACHABLE',
+      'errors.search.serverUnreachable',
+    );
+  }
+
+  /** A remote actor already stored, by its name (any case) and server. */
+  known(name: string, host: string): Promise<Actor | null> {
+    return this.rows
+      .createQueryBuilder('actor')
+      .where('lower(actor.username) = lower(:name)', { name })
+      .andWhere('actor.domain = :host', { host })
+      .getOne();
+  }
+}

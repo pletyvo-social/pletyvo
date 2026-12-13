@@ -3,17 +3,24 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
 import { RequireSession } from './app/RequireSession'
+import { CreateGroupPage } from './pages/CreateGroupPage'
 import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
+import { GroupMembersPage } from './pages/GroupMembersPage'
 import { GroupPage } from './pages/GroupPage'
+import { GroupSettingsPage } from './pages/GroupSettingsPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
+import { UpdateNotice } from './components/UpdateNotice'
 import { MyProfileProvider } from './lib/MyProfileProvider'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { PostPage } from './pages/PostPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
+import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -43,15 +50,22 @@ export default function App() {
             <Route path="me" element={<ProfilePage key="me" />} />
             <Route path="me/edit" element={<EditProfilePage />} />
             <Route path="u/:username" element={<KeyedProfile />} />
+            <Route path="p/:id" element={<KeyedPost />} />
             <Route path="groups" element={<GroupsPage />} />
+            <Route path="g/new" element={<CreateGroupPage />} />
             <Route path="g/:slug" element={<KeyedGroup />} />
+            <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
+            <Route path="g/:slug/settings" element={<KeyedGroupSettings />} />
             <Route path="friends" element={<FriendsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
-            <Route path="search" element={<PlaceholderPage title={t('header.search')} />} />
+            <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />
           </Route>
         </Routes>
+        {/* Every page, signed in or not: it follows the moves between them. */}
+        <UpdateNotice />
       </BrowserRouter>
     </ThemeProvider>
   )
@@ -66,4 +80,19 @@ function KeyedProfile() {
 function KeyedGroup() {
   const { slug } = useParams()
   return <GroupPage key={slug} />
+}
+
+function KeyedGroupMembers() {
+  const { slug } = useParams()
+  return <GroupMembersPage key={slug} />
+}
+
+function KeyedGroupSettings() {
+  const { slug } = useParams()
+  return <GroupSettingsPage key={slug} />
+}
+
+function KeyedPost() {
+  const { id } = useParams()
+  return <PostPage key={id} />
 }

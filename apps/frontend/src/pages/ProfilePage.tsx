@@ -7,6 +7,7 @@ import { Composer } from "../components/Composer";
 import { FriendButton } from "../components/FriendButton";
 import { LoadState } from "../components/LoadState";
 import { PhotoButton } from "../components/PhotoButton";
+import type { PhotoAbout } from "../components/PhotoViewer";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { ApiError, errorText } from "../lib/api";
@@ -71,6 +72,15 @@ export function ProfilePage() {
   const isMe = view.isOwner;
   const name = actorName(view);
   const { accent, coverPattern, avatar, cover } = view.appearance;
+  const about: PhotoAbout = {
+    name,
+    detail: view.handle,
+    avatar: {
+      initial: initialOf(name),
+      color: avatarColorOf(view.handle),
+      src: avatar?.smallUrl,
+    },
+  };
   // The music and quote blocks, in the page's order, when turned on and filled in:
   // those listed before the wall go above it, the rest below.
   const { sections } = view.appearance.layout;
@@ -112,6 +122,7 @@ export function ProfilePage() {
             <PhotoButton
               image={cover}
               label={t("photo.openCover")}
+              about={about}
               className={styles.coverButton}
               insetFocus
             >
@@ -123,6 +134,7 @@ export function ProfilePage() {
           <PhotoButton
             image={avatar}
             label={t("photo.openAvatar", { name })}
+            about={about}
             className={styles.avatarSpot}
           >
             <Avatar

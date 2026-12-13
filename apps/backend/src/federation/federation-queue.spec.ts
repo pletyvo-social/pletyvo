@@ -17,19 +17,20 @@ function fakeRedisQueue() {
 describe('FederationQueue', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('logs a task that throws instead of rejecting', async () => {
+  it('logs a task that throws instead of rejecting, by its kind, not its message', async () => {
     const error = vi
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => {});
     const { queue, run } = fakeRedisQueue();
     await new FederationQueue(queue).listen(() => {
-      throw new Error('boom');
+      throw new TypeError('boom');
     });
     await expect(run('message')).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(
-      'A queued federation task failed',
-      expect.stringContaining('boom'),
+      'A queued federation task failed: TypeError',
+      expect.stringMatching(/^TypeError\n\s+at /),
     );
+    expect(error.mock.calls[0].join('\n')).not.toContain('boom');
   });
 
   it('drains the tasks still running', async () => {

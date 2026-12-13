@@ -51,6 +51,10 @@
   margin-right: -6px;
 }
 
+.installButton {
+  align-self: flex-start;
+}
+
 .badge {
   margin-left: var(--space-1);
   background: var(--color-badge);

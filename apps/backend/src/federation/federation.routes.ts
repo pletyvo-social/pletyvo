@@ -2,7 +2,20 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { NodeInfo } from '@fedify/fedify';
-import { Activity, Follow, Note, Undo } from '@fedify/vocab';
+import {
+  Accept,
+  Activity,
+  Create,
+  Delete,
+  Follow,
+  Like,
+  Note,
+  Reject,
+  TentativeAccept,
+  TentativeReject,
+  Undo,
+  Update,
+} from '@fedify/vocab';
 import { IsNull, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { Registration } from '../instance/registration.js';
@@ -12,6 +25,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemotePosts } from './remote-posts.js';
 import { SOFTWARE } from './software.js';
 
 /**
@@ -19,7 +33,12 @@ import { SOFTWARE } from './software.js';
  * as `/{+identifier}`, the identifier being `users/{name}` or
  * `groups/{slug}` (actor-identifier.ts), so both keep their addresses under
  * Fedify's one actor route. Every dispatcher answers null (404) for what
- * other servers may not see (FederatedActors, whereFederable).
+ * other servers may not see (FederatedActors, whereFederable), and serves
+ * a post for friends to them alone (FederatedPosts.object()). The one
+ * exception is the actor of a person other servers may not see: its keys
+ * alone, which check what still ends what they started, and its inbox,
+ * where such endings arrive (Fedify takes nothing at the inbox of an actor
+ * it can't find). WebFinger still finds nobody by their name.
  */
 @Injectable()
 export class FederationRoutes implements OnModuleInit {
@@ -28,6 +47,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly actors: FederatedActors,
     private readonly posts: FederatedPosts,
     private readonly inbox: InboxHandlers,
+    private readonly remotePosts: RemotePosts,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
@@ -38,7 +58,7 @@ export class FederationRoutes implements OnModuleInit {
 
     federation
       .setActorDispatcher('/{+identifier}', async (ctx, identifier) => {
-        const actor = await this.actors.find(identifier);
+        const actor = await this.actors.find(identifier, { withHidden: true });
         return actor && this.actors.document(ctx, actor);
       })
       // WebFinger: acct:{name}@{domain}, people and groups alike.
@@ -88,7 +108,18 @@ export class FederationRoutes implements OnModuleInit {
     federation
       .setInboxListeners('/{+identifier}/inbox', '/inbox')
       .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
+      .on(Accept, (ctx, accept) => this.inbox.accept(ctx, accept))
+      .on(Reject, (ctx, reject) => this.inbox.reject(ctx, reject))
+      // Subtypes of the two above, which would reach their listeners: a
+      // tentative answer is no answer yet.
+      .on(TentativeAccept, (_ctx, activity) => this.inbox.ignore(activity))
+      .on(TentativeReject, (_ctx, activity) => this.inbox.ignore(activity))
+      .on(Like, (ctx, like) => this.inbox.like(ctx, like))
       .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
+      // Posts of people on other servers.
+      .on(Create, (ctx, create) => this.remotePosts.created(ctx, create))
+      .on(Update, (ctx, update) => this.remotePosts.updated(ctx, update))
+      .on(Delete, (ctx, activity) => this.remotePosts.deleted(ctx, activity))
       .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
       .onError((_ctx, error) => this.inbox.failed(error));
 

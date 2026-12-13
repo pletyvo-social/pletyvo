@@ -7,23 +7,34 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { User } from '../users/user.entity.js';
 import {
+  type CreateCommentInput,
+  createCommentSchema,
   type CreatePostInput,
   createPostSchema,
   type PageQuery,
   pageQuerySchema,
   postIdParamSchema,
+  type SharePostInput,
+  sharePostSchema,
   type UpdatePostInput,
   updatePostSchema,
   wallParamSchema,
 } from './post.schemas.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import {
+  type CommentPage,
+  commentPageSchema,
+  type CommentView,
+  commentViewSchema,
+  type LikesView,
+  likesViewSchema,
   type PostPage,
   postPageSchema,
   type PostView,
@@ -118,10 +129,127 @@ export class PostsController {
   }
 
   @ApiRoute({
+    summary: "A post's comments",
+    description:
+      'Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.',
+    access: 'optional',
+    response: { description: 'A page of comments.', schema: commentPageSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments have none.`,
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get(':id/comments')
+  comments(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+    @CurrentUser() viewer: User | undefined,
+  ): Promise<CommentPage> {
+    return this.posts.comments(id, viewer ?? null, page);
+  }
+
+  @ApiRoute({
+    summary: 'Comment on a post',
+    description:
+      "Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).",
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new comment.',
+      schema: commentViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_A_MEMBER:
+          "The post is on a group's wall and the user isn't an active member.",
+      },
+      [HttpStatus.NOT_FOUND]: {
+        POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments take none.`,
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/comments')
+  comment(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Body({ schema: createCommentSchema }) input: CreateCommentInput,
+    @CurrentUser() user: User,
+  ): Promise<CommentView> {
+    return this.posts.createComment(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Like a post or a comment',
+    description:
+      'Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.',
+    response: { description: 'Its likes now.', schema: likesViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Put(':id/like')
+  like(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<LikesView> {
+    return this.posts.like(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Take a like back',
+    description:
+      'Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.',
+    response: { description: 'Its likes now.', schema: likesViewSchema },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Delete(':id/like')
+  unlike(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<LikesView> {
+    return this.posts.unlike(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Share a post on your wall',
+    description:
+      'A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new post.',
+      schema: postViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_SHAREABLE:
+          'The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.',
+        WALL_CLOSED: 'The user closed their own wall to new posts.',
+      },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/shares')
+  share(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Body({ schema: sharePostSchema }) input: SharePostInput,
+    @CurrentUser() user: User,
+  ): Promise<PostView> {
+    return this.posts.share(user, id, input);
+  }
+
+  @ApiRoute({
     summary: 'Edit a post',
-    description: 'The author only. Changes the text; the visibility stays.',
+    description:
+      'The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.',
     response: { description: 'The post now.', schema: postViewSchema },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        COMMENT_TOO_LONG:
+          'It is a comment, and the text is over 2000 characters.',
+        CONTENT_REQUIRED: 'The text is empty, and it is not a share.',
+      },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
     },
@@ -139,7 +267,7 @@ export class PostsController {
   @ApiRoute({
     summary: 'Delete a post',
     description:
-      "The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.",
+      "The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
     errors: {
       [HttpStatus.FORBIDDEN]: {
@@ -166,7 +294,7 @@ export class FeedController {
   @ApiRoute({
     summary: "The signed-in user's feed",
     description:
-      "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall.",
+      "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall.",
     response: { description: 'A page of posts.', schema: postPageSchema },
   })
   @Can.Anyone()

@@ -15,7 +15,8 @@ import { Actor } from '../actors/actor.entity.js';
 /**
  * - `pending`: asked, not yet accepted (an actor that approves its followers
  *   by hand, or a follow sent to another server that hasn't answered).
- * - `accepted`: following. Local actors accept every follow for now.
+ * - `accepted`: following. Groups accept every follow at once; people answer
+ *   friend requests.
  */
 export const FOLLOW_STATUSES = ['pending', 'accepted'] as const;
 export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
@@ -31,6 +32,10 @@ export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
   'followedActorId',
 ])
 @Check('follows_status_check', `"status" IN ('pending', 'accepted')`)
+@Check(
+  'follows_message_check',
+  `"message" IS NULL OR char_length("message") BETWEEN 1 AND 300`,
+)
 @Check('follows_not_self_check', `"follower_actor_id" <> "followed_actor_id"`)
 // An actor's followers by status: deliveries and counts.
 @Index('follows_followed_actor_id_status_idx', ['followedActorId', 'status'])
@@ -65,6 +70,10 @@ export class Follow {
   /** The Follow activity's id, when it came from (or went to) another server. */
   @Column('text', { nullable: true })
   uri: string | null;
+
+  /** A few words sent with a friend request; only while it waits for an answer. */
+  @Column('text', { nullable: true })
+  message: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

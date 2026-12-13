@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorKey } from '../actors/actor-key.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ClockModule } from '../common/clock.js';
+import type { Env } from '../config/env.schema.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
+import { PostLike } from '../posts/post-like.entity.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
@@ -16,16 +20,32 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { FederationPagesController } from './federation-pages.controller.js';
 import { FederationDelivery } from './federation.delivery.js';
 import { FederationRoutes } from './federation.routes.js';
+import { FollowActivities } from './friend-activities.js';
+import { FriendFederation } from './friend-federation.js';
+import { FederationHandOffs } from './hand-offs.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
   FederationService,
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { LikeFederation } from './like-federation.js';
+import { RemoteActorLookup } from './remote-actor-lookup.js';
+import { RemoteActors } from './remote-actors.js';
+import { RemoteFriendships } from './remote-friendships.js';
+import { RemotePosts } from './remote-posts.js';
+import { UndoneLike } from './undone-like.entity.js';
+import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
 
 /**
  * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
- * inboxes (Follow, Undo), and delivery of new posts to followers. Its
+ * inboxes (Follow, Accept, Reject, Like, Undo; friend requests from people
+ * on other servers; Create, Update and Delete of their posts and comments),
+ * delivery of new posts to followers and of comments to the servers that
+ * have their post, local people's
+ * friendship changes sent to people on other servers, local people's
+ * likes of posts and comments written there sent to their servers, and
+ * finding people on other servers by address. Its
  * middleware is mounted by configureApp(), ahead of Nest's.
  */
 @Module({
@@ -34,11 +54,14 @@ import { InboxHandlers } from './inbox.handlers.js';
       Actor,
       ActorKey,
       Post,
+      PostLike,
       PostMedia,
       ProfileAppearance,
+      UndoneLike,
       User,
     ]),
     ActorsModule,
+    ClockModule,
     FollowsModule,
     InstanceModule,
     MediaModule,
@@ -48,15 +71,31 @@ import { InboxHandlers } from './inbox.handlers.js';
   providers: [
     {
       provide: FEDERATION_SETTINGS,
-      useValue: { allowPrivateAddress: false } satisfies FederationSettings,
+      // One development switch for both: off, as in production, other
+      // servers can't make this one reach into its own network.
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>): FederationSettings => ({
+        allowPrivateAddress: config.get('FEDERATION_ALLOW_INSECURE'),
+        httpLookup: config.get('FEDERATION_ALLOW_INSECURE'),
+        allowInsecure: config.get('FEDERATION_ALLOW_INSECURE'),
+      }),
     },
     FederationService,
     FederatedActors,
     FederatedPosts,
     InboxHandlers,
+    RemoteFriendships,
+    RemotePosts,
     FederationRoutes,
     FederationDelivery,
+    FederationHandOffs,
+    FollowActivities,
+    FriendFederation,
+    LikeFederation,
+    RemoteActorLookup,
+    RemoteActors,
+    UndoneLikesCleanup,
   ],
-  exports: [FederationService],
+  exports: [FederationService, RemoteActors],
 })
 export class FederationModule {}

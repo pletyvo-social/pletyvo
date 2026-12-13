@@ -40,5 +40,8 @@
   },
   "topic": {
     "format": "Use up to 30 letters, digits, _ and -, starting with a letter or digit."
+  },
+  "address": {
+    "format": "An address looks like name@server, for example @olena@example.org."
   }
 }

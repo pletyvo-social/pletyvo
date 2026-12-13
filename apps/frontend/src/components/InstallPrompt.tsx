@@ -6,7 +6,8 @@ import { Button } from './Button'
 import styles from './InstallPrompt.module.css'
 
 /**
- * Offers to install Pletyvo once, after signing in or signing up. Built on
+ * Offers to install Pletyvo once, after signing in or signing up, and again
+ * whenever the entry in Settings asks for it. Built on
  * <dialog>, like ConfirmDialog: focus stays inside and Escape counts as
  * "No, thanks". A click beside it does nothing, so the answer that's kept
  * for good is never a stray tap.

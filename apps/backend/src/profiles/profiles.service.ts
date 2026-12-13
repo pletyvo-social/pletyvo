@@ -14,7 +14,7 @@ import type { Locale } from '../i18n/locales.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
-import { whereVisible } from '../posts/post-visibility.js';
+import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
@@ -247,10 +247,13 @@ export class ProfilesService {
         .countBy({ memberActorId: actor.id, status: 'active' }),
       this.follows.friendCount(actor.id),
       whereVisible(
-        this.db
-          .getRepository(Post)
-          .createQueryBuilder('post')
-          .where('post.wallActorId = :wall', { wall: actor.id }),
+        whereTopLevel(
+          this.db
+            .getRepository(Post)
+            .createQueryBuilder('post')
+            .where('post.wallActorId = :wall', { wall: actor.id }),
+          'post',
+        ),
         'post',
         viewer?.actorId ?? null,
       ).getCount(),

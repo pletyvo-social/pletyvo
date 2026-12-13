@@ -1,0 +1,147 @@
+.row {
+  position: relative;
+  list-style: none;
+}
+
+.row + .row {
+  border-top: 1px solid var(--color-border);
+}
+
+.unread {
+  background: color-mix(in srgb, var(--color-active) 55%, transparent);
+}
+
+.link {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 40px var(--space-3) var(--space-4);
+  color: var(--color-text);
+}
+
+.link:hover {
+  text-decoration: none;
+  background: var(--color-surface-muted);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.avatars {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.second {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.text {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.text b {
+  font-weight: 600;
+}
+
+.excerpt {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.dot {
+  position: absolute;
+  top: 22px;
+  right: var(--space-4);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-link);
+}
+
+/* Beside the dismiss button, not under it. */
+.row:has(.dismiss) .dot {
+  right: 44px;
+}
+
+.row:has(.dismiss) .link {
+  padding-right: 64px;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 40px + var(--space-3));
+}
+
+.state {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 40px + var(--space-3));
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.error {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 40px + var(--space-3));
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.dismiss {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  opacity: 0;
+}
+
+.row:hover .dismiss,
+.dismiss:focus-visible {
+  opacity: 1;
+}
+
+.dismiss:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+/* Touch screens have no hover: the button stays in view. */
+@media (hover: none) {
+  .dismiss {
+    opacity: 1;
+  }
+}

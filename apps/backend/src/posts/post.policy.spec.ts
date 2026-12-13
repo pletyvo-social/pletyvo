@@ -32,6 +32,12 @@ describe('PostPolicy', () => {
     expect(policy.writeOnWall(author, group('admins', 'admin'))).toBe(true);
   });
 
+  it("lets anyone signed in comment on a person's wall, and a group's members on its", () => {
+    expect(policy.comment(stranger, 'person', null)).toBe(true);
+    expect(policy.comment(stranger, 'group', null)).toBe(false);
+    expect(policy.comment(stranger, 'group', 'member')).toBe(true);
+  });
+
   const post = {
     authorActorId: 'author',
     wallActorId: 'wall',
@@ -64,5 +70,19 @@ describe('PostPolicy', () => {
     expect(policy.view(author, limited, null)).toBe(true);
     expect(policy.view(owner, limited, null)).toBe(true);
     expect(policy.view(stranger, limited, 'member')).toBe(true);
+  });
+
+  it("shows the wall owner's friends only the followers-only posts the owner wrote there", () => {
+    const owners = {
+      authorActorId: 'wall',
+      wallActorId: 'wall',
+      visibility: 'followers' as const,
+    };
+    const guests = { ...owners, authorActorId: 'author' };
+    expect(policy.view(stranger, owners, null, true)).toBe(true);
+    expect(policy.view(stranger, guests, null, true)).toBe(false);
+    expect(policy.view(null, owners, null, true)).toBe(false);
+    expect(policy.view(null, guests, null, true)).toBe(false);
+    expect(policy.view(stranger, owners, null, false)).toBe(false);
   });
 });

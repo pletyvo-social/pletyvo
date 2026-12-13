@@ -71,7 +71,26 @@ export type ProfileView = {
 export type Friendship = 'none' | 'friends' | 'requested' | 'incoming'
 
 /** `Friend`: someone in the user's friends or requests. */
-export type FriendView = { actor: ActorSummary; friendship: Friendship; since: string }
+export type FriendView = {
+  actor: ActorSummary
+  friendship: Friendship
+  since: string
+  /** Friends the user and this person have in common. */
+  mutualFriends: number
+  /** The words sent with a request still waiting; null otherwise. */
+  message: string | null
+}
+
+/** `FriendLookup`: someone found by address, before asking them. */
+export type FriendLookup = Omit<FriendView, 'since'> & { since: string | null; summary: string | null }
+
+/** `FriendSummary`: counts for tabs and menus, and the servers of friends. */
+export type FriendSummary = {
+  friends: number
+  incoming: number
+  outgoing: number
+  servers: { domain: string; local: boolean; friends: number }[]
+}
 
 export type GroupRole = 'member' | 'moderator' | 'admin' | 'owner'
 export type JoinPolicy = 'open' | 'request' | 'invite'
@@ -82,28 +101,75 @@ export type Membership = {
   status: 'active' | 'pending' | 'invited' | 'banned'
 }
 
-/** `GroupSummary`: a group in lists. */
-export type GroupSummary = {
+/** What a group's card and its page share. */
+type GroupBase = {
   slug: string
   handle: string
   name: string
   description: string | null
+  topics: string[]
   joinPolicy: JoinPolicy
-  avatar: Image | null
   counts: { members: number }
   membership: Membership | null
 }
 
+/** `GroupSummary`: a group in lists. Its picture is top-level; a `GroupView` keeps it in `appearance`. */
+export type GroupSummary = GroupBase & { avatar: Image | null; accent: Accent; coverPattern: CoverPattern }
+
 /** `Group`: a group's page, for the viewer. */
-export type GroupView = GroupSummary & {
+export type GroupView = GroupBase & {
+  rules: string | null
   postPolicy: 'members' | 'admins'
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
   permissions: { edit: boolean; post: boolean; moderate: boolean }
+  createdAt: string
 }
 
 /** `GroupMember`. */
-export type MemberView = { actor: ActorSummary; role: GroupRole }
+export type MemberView = {
+  actor: ActorSummary
+  role: GroupRole
+  status: Membership['status']
+  joinedAt: string | null
+}
+
+/** What a notification tells (apps/backend/src/notifications/notification-types.ts). */
+export type NotificationType =
+  | 'friend_request'
+  | 'friend_accepted'
+  | 'comment'
+  | 'reply'
+  | 'like'
+  | 'repost'
+  | 'mention'
+  | 'wall_post'
+  | 'group_invite'
+  | 'group_join_request'
+  | 'group_join_approved'
+
+/**
+ * `Notification`: one line of the list, which may stand for several of one
+ * type about one post ("Olena and 3 others liked your post").
+ */
+export type NotificationView = {
+  /** The latest of the group: reading or dismissing it does the group, up to it. */
+  id: string
+  type: NotificationType
+  /** Up to three, the latest first. */
+  actors: ActorSummary[]
+  /** All of them, the ones not in `actors` too. */
+  actorCount: number
+  /** The post it is about; for a comment, the post it is on. */
+  post: { id: string; excerpt: string; wall: ActorSummary } | null
+  /** Set when a comment was liked: the line is about it, not about `post`. */
+  comment: { id: string; excerpt: string } | null
+  group: ActorSummary | null
+  /** On friend requests and accepted ones: where the two stand now. */
+  friendship: Friendship | null
+  read: boolean
+  createdAt: string
+}
 
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
@@ -111,6 +177,12 @@ export type Page<T> = { items: T[]; nextCursor: string | null }
 /** The name to show: the display name, else the username or handle. */
 export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle'>): string {
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
+}
+
+/** Where an actor's page is: a group's, the user's own (`/me`), or another person's. */
+export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
+  if (actor.type === 'group') return `/g/${actor.username}`
+  return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
 }
 
 // Not `header`: an avatar in the header would vanish into it.

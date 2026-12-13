@@ -1,0 +1,58 @@
+import { type EntityManager, IsNull } from 'typeorm';
+import { lockLivePostOrComment } from './live-post-lock.js';
+import { PostLike } from './post-like.entity.js';
+import { PostMedia } from './post-media.entity.js';
+import { Post } from './post.entity.js';
+
+/**
+ * Deletes a post or a comment for good, in the caller's transaction: what
+ * was written goes, with its pictures, its likes and, for a post, its
+ * comments and their likes. The row stays, empty, so the post's address
+ * can tell other servers it's gone. Of concurrent deletions, one empties
+ * the row; the others find nothing. False when there was nothing left to
+ * delete: it was deleted already, or, for a comment, its post was.
+ */
+export async function deletePost(
+  manager: EntityManager,
+  post: Pick<Post, 'id' | 'replyToPostId'>,
+): Promise<boolean> {
+  const { id } = post;
+  // A comment's post first, as the post's deletion takes them: it
+  // clears the comment's likes, then the comment, and would otherwise
+  // wait for this one while this waits for those likes. Deleted
+  // meanwhile, its comments went with it: nothing is left to delete.
+  if (
+    post.replyToPostId &&
+    !(await lockLivePostOrComment(manager, {
+      id: post.replyToPostId,
+      replyToPostId: null,
+    }))
+  ) {
+    return false;
+  }
+  const { affected } = await manager.update(
+    Post,
+    { id, deletedAt: IsNull() },
+    { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
+  );
+  if (!affected) return false;
+  await manager.delete(PostMedia, { postId: id });
+  // What was liked is gone; so are the likes, the comments' too.
+  await manager
+    .createQueryBuilder()
+    .delete()
+    .from(PostLike)
+    .where(
+      `post_id = :id OR post_id IN (SELECT "id" FROM "posts" WHERE "reply_to_post_id" = :id)`,
+      { id },
+    )
+    .execute();
+  // Its comments go with it. Comments written meanwhile waited for the
+  // post's row (lockLivePost), so this sees them too.
+  await manager.update(
+    Post,
+    { replyToPostId: id, deletedAt: IsNull() },
+    { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
+  );
+  return true;
+}

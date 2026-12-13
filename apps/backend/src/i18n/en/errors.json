@@ -36,9 +36,12 @@
     "notFound": "This profile doesn't exist."
   },
   "posts": {
+    "commentTooLong": "A comment can be at most {max} characters long.",
+    "contentRequired": "A post or a comment needs some text.",
     "notFound": "This post doesn't exist.",
     "wallClosed": "You can't post on this wall.",
-    "wallNotFound": "This wall doesn't exist."
+    "wallNotFound": "This wall doesn't exist.",
+    "notShareable": "This post can't be shared: only public posts can."
   },
   "groups": {
     "notFound": "This group doesn't exist.",
@@ -55,7 +58,12 @@
     "notFriends": "You and this person aren't friends.",
     "requestNotFound": "There's no friend request between you.",
     "self": "That's your own address.",
-    "remoteUnsupported": "For now, you can only add people from this server as friends."
+    "profileNotFederated": "Other servers can't see your profile, because it is visible only to people signed in here. Make it visible to everyone to add friends from other servers."
+  },
+  "notifications": {
+    "notFound": "This notification doesn't exist.",
+    "pushDisabled": "Notifications in the browser are off on this server.",
+    "pushEndpointUnsupported": "This browser's push service isn't supported."
   },
   "media": {
     "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
@@ -69,5 +77,9 @@
     "photoNotFound": "This photo isn't in the album.",
     "tooMany": "You already have {max} albums, the most there can be.",
     "full": "An album holds up to {max} photos."
+  },
+  "search": {
+    "notFound": "Nobody has that name on that server.",
+    "serverUnreachable": "That server isn't answering. Try again later."
   }
 }

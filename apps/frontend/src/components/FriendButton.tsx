@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
-import { acceptFriend, askFriend, dropFriendRequest, unfriend } from '../lib/friends'
+import { acceptFriend, askFriend, dropFriendRequest, refreshFriendSummary, unfriend } from '../lib/friends'
 import type { Friendship } from '../lib/views'
 import { Button } from './Button'
 import { buttonClassName } from './buttonClassName'
@@ -34,6 +34,7 @@ export function FriendButton({ handle, name, friendship, onChange }: Props) {
     setError('')
     try {
       onChange(await step())
+      void refreshFriendSummary()
     } catch (failure) {
       setError(errorText(failure))
     } finally {

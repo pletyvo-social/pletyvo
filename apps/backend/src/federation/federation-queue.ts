@@ -6,6 +6,7 @@ import type {
   MessageQueueListenOptions,
 } from '@fedify/fedify';
 import type { RedisMessageQueue } from '@fedify/redis';
+import { logFailure } from './federation-logging.js';
 
 /**
  * Fedify's Redis queue, with two things the app needs around it.
@@ -47,10 +48,7 @@ export class FederationQueue implements MessageQueue {
       const task = Promise.resolve()
         .then(() => handler(message))
         .catch((error: unknown) =>
-          this.logger.error(
-            'A queued federation task failed',
-            error instanceof Error ? error.stack : undefined,
-          ),
+          logFailure(this.logger, 'A queued federation task failed', error),
         )
         .finally(() => this.running.delete(task));
       this.running.add(task);

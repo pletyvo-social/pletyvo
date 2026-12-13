@@ -17,6 +17,14 @@ export type ActivityEvent =
   | 'post.created'
   | 'post.edited'
   | 'post.deleted'
+  | 'post.liked'
+  | 'post.unliked'
+  | 'post.shared'
+  | 'comment.created'
+  | 'comment.edited'
+  | 'comment.deleted'
+  | 'comment.liked'
+  | 'comment.unliked'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'
@@ -39,9 +47,43 @@ export type ActivityEvent =
   | 'album.photos_added'
   | 'album.photo_updated'
   | 'album.photo_removed'
+  | 'notification.settings_updated'
+  | 'notification.read'
+  | 'notification.read_all'
+  | 'notification.dismissed'
+  // A browser took Web Push for a sign-in, or stopped.
+  | 'push.subscribed'
+  | 'push.unsubscribed'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
-  | 'federation.unfollowed';
+  | 'federation.unfollowed'
+  // A person on another server asked a local one to be friends, took it
+  // back, accepted or turned down a local one's request, or ended a
+  // friendship (`actorId` theirs, `targetActorId` the local person's).
+  | 'federation.friend_requested'
+  | 'federation.friend_withdrawn'
+  | 'federation.friend_accepted'
+  | 'federation.friend_declined'
+  | 'federation.friend_removed'
+  // A user looked up a person or group on another server by address.
+  | 'federation.actor_looked_up'
+  // Someone on another server liked a local post or comment, or took it back.
+  | 'federation.liked'
+  | 'federation.unliked'
+  // A person on another server sent a post, an edit of it, or its deletion
+  // (`actorId` theirs, `postId` the stored post).
+  | 'federation.post_received'
+  | 'federation.post_updated'
+  | 'federation.post_deleted'
+  // A person on another server shared a post here, quoting it (`actorId`
+  // theirs, `postId` the stored share).
+  | 'federation.shared'
+  // A person on another server commented on a post here (one of ours or
+  // one stored from their server), edited their comment or deleted it
+  // (`actorId` theirs, `postId` the post, `commentId` the stored comment).
+  | 'federation.commented'
+  | 'federation.comment_updated'
+  | 'federation.comment_deleted';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,
@@ -54,6 +96,8 @@ export interface ActivityIds {
   /** Whom an action was done to: the member banned, invited, ... */
   targetActorId?: string;
   postId?: string;
+  /** A comment; `postId` is then the post it is under. */
+  commentId?: string;
   mediaId?: string;
   albumId?: string;
   /** A sign-in (refresh token family). */
@@ -90,6 +134,7 @@ const ACTIVITY_ID_KEYS = [
   'groupId',
   'targetActorId',
   'postId',
+  'commentId',
   'mediaId',
   'albumId',
   'sessionId',

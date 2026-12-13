@@ -4,7 +4,7 @@ import { openApiYaml } from '../src/openapi/write-openapi.js';
 
 interface Operation {
   summary?: string;
-  parameters?: { name: string; in: string }[];
+  parameters?: { name: string; in: string; schema?: { pattern?: string } }[];
   responses: Record<string, { description: string }>;
 }
 
@@ -61,5 +61,17 @@ describe('docs/openapi.yaml', () => {
     expect(undeclared, 'declare these with @Param(name, { schema })').toEqual(
       [],
     );
+  });
+
+  it('documents the address pattern as the API reads it', async () => {
+    const { paths } = await generated();
+    const address = paths['/api/v1/search/address'].get.parameters?.find(
+      (parameter) => parameter.name === 'address',
+    );
+    // A JSON Schema pattern has no flags: what the API accepts in either
+    // case has to be in the pattern itself.
+    const pattern = new RegExp(address?.schema?.pattern ?? '$^');
+    expect(pattern.test('@Olenka@Remote.Example')).toBe(true);
+    expect(pattern.test('olenka@remote.example:8080')).toBe(true);
   });
 });

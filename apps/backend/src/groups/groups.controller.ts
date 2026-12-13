@@ -31,6 +31,8 @@ import {
   leaveQuerySchema,
   type MyGroupsQuery,
   myGroupsQuerySchema,
+  type TopicsQuery,
+  topicsQuerySchema,
   type UpdateGroupInput,
   updateGroupSchema,
   type UpdateMemberInput,
@@ -47,6 +49,8 @@ import {
   membershipSchema,
   type MemberView,
   memberViewSchema,
+  type TopicList,
+  topicListSchema,
 } from './group.views.js';
 import { GroupsService } from './groups.service.js';
 
@@ -330,5 +334,29 @@ export class GroupMembersController {
     @CurrentUser() user: User,
   ): Promise<void> {
     return this.members.remove(user, slug, member);
+  }
+}
+
+/**
+ * The topics groups use. Not under `/groups`, where any name may be a group's
+ * slug: one called `topics` was possible before the list existed.
+ */
+@Controller('group-topics')
+export class GroupTopicsController {
+  constructor(private readonly groups: GroupsService) {}
+
+  @ApiRoute({
+    summary: 'Topics in use',
+    description:
+      'The topics local groups use most, each with how many groups have it, as counted up to a minute ago: for browsing groups by topic.',
+    access: 'optional',
+    response: { description: 'The topics.', schema: topicListSchema },
+  })
+  @Can.Anyone()
+  @Get()
+  list(
+    @Query({ schema: topicsQuerySchema }) query: TopicsQuery,
+  ): Promise<TopicList> {
+    return this.groups.topics(query);
   }
 }

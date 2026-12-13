@@ -145,7 +145,13 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
   }
 
   return (
-    <form className={styles.form} onSubmit={(e) => void submit(e)} aria-busy={busy || undefined}>
+    <form
+      className={styles.form}
+      onSubmit={(e) => void submit(e)}
+      aria-busy={busy || undefined}
+      // Pictures and a chosen audience live only here: a hidden tab keeps them (lib/appUpdate.ts).
+      data-unsent={images.length > 0 || visibility !== 'public' || undefined}
+    >
       <label htmlFor={id} className="visually-hidden">
         {label}
       </label>
