@@ -4,6 +4,13 @@ import { withMermaid } from 'vitepress-plugin-mermaid';
 
 const REPO = 'https://github.com/pletyvo-social/pletyvo';
 
+/**
+ * The project's Mastodon account. Linked with rel="me" so Mastodon can verify
+ * the site in that profile: it looks for the link on the page the profile
+ * names, so it is both in every page's head and in the home page's footer.
+ */
+const MASTODON = 'https://social.mandrykin.com/@serhii';
+
 /** The docs' own domain, set as the custom domain in the repository's Pages settings. */
 const SITE_URL = 'https://docs.pletyvo.social/';
 
@@ -104,7 +111,10 @@ export default withMermaid(
     cleanUrls: true,
     sitemap: { hostname: pagesUrl },
     lastUpdated: true,
-    head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }]],
+    head: [
+      ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
+      ['link', { rel: 'me', href: MASTODON }],
+    ],
 
     themeConfig: {
       logo: '/logo.svg',
@@ -127,6 +137,8 @@ export default withMermaid(
         },
       },
       socialLinks: [{ icon: 'github', link: REPO }],
+      // Shown on pages without a sidebar, the home page among them.
+      footer: { message: `<a rel="me" href="${MASTODON}">Mastodon</a>` },
     },
 
     locales: {
