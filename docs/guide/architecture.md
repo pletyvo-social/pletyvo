@@ -42,6 +42,7 @@ The diagram shows the domain modules; arrows point from a module to the modules 
 | `ConfigModule` | `src/config` | Reads environment variables and checks them with Zod (`env.schema.ts`). Code reads them through `ConfigService<Env, true>`, never `process.env`. |
 | `I18nModule` | `src/i18n` | English and Ukrainian catalogs for every error and email text. |
 | `DatabaseModule` | `src/database` | The TypeORM connection (`dataSourceOptions()`, shared with the CLI and tests) and the hand-written migrations. |
+| `DatabaseOutboxModule` | `src/database/outbox.module.ts` | The transactional outbox (`@nestjs/outbox`) in the same database: what other servers must be told, recorded with the change and handed on after the commit ([below](#delivery-through-the-outbox)). |
 | `ActivityLogModule` | `src/common/activity-log.ts` | `ActivityLog.record()`: one log entry per action people take, with ids only. |
 | `AuthenticationModule`, `AuthorizationModule` | `src/auth` | Nest's global guards: the first sets the signed-in user from the access token, the second runs `@Can()` policies. |
 | `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation and uploads. |
@@ -92,33 +93,44 @@ Writing a post on someone's wall, `POST /api/v1/walls/olena/posts`:
 4. **`PostsController`** calls `PostsService`.
 5. **`WallsService`** finds the wall by name. People and groups share one namespace, so `olena` can be either; a person's wall follows their privacy settings, a group's wall the group's post policy.
 6. **`PostPolicy`** decides whether this user may post there.
-7. **`PostsService`** renders the text to safe HTML (`render-post.ts`), stores the post with a UUIDv7 id and its permanent `uri`, records `post.created` in the activity log, and emits the `post.created` event after the transaction commits.
+7. **`PostsService`** renders the text to safe HTML (`render-post.ts`), stores the post with a UUIDv7 id and its permanent `uri` and, in the same transaction, a `post.created` message in the outbox; after the commit it records `post.created` in the activity log and emits the `post.created` event.
 8. The response body is shaped by `post.views.ts`.
 
 ## How a post reaches other servers
 
-Posts don't call federation directly. `PostsService` emits events, and `FederationModule` listens:
+Posts don't call federation directly. `PostsService` records what other servers must be told in the outbox, in the transaction that saves the post, and `FederationModule` takes it from there once that commits:
 
 ```mermaid
 sequenceDiagram
   participant Web as Web app
   participant Posts as PostsService
-  participant Bus as EventEmitter
+  participant Outbox as Outbox (nest_outbox)
   participant Delivery as FederationDelivery
   participant Queue as Fedify queue (Redis)
   participant Remote as Remote inboxes
   Web->>Posts: POST /api/v1/walls/:wall/posts
-  Posts->>Posts: save post, commit
-  Posts-->>Bus: post.created { postId }
+  Posts->>Outbox: save post and post.created { postId }, one commit
   Posts->>Web: 201 Created
-  Bus-->>Delivery: @OnEvent(post.created)
+  Outbox-->>Delivery: relay: @OnOutboxMessage(post.created)
   Delivery->>Queue: Create(Note) to followers
+  Delivery-->>Outbox: handed off: message deleted
   Queue->>Remote: signed POST to each inbox
 ```
 
-Edits send `Update` and deletions send `Delete` the same way (`post.edited`, `post.deleted`). Only `public` posts leave the server, and `followers` posts a person writes on their own wall, which go to their friends on other servers alone and are served at `/posts/:id` only to them, by a signed request. The queue runs in the app's process; Fedify retries failed deliveries. Friendships with people on other servers go out the same way: `FriendFederation` turns a local person's `friend.*` events into `Follow`, `Accept`, `Reject` and `Undo`. Likes too: `LikeFederation` sends a local person's like of a post or comment written on another server there, as a `Like`, and an `Undo` of that `Like` when they take it back. Comments are served at their `/posts/:id` address as replies (`inReplyTo`) to their post, when other servers may see the post, and go out the same way (`comment.created`, `comment.edited`, `comment.deleted`): to the post's own server when it was written there, otherwise to the servers the post went to.
+Edits send `Update` and deletions send `Delete` the same way (`post.edited`, `post.deleted`). Only `public` posts leave the server, and `followers` posts a person writes on their own wall, which go to their friends on other servers alone and are served at `/posts/:id` only to them, by a signed request. The queue runs in the app's process; Fedify retries failed deliveries. Friendships with people on other servers go out the same way: `FriendFederation` turns a local person's `friend.*` changes into `Follow`, `Accept`, `Reject` and `Undo`, and `FollowActivities` sends what a change made by another server's activity answers (the `Accept` of a `Follow`, or the `Reject` or `Undo` that ends the other half of a friendship it ended). Likes too: `LikeFederation` sends a local person's like of a post or comment written on another server there, as a `Like`, and an `Undo` of that `Like` when they take it back. Comments are served at their `/posts/:id` address as replies (`inReplyTo`) to their post, when other servers may see the post, and go out the same way (`comment.created`, `comment.edited`, `comment.deleted`): to the post's own server when it was written there, otherwise to the servers the post went to.
 
 Incoming activities take the other road: Fedify checks the signature, `InboxHandlers` handles `Follow` (of a person, a friend request they answer; of a group, accepted at once), `Accept`, `Reject` and `Undo`, `RemotePosts` stores the public posts of people someone here follows (`Create`, `Update` and `Delete` of a `Note`, kept as plain text; one that quotes a public post here is a share of it, as one made here, and its author is told), their friends-only posts when a friend of theirs is here (read by their friends alone, and deleted here once none is left), and replies to posts stored here from anyone who may read the post, when they are addressed to its readers: to everyone, or, under a friends-only post, to its author's followers, as Pletyvo sends comments under one (as comments under it; its author is told), and remote actors are stored in `actors` with a `domain`, so local code treats them like anyone else. What other servers send is validated with Zod (`remote-actor.ts`) before our code reads it.
+
+### Delivery through the outbox
+
+Every change here that another server must be told of (a post, comment, like or friendship change of a local person, and the answers to what other servers sent) records a message in the outbox (`@nestjs/outbox`, its tables in the `nest_outbox` schema) in the transaction that makes the change, so the two commit together or not at all (`src/federation/federation-outbox.ts`). A message holds what to send (the change's ids, and its own id), not the activity: its handler (`FederationDelivery`, `FriendFederation`, `FollowActivities`, `LikeFederation`) builds the activities when the message's turn comes, from what is stored then, so it sends nothing for what ended meanwhile, and nothing new from a person who hid their profile since.
+
+- **Hand-off.** A relay runs in every instance. `Outbox.notify()` after the commit wakes it at once, and it polls every second for the rest. It hands a message to its handler, which hands the activities to Fedify's queue, and deletes the message only once that worked.
+- **Order.** Messages with the same key go one at a time, in the order their transactions committed, whichever instance recorded them: a pair of actors (friendship activities, both sides'), a post (its changes and its comments', so a reply never goes out before its post), and a person's like of a post (a `Like` before its `Undo`). A claim (`FOR UPDATE SKIP LOCKED`, under a lock) never takes a message while an earlier one of its key is unfinished, nor one another instance holds.
+- **Failures.** A hand-off that fails is tried again later, waiting longer each time (from 1 s, doubling up to 10 min): 25 tries, over about one and a quarter to two and a half hours. Each failure is logged by the message's topic and id and the kind of error, never by whom it was for. Then the message becomes a dead letter (logged, and kept in `nest_outbox.dead_letters` for 30 days), and the later messages of its key go on without it.
+- **Restarts.** What was committed but not handed off is handed off after a restart. On shutdown the relay stops claiming, lets the hand-offs it started finish, and releases the rest. Delivery is at least once: a hand-off that worked but wasn't noted as done goes again, with the same activity ids (the `Accept`, `Reject` and `Undo` ids are made from the message's), which other servers drop the second time.
+
+Notifications and other listeners in the app's process still take the events (`@nestjs/event-emitter`), emitted after the commit.
 
 ## Where new features go
 
@@ -126,5 +138,5 @@ Later stages add modules in the same shape: likes and comments beside `PostsModu
 
 - give it its own folder and module, and import it in `AppModule`;
 - add a migration for its tables, which must pass `migration:run` and `migration:revert`;
-- emit an event if federation needs to know, rather than importing `FederationModule`;
+- if other servers need to know, record an outbox message in the change's transaction (`src/federation/federation-outbox.ts`), rather than importing `FederationModule`, and emit an event for what reacts in the app's process (notifications);
 - add an `ActivityEvent` name for each new action, and i18n keys in both languages.

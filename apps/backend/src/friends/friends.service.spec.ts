@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
-import type { DataSource, Repository } from 'typeorm';
+import type { Outbox } from '@nestjs/outbox';
+import type { DataSource, EntityManager, Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import type { ActorsService } from '../actors/actors.service.js';
 import type { ActivityLog } from '../common/activity-log.js';
@@ -68,6 +69,8 @@ function setUp() {
     } as unknown as InstanceUrls,
     { record: vi.fn() } as unknown as ActivityLog,
     events as unknown as EventEmitter2,
+    // Records nothing here: the other person is on this server.
+    { add: vi.fn(), notify: vi.fn() } as unknown as Outbox<EntityManager>,
   );
   return { service, events };
 }

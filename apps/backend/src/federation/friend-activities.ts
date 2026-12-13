@@ -1,12 +1,31 @@
-import { Injectable, type Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
 import type { Context } from '@fedify/fedify';
-import { type Activity, getTypeId, type Recipient } from '@fedify/vocab';
+import {
+  Accept,
+  type Activity,
+  Follow,
+  type Recipient,
+  Reject,
+  Undo,
+} from '@fedify/vocab';
 import type { Actor } from '../actors/actor.entity.js';
-import { logFailure } from './federation-logging.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { FederatedActors } from './federated-actors.service.js';
+import {
+  consumer,
+  FOLLOW_TOPICS,
+  type FollowActivity,
+  handOff,
+  type TurnedDownFollow,
+} from './federation-outbox.js';
+import { FederationService } from './federation.service.js';
 import { secureRecipients } from './secure-recipients.js';
 
 /** Where to deliver to a remote actor, from its row. */
-export function recipientOf(actor: Actor): Recipient {
+export function recipientOf(
+  actor: Pick<Actor, 'uri' | 'inboxUrl' | 'sharedInboxUrl'>,
+): Recipient {
   return {
     id: new URL(actor.uri),
     inboxId: new URL(actor.inboxUrl),
@@ -17,11 +36,12 @@ export function recipientOf(actor: Actor): Recipient {
 }
 
 /**
- * Sends `activity` from the local actor `identifier` to `remote`. Follow
- * traffic between the two goes out in order: one ordering key per pair,
- * whichever side's change it tells. A failure is logged, never thrown: the
- * change it tells stands either way. Not sent at all to an inbox that isn't
- * https unless `allowInsecure` (secureRecipients()).
+ * Hands `activity` from the local actor `identifier` to Fedify for
+ * `remote`. Follow traffic between the two goes in Fedify's queue in order:
+ * one ordering key per pair, whichever side's change it tells. Not sent at
+ * all to an inbox that isn't https unless `allowInsecure`
+ * (secureRecipients()). A failure is thrown: the outbox message that sends
+ * it is tried again (`handOff()`).
  */
 export async function sendFriendActivity(
   ctx: Context<void>,
@@ -35,50 +55,169 @@ export async function sendFriendActivity(
   const [to] = secureRecipients([recipient], allowInsecure, logger);
   if (!to) return;
   const local = ctx.getActorUri(identifier).href;
-  try {
-    await ctx.sendActivity({ identifier }, to, activity, {
-      preferSharedInbox: true,
-      orderingKey: `friend:${[local, remote.uri].sort().join(' ')}`,
-    });
-  } catch (error) {
-    // The type only: ids and addresses would name people on other servers.
-    const type = getTypeId(activity).href.replace(/^.*[#/]/, '');
-    logFailure(logger, `Sending a ${type} activity failed`, error);
-  }
+  await ctx.sendActivity({ identifier }, to, activity, {
+    preferSharedInbox: true,
+    orderingKey: `friend:${[local, remote.uri].sort().join(' ')}`,
+  });
 }
 
 /**
- * Friendship activities between a local person and a remote one go out one
- * pair at a time, in the order their changes were committed: what local
- * people do (FriendFederation) and the answers to what came from the other
- * server (RemoteFriendships) alike. Each sending starts once the pair's
- * earlier one is done, so an answer to a later change is never queued in
- * Fedify ahead of what tells an earlier one; Fedify then keeps that order
- * (sendFriendActivity()). In this process only.
+ * An Accept, by the local actor `actorUri`, of the remote actor
+ * `remoteUri`'s Follow `followUri` of them. Its id is made from `id`, the
+ * outbox message's: a message tried again sends the same Accept.
+ */
+export function acceptOf(
+  actorUri: URL,
+  remoteUri: string,
+  followUri: string,
+  id: string,
+): Accept {
+  return new Accept({
+    id: new URL(`#accepts/${id}`, actorUri),
+    actor: actorUri,
+    object: theirFollow(actorUri, remoteUri, followUri),
+  });
+}
+
+/** A Reject of the remote actor's Follow `followUri` of the local one (`acceptOf()`). */
+export function rejectOf(
+  actorUri: URL,
+  remoteUri: string,
+  followUri: string,
+  id: string,
+): Reject {
+  return new Reject({
+    id: new URL(`#rejects/${id}`, actorUri),
+    actor: actorUri,
+    object: theirFollow(actorUri, remoteUri, followUri),
+  });
+}
+
+/** An Undo of the local actor's Follow `followUri` of the remote one (`acceptOf()`). */
+export function undoOf(
+  actorUri: URL,
+  remoteUri: string,
+  followUri: string,
+  id: string,
+): Undo {
+  return new Undo({
+    id: new URL(`#undos/${id}`, actorUri),
+    actor: actorUri,
+    object: new Follow({
+      id: new URL(followUri),
+      actor: actorUri,
+      object: new URL(remoteUri),
+    }),
+  });
+}
+
+function theirFollow(
+  actorUri: URL,
+  remoteUri: string,
+  followUri: string,
+): Follow {
+  return new Follow({
+    id: new URL(followUri),
+    actor: new URL(remoteUri),
+    object: actorUri,
+  });
+}
+
+/**
+ * Sends what a change made by another server's activity tells it back
+ * (`FOLLOW_TOPICS`), once committed: the Accept of a Follow that made a
+ * friend request a friendship, or a group's follower; the Reject or Undo
+ * that ends the other half of a friendship it ended (RemoteFriendships);
+ * the Reject of a Follow nobody here could answer (InboxHandlers). In the
+ * pair's turn, after what their earlier changes send (`pairKey()`), as
+ * FriendFederation's. An Accept goes only from an actor other servers may
+ * see; what ends something, from a person who hid their profile since too
+ * (FederatedActors). A failure is thrown, and the message tried again.
  */
 @Injectable()
-export class FriendActivityChain {
-  /** The last sending between each pair still running, for the next to wait on. */
-  private readonly running = new Map<string, Promise<void>>();
+export class FollowActivities {
+  private readonly logger = new Logger('Federation');
 
-  /**
-   * Runs `send`, which tells the pair of actors `localId` and `remoteId` of
-   * a change, after what the pair's earlier changes send. Called as soon as
-   * the change is committed. `send` logs its own failures; one it throws
-   * still lets the next one run.
-   */
-  run(
-    localId: string,
-    remoteId: string,
-    send: () => Promise<void>,
+  constructor(
+    private readonly federation: FederationService,
+    private readonly federated: FederatedActors,
+    private readonly actors: ActorsService,
+  ) {}
+
+  @OnOutboxMessage(FOLLOW_TOPICS.activity, consumer('FollowActivities'))
+  activity(
+    { type, localActorId, remoteActorId, followUri }: FollowActivity,
+    { message }: OutboxHandlerContext,
   ): Promise<void> {
-    const key = [localId, remoteId].sort().join(' ');
-    const sending = (this.running.get(key) ?? Promise.resolve()).then(send);
-    const done = sending.catch(() => undefined);
-    this.running.set(key, done);
-    void done.then(() => {
-      if (this.running.get(key) === done) this.running.delete(key);
-    });
-    return sending;
+    return handOff(
+      this.logger,
+      `Sending a ${type} activity failed`,
+      async () => {
+        const remote = await this.actors.findById(remoteActorId);
+        if (!remote || remote.domain === null) return;
+        const local = await this.federated.findById(localActorId, {
+          withHidden: type !== 'Accept',
+        });
+        if (!local) return;
+        const ctx = this.federation.context();
+        const actorUri = ctx.getActorUri(local.identifier);
+        const build =
+          type === 'Accept' ? acceptOf : type === 'Reject' ? rejectOf : undoOf;
+        const activity = build(actorUri, remote.uri, followUri, message.id);
+        if (local.actor.type === 'group') {
+          // To the follower's own inbox, with no ordering key: a group's
+          // follows send nothing else to keep its Accept in order with.
+          const [to] = secureRecipients(
+            [recipientOf(remote)],
+            this.federation.allowInsecure,
+            this.logger,
+          );
+          if (to)
+            await ctx.sendActivity(
+              { identifier: local.identifier },
+              to,
+              activity,
+            );
+          return;
+        }
+        await sendFriendActivity(
+          ctx,
+          local.identifier,
+          remote,
+          recipientOf(remote),
+          activity,
+          this.logger,
+          this.federation.allowInsecure,
+        );
+      },
+    );
+  }
+
+  @OnOutboxMessage(FOLLOW_TOPICS.turnedDown, consumer('FollowActivities'))
+  turnedDown(
+    { localActorId, follower, followUri }: TurnedDownFollow,
+    { message }: OutboxHandlerContext,
+  ): Promise<void> {
+    return handOff(
+      this.logger,
+      'Sending a Reject activity failed',
+      async () => {
+        const local = await this.federated.findById(localActorId, {
+          withHidden: true,
+        });
+        if (!local) return;
+        const ctx = this.federation.context();
+        const actorUri = ctx.getActorUri(local.identifier);
+        await sendFriendActivity(
+          ctx,
+          local.identifier,
+          follower,
+          recipientOf(follower),
+          rejectOf(actorUri, follower.uri, followUri, message.id),
+          this.logger,
+          this.federation.allowInsecure,
+        );
+      },
+    );
   }
 }

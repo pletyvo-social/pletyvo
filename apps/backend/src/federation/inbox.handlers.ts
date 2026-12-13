@@ -1,16 +1,17 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { FetchError, type InboxContext } from '@fedify/fedify';
 import {
-  Accept,
+  type Accept,
   type Activity,
   Follow,
   getTypeId,
   isActor,
   Like,
   type Recipient,
-  Reject,
+  type Reject,
   type Undo,
 } from '@fedify/vocab';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -18,7 +19,6 @@ import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { isUniqueViolation } from '../common/database-errors.js';
-import { newId } from '../common/ids.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -32,13 +32,12 @@ import {
 } from './federated-actors.service.js';
 import { FederatedPosts, postIdSchema } from './federated-posts.service.js';
 import { logFailure } from './federation-logging.js';
+import { followActivity, turnedDownFollow } from './federation-outbox.js';
 import { parseActorIdentifier } from './actor-identifier.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
 } from './federation.service.js';
-import { secureRecipients } from './secure-recipients.js';
-import { sendFriendActivity } from './friend-activities.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -67,17 +66,20 @@ export class InboxHandlers {
     private readonly friendships: RemoteFriendships,
     @Inject(FEDERATION_SETTINGS)
     private readonly settings: FederationSettings,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /**
    * A remote actor follows a local one. Of a person, it is a friend request
    * from another person (RemoteFriendships.followed()); a group's follower
-   * is stored, and accepted right away. A follow of a person other servers
-   * can't see is dropped without an answer: they take no new requests from
-   * there (their actor shows only the keys that check what ends what they
-   * started, FederatedActors). A person whose address (`@name@server`) the
-   * friends API could not take is turned down with a Reject, and nothing is
-   * stored: the person here could never answer the request.
+   * is stored, and accepted right away: the Accept is recorded in the
+   * outbox with the follow, and sent once committed (FollowActivities). A
+   * follow of a person other servers can't see is dropped without an
+   * answer: they take no new requests from there (their actor shows only
+   * the keys that check what ends what they started, FederatedActors). A
+   * person whose address (`@name@server`) the friends API could not take
+   * is turned down with a Reject, and nothing is stored: the person here
+   * could never answer the request.
    */
   async follow(ctx: InboxContext<void>, follow: Follow): Promise<void> {
     if (!follow.id || !follow.actorId) return;
@@ -104,32 +106,29 @@ export class InboxHandlers {
         !input.username ||
         !parseAddress(`@${input.username}@${input.domain}`)
       ) {
-        await this.turnDown(ctx, follow, follower, target);
+        await this.turnDown(follow, follower, target);
         return this.ignore(follow, 'its actor has no usable address');
       }
       const remote = await this.actors.upsertRemote(input);
-      return this.friendships.followed(ctx, follow, follower, remote, target);
+      return this.friendships.followed(follow, remote, target);
     }
     const remote = await this.actors.upsertRemote(input);
-    await this.follows.accept(remote.id, target.actor.id, follow.id.href);
-    const actorUri = ctx.getActorUri(target.identifier);
-    const [to] = secureRecipients(
-      [follower],
-      this.settings.allowInsecure,
-      this.logger,
-    );
-    // No Accept for an inbox that isn't https: the follow stands here.
-    if (to)
-      await ctx.sendActivity(
-        { identifier: target.identifier },
-        to,
-        new Accept({
-          // An actor can follow, unfollow and follow again: each answer is new.
-          id: new URL(`#accepts/${newId()}`, actorUri),
-          actor: actorUri,
-          object: follow,
+    const followUri = follow.id.href;
+    await this.db.transaction(async (manager) => {
+      await this.follows.accept(remote.id, target.actor.id, followUri, manager);
+      // An actor can follow, unfollow and follow again: each answer is new.
+      // None goes to an inbox that isn't https: the follow stands here.
+      await this.outbox.add(
+        manager,
+        followActivity({
+          type: 'Accept',
+          localActorId: target.actor.id,
+          remoteActorId: remote.id,
+          followUri,
         }),
       );
+    });
+    this.outbox.notify();
     this.activity.record('federation.followed', {
       actorId: remote.id,
       targetActorId: target.actor.id,
@@ -139,34 +138,30 @@ export class InboxHandlers {
   /**
    * Answers `follow` of the local person `target` with a Reject, as the
    * person's answers to friend requests are sent, so the other server does
-   * not wait for one. Sent at once, not after the pair's other friendship
-   * activities (FriendActivityChain): it tells of no change made here, so
-   * there is nothing for it to wait on.
+   * not wait for one. Recorded in the outbox on its own, with where to send
+   * it (nothing of the follower is stored), and sent by FollowActivities in
+   * no pair's turn: it tells of no change made here, so there is nothing
+   * for it to wait on.
    */
   private async turnDown(
-    ctx: InboxContext<void>,
     follow: Follow,
     follower: Recipient,
     target: FederatedActor,
   ): Promise<void> {
-    const actorUri = ctx.getActorUri(target.identifier);
-    await sendFriendActivity(
-      ctx,
-      target.identifier,
-      { uri: follower.id!.href },
-      follower,
-      new Reject({
-        id: new URL(`#rejects/${newId()}`, actorUri),
-        actor: actorUri,
-        object: new Follow({
-          id: follow.id,
-          actor: follower.id,
-          object: actorUri,
-        }),
-      }),
-      this.logger,
-      this.settings.allowInsecure,
-    );
+    if (!follower.id || !follower.inboxId) return;
+    const turnedDown = turnedDownFollow({
+      localActorId: target.actor.id,
+      follower: {
+        uri: follower.id.href,
+        inboxUrl: follower.inboxId.href,
+        sharedInboxUrl: follower.endpoints?.sharedInbox?.href ?? null,
+      },
+      followUri: follow.id!.href,
+    });
+    await this.db.transaction(async (manager) => {
+      await this.outbox.add(manager, turnedDown);
+    });
+    this.outbox.notify();
   }
 
   /**
@@ -270,11 +265,10 @@ export class InboxHandlers {
    * follow, named by its id (ours, never fetched): only the actor it
    * followed may.
    */
-  async reject(ctx: InboxContext<void>, reject: Reject): Promise<void> {
+  async reject(_ctx: InboxContext<void>, reject: Reject): Promise<void> {
     if (!reject.actorId || !reject.objectId)
       return this.ignore(reject, 'it names no Follow');
     const found = await this.friendships.rejected(
-      ctx,
       reject.actorId.href,
       reject.objectId.href,
     );
@@ -298,7 +292,7 @@ export class InboxHandlers {
     if (!remote || !target) return;
     // Of a person: a request taken back, or a friendship ended.
     if (target.type === 'person')
-      return this.friendships.undone(ctx, remote, target, follow.id?.href);
+      return this.friendships.undone(remote, target, follow.id?.href);
     if (await this.follows.remove(remote.id, target.id, follow.id?.href)) {
       this.activity.record('federation.unfollowed', {
         actorId: remote.id,

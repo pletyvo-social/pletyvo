@@ -87,16 +87,7 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
 }
 
 describe('FederationDelivery', () => {
-  it("never sends a post's Create after its Delete", async () => {
-    const { delivery, sent, release } = setUp();
-    const created = delivery.created({ postId: live.id });
-    const removed = delivery.deleted({ postId: live.id });
-    // Let the Delete run as far as it can before the Create's lookup ends.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    release();
-    await Promise.all([created, removed]);
-    expect(sent.map((s) => s.type)).toEqual(['Create', 'Delete']);
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("orders a post's activities in Fedify's queue by the post", async () => {
     const { delivery, sent, release } = setUp();
@@ -118,14 +109,11 @@ describe('FederationDelivery', () => {
       replyToPostId: live.id,
     } as Post;
 
-    it("waits for its post's delivery and is queued with its post's key", async () => {
+    it("is queued with its post's key", async () => {
       const { delivery, sent, release } = setUp();
       const comments = delivery as unknown as { posts: { find: Mock } };
-      // The post is read first (its Create), then the comment.
       comments.posts.find.mockReset();
-      comments.posts.find
-        .mockResolvedValueOnce(live)
-        .mockResolvedValue(comment);
+      comments.posts.find.mockResolvedValue(comment);
       const rows = delivery as unknown as {
         postRows: { findOneBy: Mock };
         actorRows: { findOneBy: Mock };
@@ -135,18 +123,25 @@ describe('FederationDelivery', () => {
         id: 'a1',
         domain: null,
       }));
-      const created = delivery.created({ postId: live.id });
-      const commented = delivery.commented({ postId: comment.id });
-      // The comment runs as far as it can while the post's Create waits.
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(sent).toEqual([]);
       release();
-      await Promise.all([created, commented]);
-      expect(sent).toEqual([
-        { type: 'Create', orderingKey: live.uri },
-        { type: 'Create', orderingKey: live.uri },
-      ]);
+      await delivery.commented({ postId: comment.id });
+      expect(sent).toEqual([{ type: 'Create', orderingKey: live.uri }]);
     });
+  });
+
+  it('throws a hand-off that failed, for the outbox to try again', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { delivery, release } = setUp();
+    const ctx = (
+      delivery as unknown as {
+        federation: { context: () => { sendActivity: Mock } };
+      }
+    ).federation.context();
+    ctx.sendActivity.mockRejectedValueOnce(new Error('Redis is down'));
+    release();
+    await expect(delivery.created({ postId: live.id })).rejects.toThrow(
+      `Delivering post ${live.id} failed: Error`,
+    );
   });
 
   describe('with plain http not allowed', () => {
@@ -154,7 +149,6 @@ describe('FederationDelivery', () => {
     beforeEach(() => {
       vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     });
-    afterEach(() => vi.restoreAllMocks());
 
     const plain = {
       uri: 'http://remote.test/users/r',

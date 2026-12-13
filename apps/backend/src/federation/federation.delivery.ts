@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
+import { OnOutboxMessage } from '@nestjs/outbox';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Context } from '@fedify/fedify';
 import type { Activity, Recipient } from '@fedify/vocab';
@@ -9,21 +9,22 @@ import {
   FollowsService,
   type RemoteFollower,
 } from '../follows/follows.service.js';
-import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import type { PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
-import { logFailure } from './federation-logging.js';
+import { consumer, handOff, POST_TOPICS } from './federation-outbox.js';
 import { secureRecipients } from './secure-recipients.js';
 import { FederationService } from './federation.service.js';
 
 /**
  * Sends local posts to followers on other servers, through Fedify's queue
- * (retried there when a server is down). Only posts other servers may see
- * (`whereFederable`) go out:
+ * (retried there when a server is down), as PostsService records each
+ * change in the outbox (`postChange()`), with the change. Only posts other
+ * servers may see (`whereFederable`) go out:
  *
  * - new: Create from the author to their followers; on a group's wall, the
  *   group also Announces it to its followers.
@@ -49,17 +50,17 @@ import { FederationService } from './federation.service.js';
  * What isn't for everyone goes to each recipient's own inbox, never to a
  * server's shared one (`send()`).
  *
- * A post's changes go out in the order they happened: here one at a time
- * (a Create read before a deletion can't be queued after its Delete), and in
- * Fedify's queue with the post as ordering key. A comment's changes also wait
- * for those of its post running here, and go in Fedify's queue with its
- * post's key: another server drops a reply whose post it doesn't have yet.
+ * A post's changes go out in the order they were committed: handed to
+ * Fedify one at a time, with its comments' (the outbox's `postKey()`: a
+ * Create read before a deletion can't be queued after its Delete), and in
+ * Fedify's queue with the post as ordering key. A comment's changes go in
+ * Fedify's queue with its post's key too: another server drops a reply
+ * whose post it doesn't have yet. A failure is thrown, and the outbox tries
+ * the change's message again later (`handOff()`).
  */
 @Injectable()
 export class FederationDelivery {
   private readonly logger = new Logger('Federation');
-  /** The last delivery of each post still running, for the next to wait on. */
-  private readonly running = new Map<string, Promise<void>>();
 
   constructor(
     private readonly federation: FederationService,
@@ -70,121 +71,110 @@ export class FederationDelivery {
     @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
   ) {}
 
-  @OnEvent(POST_EVENTS.created)
+  @OnOutboxMessage(POST_TOPICS.post.created, consumer('FederationDelivery'))
   created({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'created');
+    return this.deliver(postId, 'created');
   }
 
-  @OnEvent(POST_EVENTS.edited)
+  @OnOutboxMessage(POST_TOPICS.post.edited, consumer('FederationDelivery'))
   edited({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'edited');
+    return this.deliver(postId, 'edited');
   }
 
-  @OnEvent(POST_EVENTS.deleted)
+  @OnOutboxMessage(POST_TOPICS.post.deleted, consumer('FederationDelivery'))
   deleted({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'deleted');
+    return this.deliver(postId, 'deleted');
   }
 
-  @OnEvent(POST_EVENTS.commented)
+  @OnOutboxMessage(POST_TOPICS.comment.created, consumer('FederationDelivery'))
   commented({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'created');
+    return this.deliver(postId, 'created');
   }
 
-  @OnEvent(POST_EVENTS.commentEdited)
+  @OnOutboxMessage(POST_TOPICS.comment.edited, consumer('FederationDelivery'))
   commentEdited({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'edited');
+    return this.deliver(postId, 'edited');
   }
 
-  @OnEvent(POST_EVENTS.commentDeleted)
+  @OnOutboxMessage(POST_TOPICS.comment.deleted, consumer('FederationDelivery'))
   commentDeleted({ postId }: PostEvent): Promise<void> {
-    return this.inTurn(postId, 'deleted');
+    return this.deliver(postId, 'deleted');
   }
 
-  /** Delivers after the post's earlier changes (`deliver` never rejects). */
-  private inTurn(
+  private deliver(
     postId: string,
     change: 'created' | 'edited' | 'deleted',
   ): Promise<void> {
-    const delivery = (this.running.get(postId) ?? Promise.resolve()).then(() =>
-      this.deliver(postId, change),
+    return handOff(this.logger, `Delivering post ${postId} failed`, () =>
+      this.deliverNow(postId, change),
     );
-    this.running.set(postId, delivery);
-    void delivery.then(() => {
-      if (this.running.get(postId) === delivery) this.running.delete(postId);
-    });
-    return delivery;
   }
 
-  private async deliver(
+  private async deliverNow(
     postId: string,
     change: 'created' | 'edited' | 'deleted',
   ): Promise<void> {
-    try {
-      // A deletion ends what other servers had: it goes even once its
-      // author hid their profile from them.
-      const ending = change === 'deleted';
-      const post = await this.posts.find(postId, { withHiddenAuthor: ending });
-      if (!post || ending !== (post.deletedAt !== null)) return;
-      const author = await this.actors.findById(post.authorActorId, {
-        withHidden: ending,
-      });
-      if (!author) return;
-      if (post.replyToPostId) {
-        await this.deliverComment(post, post.replyToPostId, author, change);
-        return;
-      }
-      const group = await this.groupOf(post);
-      const ctx = this.federation.context();
-      // A post for friends (on its author's own wall, so in no group) goes
-      // to their friends alone, not to whoever only follows them.
-      const authorFollowers =
-        post.visibility === 'public'
-          ? await this.follows.remoteFollowers([author.actor.id])
-          : await this.follows.remoteFriends(author.actor.id);
-      const groupFollowers = group
-        ? await this.follows.remoteFollowers([group.actor.id])
-        : [];
+    // A deletion ends what other servers had: it goes even once its
+    // author hid their profile from them.
+    const ending = change === 'deleted';
+    const post = await this.posts.find(postId, { withHiddenAuthor: ending });
+    if (!post || ending !== (post.deletedAt !== null)) return;
+    const author = await this.actors.findById(post.authorActorId, {
+      withHidden: ending,
+    });
+    if (!author) return;
+    if (post.replyToPostId) {
+      await this.deliverComment(post, post.replyToPostId, author, change);
+      return;
+    }
+    const group = await this.groupOf(post);
+    const ctx = this.federation.context();
+    // A post for friends (on its author's own wall, so in no group) goes
+    // to their friends alone, not to whoever only follows them.
+    const authorFollowers =
+      post.visibility === 'public'
+        ? await this.follows.remoteFollowers([author.actor.id])
+        : await this.follows.remoteFriends(author.actor.id);
+    const groupFollowers = group
+      ? await this.follows.remoteFollowers([group.actor.id])
+      : [];
 
-      const [note] = await this.posts.notes(ctx, [post]);
-      if (change === 'deleted') {
-        await this.send(
-          ctx,
-          post,
-          author,
-          [...authorFollowers, ...groupFollowers],
-          this.posts.delete(post, note),
-        );
-        return;
-      }
-      if (change === 'edited') {
-        await this.send(
-          ctx,
-          post,
-          author,
-          [...authorFollowers, ...groupFollowers],
-          this.posts.update(post, note),
-        );
-        return;
-      }
+    const [note] = await this.posts.notes(ctx, [post]);
+    if (change === 'deleted') {
       await this.send(
         ctx,
         post,
         author,
-        authorFollowers,
-        this.posts.create(post, note),
+        [...authorFollowers, ...groupFollowers],
+        this.posts.delete(post, note),
       );
-      if (group) {
-        await this.send(
-          ctx,
-          post,
-          group,
-          groupFollowers,
-          this.posts.announce(ctx, group, post, note),
-        );
-      }
-    } catch (error) {
-      // Delivery never fails the request that changed the post.
-      logFailure(this.logger, `Delivering post ${postId} failed`, error);
+      return;
+    }
+    if (change === 'edited') {
+      await this.send(
+        ctx,
+        post,
+        author,
+        [...authorFollowers, ...groupFollowers],
+        this.posts.update(post, note),
+      );
+      return;
+    }
+    await this.send(
+      ctx,
+      post,
+      author,
+      authorFollowers,
+      this.posts.create(post, note),
+    );
+    if (group) {
+      await this.send(
+        ctx,
+        post,
+        group,
+        groupFollowers,
+        this.posts.announce(ctx, group, post, note),
+      );
     }
   }
 
@@ -197,8 +187,6 @@ export class FederationDelivery {
   ): Promise<void> {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
-    // Queued behind what its post is still having delivered here.
-    await this.running.get(post.id);
     const ctx = this.federation.context();
     const servers = await this.serversOf(post);
     const [note] = await this.posts.notes(ctx, [comment]);

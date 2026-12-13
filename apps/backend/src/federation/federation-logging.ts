@@ -14,11 +14,9 @@ const logger = new Logger('Fedify');
  */
 export function logFailure(target: Logger, what: string, error: unknown): void {
   if (!(error instanceof Error)) {
-    target.error(`${what}: unknown`);
+    target.error(`${what}: ${failureKind(error)}`);
     return;
   }
-  const status =
-    error instanceof FetchError ? error.response?.status : undefined;
   // The stack's frames alone, after the message it starts with, which may
   // have lines of its own. A stack that starts otherwise isn't logged.
   const header = error.message ? `${error.name}: ${error.message}` : error.name;
@@ -30,9 +28,21 @@ export function logFailure(target: Logger, what: string, error: unknown): void {
         .filter((line) => /^\s+at /.test(line))
     : [];
   target.error(
-    `${what}: ${error.name}${status ? `, HTTP ${status}` : ''}`,
+    `${what}: ${failureKind(error)}`,
     frames.length > 0 ? [error.name, ...frames].join('\n') : undefined,
   );
+}
+
+/**
+ * What `error` is, as logFailure() logs it: its kind, and the HTTP status of
+ * a fetch that failed (`FetchError, HTTP 503`); `unknown` for what isn't an
+ * Error. Never its message.
+ */
+export function failureKind(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const status =
+    error instanceof FetchError ? error.response?.status : undefined;
+  return `${error.name}${status ? `, HTTP ${status}` : ''}`;
 }
 
 /**

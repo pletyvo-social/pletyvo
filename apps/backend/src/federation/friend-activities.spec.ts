@@ -1,59 +1,140 @@
-import { FriendActivityChain } from './friend-activities.js';
+import { Logger } from '@nestjs/common';
+import type { OutboxHandlerContext } from '@nestjs/outbox';
+import type { Activity } from '@fedify/vocab';
+import { FetchError } from '@fedify/fedify';
+import type { ActorsService } from '../actors/actors.service.js';
+import type {
+  FederatedActor,
+  FindOptions,
+} from './federated-actors.service.js';
+import type { FollowActivity } from './federation-outbox.js';
+import type { FederationService } from './federation.service.js';
+import { FollowActivities } from './friend-activities.js';
 
-/** A sending that runs until `finish()`, noting when it starts and ends. */
-function sending(name: string, log: string[]) {
-  let finish!: () => void;
-  const finished = new Promise<void>((resolve) => (finish = resolve));
-  const send = async () => {
-    log.push(`${name} started`);
-    await finished;
-    log.push(`${name} done`);
+const base = new URL('https://pletyvo.test');
+const remote = {
+  id: 'r1',
+  uri: 'https://remote.test/users/r',
+  inboxUrl: 'https://remote.test/users/r/inbox',
+  sharedInboxUrl: null,
+  domain: 'remote.test',
+};
+const follow = 'https://remote.test/follows/1';
+const local = (type: 'person' | 'group', hidden = false) =>
+  ({
+    identifier: type === 'person' ? 'users/olena' : 'groups/club',
+    actor: { id: 'l1', type },
+    hidden,
+  }) as FederatedActor;
+
+/**
+ * FollowActivities on a Fedify context that notes what it is handed. The
+ * local actor is `found` as given: a hidden one only `withHidden`.
+ */
+function setUp(found: FederatedActor = local('person')) {
+  const ctx = {
+    getActorUri: (identifier: string) => new URL(`/${identifier}`, base),
+    sendActivity: vi.fn(
+      async (
+        _sender: unknown,
+        _to: unknown,
+        _activity: Activity,
+        _options?: object,
+      ) => {},
+    ),
   };
-  return { send, finish };
+  const activities = new FollowActivities(
+    { context: () => ctx, allowInsecure: true } as unknown as FederationService,
+    {
+      findById: async (_id: string, { withHidden }: FindOptions = {}) =>
+        found.hidden && !withHidden ? null : found,
+    } as never,
+    { findById: async () => remote } as unknown as ActorsService,
+  );
+  const sent = () =>
+    ctx.sendActivity.mock.calls.map(([, , activity, options]) => ({
+      type: activity.constructor.name,
+      id: activity.id?.href,
+      options,
+    }));
+  return { activities, ctx, sent };
 }
 
-describe('FriendActivityChain', () => {
-  it('runs what a pair sends one at a time, in the order it came, either way round', async () => {
-    const chain = new FriendActivityChain();
-    const log: string[] = [];
-    const first = sending('first', log);
-    const second = sending('second', log);
-    const one = chain.run('a', 'b', first.send);
-    const two = chain.run('b', 'a', second.send);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(log).toEqual(['first started']);
+const message = (id: string) => ({ message: { id } }) as OutboxHandlerContext;
+const of = (type: FollowActivity['type']): FollowActivity => ({
+  type,
+  localActorId: 'l1',
+  remoteActorId: remote.id,
+  followUri: follow,
+});
 
-    first.finish();
-    second.finish();
-    await Promise.all([one, two]);
-    expect(log).toEqual([
-      'first started',
-      'first done',
-      'second started',
-      'second done',
+describe('FollowActivities', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('sends an Accept with the id of its message, the same each time it is tried, in the pair’s order', async () => {
+    const { activities, sent } = setUp();
+    await activities.activity(of('Accept'), message('m1'));
+    await activities.activity(of('Accept'), message('m1'));
+    const accept = {
+      type: 'Accept',
+      id: 'https://pletyvo.test/users/olena#accepts/m1',
+      options: {
+        preferSharedInbox: true,
+        orderingKey: `friend:https://pletyvo.test/users/olena ${remote.uri}`,
+      },
+    };
+    expect(sent()).toEqual([accept, accept]);
+  });
+
+  it('sends a Reject or an Undo from a person who hid their profile since, but no Accept', async () => {
+    const { activities, sent } = setUp(local('person', true));
+    await activities.activity(of('Accept'), message('m1'));
+    await activities.activity(of('Reject'), message('m2'));
+    await activities.activity(of('Undo'), message('m3'));
+    expect(sent().map(({ type, id }) => ({ type, id }))).toEqual([
+      { type: 'Reject', id: 'https://pletyvo.test/users/olena#rejects/m2' },
+      { type: 'Undo', id: 'https://pletyvo.test/users/olena#undos/m3' },
     ]);
   });
 
-  it('lets other pairs go meanwhile', async () => {
-    const chain = new FriendActivityChain();
-    const log: string[] = [];
-    const held = sending('held', log);
-    const other = sending('other', log);
-    const running = chain.run('a', 'b', held.send);
-    other.finish();
-    await chain.run('a', 'c', other.send);
-    expect(log).toEqual(['held started', 'other started', 'other done']);
-    held.finish();
-    await running;
+  it('sends a group’s Accept as any activity, with no ordering key', async () => {
+    const { activities, sent } = setUp(local('group'));
+    await activities.activity(of('Accept'), message('m1'));
+    expect(sent()).toEqual([
+      {
+        type: 'Accept',
+        id: 'https://pletyvo.test/groups/club#accepts/m1',
+        options: undefined,
+      },
+    ]);
   });
 
-  it('runs the next sending after one that throws', async () => {
-    const chain = new FriendActivityChain();
-    const failed = chain.run('a', 'b', () => Promise.reject(new Error('down')));
-    const next = vi.fn(() => Promise.resolve());
-    const after = chain.run('a', 'b', next);
-    await expect(failed).rejects.toThrow('down');
-    await after;
-    expect(next).toHaveBeenCalledOnce();
+  it('throws a hand-off that failed, for the outbox to try again, naming nobody', async () => {
+    const logged = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const { activities, ctx } = setUp();
+    ctx.sendActivity.mockRejectedValueOnce(
+      new FetchError(remote.inboxUrl, `HTTP 503: ${remote.inboxUrl}`),
+    );
+    const failed = activities.turnedDown(
+      {
+        localActorId: 'l1',
+        follower: {
+          uri: remote.uri,
+          inboxUrl: remote.inboxUrl,
+          sharedInboxUrl: null,
+        },
+        followUri: follow,
+      },
+      message('m1'),
+    );
+    await expect(failed).rejects.toThrow(
+      'Sending a Reject activity failed: FetchError',
+    );
+    await failed.catch((error: Error) =>
+      expect(error.message).not.toContain('remote.test'),
+    );
+    expect(logged.mock.calls.flat().join('\n')).not.toContain('remote.test');
   });
 });

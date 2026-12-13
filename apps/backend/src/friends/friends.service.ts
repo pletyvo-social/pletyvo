@@ -1,12 +1,17 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource } from 'typeorm';
+import { Brackets, DataSource, type EntityManager } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
+import {
+  friendChange,
+  friendRemoved,
+} from '../federation/federation-outbox.js';
 import { forgetPostsForFriends } from '../federation/posts-for-friends.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { Follow } from '../follows/follow.entity.js';
@@ -67,7 +72,8 @@ const personNotFound = () =>
  * waiting for an answer, and accepting it makes the follow back. The other
  * person may be on another server: their follows carry the ids of the
  * Follow activities that made them, and every change the user makes is sent
- * there once committed (FriendFederation, on the events emitted here).
+ * there once committed (FriendFederation), recorded in the outbox in the
+ * transaction that makes it (`tell()`).
  */
 @Injectable()
 export class FriendsService {
@@ -82,6 +88,7 @@ export class FriendsService {
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** The user's friends, the latest first. */
@@ -267,14 +274,14 @@ export class FriendsService {
             friendship: 'friends' as const,
             since,
             event: 'friend.accepted' as const,
-            changed: {
+            changed: await this.tell(manager, other, {
               name: FRIEND_EVENTS.accepted,
               requestId: theirs.id,
               fromActorId: other.id,
               toActorId: user.actorId,
               followUri: uris.theirs,
               followBackUri: uris.mine,
-            },
+            }),
           };
         }
         if (mine?.status === 'pending')
@@ -304,13 +311,13 @@ export class FriendsService {
           since: row.createdAt,
           event: 'friend.requested' as const,
           sent: row.message,
-          changed: {
+          changed: await this.tell(manager, other, {
             name: FRIEND_EVENTS.requested,
             requestId: row.id,
             fromActorId: user.actorId,
             toActorId: other.id,
             followUri: row.uri,
-          },
+          }),
         };
       });
     if (event) this.record(event, user, other);
@@ -343,19 +350,19 @@ export class FriendsService {
           other.id,
           uris,
         ),
-        accepted: { requestId: theirs.id, uris },
+        accepted: await this.tell(manager, other, {
+          name: FRIEND_EVENTS.accepted,
+          requestId: theirs.id,
+          fromActorId: other.id,
+          toActorId: user.actorId,
+          followUri: uris.theirs,
+          followBackUri: uris.mine,
+        }),
       };
     });
     if (accepted) {
       this.record('friend.accepted', user, other);
-      this.emit({
-        name: FRIEND_EVENTS.accepted,
-        requestId: accepted.requestId,
-        fromActorId: other.id,
-        toActorId: user.actorId,
-        followUri: accepted.uris.theirs,
-        followBackUri: accepted.uris.mine,
-      });
+      this.emit(accepted);
     }
     return this.view(user, other, 'friends', since, null);
   }
@@ -380,26 +387,26 @@ export class FriendsService {
         await manager.delete(Follow, { id: theirs.id });
         return {
           event: 'friend.request_declined' as const,
-          changed: {
+          changed: await this.tell(manager, other, {
             name: FRIEND_EVENTS.declined,
             requestId: theirs.id,
             fromActorId: other.id,
             toActorId: user.actorId,
             followUri: theirs.uri,
-          },
+          }),
         };
       }
       if (direction !== 'incoming' && mine?.status === 'pending') {
         await manager.delete(Follow, { id: mine.id });
         return {
           event: 'friend.request_withdrawn' as const,
-          changed: {
+          changed: await this.tell(manager, other, {
             name: FRIEND_EVENTS.withdrawn,
             requestId: mine.id,
             fromActorId: user.actorId,
             toActorId: other.id,
             followUri: mine.uri,
-          },
+          }),
         };
       }
       throw requestNotFound();
@@ -430,21 +437,20 @@ export class FriendsService {
           );
         await manager.delete(Follow, { id: mine!.id });
         await manager.delete(Follow, { id: theirs!.id });
-        return {
-          removed: {
-            actorId: user.actorId,
-            otherActorId: other.id,
-            outgoingUri: mine!.uri,
-            incomingUri: theirs!.uri,
-          } satisfies FriendRemovedEvent,
-          forgotten:
-            other.domain === null
-              ? []
-              : await forgetPostsForFriends(manager, other.id),
+        const removed: FriendRemovedEvent = {
+          actorId: user.actorId,
+          otherActorId: other.id,
+          outgoingUri: mine!.uri,
+          incomingUri: theirs!.uri,
         };
+        if (other.domain === null) return { removed, forgotten: [] };
+        const forgotten = await forgetPostsForFriends(manager, other.id);
+        await this.outbox.add(manager, friendRemoved(removed));
+        return { removed, forgotten };
       },
     );
     this.record('friend.removed', user, other);
+    this.outbox.notify();
     this.events.emit(FRIEND_EVENTS.removed, removed);
     // Once committed: notifications about them go (NotificationListeners).
     for (const postId of forgotten) {
@@ -620,8 +626,29 @@ export class FriendsService {
     };
   }
 
-  /** After the change is committed; listeners run on their own (notifications). */
+  /**
+   * Records `change` in the outbox, in the transaction `manager` that makes
+   * it, when `other` is on another server: FriendFederation sends it there
+   * once committed (`emit()`). The change, as given.
+   */
+  private async tell<Change extends FriendChange>(
+    manager: EntityManager,
+    other: Actor,
+    change: Change,
+  ): Promise<Change> {
+    if (other.domain !== null) {
+      const { name, ...event } = change;
+      await this.outbox.add(manager, friendChange(name, event));
+    }
+    return change;
+  }
+
+  /**
+   * After the change is committed: the outbox hands what it recorded on at
+   * once (`tell()`); listeners run on their own (notifications).
+   */
   private emit({ name, ...event }: FriendChange): void {
+    this.outbox.notify();
     this.events.emit(name, event);
   }
 

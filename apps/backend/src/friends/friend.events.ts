@@ -1,7 +1,9 @@
 /**
  * Emitted (`@nestjs/event-emitter`) once a change to a friend request is
- * committed, for whatever acts on it later: notifications tell the people,
- * federation tells the other server when one of them is on another.
+ * committed, for whatever acts on it later in this process: notifications
+ * tell the people. When one of them is on another server, a local person's
+ * change is also recorded in the outbox with it, under the same name, for
+ * federation to tell that server (src/federation/federation-outbox.ts).
  */
 export const FRIEND_EVENTS = {
   requested: 'friend.requested',

@@ -1,15 +1,8 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { InboxContext } from '@fedify/fedify';
-import {
-  Accept,
-  type Activity,
-  Follow as FollowActivity,
-  type Recipient,
-  Reject,
-  Undo,
-} from '@fedify/vocab';
+import type { Follow as FollowActivity } from '@fedify/vocab';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
@@ -23,17 +16,11 @@ import {
   type FriendRequestEvents,
 } from '../friends/friend.events.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
-import {
-  FEDERATION_SETTINGS,
-  type FederationSettings,
-} from './federation.service.js';
-import { actorIdentifier } from './actor-identifier.js';
 import type { FederatedActor } from './federated-actors.service.js';
 import {
-  FriendActivityChain,
-  recipientOf,
-  sendFriendActivity,
-} from './friend-activities.js';
+  followActivity,
+  type FollowActivity as FollowActivityMessage,
+} from './federation-outbox.js';
 import { forgetPostsForFriends } from './posts-for-friends.js';
 import { htmlToPlainText } from './remote-text.js';
 
@@ -49,11 +36,13 @@ const messageSchema = optionalPlainText(MESSAGE_LENGTH, { multiline: true });
  *
  * Each change locks both people's actor rows, then reads their two follows
  * (FollowsService.pair(), as FriendsService does), so activities that
- * cross, or arrive twice, end the same. Events are emitted, and answers
- * sent, once it is committed: answers after what the pair's earlier changes
- * send (FriendActivityChain, shared with FriendFederation). Changes made
- * here emit friend events with the remote person as the side that acted,
- * so nothing that reacts to them sends them back.
+ * cross, or arrive twice, end the same. What a change answers is recorded
+ * in the outbox in its transaction (`answer()`), and sent by
+ * FollowActivities once committed, after what the pair's earlier changes
+ * send (`pairKey()`, shared with FriendFederation). Events are emitted once
+ * it is committed. Changes made here emit friend events with the remote
+ * person as the side that acted, and record nothing for FriendFederation,
+ * so nothing sends them back.
  *
  * A friendship is two accepted follows: when one ends, the other ends too,
  * and the other server is told only when a row was in fact deleted, which
@@ -61,16 +50,12 @@ const messageSchema = optionalPlainText(MESSAGE_LENGTH, { multiline: true });
  */
 @Injectable()
 export class RemoteFriendships {
-  private readonly logger = new Logger('Federation');
-
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly follows: FollowsService,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
-    private readonly chain: FriendActivityChain,
-    @Inject(FEDERATION_SETTINGS)
-    private readonly settings: FederationSettings,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /**
@@ -81,50 +66,26 @@ export class RemoteFriendships {
    * is answered again; a request sent again only takes its id.
    */
   async followed(
-    ctx: InboxContext<void>,
     follow: FollowActivity,
-    follower: Recipient,
     remote: Actor,
     target: FederatedActor,
   ): Promise<void> {
     const local = target.actor;
     const followUri = follow.id!.href;
     const message = messageOf(follow);
-    const { answer, accepted, requested } = await this.db.transaction(
+    const { accepted, requested } = await this.db.transaction(
       async (manager) => {
-        const { mine, theirs } = await this.follows.pair(
+        const followed = await this.follow(
           manager,
-          local.id,
-          remote.id,
-        );
-        if (mine?.status === 'accepted' && theirs?.status === 'accepted') {
-          await setUri(manager, theirs, followUri);
-          return { answer: true };
-        }
-        if (mine) {
-          // The person asked them first: this Follow says yes.
-          await this.follows.befriend(manager, local.id, remote.id, {
-            mine: mine.uri,
-            theirs: followUri,
-          });
-          return { answer: true, accepted: mine };
-        }
-        if (theirs) {
-          await setUri(manager, theirs, followUri);
-          // A request still waits for the person; a follow from before
-          // requests stays one, answered again (its server lost track).
-          return { answer: theirs.status === 'accepted' };
-        }
-        const row = manager.create(Follow, {
-          id: newId(),
-          followerActorId: remote.id,
-          followedActorId: local.id,
-          status: 'pending',
-          uri: followUri,
+          local,
+          remote,
+          followUri,
           message,
-        });
-        await manager.insert(Follow, row);
-        return { answer: false, requested: row.id };
+        );
+        // A Follow can come again: each answer is new.
+        if (followed.answer)
+          await this.answer(manager, 'Accept', local, remote, followUri);
+        return followed;
       },
     );
     if (accepted) {
@@ -146,26 +107,54 @@ export class RemoteFriendships {
         followUri,
       });
     }
-    if (answer) {
-      const actorUri = ctx.getActorUri(target.identifier);
-      await this.send(
-        ctx,
-        target.identifier,
-        local,
-        remote,
-        follower,
-        new Accept({
-          // A Follow can come again: each answer is new.
-          id: new URL(`#accepts/${newId()}`, actorUri),
-          actor: actorUri,
-          object: new FollowActivity({
-            id: new URL(followUri),
-            actor: new URL(remote.uri),
-            object: actorUri,
-          }),
-        }),
-      );
+    this.outbox.notify();
+  }
+
+  /**
+   * What `remote`'s Follow `followUri` of the local person makes, in the
+   * transaction `manager` (`followed()`): whether it is answered with an
+   * Accept, and the request it accepts, or the one it makes.
+   */
+  private async follow(
+    manager: EntityManager,
+    local: Actor,
+    remote: Actor,
+    followUri: string,
+    message: string | null,
+  ): Promise<{ answer: boolean; accepted?: Follow; requested?: string }> {
+    const { mine, theirs } = await this.follows.pair(
+      manager,
+      local.id,
+      remote.id,
+    );
+    if (mine?.status === 'accepted' && theirs?.status === 'accepted') {
+      await setUri(manager, theirs, followUri);
+      return { answer: true };
     }
+    if (mine) {
+      // The person asked them first: this Follow says yes.
+      await this.follows.befriend(manager, local.id, remote.id, {
+        mine: mine.uri,
+        theirs: followUri,
+      });
+      return { answer: true, accepted: mine };
+    }
+    if (theirs) {
+      await setUri(manager, theirs, followUri);
+      // A request still waits for the person; a follow from before
+      // requests stays one, answered again (its server lost track).
+      return { answer: theirs.status === 'accepted' };
+    }
+    const row = manager.create(Follow, {
+      id: newId(),
+      followerActorId: remote.id,
+      followedActorId: local.id,
+      status: 'pending',
+      uri: followUri,
+      message,
+    });
+    await manager.insert(Follow, row);
+    return { answer: false, requested: row.id };
   }
 
   /**
@@ -217,11 +206,7 @@ export class RemoteFriendships {
    * follow of theirs by a local person. Friends until then, the friendship
    * ends, and their server is told their own follow is gone too.
    */
-  async rejected(
-    ctx: InboxContext<void>,
-    signerUri: string,
-    followUri: string,
-  ): Promise<boolean> {
+  async rejected(signerUri: string, followUri: string): Promise<boolean> {
     const pair = await this.outgoing(signerUri, followUri);
     if (!pair) return false;
     const { local, remote } = pair;
@@ -237,10 +222,11 @@ export class RemoteFriendships {
         if (mine.status === 'pending') return { declined: mine.id };
         if (theirs?.status !== 'accepted') return {};
         await manager.delete(Follow, { id: theirs.id });
-        return {
-          removed: theirs,
-          forgotten: await forgetPostsForFriends(manager, remote.id),
-        };
+        const forgotten = await forgetPostsForFriends(manager, remote.id);
+        // Their server is told their own follow is gone too.
+        if (theirs.uri)
+          await this.answer(manager, 'Reject', local, remote, theirs.uri);
+        return { removed: theirs, forgotten };
       },
     );
     if (declined) {
@@ -263,26 +249,7 @@ export class RemoteFriendships {
         },
         forgotten,
       );
-      if (removed.uri) {
-        const identifier = identifierOf(local);
-        const actorUri = ctx.getActorUri(identifier);
-        await this.send(
-          ctx,
-          identifier,
-          local,
-          remote,
-          recipientOf(remote),
-          new Reject({
-            id: new URL(`#rejects/${newId()}`, actorUri),
-            actor: actorUri,
-            object: new FollowActivity({
-              id: new URL(removed.uri),
-              actor: new URL(remote.uri),
-              object: actorUri,
-            }),
-          }),
-        );
-      }
+      this.outbox.notify();
     }
     return true;
   }
@@ -294,7 +261,6 @@ export class RemoteFriendships {
    * too.
    */
   async undone(
-    ctx: InboxContext<void>,
     remote: Actor,
     local: Actor,
     followUri: string | undefined,
@@ -317,10 +283,11 @@ export class RemoteFriendships {
         // A follower from before requests, not a friend.
         if (mine?.status !== 'accepted') return { unfollowed: true };
         await manager.delete(Follow, { id: mine.id });
-        return {
-          removed: mine,
-          forgotten: await forgetPostsForFriends(manager, remote.id),
-        };
+        const forgotten = await forgetPostsForFriends(manager, remote.id);
+        // Their server is told the person's follow is gone too.
+        if (mine.uri)
+          await this.answer(manager, 'Undo', local, remote, mine.uri);
+        return { removed: mine, forgotten };
       });
     if (withdrawn) {
       this.record('federation.friend_withdrawn', remote, local);
@@ -343,26 +310,7 @@ export class RemoteFriendships {
         },
         forgotten,
       );
-      if (removed.uri) {
-        const identifier = identifierOf(local);
-        const actorUri = ctx.getActorUri(identifier);
-        await this.send(
-          ctx,
-          identifier,
-          local,
-          remote,
-          recipientOf(remote),
-          new Undo({
-            id: new URL(`#undos/${newId()}`, actorUri),
-            actor: actorUri,
-            object: new FollowActivity({
-              id: new URL(removed.uri),
-              actor: actorUri,
-              object: new URL(remote.uri),
-            }),
-          }),
-        );
-      }
+      this.outbox.notify();
     }
   }
 
@@ -398,31 +346,29 @@ export class RemoteFriendships {
   }
 
   /**
-   * Sends `activity` from the local person (`local`, Fedify's `identifier`)
-   * to the remote one, after what it answers is committed and after what
-   * the pair's earlier changes send (FriendActivityChain). Follow traffic
-   * between the two goes out in order. A failure is logged: the change
-   * stands, and retrying the activity that made it would find nothing left
-   * to change, nor anything to send.
+   * Records in the outbox, in the transaction `manager` of the change it
+   * tells, the `type` of activity the local person `local` sends the remote
+   * one about the Follow `followUri` (`FollowActivity`): FollowActivities
+   * sends it once committed, after what the pair's earlier changes send.
+   * The change can't be committed without it, so retrying the activity
+   * that made it, which would find nothing left to change, is never what
+   * gets it sent.
    */
-  private send(
-    ctx: InboxContext<void>,
-    identifier: string,
+  private async answer(
+    manager: EntityManager,
+    type: FollowActivityMessage['type'],
     local: Actor,
     remote: Actor,
-    recipient: Recipient,
-    activity: Activity,
+    followUri: string,
   ): Promise<void> {
-    return this.chain.run(local.id, remote.id, () =>
-      sendFriendActivity(
-        ctx,
-        identifier,
-        remote,
-        recipient,
-        activity,
-        this.logger,
-        this.settings.allowInsecure,
-      ),
+    await this.outbox.add(
+      manager,
+      followActivity({
+        type,
+        localActorId: local.id,
+        remoteActorId: remote.id,
+        followUri,
+      }),
     );
   }
 
@@ -438,8 +384,9 @@ export class RemoteFriendships {
    * A friendship the remote person ended, once committed. What was stored
    * for their friends went with it when nobody here is one any more
    * (`forgetPostsForFriends()`, `forgotten`): notifications about it go
-   * (NotificationListeners). FriendFederation sends nothing back for it:
-   * the side that ended it isn't local.
+   * (NotificationListeners). Nothing is recorded for FriendFederation to
+   * send back: the side that ended it isn't local (what ends the other
+   * half, the change recorded for FollowActivities, `answer()`).
    */
   private removed(event: FriendRemovedEvent, forgotten: string[] = []): void {
     this.events.emit(FRIEND_EVENTS.removed, event);
@@ -473,9 +420,4 @@ async function setUri(
 ): Promise<void> {
   if (follow.uri !== uri)
     await manager.update(Follow, { id: follow.id }, { uri });
-}
-
-/** A local actor's Fedify identifier (`users/{name}`). */
-function identifierOf(actor: Actor): string {
-  return actorIdentifier({ type: actor.type, name: actor.username ?? '' });
 }

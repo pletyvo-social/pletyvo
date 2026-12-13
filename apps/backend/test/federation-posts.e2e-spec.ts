@@ -1460,11 +1460,12 @@ describe('Posts from other servers (e2e)', () => {
       const sent = sending();
       const liked = vi.spyOn(t.app.get(LikeFederation), 'liked');
 
+      // The like here records nothing to send; the like of the post on the
+      // other server goes, and only it.
       await like(olena, here.id);
-      await handled(liked, 1);
-      // The like of the post on the other server goes, and only it.
       await like(olena, id);
-      await handled(liked, 2);
+      await handled(liked, 1);
+      expect(liked.mock.calls.map(([event]) => event.postId)).toEqual([id]);
       const likes = sent().filter((activity) => activity instanceof Like);
       expect(likes.map((activity) => activity.objectId?.href)).toEqual([
         note.id,

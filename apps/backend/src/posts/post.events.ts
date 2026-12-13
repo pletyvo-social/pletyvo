@@ -1,6 +1,8 @@
 /**
  * Emitted (`@nestjs/event-emitter`) once a change to a post is committed,
- * for whatever acts on it later: federation delivers it to followers.
+ * for whatever acts on it later in this process: notifications tell the
+ * people. What other servers are sent of a local change is recorded in the
+ * outbox with it, under the same names (src/federation/federation-outbox.ts).
  */
 export const POST_EVENTS = {
   created: 'post.created',
@@ -10,7 +12,8 @@ export const POST_EVENTS = {
   shared: 'post.shared',
   /**
    * A comment was written, here or on another server (`postId` is the
-   * comment): its post's author is told, and federation delivers it.
+   * comment): its post's author is told, and federation delivers one
+   * written here (from the outbox).
    */
   commented: 'comment.created',
   /** A comment was edited (`postId` is the comment). */

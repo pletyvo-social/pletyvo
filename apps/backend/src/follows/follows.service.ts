@@ -50,14 +50,15 @@ export class FollowsService {
   /**
    * Records an accepted follow. Following again (a server that lost track,
    * or a new Follow after an Undo) keeps the one row and takes the new
-   * activity's id.
+   * activity's id. `manager`: the caller's transaction, if any.
    */
   async accept(
     followerActorId: string,
     followedActorId: string,
     uri: string | null,
+    manager: EntityManager = this.follows.manager,
   ): Promise<void> {
-    await this.follows
+    await manager
       .createQueryBuilder()
       .insert()
       .into(Follow)

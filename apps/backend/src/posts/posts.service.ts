@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
@@ -16,6 +17,7 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
+import { likeChange, postChange } from '../federation/federation-outbox.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
@@ -100,6 +102,7 @@ export class PostsService {
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   async createOnWall(
@@ -149,6 +152,10 @@ export class PostsService {
           })),
         );
       }
+      await this.outbox.add(
+        manager,
+        postChange({ id, replyToPostId: null }, 'created'),
+      );
     });
     this.activity.record('post.created', {
       userId: user.id,
@@ -242,6 +249,10 @@ export class PostsService {
         visibility: post.visibility,
         replyToPostId: post.id,
       });
+      await this.outbox.add(
+        manager,
+        postChange({ id, replyToPostId: post.id }, 'created'),
+      );
     });
     this.activity.record('comment.created', {
       userId: user.id,
@@ -300,7 +311,17 @@ export class PostsService {
         .orIgnore()
         .returning('uri')
         .execute();
-      return (raw as { uri: string | null }[])[0];
+      const [row] = raw as { uri: string | null }[];
+      if (row?.uri)
+        await this.outbox.add(
+          manager,
+          likeChange('liked', {
+            postId: post.id,
+            actorId: user.actorId,
+            uri: row.uri,
+          }),
+        );
+      return row;
     });
     if (added) this.recordLike(post, 'liked', user, added.uri);
     return this.likesOf(post.id, user);
@@ -314,13 +335,26 @@ export class PostsService {
    */
   async unlike(user: User, id: string): Promise<LikesView> {
     // The Like's id, for the Undo that takes it back on another server.
-    const { raw } = await this.likes
-      .createQueryBuilder()
-      .delete()
-      .where({ postId: id, actorId: user.actorId })
-      .returning('uri')
-      .execute();
-    const [removed] = raw as { uri: string | null }[];
+    const removed = await this.db.transaction(async (manager) => {
+      const { raw } = await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PostLike)
+        .where({ postId: id, actorId: user.actorId })
+        .returning('uri')
+        .execute();
+      const [row] = raw as { uri: string | null }[];
+      if (row?.uri)
+        await this.outbox.add(
+          manager,
+          likeChange('unliked', {
+            postId: id,
+            actorId: user.actorId,
+            uri: row.uri,
+          }),
+        );
+      return row;
+    });
     if (removed) {
       const liked = await this.posts.findOneBy({ id });
       if (liked) this.recordLike(liked, 'unliked', user, removed.uri);
@@ -366,15 +400,21 @@ export class PostsService {
       throw wallClosed();
     }
     const shareId = newId();
-    await this.posts.insert({
-      id: shareId,
-      uri: this.urls.post(shareId),
-      authorActorId: user.actorId,
-      wallActorId: user.actorId,
-      contentSource: input.content ?? '',
-      contentHtml: input.content ? renderPlainText(input.content) : '',
-      visibility: input.visibility,
-      sharedPostId: original.id,
+    await this.db.transaction(async (manager) => {
+      await manager.insert(Post, {
+        id: shareId,
+        uri: this.urls.post(shareId),
+        authorActorId: user.actorId,
+        wallActorId: user.actorId,
+        contentSource: input.content ?? '',
+        contentHtml: input.content ? renderPlainText(input.content) : '',
+        visibility: input.visibility,
+        sharedPostId: original.id,
+      });
+      await this.outbox.add(
+        manager,
+        postChange({ id: shareId, replyToPostId: null }, 'created'),
+      );
     });
     this.activity.record('post.shared', {
       userId: user.id,
@@ -446,13 +486,16 @@ export class PostsService {
       if (post.replyToPostId) {
         await lockLivePost(manager, post.replyToPostId);
       }
-      return manager
+      const updated = await manager
         .createQueryBuilder()
         .update(Post)
         .set({ ...changes, editedAt: () => 'now()' })
         .where({ id, deletedAt: IsNull() })
         .returning('edited_at')
         .execute();
+      if (updated.affected)
+        await this.outbox.add(manager, postChange(post, 'edited'));
+      return updated;
     });
     if (!affected) throw postNotFound();
     this.record(post, 'edited', user);
@@ -476,18 +519,22 @@ export class PostsService {
       wall.role,
     );
     // Of concurrent deletions, one empties the row; the others find nothing.
-    const deleted = await this.db.transaction((manager) =>
-      deletePost(manager, post),
-    );
+    const deleted = await this.db.transaction(async (manager) => {
+      if (!(await deletePost(manager, post))) return false;
+      await this.outbox.add(manager, postChange(post, 'deleted'));
+      return true;
+    });
     if (!deleted) throw postNotFound();
     this.record(post, 'deleted', user);
   }
 
   /**
    * Logs an edit or deletion, of a post or a comment, and passes it on to
-   * its listeners (federation sends it to other servers).
+   * its listeners. Federation sends it to other servers from the outbox,
+   * where the transaction that made it recorded it (`postChange()`).
    */
   private record(post: Post, change: 'edited' | 'deleted', user: User): void {
+    this.outbox.notify();
     const ids = { userId: user.id, actorId: user.actorId };
     if (post.replyToPostId) {
       this.activity.record(`comment.${change}`, {
@@ -513,6 +560,9 @@ export class PostsService {
     user: User,
     uri: string | null,
   ) {
+    // Sent to the server of what was liked from the outbox, when it is on
+    // another one (`likeChange()`).
+    this.outbox.notify();
     const ids = { userId: user.id, actorId: user.actorId };
     if (post.replyToPostId) {
       this.activity.record(`comment.${change}`, {
@@ -546,8 +596,13 @@ export class PostsService {
     return this.urls.likeActivity(liker.username, newId());
   }
 
-  /** After the change is committed; listeners run on their own (federation). */
+  /**
+   * After the change is committed: the outbox hands what the transaction
+   * recorded to federation at once (`postChange()`); listeners run on their
+   * own (notifications).
+   */
   private emit(event: string, postId: string): void {
+    this.outbox.notify();
     this.events.emit(event, { postId } satisfies PostEvent);
   }
 
