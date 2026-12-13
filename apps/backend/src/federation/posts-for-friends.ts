@@ -28,8 +28,11 @@ export function befriendedHere(
  * friendship would bring back a post they may have deleted since. They go
  * with the friendship or not at all: a failure here fails the change that
  * ended it. A friendship with someone else here that starts meanwhile waits
- * for the remote actor's row (FollowsService.lock()), so it isn't missed.
- * Deleting again finds nothing, so running twice changes nothing.
+ * for the remote actor's row (FollowsService.lock()), so it isn't missed;
+ * inserts that only refer to the row (a like, a comment) don't, so they
+ * can't deadlock with this, and one that holds its post already
+ * (lockLivePostOrComment) is deleted with it. Deleting again finds nothing,
+ * so running twice changes nothing.
  * The ids of the posts deleted: the caller emits `post.deleted` for each
  * once committed, so notifications about them go (NotificationListeners).
  */

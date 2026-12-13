@@ -105,7 +105,12 @@ export class FollowsService {
   /**
    * Locks both actors' rows until the caller's transaction ends, so changes
    * to the follows between them go one at a time: two requests crossing
-   * (each asking the other) end as friends, not as two requests.
+   * (each asking the other) end as friends, not as two requests. `FOR NO KEY
+   * UPDATE`: another such lock, or a read `FOR SHARE`, waits for it; rows
+   * that only refer to the actors (a like, a comment: their foreign keys
+   * take `FOR KEY SHARE`) don't, so writing one never waits for a
+   * friendship change, nor deadlocks with one that deletes posts
+   * (forgetPostsForFriends()).
    */
   async lock(
     manager: EntityManager,
@@ -113,7 +118,7 @@ export class FollowsService {
     otherActorId: string,
   ): Promise<void> {
     await manager.query(
-      'SELECT id FROM actors WHERE id = ANY($1) ORDER BY id FOR UPDATE',
+      'SELECT id FROM actors WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE',
       [[actorId, otherActorId]],
     );
   }
