@@ -118,6 +118,11 @@ describe('postPlainText', () => {
     ).toBe('Сесія 14 у неділю.\nО 17:00.\nДеталі: тут')
   })
 
+  it('keeps text outside paragraphs, each part on its own line', () => {
+    expect(postPlainText('Вступ<p>Суть</p>Кінець')).toBe('Вступ\nСуть\nКінець')
+    expect(postPlainText('<p>Перший</p>\n<p>Другий</p>')).toBe('Перший\nДругий')
+  })
+
   it('runs nothing and drops markup', () => {
     expect(postPlainText('<img src=x onerror="alert(1)"><b>жирно</b> <script>alert(1)</script>')).toBe('жирно')
   })
