@@ -100,7 +100,8 @@ export async function until(check: () => Promise<boolean>): Promise<void> {
 /**
  * Makes `person` and the remote server's actor friends the way it happens
  * between two servers: the person asks through the friends API, the remote
- * accepts their Follow and follows back. The ids of the person's Follow
+ * accepts their Follow and follows back, and the app's Accept of that
+ * reaches the remote's inbox. The ids of the person's Follow
  * (`follow`) and of the remote's (`back`).
  */
 export async function befriendRemote(
@@ -145,6 +146,14 @@ export async function befriendRemote(
       (item) => item.actor.handle === remoteHandle(remote),
     );
   });
+  // The app answers the remote's follow-back with an Accept, handed off
+  // after the friend shows. Wait for it, so no caller finds it in flight
+  // when it holds or fails the next send.
+  await remote.waitFor(
+    (activity) =>
+      activity.type === 'Accept' &&
+      (activity.object as { id?: string } | undefined)?.id === back.id,
+  );
   return { follow: followId, back: back.id };
 }
 
