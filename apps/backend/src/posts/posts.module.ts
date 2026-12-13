@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { Group } from '../groups/group.entity.js';
@@ -27,6 +28,7 @@ import { WallsService } from './walls.service.js';
       PostMedia,
       PostLike,
       // WallsService.visibleOf: many walls at once.
+      Actor,
       Group,
       ProfileSettings,
     ]),

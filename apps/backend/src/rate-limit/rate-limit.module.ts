@@ -33,7 +33,8 @@ export const GROUP_CREATE_THROTTLE = {
 export const MEDIA_UPLOAD_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
 
 /**
- * Finding someone by address asks another server, up to a few seconds:
+ * Finding someone by address asks another server, up to a few seconds (in
+ * search, and when looking up or asking a friend):
  * `@Throttle(SEARCH_ADDRESS_THROTTLE)`, 30 a minute per user.
  */
 export const SEARCH_ADDRESS_THROTTLE = {

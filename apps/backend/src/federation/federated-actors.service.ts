@@ -21,11 +21,31 @@ import {
 import { OUTBOX } from './federation-names.js';
 import { toInstant } from './temporal.js';
 
-/** A local actor other servers may see, with its Fedify identifier. */
+/**
+ * A local actor other servers may see, with its Fedify identifier; or,
+ * `hidden`, one whose keys alone they may.
+ */
 export interface FederatedActor {
   actor: Actor;
   ref: LocalActorRef;
   identifier: string;
+  /**
+   * A person who shows their profile to signed-in people only: other
+   * servers get their keys, inbox and followers address alone, to check what ends what they started
+   * (`withHidden`).
+   */
+  hidden: boolean;
+}
+
+/**
+ * With `withHidden`, a person whose profile is for signed-in people only is
+ * found too (`FederatedActor.hidden`): for their actor document, keys only,
+ * and for what still goes out in their name, the activities that end what
+ * they started while other servers could see them (an Undo of their Follow
+ * or Like, a Reject of a Follow, the Delete of what they wrote).
+ */
+export interface FindOptions {
+  withHidden?: boolean;
 }
 
 /**
@@ -43,8 +63,11 @@ const WEB_CRYPTO: Record<KeyAlgorithm, RsaHashedImportParams | Algorithm> = {
  * Local people and groups as other servers see them. They see what an
  * anonymous visitor of the web app sees: every group, and the people whose
  * profile is open to everyone. A person who shows their profile to signed-in
- * people only doesn't exist for other servers: no WebFinger, actor, outbox,
- * followers or posts, and follows sent to them are ignored.
+ * people only doesn't exist for other servers: no WebFinger, outbox,
+ * followers or posts, and follows and likes sent to them are ignored. Only
+ * their actor document stays, with nothing of them but their inbox and
+ * keys: other servers check with those what still ends what they started
+ * (`FindOptions`), and send there what ends it from their side.
  */
 @Injectable()
 export class FederatedActors {
@@ -59,17 +82,23 @@ export class FederatedActors {
   ) {}
 
   /** The actor a Fedify identifier names, if other servers may see it. */
-  async find(identifier: string): Promise<FederatedActor | null> {
+  async find(
+    identifier: string,
+    options: FindOptions = {},
+  ): Promise<FederatedActor | null> {
     const ref = parseActorIdentifier(identifier);
     if (!ref) return null;
     const actor = await this.actors.findLocal(ref.name);
     if (!actor || actor.type !== ref.type) return null;
-    return this.federated(actor);
+    return this.federated(actor, options);
   }
 
-  async findById(id: string): Promise<FederatedActor | null> {
+  async findById(
+    id: string,
+    options: FindOptions = {},
+  ): Promise<FederatedActor | null> {
     const actor = await this.actors.findById(id);
-    return actor && this.federated(actor);
+    return actor && this.federated(actor, options);
   }
 
   /** The identifier of `acct:{name}@{domain}` (WebFinger), any case. */
@@ -78,15 +107,34 @@ export class FederatedActors {
     return (actor && (await this.federated(actor)))?.identifier ?? null;
   }
 
-  /** The actor document: a Person or a Group. */
+  /**
+   * The actor document: a Person or a Group. A hidden person's has their
+   * address, inbox, the address of their followers collection (which isn't
+   * served to anyone) and keys alone: enough for other servers to check what
+   * they still send, and to send them what ends something from there.
+   */
   async document(
     ctx: RequestContext<void>,
-    { actor, identifier }: FederatedActor,
+    { actor, identifier, hidden }: FederatedActor,
   ): Promise<Person | Group> {
     const [keys, appearance] = await Promise.all([
       ctx.getActorKeyPairs(identifier),
-      this.appearances.findOneBy({ actorId: actor.id }),
+      hidden ? null : this.appearances.findOneBy({ actorId: actor.id }),
     ]);
+    const id = ctx.getActorUri(identifier);
+    const essentials = {
+      id,
+      inbox: ctx.getInboxUri(identifier),
+      endpoints: new Endpoints({ sharedInbox: ctx.getInboxUri() }),
+      // Only the address: the collection lists nobody, and for a hidden
+      // person it isn't served (404). Without it Fedify warns on every
+      // fetch, and other servers can't address what they send under
+      // this person's posts to their readers.
+      followers: ctx.getFollowersUri(identifier),
+      publicKey: keys[0]?.cryptographicKey ?? null,
+      assertionMethods: keys.map((key) => key.multikey),
+    };
+    if (hidden) return new Person(essentials);
     const images = await this.media.images([
       appearance?.avatarMediaId ?? null,
       appearance?.coverMediaId ?? null,
@@ -95,24 +143,20 @@ export class FederatedActors {
       const view = id ? images.get(id) : undefined;
       return view ? toImage(view) : null;
     };
-    const id = ctx.getActorUri(identifier);
     const values = {
-      id,
+      ...essentials,
       preferredUsername: actor.username,
       name: actor.displayName,
       summary: actor.summary ? renderPlainText(actor.summary) : null,
       // The web page: this address redirects browsers to the web app.
       url: id,
       published: toInstant(actor.createdAt),
-      inbox: ctx.getInboxUri(identifier),
       outbox: ctx.getCollectionUri(OUTBOX, { identifier }),
-      followers: ctx.getFollowersUri(identifier),
-      endpoints: new Endpoints({ sharedInbox: ctx.getInboxUri() }),
-      publicKey: keys[0]?.cryptographicKey ?? null,
-      assertionMethods: keys.map((key) => key.multikey),
       icon: image(appearance?.avatarMediaId),
       image: image(appearance?.coverMediaId),
-      manuallyApprovesFollowers: false,
+      // A Follow of a person is a friend request, which they answer; a group
+      // takes every follower.
+      manuallyApprovesFollowers: actor.type === 'person',
     };
     return actor.type === 'group' ? new Group(values) : new Person(values);
   }
@@ -159,17 +203,18 @@ export class FederatedActors {
     return this.follows.count(actor.id);
   }
 
-  private async federated(actor: Actor): Promise<FederatedActor | null> {
+  private async federated(
+    actor: Actor,
+    { withHidden = false }: FindOptions = {},
+  ): Promise<FederatedActor | null> {
     if (actor.domain !== null || !actor.username) return null;
     // A person's profile as an anonymous visitor may see it (ProfilePolicy).
-    if (
+    const hidden =
       actor.type === 'person' &&
-      !(await this.profiles.settingsIfVisible(actor.id, null))
-    ) {
-      return null;
-    }
+      !(await this.profiles.settingsIfVisible(actor.id, null));
+    if (hidden && !withHidden) return null;
     const ref = { type: actor.type, name: actor.username };
-    return { actor, ref, identifier: actorIdentifier(ref) };
+    return { actor, ref, identifier: actorIdentifier(ref), hidden };
   }
 }
 

@@ -45,6 +45,7 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...valid, PORT: '4000' })).toEqual({
       ...valid,
       NODE_ENV: 'development',
+      FEDERATION_ALLOW_INSECURE: false,
       PORT: 4000,
       DB_PORT: 5432,
       DB_SSL: false,
@@ -320,5 +321,22 @@ describe('validateEnv', () => {
         MEDIA_PUBLIC_URL: 'http://media.pletyvo.example',
       }),
     ).toThrow(/MEDIA_PUBLIC_URL: must use https in production/);
+  });
+
+  it('keeps the development federation switch off unless asked, and never in production', () => {
+    expect(validateEnv(valid).FEDERATION_ALLOW_INSECURE).toBe(false);
+    expect(
+      validateEnv({ ...valid, FEDERATION_ALLOW_INSECURE: 'true' })
+        .FEDERATION_ALLOW_INSECURE,
+    ).toBe(true);
+    expect(() =>
+      validateEnv({
+        ...valid,
+        NODE_ENV: 'production',
+        INSTANCE_DOMAIN: 'pletyvo.example',
+        INSTANCE_URL: 'https://pletyvo.example',
+        FEDERATION_ALLOW_INSECURE: 'true',
+      }),
+    ).toThrow(/FEDERATION_ALLOW_INSECURE: must be false in production/);
   });
 });

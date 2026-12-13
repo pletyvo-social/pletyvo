@@ -71,6 +71,32 @@ describe('InstanceUrls', () => {
     expect(() => prod.post('019B0A8E-5F3C-7D2A-9B1E-4C6D8E0F1A2B')).toThrow();
   });
 
+  it('names a person’s Follow activities after the person', () => {
+    const id = '019b0a8e-5f3c-7d2a-9b1e-4c6d8e0f1a2b';
+    expect(prod.followActivity('ivan', id)).toBe(
+      `https://pletyvo.example/users/ivan#follows/${id}`,
+    );
+    expect(() => prod.followActivity('ivan', '../x')).toThrow(
+      /Not a lower-case UUID/,
+    );
+    expect(() => prod.followActivity('Ivan', id)).toThrow(
+      /Not a valid local name/,
+    );
+  });
+
+  it('names a person’s Like activities after the person', () => {
+    const id = '019b0a8e-5f3c-7d2a-9b1e-4c6d8e0f1a2b';
+    expect(prod.likeActivity('ivan', id)).toBe(
+      `https://pletyvo.example/users/ivan#likes/${id}`,
+    );
+    expect(() => prod.likeActivity('ivan', '../x')).toThrow(
+      /Not a lower-case UUID/,
+    );
+    expect(() => prod.likeActivity('Ivan', id)).toThrow(
+      /Not a valid local name/,
+    );
+  });
+
   it('reads local names out of handles, and nothing out of other servers', () => {
     expect(prod.localName('olena')).toBe('olena');
     expect(prod.localName('@Olena')).toBe('olena');

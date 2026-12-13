@@ -1,9 +1,13 @@
 import { Logger } from '@nestjs/common';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
-import type { DataSource } from 'typeorm';
+import type { Outbox } from '@nestjs/outbox';
+import type { DataSource, EntityManager, Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import type { ActorsService } from '../actors/actors.service.js';
 import type { ActivityLog } from '../common/activity-log.js';
+import type { RemoteActors } from '../federation/remote-actors.js';
+import type { Follow } from '../follows/follow.entity.js';
+import { FollowsService } from '../follows/follows.service.js';
 import type { InstanceUrls } from '../instance/instance-urls.js';
 import type { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
@@ -11,7 +15,12 @@ import { FRIEND_EVENTS } from './friend.events.js';
 import { FriendsService } from './friends.service.js';
 
 const user = { id: 'u1', actorId: 'me' } as User;
-const other = { id: 'them', type: 'person', summary: null } as Actor;
+const other = {
+  id: 'them',
+  type: 'person',
+  domain: null,
+  summary: null,
+} as Actor;
 const since = new Date('2026-01-02T03:04:05Z');
 
 /**
@@ -46,6 +55,9 @@ function setUp() {
   const service = new FriendsService(
     db as unknown as DataSource,
     { findLocal: async () => other } as unknown as ActorsService,
+    // Its follows are read and written with the transaction's manager.
+    new FollowsService({} as Repository<Follow>),
+    {} as RemoteActors,
     {
       settingsIfVisible: async () => ({}),
       summaries: async (ids: string[]) =>
@@ -57,6 +69,8 @@ function setUp() {
     } as unknown as InstanceUrls,
     { record: vi.fn() } as unknown as ActivityLog,
     events as unknown as EventEmitter2,
+    // Records nothing here: the other person is on this server.
+    { add: vi.fn(), notify: vi.fn() } as unknown as Outbox<EntityManager>,
   );
   return { service, events };
 }

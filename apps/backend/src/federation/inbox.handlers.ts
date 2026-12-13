@@ -1,14 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { FetchError, type InboxContext } from '@fedify/fedify';
 import {
-  Accept,
+  type Accept,
   type Activity,
   Follow,
   getTypeId,
   isActor,
   Like,
+  type Recipient,
+  type Reject,
   type Undo,
 } from '@fedify/vocab';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -16,27 +19,36 @@ import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { isUniqueViolation } from '../common/database-errors.js';
-import { newId } from '../common/ids.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
-import type { Post } from '../posts/post.entity.js';
+import { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
 import { FederatedPosts, postIdSchema } from './federated-posts.service.js';
+import { logFailure } from './federation-logging.js';
+import { followActivity, turnedDownFollow } from './federation-outbox.js';
 import { parseActorIdentifier } from './actor-identifier.js';
+import {
+  FEDERATION_SETTINGS,
+  type FederationSettings,
+} from './federation.service.js';
+import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
 import { UndoneLike } from './undone-like.entity.js';
 
 /**
  * What other servers' activities do here. Fedify has already checked each
  * one's signature, and that its actor is who signed it, before a listener
- * runs. Follow, Like and their Undo are handled; anything else is logged by
- * type and dropped.
+ * runs. Follow, Like and their Undo are handled, and Accept and Reject of
+ * local people's Follows; what they do to friendships is RemoteFriendships'
+ * part. Create, Update and Delete of posts are RemotePosts'. Anything else
+ * is logged by type and dropped.
  */
 @Injectable()
 export class InboxHandlers {
@@ -51,12 +63,23 @@ export class InboxHandlers {
     private readonly posts: FederatedPosts,
     @InjectDataSource() private readonly db: DataSource,
     private readonly events: EventEmitter2,
+    private readonly friendships: RemoteFriendships,
+    @Inject(FEDERATION_SETTINGS)
+    private readonly settings: FederationSettings,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /**
-   * A remote actor follows a local one: stored, and accepted right away.
-   * A follow of a person other servers can't see is dropped without an
-   * answer, so it doesn't tell whether they exist.
+   * A remote actor follows a local one. Of a person, it is a friend request
+   * from another person (RemoteFriendships.followed()); a group's follower
+   * is stored, and accepted right away: the Accept is recorded in the
+   * outbox with the follow, and sent once committed (FollowActivities). A
+   * follow of a person other servers can't see is dropped without an
+   * answer: they take no new requests from there (their actor shows only
+   * the keys that check what ends what they started, FederatedActors). A
+   * person whose address (`@name@server`) the friends API could not take
+   * is turned down with a Reject, and nothing is stored: the person here
+   * could never answer the request.
    */
   async follow(ctx: InboxContext<void>, follow: Follow): Promise<void> {
     if (!follow.id || !follow.actorId) return;
@@ -68,23 +91,44 @@ export class InboxHandlers {
     const follower = await follow.getActor({ documentLoader });
     if (!isActor(follower) || follower.id?.href !== follow.actorId.href)
       return this.ignore(follow, 'its actor is unknown');
-    const input = await toRemoteActor(follower, documentLoader);
+    const input = await toRemoteActor(
+      follower,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
     if (!input || input.domain === this.urls.domain)
       return this.ignore(follow, 'its actor is unusable');
 
+    if (target.actor.type === 'person') {
+      if (input.type !== 'person')
+        return this.ignore(follow, 'only a person befriends a person');
+      if (
+        !input.username ||
+        !parseAddress(`@${input.username}@${input.domain}`)
+      ) {
+        await this.turnDown(follow, follower, target);
+        return this.ignore(follow, 'its actor has no usable address');
+      }
+      const remote = await this.actors.upsertRemote(input);
+      return this.friendships.followed(follow, remote, target);
+    }
     const remote = await this.actors.upsertRemote(input);
-    await this.follows.accept(remote.id, target.actor.id, follow.id.href);
-    const actorUri = ctx.getActorUri(target.identifier);
-    await ctx.sendActivity(
-      { identifier: target.identifier },
-      follower,
-      new Accept({
-        // An actor can follow, unfollow and follow again: each answer is new.
-        id: new URL(`#accepts/${newId()}`, actorUri),
-        actor: actorUri,
-        object: follow,
-      }),
-    );
+    const followUri = follow.id.href;
+    await this.db.transaction(async (manager) => {
+      await this.follows.accept(remote.id, target.actor.id, followUri, manager);
+      // An actor can follow, unfollow and follow again: each answer is new.
+      // None goes to an inbox that isn't https: the follow stands here.
+      await this.outbox.add(
+        manager,
+        followActivity({
+          type: 'Accept',
+          localActorId: target.actor.id,
+          remoteActorId: remote.id,
+          followUri,
+        }),
+      );
+    });
+    this.outbox.notify();
     this.activity.record('federation.followed', {
       actorId: remote.id,
       targetActorId: target.actor.id,
@@ -92,10 +136,41 @@ export class InboxHandlers {
   }
 
   /**
-   * A remote actor likes a local post or comment other servers may see.
+   * Answers `follow` of the local person `target` with a Reject, as the
+   * person's answers to friend requests are sent, so the other server does
+   * not wait for one. Recorded in the outbox on its own, with where to send
+   * it (nothing of the follower is stored), and sent by FollowActivities in
+   * no pair's turn: it tells of no change made here, so there is nothing
+   * for it to wait on.
+   */
+  private async turnDown(
+    follow: Follow,
+    follower: Recipient,
+    target: FederatedActor,
+  ): Promise<void> {
+    if (!follower.id || !follower.inboxId) return;
+    const turnedDown = turnedDownFollow({
+      localActorId: target.actor.id,
+      follower: {
+        uri: follower.id.href,
+        inboxUrl: follower.inboxId.href,
+        sharedInboxUrl: follower.endpoints?.sharedInbox?.href ?? null,
+      },
+      followUri: follow.id!.href,
+    });
+    await this.db.transaction(async (manager) => {
+      await this.outbox.add(manager, turnedDown);
+    });
+    this.outbox.notify();
+  }
+
+  /**
+   * A remote actor likes a local post or comment other servers may see,
+   * when they may read it (`FederatedPosts.readableBy()`, of a comment's
+   * post for a comment): one for friends, only a friend of its author.
    * Liking twice is liking once: another Like of it only changes which
-   * Like's id the like keeps (the last one taken), and an Undo of any of
-   * the actor's Likes of it takes the like back (`undoLike()`).
+   * Like's id the like keeps (the last one taken), and only an Undo of that
+   * Like takes the like back (`undoLike()`).
    */
   async like(ctx: InboxContext<void>, like: Like): Promise<void> {
     if (!like.id || !like.actorId) return;
@@ -111,11 +186,20 @@ export class InboxHandlers {
     const liker = await like.getActor({ documentLoader });
     if (!isActor(liker) || liker.id?.href !== like.actorId.href)
       return this.ignore(like, 'its actor is unknown');
-    const input = await toRemoteActor(liker, documentLoader);
+    const input = await toRemoteActor(
+      liker,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
     if (!input || input.domain === this.urls.domain)
       return this.ignore(like, 'its actor is unusable');
 
     const remote = await this.actors.upsertRemote(input);
+    const read = post.replyToPostId
+      ? await this.db.manager.findOneBy(Post, { id: post.replyToPostId })
+      : post;
+    if (!read || !(await this.posts.readableBy(read, remote)))
+      return this.ignore(like, 'its actor may not read its object');
     let stored: 'added' | 'kept' | 'undone' | 'deleted';
     try {
       stored = await this.db.transaction(async (manager) => {
@@ -162,10 +246,39 @@ export class InboxHandlers {
     }
   }
 
+  /**
+   * A remote actor accepts a local person's Follow, named by its id (ours,
+   * never fetched): only the actor it followed may.
+   */
+  async accept(_ctx: InboxContext<void>, accept: Accept): Promise<void> {
+    if (!accept.actorId || !accept.objectId)
+      return this.ignore(accept, 'it names no Follow');
+    const found = await this.friendships.accepted(
+      accept.actorId.href,
+      accept.objectId.href,
+    );
+    if (!found) this.ignore(accept, 'its object is no follow of its actor');
+  }
+
+  /**
+   * A remote actor turns down a local person's request, or ends their
+   * follow, named by its id (ours, never fetched): only the actor it
+   * followed may.
+   */
+  async reject(_ctx: InboxContext<void>, reject: Reject): Promise<void> {
+    if (!reject.actorId || !reject.objectId)
+      return this.ignore(reject, 'it names no Follow');
+    const found = await this.friendships.rejected(
+      reject.actorId.href,
+      reject.objectId.href,
+    );
+    if (!found) this.ignore(reject, 'its object is no follow of its actor');
+  }
+
   /** Undo(Follow) ends the follow, Undo(Like) the like. Other undos are dropped. */
   async undo(ctx: InboxContext<void>, undo: Undo): Promise<void> {
     if (!undo.actorId) return;
-    const object = await undoneObject(ctx, undo);
+    const object = await objectOf(ctx, undo);
     if (object instanceof Like) return this.undoLike(ctx, undo, object);
     const follow = object;
     if (!(follow instanceof Follow)) return this.ignore(undo, 'not a Follow');
@@ -177,6 +290,9 @@ export class InboxHandlers {
       this.localActor(ctx, follow.objectId),
     ]);
     if (!remote || !target) return;
+    // Of a person: a request taken back, or a friendship ended.
+    if (target.type === 'person')
+      return this.friendships.undone(remote, target, follow.id?.href);
     if (await this.follows.remove(remote.id, target.id, follow.id?.href)) {
       this.activity.record('federation.unfollowed', {
         actorId: remote.id,
@@ -186,12 +302,12 @@ export class InboxHandlers {
   }
 
   /**
-   * Takes back the actor's like of the post that Like is of, whichever of
-   * their Likes stored it, and whatever became of the post since (deleted
-   * likes are gone already). Which of two Likes is the newer can't be told
-   * from the order they arrive in, and an Undo says the actor doesn't like
-   * it now (Mastodon and Misskey read it so too). Remembered for a Like
-   * not stored yet.
+   * Takes back the actor's like of the post that Like is of, when that Like
+   * is the one the like keeps, and whatever became of the post since
+   * (deleted likes are gone already). A late Undo of an earlier Like leaves
+   * a newer one standing: which of two Likes is the newer can't be told from
+   * the order they arrive in, but the one kept is the last one taken.
+   * Every Undo is remembered, so a Like not stored yet stays undone.
    */
   private async undoLike(
     ctx: InboxContext<void>,
@@ -224,6 +340,7 @@ export class InboxHandlers {
         .delete()
         .from(PostLike)
         .where('post_id = :postId', { postId })
+        .andWhere('uri = :uri', { uri })
         .andWhere(
           `actor_id = (SELECT "id" FROM "actors" WHERE "uri" = :actorUri AND "domain" IS NOT NULL)`,
           { actorUri },
@@ -252,7 +369,7 @@ export class InboxHandlers {
   }
 
   failed(error: Error): void {
-    this.logger.error('An inbox listener failed', error.stack);
+    logFailure(this.logger, 'An inbox listener failed', error);
   }
 
   /** The local actor `uri` names, if other servers may see it. */
@@ -291,17 +408,18 @@ export class InboxHandlers {
 }
 
 /**
- * What an Undo takes back, fetched when it names it by its id only. Gone
- * there (404, 410), there's nothing left to undo. Any other failure is
- * thrown: Fedify notes an activity as done once its listener returns, and
- * tries it again later only when it throws.
+ * What an activity is about (what an Undo takes back, what a Create
+ * creates), fetched when it names it by its id only. Gone there (404,
+ * 410), there's nothing left to act on. Any other failure is thrown:
+ * Fedify notes an activity as done once its listener returns, and tries it
+ * again later only when it throws.
  */
-async function undoneObject(
+export async function objectOf(
   ctx: InboxContext<void>,
-  undo: Undo,
-): Promise<Awaited<ReturnType<Undo['getObject']>>> {
+  activity: Activity,
+): Promise<Awaited<ReturnType<Activity['getObject']>>> {
   try {
-    return await undo.getObject({ documentLoader: ctx.documentLoader });
+    return await activity.getObject({ documentLoader: ctx.documentLoader });
   } catch (error) {
     const status =
       error instanceof FetchError ? error.response?.status : undefined;

@@ -1,39 +1,57 @@
+import { Logger } from '@nestjs/common';
+import type { OutboxHandlerContext } from '@nestjs/outbox';
+import type { Mock } from 'vitest';
 import type { Activity } from '@fedify/vocab';
+import type { Repository } from 'typeorm';
+import type { Actor } from '../actors/actor.entity.js';
 import type { FollowsService } from '../follows/follows.service.js';
 import type { Post } from '../posts/post.entity.js';
 import type { FederatedActors } from './federated-actors.service.js';
-import type { FederatedPosts } from './federated-posts.service.js';
+import {
+  type FederatedPosts,
+  ReadersGoneError,
+  ReadersUnknownError,
+} from './federated-posts.service.js';
 import { FederationDelivery } from './federation.delivery.js';
 import type { FederationService } from './federation.service.js';
+import { FederationHandOffs } from './hand-offs.js';
 
 const row = {
   id: 'p1',
   uri: 'https://pletyvo.test/posts/p1',
   authorActorId: 'a1',
   wallActorId: 'a1',
+  visibility: 'public',
 };
 const live = { ...row, deletedAt: null } as Post;
 const deleted = { ...row, deletedAt: new Date() } as Post;
 const author = { identifier: 'olena', actor: { id: 'a1', type: 'person' } };
-const follower = {
+type Follower = {
+  uri: string;
+  inboxUrl: string;
+  sharedInboxUrl: string | null;
+};
+const follower: Follower = {
   uri: 'https://remote.test/users/r',
   inboxUrl: 'https://remote.test/users/r/inbox',
   sharedInboxUrl: null,
 };
 
 /** The post is live when the first delivery reads it, deleted afterwards. */
-function setUp() {
+function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   let release!: () => void;
   const authorLookup = new Promise<void>((resolve) => (release = resolve));
   const sent: { type: string; orderingKey?: string }[] = [];
+  const recipients: unknown[] = [];
   const ctx = {
     sendActivity: vi.fn(
       async (
         _sender: unknown,
-        _to: unknown,
+        to: unknown,
         activity: { type: string },
         options: { orderingKey?: string },
       ) => {
+        recipients.push(to);
         sent.push({ type: activity.type, orderingKey: options.orderingKey });
       },
     ),
@@ -56,36 +74,171 @@ function setUp() {
       })
       .mockResolvedValue(author),
   };
-  const follows = { remoteFollowers: vi.fn(async () => [follower]) };
+  const follows = {
+    remoteFollowers: vi.fn(async () => [options.remote ?? follower]),
+  };
+  const federation = {
+    context: () => ctx,
+    allowInsecure: options.allowInsecure ?? true,
+  } as unknown as FederationService;
   const delivery = new FederationDelivery(
-    { context: () => ctx } as unknown as FederationService,
+    federation,
+    new FederationHandOffs(federation),
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
+    // Read for comments only, which these posts aren't.
+    {} as Repository<Post>,
+    {} as Repository<Actor>,
   );
-  return { delivery, sent, release };
+  return { delivery, sent, recipients, release };
 }
 
+/** One try of the hand-off of the message of `postId`'s change. */
+const attempt = (postId: string) =>
+  ({
+    message: { id: `m-${postId}`, key: `post:${postId}` },
+    signal: new AbortController().signal,
+  }) as unknown as OutboxHandlerContext;
+
 describe('FederationDelivery', () => {
-  it("never sends a post's Create after its Delete", async () => {
-    const { delivery, sent, release } = setUp();
-    const created = delivery.created({ postId: live.id });
-    const removed = delivery.deleted({ postId: live.id });
-    // Let the Delete run as far as it can before the Create's lookup ends.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    release();
-    await Promise.all([created, removed]);
-    expect(sent.map((s) => s.type)).toEqual(['Create', 'Delete']);
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("orders a post's activities in Fedify's queue by the post", async () => {
     const { delivery, sent, release } = setUp();
     release();
-    await delivery.created({ postId: live.id });
-    await delivery.deleted({ postId: live.id });
+    await delivery.created({ postId: live.id }, attempt(live.id));
+    await delivery.deleted({ postId: live.id }, attempt(live.id));
     expect(sent).toEqual([
       { type: 'Create', orderingKey: live.uri },
       { type: 'Delete', orderingKey: live.uri },
     ]);
+  });
+
+  describe('a comment', () => {
+    const comment = {
+      ...row,
+      id: 'c1',
+      uri: 'https://pletyvo.test/posts/c1',
+      deletedAt: null,
+      replyToPostId: live.id,
+    } as Post;
+
+    it("is queued with its post's key", async () => {
+      const { delivery, sent, release } = setUp();
+      const comments = delivery as unknown as { posts: { find: Mock } };
+      comments.posts.find.mockReset();
+      comments.posts.find.mockResolvedValue(comment);
+      const rows = delivery as unknown as {
+        postRows: { findOneBy: Mock };
+        actorRows: { findOneBy: Mock };
+      };
+      rows.postRows.findOneBy = vi.fn(async () => live);
+      rows.actorRows.findOneBy = vi.fn(async () => ({
+        id: 'a1',
+        domain: null,
+      }));
+      release();
+      await delivery.commented({ postId: comment.id }, attempt(comment.id));
+      expect(sent).toEqual([{ type: 'Create', orderingKey: live.uri }]);
+    });
+  });
+
+  describe('a comment whose readers are unknown', () => {
+    const comment = {
+      ...row,
+      id: 'c1',
+      uri: 'https://pletyvo.test/posts/c1',
+      deletedAt: null,
+      replyToPostId: live.id,
+    } as Post;
+    const under = (error: Error) => {
+      const { delivery, sent, release } = setUp();
+      const inner = delivery as unknown as {
+        posts: { find: Mock; notes: Mock };
+        postRows: { findOneBy: Mock };
+        actorRows: { findOneBy: Mock };
+      };
+      inner.posts.find.mockReset();
+      inner.posts.find.mockResolvedValue(comment);
+      inner.posts.notes.mockRejectedValue(error);
+      inner.postRows.findOneBy = vi.fn(async () => live);
+      inner.actorRows.findOneBy = vi.fn(async () => ({
+        id: 'a1',
+        domain: null,
+      }));
+      release();
+      return { delivery, sent };
+    };
+
+    it('sends nothing, and is done, when they never will be', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const { delivery, sent } = under(new ReadersGoneError());
+      await delivery.commented({ postId: 'c1' }, attempt('c1'));
+      expect(sent).toEqual([]);
+    });
+
+    it('throws for the outbox to try again, when they may be', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { delivery } = under(new ReadersUnknownError());
+      await expect(
+        delivery.commented({ postId: 'c1' }, attempt('c1')),
+      ).rejects.toThrow('failed');
+    });
+  });
+
+  it('throws a hand-off that failed, for the outbox to try again', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { delivery, release } = setUp();
+    const ctx = (
+      delivery as unknown as {
+        federation: { context: () => { sendActivity: Mock } };
+      }
+    ).federation.context();
+    ctx.sendActivity.mockRejectedValueOnce(new Error('Redis is down'));
+    release();
+    await expect(
+      delivery.created({ postId: live.id }, attempt(live.id)),
+    ).rejects.toThrow(`Delivering post ${live.id} failed: Error`);
+  });
+
+  describe('with plain http not allowed', () => {
+    // The skip is logged as a warning, which these tests need not show.
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    });
+
+    const plain = {
+      uri: 'http://remote.test/users/r',
+      inboxUrl: 'http://remote.test/users/r/inbox',
+      sharedInboxUrl: 'http://remote.test/inbox',
+    };
+
+    it('skips a stored http inbox', async () => {
+      const { delivery, sent, release } = setUp({
+        allowInsecure: false,
+        remote: plain,
+      });
+      release();
+      await delivery.created({ postId: live.id }, attempt(live.id));
+      expect(sent).toEqual([]);
+    });
+
+    it('sends to an https inbox, without its http shared inbox', async () => {
+      const { delivery, sent, recipients, release } = setUp({
+        allowInsecure: false,
+        remote: { ...follower, sharedInboxUrl: plain.sharedInboxUrl },
+      });
+      release();
+      await delivery.created({ postId: live.id }, attempt(live.id));
+      expect(sent).toHaveLength(1);
+      expect(recipients[0]).toEqual([
+        {
+          id: new URL(follower.uri),
+          inboxId: new URL(follower.inboxUrl),
+          endpoints: { sharedInbox: null },
+        },
+      ]);
+    });
   });
 });

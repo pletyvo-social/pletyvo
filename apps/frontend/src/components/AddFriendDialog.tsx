@@ -117,6 +117,9 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
     }
   }, [value, valid, key])
 
+  // The server of the person found: a request to someone elsewhere goes there.
+  const theirServer = lookup.status === 'found' ? serverOf(lookup.person.actor.handle) : undefined
+
   /** The name and server the address names, for the messages. */
   function parts() {
     const [name, server] = value.replace(/^@/, '').split('@')
@@ -308,6 +311,12 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                 {lookup.person.message && lookup.person.friendship !== 'none' && (
                   <p className={styles.message}>{lookup.person.message}</p>
                 )}
+                {/* Their server has it now; the answer comes from there, and may take a while. */}
+                {lookup.person.friendship === 'requested' && theirServer && theirServer !== ownServer && (
+                  <p className={styles.hint}>
+                    {t('friends.remoteSent', { server: theirServer, name: actorName(lookup.person.actor) })}
+                  </p>
+                )}
                 {sendError && (
                   <p role="alert" className={styles.error}>
                     {sendError}
@@ -336,7 +345,8 @@ function FailedLookup({
   const code = error instanceof ApiError ? error.code : ''
   if (code === 'FRIEND_SELF')
     return <Notice icon="me">{t('friends.lookup.self')}</Notice>
-  if (code === 'PROFILE_NOT_FOUND')
+  // Nobody by that name: here, or on the other server.
+  if (code === 'PROFILE_NOT_FOUND' || code === 'ACTOR_NOT_FOUND')
     return (
       <Notice icon="alert" tone="warn">
         {t('friends.lookup.notFound', parts)}
@@ -348,10 +358,10 @@ function FailedLookup({
         {errorText(error)}
       </Notice>
     )
-  // No answer, or a broken one: worth another try.
+  // No answer, or a broken one: worth another try. When the other server is silent, this one says so in its message.
   return (
     <Notice icon="alert" tone="warn" action={<Button size="sm" variant="secondary" onClick={onRetry}>{t('app.retry')}</Button>}>
-      {t('friends.lookup.noAnswer')}
+      {code === 'SERVER_UNREACHABLE' ? errorText(error) : t('friends.lookup.noAnswer')}
     </Notice>
   )
 }

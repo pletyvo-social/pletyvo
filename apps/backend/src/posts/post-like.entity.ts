@@ -42,7 +42,10 @@ export class PostLike {
   })
   actor?: Actor;
 
-  /** The Like activity's id, when it came from another server. */
+  /**
+   * The Like activity's id, when it came from another server, or went to
+   * one (a local person's like of a post or comment written there).
+   */
   @Column('text', { nullable: true })
   uri: string | null;
 

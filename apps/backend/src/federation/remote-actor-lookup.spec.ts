@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { type DocumentLoader, FetchError } from '@fedify/fedify';
 import { Note, Person } from '@fedify/vocab';
-import type { FederationService } from './federation.service.js';
+import type {
+  FederationService,
+  FederationSettings,
+} from './federation.service.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 
 const noFetch = () => Promise.reject(new Error('no network in unit tests'));
@@ -20,7 +23,15 @@ type LookupOptions = {
 };
 
 /** A lookup whose federation answers with `object` and `nodeInfo`. */
-function lookupWith(object: unknown, nodeInfo: unknown) {
+function lookupWith(
+  object: unknown,
+  nodeInfo: unknown,
+  settings: FederationSettings = {
+    allowPrivateAddress: false,
+    httpLookup: false,
+    allowInsecure: false,
+  },
+) {
   const ctx = {
     documentLoader: vi.fn<DocumentLoader>(noFetch),
     contextLoader: vi.fn<DocumentLoader>(noFetch),
@@ -32,7 +43,7 @@ function lookupWith(object: unknown, nodeInfo: unknown) {
     lookupNodeInfo: vi.fn(() => Promise.resolve(nodeInfo)),
   };
   const federation = { context: () => ctx } as unknown as FederationService;
-  return { lookup: new RemoteActorLookup(federation), ctx };
+  return { lookup: new RemoteActorLookup(federation, settings), ctx };
 }
 
 const olena = new Person({
@@ -235,6 +246,83 @@ describe('RemoteActorLookup', () => {
       await vi.advanceTimersByTimeAsync(8_000);
       expect(await result).toEqual({ status: 'unreachable' });
       expect(keyFetch?.aborted).toBe(true);
+    });
+  });
+
+  describe('over plain http (development)', () => {
+    const insecure = {
+      allowPrivateAddress: true,
+      httpLookup: true,
+      allowInsecure: true,
+    };
+    const jrd = (links: object[]) =>
+      new Response(JSON.stringify({ links }), {
+        headers: { 'Content-Type': 'application/jrd+json' },
+      });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('makes no http request unless allowed', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch');
+      const { lookup, ctx } = lookupWith(null, undefined);
+      expect(await lookup.lookup('olena', 'b.localhost:3102')).toEqual({
+        status: 'unreachable',
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(ctx.lookupNodeInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks WebFinger over http when https found nobody, and looks up its self link', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        jrd([
+          { rel: 'http://webfinger.net/rel/profile-page', href: 'http://x/p' },
+          {
+            rel: 'self',
+            type: 'application/activity+json',
+            href: 'http://b.localhost:3102/users/olena',
+          },
+        ]),
+      );
+      const { lookup, ctx } = lookupWith(null, undefined, insecure);
+      ctx.lookupObject
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(olena as never);
+      expect(await lookup.lookup('olena', 'b.localhost:3102')).toMatchObject({
+        status: 'found',
+      });
+      expect((fetch.mock.calls[0]![0] as URL).href).toBe(
+        'http://b.localhost:3102/.well-known/webfinger?resource=acct%3Aolena%40b.localhost%3A3102',
+      );
+      expect(fetch).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          headers: { Accept: 'application/jrd+json' },
+          redirect: 'error',
+          signal: expect.any(AbortSignal),
+        }),
+      );
+      expect(ctx.lookupObject).toHaveBeenLastCalledWith(
+        'http://b.localhost:3102/users/olena',
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it('says nobody is there when the answer has no usable self link and NodeInfo answers', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        jrd([{ rel: 'self', type: 'text/html', href: 'http://b.localhost/x' }]),
+      );
+      const { lookup, ctx } = lookupWith(null, someNodeInfo, insecure);
+      ctx.lookupNodeInfo.mockResolvedValueOnce(undefined as never);
+      expect(await lookup.lookup('nobody', 'b.localhost:3102')).toEqual({
+        status: 'not_found',
+      });
+      expect(ctx.lookupObject).toHaveBeenCalledTimes(1);
+      expect(ctx.lookupNodeInfo).toHaveBeenLastCalledWith(
+        'http://b.localhost:3102/',
+        expect.anything(),
+      );
     });
   });
 });

@@ -28,7 +28,7 @@ describe('toRemoteActor', () => {
         publicKey,
       }),
     });
-    expect(await toRemoteActor(actor, noFetch)).toEqual({
+    expect(await toRemoteActor(actor, noFetch, true)).toEqual({
       type: 'person',
       uri: 'https://social.example/users/olena',
       username: 'olena',
@@ -45,14 +45,18 @@ describe('toRemoteActor', () => {
       id: new URL('https://lemmy.example/c/makers'),
       inbox: new URL('https://lemmy.example/c/makers/inbox'),
     };
-    expect(await toRemoteActor(new Group(values), noFetch)).toMatchObject({
-      type: 'group',
-      username: null,
-      displayName: null,
-      sharedInboxUrl: null,
-      publicKeyPem: null,
-    });
-    expect(await toRemoteActor(new Service(values), noFetch)).toMatchObject({
+    expect(await toRemoteActor(new Group(values), noFetch, true)).toMatchObject(
+      {
+        type: 'group',
+        username: null,
+        displayName: null,
+        sharedInboxUrl: null,
+        publicKeyPem: null,
+      },
+    );
+    expect(
+      await toRemoteActor(new Service(values), noFetch, true),
+    ).toMatchObject({
       type: 'person',
     });
   });
@@ -64,13 +68,78 @@ describe('toRemoteActor', () => {
       inbox: new URL('https://social.example/users/x/inbox'),
       name: 'x'.repeat(500),
     });
-    expect((await toRemoteActor(named, noFetch))?.displayName).toBeNull();
-    expect(await toRemoteActor(new Person({ id }), noFetch)).toBeNull();
+    expect((await toRemoteActor(named, noFetch, true))?.displayName).toBeNull();
+    expect(await toRemoteActor(new Person({ id }), noFetch, true)).toBeNull();
     expect(
       await toRemoteActor(
         new Person({ id, inbox: new URL('ftp://social.example/inbox') }),
         noFetch,
+        true,
       ),
     ).toBeNull();
+  });
+
+  describe('with plain http not allowed', () => {
+    const http = {
+      id: new URL('http://social.example/users/x'),
+      inbox: new URL('http://social.example/users/x/inbox'),
+    };
+
+    it('refuses an actor whose id or inbox is not https, and takes it with plain http allowed', async () => {
+      expect(await toRemoteActor(new Person(http), noFetch, false)).toBeNull();
+      expect(
+        await toRemoteActor(
+          new Person({
+            ...http,
+            id: new URL('https://social.example/users/x'),
+          }),
+          noFetch,
+          false,
+        ),
+      ).toBeNull();
+      expect(
+        await toRemoteActor(
+          new Person({ ...http, inbox: new URL('https://social.example/in') }),
+          noFetch,
+          false,
+        ),
+      ).toBeNull();
+      expect(
+        await toRemoteActor(new Person(http), noFetch, true),
+      ).toMatchObject({ uri: 'http://social.example/users/x' });
+    });
+
+    it('drops a shared inbox that is not https and keeps the actor', async () => {
+      const secure = {
+        id: new URL('https://social.example/users/x'),
+        inbox: new URL('https://social.example/users/x/inbox'),
+      };
+      const actor = (sharedInbox: string) =>
+        new Person({
+          ...secure,
+          endpoints: new Endpoints({ sharedInbox: new URL(sharedInbox) }),
+        });
+      expect(
+        await toRemoteActor(
+          actor('http://social.example/inbox'),
+          noFetch,
+          false,
+        ),
+      ).toMatchObject({ sharedInboxUrl: null });
+      expect(
+        await toRemoteActor(
+          actor('https://social.example/inbox'),
+          noFetch,
+          false,
+        ),
+      ).toMatchObject({ sharedInboxUrl: 'https://social.example/inbox' });
+      expect(
+        await toRemoteActor(
+          actor('http://social.example/inbox'),
+          noFetch,
+          true,
+        ),
+      ).toMatchObject({ sharedInboxUrl: 'http://social.example/inbox' });
+    });
   });
 });

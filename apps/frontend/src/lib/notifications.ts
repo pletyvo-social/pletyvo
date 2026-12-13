@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { onSignedOut } from './session'
-import { actorName, actorPath, type Friendship, type NotificationType, type NotificationView, type Page } from './views'
+import { actorName, actorPath, type Friendship, type NotificationType, type NotificationView, type Page, serverOf } from './views'
 
 /*
  * Notifications: `/api/v1/notifications` (apps/backend/src/notifications).
@@ -24,11 +24,11 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
 
 /**
  * The switches in settings, by kind: the types the server writes today.
- * Comments and mentions join them with those features.
+ * Mentions join them with that feature.
  */
 export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups'; types: NotificationType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
-  { id: 'posts', types: ['wall_post', 'like', 'repost'] },
+  { id: 'posts', types: ['wall_post', 'comment', 'like', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
 ]
 
@@ -79,11 +79,17 @@ export function notificationMessage(view: NotificationView): {
   return { key: `notifications.text.${view.type}`, values: { name, group } }
 }
 
-/** Where a line leads: the post itself, the group, or the person. */
+/**
+ * Where a line leads: the post itself, the group, or the person. A person
+ * on another server has no page in the app: their line (a friend request,
+ * or one accepted) leads to the friends page, where those are.
+ */
 export function notificationPath(view: NotificationView, myHandle: string): string {
   if (view.post) return `/p/${view.post.id}`
   if (view.group) return actorPath(view.group, myHandle)
-  return view.actors[0] ? actorPath(view.actors[0], myHandle) : '/notifications'
+  const [first] = view.actors
+  if (!first) return '/notifications'
+  return serverOf(first.handle) === serverOf(myHandle) ? actorPath(first, myHandle) : '/friends'
 }
 
 /** A page of the list, the latest first. */

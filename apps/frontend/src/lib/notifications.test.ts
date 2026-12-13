@@ -127,6 +127,17 @@ describe('notificationPath', () => {
       notificationPath(view({ type: 'like', post: { id: 'p', excerpt: '', wall: cats } }), me.handle!),
     ).toBe('/p/p')
   })
+
+  it('leads to the friends page for a person on another server, whose page is not in the app', () => {
+    const bob = { ...actor('bob', 'Bob'), handle: '@bob@b.example:3102', url: 'http://b.example:3102/users/bob' }
+    expect(notificationPath(view({ type: 'friend_request', actors: [bob] }), me.handle!)).toBe('/friends')
+    expect(notificationPath(view({ type: 'friend_accepted', actors: [bob] }), me.handle!)).toBe('/friends')
+    // About a post or a group: that, wherever the person is.
+    expect(
+      notificationPath(view({ type: 'comment', actors: [bob], post: { id: 'p', excerpt: '', wall: me } }), me.handle!),
+    ).toBe('/p/p')
+    expect(notificationPath(view({ type: 'friend_request', actors: [olena] }), me.handle!)).toBe('/u/olena')
+  })
 })
 
 describe('typesOf', () => {
@@ -150,6 +161,7 @@ describe('SETTING_GROUPS', () => {
     const types = SETTING_GROUPS.flatMap((group) => group.types)
     expect(new Set(types).size).toBe(types.length)
     expect([...types].sort()).toEqual([
+      'comment',
       'friend_accepted',
       'friend_request',
       'group_invite',

@@ -58,7 +58,7 @@ describe('NotificationListeners (database)', () => {
     });
 
   const post = async (
-    author: User,
+    author: Pick<User, 'actorId'>,
     extra: Partial<Post> = {},
     text = 'Привіт',
   ): Promise<string> => {
@@ -76,8 +76,11 @@ describe('NotificationListeners (database)', () => {
     return id;
   };
 
-  const comment = (author: User, on: string, text = 'Гарний пост') =>
-    post(author, { replyToPostId: on }, text);
+  const comment = (
+    author: Pick<User, 'actorId'>,
+    on: string,
+    text = 'Гарний пост',
+  ) => post(author, { replyToPostId: on }, text);
 
   /** The like row exists, as it does once `like()` committed. */
   const store = (postId: string, by: User) =>
@@ -201,6 +204,79 @@ describe('NotificationListeners (database)', () => {
     await listeners.commentDeleted({ postId: reply });
     expect(await rowsOf(writer)).toEqual([]);
     expect((await notifications.unreadCount(writer)).count).toBe(0);
+  });
+
+  /** A person on another server, as their activities store them. */
+  const remotePerson = () => {
+    people += 1;
+    return actors.upsertRemote({
+      type: 'person',
+      uri: `https://remote.example/users/r${people}`,
+      username: `r${people}`,
+      domain: 'remote.example',
+      inboxUrl: `https://remote.example/users/r${people}/inbox`,
+      sharedInboxUrl: null,
+      displayName: null,
+      publicKeyPem: null,
+    });
+  };
+
+  it('tells a post’s author of a comment on it, once, and nobody of their own', async () => {
+    const [author, writer] = await Promise.all([person(), person()]);
+    const on = await post(author);
+    const said = await comment(writer, on);
+    await listeners.commented({ postId: said });
+    await listeners.commented({ postId: said });
+    const own = await comment(author, on);
+    await listeners.commented({ postId: own });
+
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({
+        type: 'comment',
+        actorId: writer.actorId,
+        postId: on,
+        commentId: said,
+        sourceKey: `comment:${said}`,
+      }),
+    ]);
+    expect(await rowsOf(writer)).toEqual([]);
+  });
+
+  it('writes nothing for a comment deleted before the listener ran', async () => {
+    const [author, writer] = await Promise.all([person(), person()]);
+    const on = await post(author);
+    const gone = await post(writer, {
+      replyToPostId: on,
+      deletedAt: new Date(),
+    });
+    await listeners.commented({ postId: gone });
+    expect(await rowsOf(author)).toEqual([]);
+  });
+
+  it('tells of a comment from another server, and nobody on another server', async () => {
+    const [author, remote] = await Promise.all([person(), remotePerson()]);
+    const on = await post(author);
+    const theirs = await post(
+      { actorId: remote.id },
+      { replyToPostId: on },
+      'Привіт здалеку',
+    );
+    await listeners.commented({ postId: theirs });
+    expect(await rowsOf(author)).toEqual([
+      expect.objectContaining({
+        type: 'comment',
+        actorId: remote.id,
+        commentId: theirs,
+      }),
+    ]);
+
+    // A comment on their post is told by their own server, if at all.
+    const remotes = await post({ actorId: remote.id });
+    const mine = await comment(author, remotes);
+    await listeners.commented({ postId: mine });
+    expect(
+      await db.getRepository(Notification).findBy({ commentId: mine }),
+    ).toEqual([]);
   });
 
   it('tells of a share, and takes it back with the share', async () => {

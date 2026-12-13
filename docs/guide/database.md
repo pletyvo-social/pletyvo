@@ -10,6 +10,7 @@ The schema is defined by the hand-written migrations in [`apps/backend/src/datab
 - **Times are `timestamptz`.**
 - **Enumerations are `text` with a `CHECK`**, not Postgres enums, so adding a value is one migration that swaps the constraint.
 - **Constraints have explicit names** (`posts_wall_actor_id_fkey`, `users_email_check`), which makes errors and migrations readable.
+- **One exception: the `nest_outbox` schema.** It is `@nestjs/outbox`'s own, created by the `FederationOutbox1797200000000` migration from the package's SQL (its constraints named as above). It keeps the package's format: `text` ids and `bigint` epoch-millisecond times. No entity maps its four tables (`messages`, `dead_letters`, `inbox`, `migrations`), and the diagrams below leave it out.
 - **Schema changes only through migrations.** `synchronize` is off. Every migration must also revert cleanly: the test setup runs them all, reverts them all and runs them again, and `migration:generate --dr` must report no drift.
 
 ## The actor model

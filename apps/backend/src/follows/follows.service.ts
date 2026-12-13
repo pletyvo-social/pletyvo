@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { newId } from '../common/ids.js';
+import { friendIdsSql } from '../posts/post-visibility.js';
 import { Follow } from './follow.entity.js';
 
 /**
@@ -49,14 +50,15 @@ export class FollowsService {
   /**
    * Records an accepted follow. Following again (a server that lost track,
    * or a new Follow after an Undo) keeps the one row and takes the new
-   * activity's id.
+   * activity's id. `manager`: the caller's transaction, if any.
    */
   async accept(
     followerActorId: string,
     followedActorId: string,
     uri: string | null,
+    manager: EntityManager = this.follows.manager,
   ): Promise<void> {
-    await this.follows
+    await manager
       .createQueryBuilder()
       .insert()
       .into(Follow)
@@ -77,19 +79,130 @@ export class FollowsService {
   /**
    * Ends a follow, or a request to follow. With `uri`, only the one that
    * Follow activity made: a late Undo of an earlier Follow leaves a newer one
-   * standing. False when there was none.
+   * standing. The follow it ended (a request while `pending`), or null when
+   * there was none. `manager`: the caller's transaction, if any.
    */
   async remove(
     followerActorId: string,
     followedActorId: string,
     uri?: string,
-  ): Promise<boolean> {
-    const { affected } = await this.follows.delete({
-      followerActorId,
-      followedActorId,
-      ...(uri === undefined ? {} : { uri }),
+    manager: EntityManager = this.follows.manager,
+  ): Promise<Pick<Follow, 'id' | 'status'> | null> {
+    const { raw } = await manager
+      .createQueryBuilder()
+      .delete()
+      .from(Follow)
+      .where({
+        followerActorId,
+        followedActorId,
+        ...(uri === undefined ? {} : { uri }),
+      })
+      .returning(['id', 'status'])
+      .execute();
+    const [row] = raw as Pick<Follow, 'id' | 'status'>[];
+    return row ?? null;
+  }
+
+  /**
+   * Locks both actors' rows until the caller's transaction ends, so changes
+   * to the follows between them go one at a time: two requests crossing
+   * (each asking the other) end as friends, not as two requests. `FOR NO KEY
+   * UPDATE`: another such lock, or a read `FOR SHARE`, waits for it; rows
+   * that only refer to the actors (a like, a comment: their foreign keys
+   * take `FOR KEY SHARE`) don't, so writing one never waits for a
+   * friendship change, nor deadlocks with one that deletes posts
+   * (forgetPostsForFriends()).
+   */
+  async lock(
+    manager: EntityManager,
+    actorId: string,
+    otherActorId: string,
+  ): Promise<void> {
+    await manager.query(
+      'SELECT id FROM actors WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE',
+      [[actorId, otherActorId]],
+    );
+  }
+
+  /**
+   * The follows between the two, either way, read after locking both actors
+   * (`lock()`) in the caller's transaction: `mine` of `actorId` following
+   * `otherActorId`, `theirs` the other way.
+   */
+  async pair(
+    manager: EntityManager,
+    actorId: string,
+    otherActorId: string,
+  ): Promise<{ mine: Follow | null; theirs: Follow | null }> {
+    await this.lock(manager, actorId, otherActorId);
+    return this.between(manager, actorId, otherActorId);
+  }
+
+  /** The follows between the two, either way, as `pair()` names them, unlocked. */
+  async between(
+    manager: EntityManager,
+    actorId: string,
+    otherActorId: string,
+  ): Promise<{ mine: Follow | null; theirs: Follow | null }> {
+    const [mine, theirs] = await Promise.all([
+      manager.findOneBy(Follow, {
+        followerActorId: actorId,
+        followedActorId: otherActorId,
+      }),
+      manager.findOneBy(Follow, {
+        followerActorId: otherActorId,
+        followedActorId: actorId,
+      }),
+    ]);
+    return { mine, theirs };
+  }
+
+  /**
+   * Makes two people friends: both follows accepted, in the caller's
+   * transaction, which has locked both actors' rows. The two rows are written
+   * anew, so their time-ordered ids say when the friendship began and the
+   * list of friends reads latest first. `uris` keeps the Follow activity ids
+   * of follows that went to or came from another server: `mine` for
+   * `actorId` following `otherActorId`, `theirs` for the other way; null by
+   * default. When the friendship began.
+   */
+  async befriend(
+    manager: EntityManager,
+    actorId: string,
+    otherActorId: string,
+    uris: { mine?: string | null; theirs?: string | null } = {},
+  ): Promise<Date> {
+    await manager.delete(Follow, {
+      followerActorId: actorId,
+      followedActorId: otherActorId,
     });
-    return !!affected;
+    await manager.delete(Follow, {
+      followerActorId: otherActorId,
+      followedActorId: actorId,
+    });
+    const rows = [
+      {
+        followerActorId: actorId,
+        followedActorId: otherActorId,
+        uri: uris.mine,
+      },
+      {
+        followerActorId: otherActorId,
+        followedActorId: actorId,
+        uri: uris.theirs,
+      },
+    ].map(({ uri, ...pair }) =>
+      manager.create(Follow, {
+        id: newId(),
+        ...pair,
+        status: 'accepted',
+        uri: uri ?? null,
+        message: null,
+      }),
+    );
+    await manager.insert(Follow, rows);
+    const row = await manager.findOneByOrFail(Follow, { id: rows[0].id });
+    return row.updatedAt;
   }
 
   /** Where `viewerActorId` and `otherActorId` stand (FRIENDSHIPS). */
@@ -162,10 +275,28 @@ export class FollowsService {
       )
       .orderBy('actor.id')
       .getMany();
-    return actors.map((actor) => ({
-      uri: actor.uri,
-      inboxUrl: actor.inboxUrl,
-      sharedInboxUrl: actor.sharedInboxUrl,
-    }));
+    return actors.map(toRemoteFollower);
   }
+
+  /**
+   * The actor's friends on other servers (both follows accepted), not who
+   * only follows them: whom to deliver what is for their friends alone.
+   */
+  async remoteFriends(actorId: string): Promise<RemoteFollower[]> {
+    const actors = await this.follows.manager
+      .createQueryBuilder(Actor, 'actor')
+      .where('actor.domain IS NOT NULL')
+      .andWhere(`actor.id IN (${friendIdsSql('actorId')})`, { actorId })
+      .orderBy('actor.id')
+      .getMany();
+    return actors.map(toRemoteFollower);
+  }
+}
+
+function toRemoteFollower(actor: Actor): RemoteFollower {
+  return {
+    uri: actor.uri,
+    inboxUrl: actor.inboxUrl,
+    sharedInboxUrl: actor.sharedInboxUrl,
+  };
 }

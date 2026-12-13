@@ -1,15 +1,20 @@
 import { ConfigService } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import { generateCryptoKeyPair } from '@fedify/fedify';
+import type { MockInstance } from 'vitest';
 import { Group, Note, Person } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
+import { newId } from '../src/common/ids.js';
 import type { Env } from '../src/config/env.schema.js';
+import { FederationDelivery } from '../src/federation/federation.delivery.js';
+import { FederationService } from '../src/federation/federation.service.js';
 import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { UndoneLikesCleanup } from '../src/federation/undone-likes.cleanup.js';
 import { FollowsService } from '../src/follows/follows.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
-import { RemoteServer } from './support/remote-server.js';
+import { signedGet } from './support/remote-friends.js';
+import { type Received, RemoteServer } from './support/remote-server.js';
 
 type Person_ = Awaited<ReturnType<typeof registerUser>>;
 
@@ -76,6 +81,16 @@ describe('Federation (e2e)', () => {
         .expect(201)
     ).body as { id: string; url: string };
 
+  const comment = async (by: Person_, postId: string, content: string) =>
+    (
+      await t
+        .http()
+        .post(`/api/v1/posts/${postId}/comments`)
+        .set(by.auth)
+        .send({ content })
+        .expect(201)
+    ).body as { id: string };
+
   const hideProfile = (person: Person_) =>
     t
       .http()
@@ -84,16 +99,24 @@ describe('Federation (e2e)', () => {
       .send({ profileVisibility: 'signed_in' })
       .expect(200);
 
-  /** POSTs a signed activity to an inbox of the app. */
+  /**
+   * POSTs a signed activity to an inbox of the app, from `from` (the remote
+   * server unless given), signed with its actor's key unless `privateKey`.
+   */
   const deliver = async (
     path: string,
     activity: object,
-    privateKey?: CryptoKey,
+    {
+      privateKey,
+      from = remote,
+      keyId,
+    }: { privateKey?: CryptoKey; from?: RemoteServer; keyId?: string } = {},
   ) => {
-    const { headers, body } = await remote.sign(
+    const { headers, body } = await from.sign(
       `${base}${path}`,
       activity,
       privateKey,
+      keyId,
     );
     const res = await t
       .http()
@@ -228,10 +251,17 @@ describe('Federation (e2e)', () => {
         .expect('Location', `${t.origin}/u/${name}`);
     });
 
-    it('shows nothing of a person whose profile is for signed-in people only', async () => {
+    it('shows nothing of a person whose profile is for signed-in people only, but their keys', async () => {
       const person = await registerUser(t);
       const name = person.account.username;
+      await t
+        .http()
+        .patch('/api/v1/profiles/me')
+        .set(person.auth)
+        .send({ displayName: 'Олена', summary: 'Hello' })
+        .expect(200);
       const { id } = await post(person, 'me', 'Before hiding');
+      const before = (await get(`/users/${name}`).expect(200)).body;
       await hideProfile(person);
 
       await t
@@ -239,7 +269,34 @@ describe('Federation (e2e)', () => {
         .get('/.well-known/webfinger')
         .query({ resource: `acct:${name}@${domain}` })
         .expect(404);
-      await get(`/users/${name}`).expect(404);
+      // Their actor keeps what checks what they still send (the Undo or
+      // Delete of what they started), and nothing else: the address of
+      // their followers collection is named, and not served (404 below).
+      const actorId = `${base}/users/${name}`;
+      const res = await get(`/users/${name}`).expect(200);
+      expect(Object.keys(res.body).sort()).toEqual([
+        '@context',
+        'assertionMethod',
+        'endpoints',
+        'followers',
+        'id',
+        'inbox',
+        'publicKey',
+        'type',
+      ]);
+      const actor = await Person.fromJsonLd(res.body);
+      expect(actor.id?.href).toBe(actorId);
+      expect(actor.followersId?.href).toBe(`${actorId}/followers`);
+      expect(actor.inboxId?.href).toBe(`${actorId}/inbox`);
+      expect(actor.endpoints?.sharedInbox?.href).toBe(`${base}/inbox`);
+      const key = await actor.getPublicKey();
+      expect(key?.id?.href).toBe(`${actorId}#main-key`);
+      expect(key?.ownerId?.href).toBe(actorId);
+      // The same keys as before (each may carry its own @context now).
+      expect(res.body).toMatchObject({
+        publicKey: before.publicKey,
+        assertionMethod: before.assertionMethod,
+      });
       await get(`/users/${name}/outbox`).expect(404);
       await get(`/users/${name}/outbox?cursor=`).expect(404);
       await get(`/users/${name}/followers`).expect(404);
@@ -262,6 +319,8 @@ describe('Federation (e2e)', () => {
         .expect(204);
 
       const res = await get(pathOf(open.url)).expect(200);
+      // The same for everyone: caches may keep it as before.
+      expect(res.headers['cache-control']).toBeUndefined();
       const note = await Note.fromJsonLd(res.body);
       expect(note.id?.href).toBe(`${base}/posts/${open.id}`);
       expect(note.attributionId?.href).toBe(`${base}/users/${name}`);
@@ -364,6 +423,57 @@ describe('Federation (e2e)', () => {
         expect(note.content?.toString()).toBe(`<p>${String(line)}</p>`);
       }
     });
+
+    it('serves comments as Notes in reply to their post, where other servers see the post', async () => {
+      const author = await registerUser(t);
+      const reader = await registerUser(t);
+      const hidden = await registerUser(t);
+      const open = await post(author, 'me', 'Say something');
+      const said = await comment(reader, open.id, 'Something');
+      // The author's own comment doesn't count in their outbox either.
+      await comment(author, open.id, 'Thanks');
+      const gone = await comment(reader, open.id, 'Gone soon');
+      await t
+        .http()
+        .delete(`/api/v1/posts/${gone.id}`)
+        .set(reader.auth)
+        .expect(204);
+      const unseen = await comment(hidden, open.id, 'Not for other servers');
+      await hideProfile(hidden);
+      const forFriends = await post(author, 'me', 'Friends', 'followers');
+      const underFriends = await comment(author, forFriends.id, 'Friends too');
+
+      const note = await Note.fromJsonLd(
+        (await get(`/posts/${said.id}`).expect(200)).body,
+      );
+      const readerUri = `${base}/users/${reader.account.username}`;
+      expect(note.id?.href).toBe(`${base}/posts/${said.id}`);
+      expect(note.attributionId?.href).toBe(readerUri);
+      expect(note.replyTargetId?.href).toBe(open.url);
+      expect(note.content?.toString()).toBe('<p>Something</p>');
+      expect(note.toIds.map(String)).toEqual([
+        'https://www.w3.org/ns/activitystreams#Public',
+      ]);
+      expect(note.ccIds.map(String)).toEqual([
+        `${readerUri}/followers`,
+        `${base}/users/${author.account.username}`,
+      ]);
+      expect(note.audienceId).toBeNull();
+
+      await get(`/posts/${gone.id}`).expect(410);
+      await get(`/posts/${unseen.id}`).expect(404);
+      await get(`/posts/${underFriends.id}`).expect(404);
+      // Outboxes hold posts; comments are read under them.
+      for (const [person, count] of [
+        [author, 1],
+        [reader, 0],
+      ] as const) {
+        const outbox = await get(
+          `/users/${person.account.username}/outbox`,
+        ).expect(200);
+        expect(outbox.body.totalItems).toBe(count);
+      }
+    });
   });
 
   describe('inbox', () => {
@@ -377,6 +487,99 @@ describe('Federation (e2e)', () => {
       actor: remote.actorId,
       object: target,
     });
+    /** An activity of `type` by `from`'s actor (the remote server's unless given). */
+    const activityOf = (type: string, object: unknown, from = remote) => ({
+      '@context': 'https://www.w3.org/ns/activitystreams',
+      id: `${from.origin}/${type.toLowerCase()}s/${Math.random()}`,
+      type,
+      actor: from.actorId,
+      object,
+    });
+    const undoOf = (object: object | string) => activityOf('Undo', object);
+    /** Resolves once the handler has run `times` times in all, and finished. */
+    const handled = async (
+      spy: { mock: { results: { value: unknown }[] } },
+      times: number,
+    ) => {
+      await until(async () => spy.mock.results.length >= times);
+      await Promise.all(
+        spy.mock.results.slice(0, times).map((result) => result.value),
+      );
+    };
+    const remoteHandle = () => `@remote@${new URL(remote.origin).host}`;
+    const actorOf = (person: Person_) =>
+      `${base}/users/${person.account.username}`;
+
+    /** The remote server's actor, stored as a Follow or a lookup stores it. */
+    const storeRemote = (server = remote) =>
+      t.app.get(ActorsService).upsertRemote({
+        type: 'person',
+        uri: server.actorId,
+        username: 'remote',
+        domain: new URL(server.origin).host,
+        inboxUrl: `${server.origin}/inbox`,
+        sharedInboxUrl: `${server.origin}/inbox`,
+        displayName: 'Remote Person',
+        publicKeyPem: null,
+      });
+    const actorIdOf = async (uri: string) =>
+      (
+        (await t.app
+          .get(DataSource)
+          .query(`SELECT id FROM actors WHERE uri = $1`, [uri])) as {
+          id: string;
+        }[]
+      )[0].id;
+    /**
+     * A follow between `person` and the remote server's actor, written as
+     * the friends API and a Follow sent there would leave it: `mine` is the
+     * person's (with our Follow's id), `theirs` the remote actor's. Its uri.
+     */
+    const storeFollow = async (
+      person: Person_,
+      side: 'mine' | 'theirs',
+      status: 'pending' | 'accepted',
+      server = remote,
+    ) => {
+      const local = await actorIdOf(actorOf(person));
+      const other = (await storeRemote(server)).id;
+      const uri =
+        side === 'mine'
+          ? `${actorOf(person)}#follows/${newId()}`
+          : `${server.origin}/follows/${Math.random()}`;
+      const [follower, followed] =
+        side === 'mine' ? [local, other] : [other, local];
+      await t.app.get(DataSource).query(
+        `INSERT INTO follows (id, follower_actor_id, followed_actor_id, status, uri)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [newId(), follower, followed, status, uri],
+      );
+      return uri;
+    };
+    /** The follows between `person` and the remote server's actor. */
+    const followsWith = async (person: Person_, server = remote) =>
+      (await t.app.get(DataSource).query(
+        `SELECT CASE WHEN f.follower_actor_id = l.id THEN 'mine' ELSE 'theirs' END AS side,
+                f.id, f.status, f.uri
+           FROM follows f
+           JOIN actors l ON l.uri = $1
+           JOIN actors r ON r.uri = $2
+          WHERE (f.follower_actor_id = l.id AND f.followed_actor_id = r.id)
+             OR (f.follower_actor_id = r.id AND f.followed_actor_id = l.id)
+          ORDER BY side`,
+        [actorOf(person), server.actorId],
+      )) as { side: string; id: string; status: string; uri: string }[];
+
+    const itemsOf = async (person: Person_, path: string) =>
+      (await t.http().get(path).set(person.auth).expect(200)).body
+        .items as Record<string, unknown>[];
+    const notified = (person: Person_) =>
+      itemsOf(person, '/api/v1/notifications');
+    const incoming = (person: Person_) =>
+      itemsOf(person, '/api/v1/friends/requests?direction=incoming');
+    const friendsOf = (person: Person_) => itemsOf(person, '/api/v1/friends');
+
+    afterEach(() => vi.restoreAllMocks());
 
     it('refuses an unsigned activity', async () => {
       const person = await registerUser(t);
@@ -413,15 +616,19 @@ describe('Federation (e2e)', () => {
       const path = `/users/${person.account.username}`;
       const { privateKey } = await generateCryptoKeyPair('RSASSA-PKCS1-v1_5');
       expect(
-        await deliver(`${path}/inbox`, follow(`${base}${path}`), privateKey),
+        await deliver(`${path}/inbox`, follow(`${base}${path}`), {
+          privateKey,
+        }),
       ).toBe(401);
       expect(await followersCount(path)).toBe(0);
     });
 
-    it('accepts a Follow, delivers public posts, and ends it with an Undo', async () => {
+    it('delivers public posts to a friend on another server, and an Undo of its Follow ends the friendship', async () => {
       const person = await registerUser(t);
       const path = `/users/${person.account.username}`;
       const actor = `${base}${path}`;
+      // The person asked; the remote's Follow back makes them friends.
+      const mine = await storeFollow(person, 'mine', 'pending');
       const activity = follow(actor);
 
       expect(await deliver(`${path}/inbox`, activity)).toBe(202);
@@ -478,54 +685,307 @@ describe('Federation (e2e)', () => {
       );
       expect(deleted.object).toMatchObject({ id: open.url, type: 'Tombstone' });
 
-      expect(
-        await deliver(`${path}/inbox`, {
-          '@context': 'https://www.w3.org/ns/activitystreams',
-          id: `${remote.origin}/undo/${Math.random()}`,
-          type: 'Undo',
-          actor: remote.actorId,
-          object: activity,
-        }),
-      ).toBe(202);
+      expect(await deliver(`${path}/inbox`, undoOf(activity))).toBe(202);
       await until(async () => (await followersCount(path)) === 0);
+      // The person's follow ends with theirs, and the remote is told.
+      expect(await followsWith(person)).toEqual([]);
+      const undo = await remote.waitFor(
+        (a) => a.type === 'Undo' && a.actor === actor,
+      );
+      expect(undo.object).toMatchObject({
+        type: 'Follow',
+        id: mine,
+        actor,
+        object: remote.actorId,
+      });
+      expect(await friendsOf(person)).toEqual([]);
     });
 
-    it('ends a follow only with an Undo of the Follow that made it', async () => {
+    describe('posts for friends', () => {
+      /** The `to` and `cc` of an activity or object as a remote inbox got it. */
+      const addressing = (received: Record<string, unknown>) => ({
+        to: [received.to ?? []].flat(),
+        cc: [received.cc ?? []].flat(),
+      });
+
+      /**
+       * What the app hands Fedify to send from now on, each call's
+       * `[sender, recipients, activity, options]`.
+       */
+      const sendCalls = () => {
+        const federation = t.app.get(FederationService);
+        const context = federation.context.bind(federation);
+        const sends: MockInstance[] = [];
+        vi.spyOn(federation, 'context').mockImplementation(() => {
+          const ctx = context();
+          sends.push(vi.spyOn(ctx, 'sendActivity'));
+          return ctx;
+        });
+        return () => sends.flatMap((send) => send.mock.calls as unknown[][]);
+      };
+
+      /** A person befriended with the remote server's actor. */
+      const befriended = async () => {
+        const person = await registerUser(t);
+        await storeFollow(person, 'mine', 'accepted');
+        await storeFollow(person, 'theirs', 'accepted');
+        return person;
+      };
+
+      it('delivers them to friends on other servers alone, and serves them to them alone', async () => {
+        const person = await befriended();
+        const actor = actorOf(person);
+        const followers = `${actor}/followers`;
+        // Another server only follows them, from before requests.
+        const follower = await RemoteServer.start();
+        try {
+          await storeFollow(person, 'theirs', 'accepted', follower);
+          const calls = sendCalls();
+          const about = (type: string, url: string) =>
+            remote.waitFor(
+              (a) =>
+                a.type === type &&
+                a.actor === actor &&
+                (a.object as Received | undefined)?.id === url,
+            );
+
+          const forFriends = await post(
+            person,
+            'me',
+            'For friends',
+            'followers',
+          );
+          const create = await about('Create', forFriends.url);
+          expect(addressing(create)).toEqual({ to: [followers], cc: [] });
+          expect(addressing(create.object as Received)).toEqual({
+            to: [followers],
+            cc: [],
+          });
+
+          // Fetched by the friend, signed; by nobody else. Neither answer
+          // is for a shared cache to keep, nor is a 404 of a post that
+          // isn't there, which would tell the two 404s apart.
+          const path = pathOf(forFriends.url);
+          const unsigned = await get(path).expect(404);
+          expect(unsigned.headers['cache-control']).toBe('private');
+          const missing = await get(`/posts/${newId()}`).expect(404);
+          expect(missing.headers['cache-control']).toBe('private');
+          expect((await signedGet(t, follower, path)).status).toBe(404);
+          const fetched = await signedGet(t, remote, path);
+          expect(fetched.status).toBe(200);
+          expect(fetched.headers['cache-control']).toBe('private');
+          const note = await Note.fromJsonLd(fetched.body);
+          expect(note.toIds.map(String)).toEqual([followers]);
+          expect(note.ccIds).toEqual([]);
+          // Outboxes and counts keep to public posts.
+          const outbox = await get(
+            `/users/${person.account.username}/outbox`,
+          ).expect(200);
+          expect(outbox.body.totalItems).toBe(0);
+
+          await t
+            .http()
+            .patch(`/api/v1/posts/${forFriends.id}`)
+            .set(person.auth)
+            .send({ content: 'For friends, edited' })
+            .expect(200);
+          const update = await about('Update', forFriends.url);
+          expect(addressing(update)).toEqual({ to: [followers], cc: [] });
+          await t
+            .http()
+            .delete(`/api/v1/posts/${forFriends.id}`)
+            .set(person.auth)
+            .expect(204);
+          const deleted = await about('Delete', forFriends.url);
+          expect(addressing(deleted)).toEqual({ to: [followers], cc: [] });
+          await get(path).expect(404);
+          expect((await signedGet(t, remote, path)).status).toBe(410);
+
+          // Each to the friend alone, at its own inbox.
+          const sent = calls().filter(([, , activity]) =>
+            (activity as { id: URL }).id.href.startsWith(forFriends.url),
+          );
+          expect(sent).toHaveLength(3);
+          for (const [, recipients, , options] of sent) {
+            expect((recipients as { id: URL }[]).map((r) => r.id.href)).toEqual(
+              [remote.actorId],
+            );
+            expect(options).toMatchObject({ preferSharedInbox: false });
+          }
+        } finally {
+          await follower.stop();
+        }
+      });
+
+      it('stops with the friendship', async () => {
+        const person = await befriended();
+        const kept = await post(person, 'me', 'For friends', 'followers');
+        await remote.waitFor(
+          (a) =>
+            a.type === 'Create' &&
+            (a.object as Received | undefined)?.id === kept.url,
+        );
+        await t
+          .http()
+          .delete(`/api/v1/friends/${remoteHandle()}`)
+          .set(person.auth)
+          .expect(204);
+
+        expect((await signedGet(t, remote, pathOf(kept.url))).status).toBe(404);
+        const calls = sendCalls();
+        const delivered = vi.spyOn(t.app.get(FederationDelivery), 'created');
+        const later = await post(person, 'me', 'After', 'followers');
+        await handled(delivered, 1);
+        expect(
+          calls().filter(([, , activity]) =>
+            (activity as { id: URL }).id.href.startsWith(later.url),
+          ),
+        ).toEqual([]);
+      });
+
+      it('takes one back, and what its author said under it, after they hide their profile', async () => {
+        const person = await befriended();
+        const actor = actorOf(person);
+        const about = (type: string, url: string) =>
+          remote.waitFor(
+            (a) =>
+              a.type === type &&
+              a.actor === actor &&
+              (a.object as Received | undefined)?.id === url,
+          );
+        const forFriends = await post(person, 'me', 'For friends', 'followers');
+        await about('Create', forFriends.url);
+        const said = await comment(person, forFriends.id, 'Under it');
+        const saidUrl = `${base}/posts/${said.id}`;
+        await about('Create', saidUrl);
+        await hideProfile(person);
+
+        await t
+          .http()
+          .delete(`/api/v1/posts/${said.id}`)
+          .set(person.auth)
+          .expect(204);
+        await about('Delete', saidUrl);
+        await t
+          .http()
+          .delete(`/api/v1/posts/${forFriends.id}`)
+          .set(person.auth)
+          .expect(204);
+        await about('Delete', forFriends.url);
+      });
+
+      it('takes likes of them from friends alone', async () => {
+        const person = await befriended();
+        const stranger = await RemoteServer.start();
+        try {
+          const forFriends = await post(
+            person,
+            'me',
+            'Like it, friends?',
+            'followers',
+          );
+          const likes = async () =>
+            (
+              await t
+                .http()
+                .get(`/api/v1/posts/${forFriends.id}`)
+                .set(person.auth)
+                .expect(200)
+            ).body.likes.count as number;
+          const liked = vi.spyOn(t.app.get(InboxHandlers), 'like');
+
+          expect(
+            await deliver(
+              '/inbox',
+              activityOf('Like', forFriends.url, stranger),
+              { from: stranger },
+            ),
+          ).toBe(202);
+          await handled(liked, 1);
+          expect(await likes()).toBe(0);
+
+          expect(
+            await deliver('/inbox', activityOf('Like', forFriends.url)),
+          ).toBe(202);
+          await handled(liked, 2);
+          expect(await likes()).toBe(1);
+        } finally {
+          await stranger.stop();
+        }
+      });
+    });
+
+    it('ends a request only with an Undo of the Follow that made it', async () => {
       const person = await registerUser(t);
       const path = `/users/${person.account.username}`;
       const actor = `${base}${path}`;
-      const undo = (object: object) => ({
-        '@context': 'https://www.w3.org/ns/activitystreams',
-        id: `${remote.origin}/undo/${Math.random()}`,
-        type: 'Undo',
-        actor: remote.actorId,
-        object,
-      });
-      const accepted = (activity: { id: string }) =>
-        remote.waitFor(
-          (a) =>
-            a.type === 'Accept' &&
-            a.actor === actor &&
-            (a.object as { id?: string }).id === activity.id,
-        );
+      const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
       const first = follow(actor);
       const second = follow(actor);
       expect(await deliver(`${path}/inbox`, first)).toBe(202);
-      await accepted(first);
+      await handled(follows, 1);
+      // Asking again (a server that lost track) keeps the one request, with
+      // the newer Follow's id.
       expect(await deliver(`${path}/inbox`, second)).toBe(202);
-      await accepted(second);
+      await handled(follows, 2);
+      expect(await followsWith(person)).toMatchObject([
+        { side: 'theirs', status: 'pending', uri: second.id },
+      ]);
 
       // A late Undo of the first Follow leaves the second one standing.
       const remove = vi.spyOn(t.app.get(FollowsService), 'remove');
-      expect(await deliver(`${path}/inbox`, undo(first))).toBe(202);
+      expect(await deliver(`${path}/inbox`, undoOf(first))).toBe(202);
       await until(async () => remove.mock.results.length === 1);
-      expect(await remove.mock.results[0].value).toBe(false);
-      expect(await followersCount(path)).toBe(1);
+      expect(await remove.mock.results[0].value).toBeNull();
+      expect(await incoming(person)).toHaveLength(1);
 
-      expect(await deliver(`${path}/inbox`, undo(second))).toBe(202);
-      await until(async () => (await followersCount(path)) === 0);
-      remove.mockRestore();
+      expect(await deliver(`${path}/inbox`, undoOf(second))).toBe(202);
+      await until(async () => (await incoming(person)).length === 0);
     });
+
+    it.each([
+      ['no preferredUsername', undefined],
+      ['a space in its preferredUsername', 'two words'],
+    ])(
+      'turns down a Follow from a person with %s, and stores nothing',
+      async (_case, preferredUsername) => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const nameless = `${remote.origin}/nameless-${Math.random()}`;
+        const id = new URL(nameless).pathname;
+        remote.serve(id, remote.personAt(id, { preferredUsername }));
+        const asked = {
+          ...follow(actor),
+          actor: nameless,
+        };
+        const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
+
+        expect(
+          await deliver(`${path}/inbox`, asked, {
+            keyId: `${nameless}#main-key`,
+          }),
+        ).toBe(202);
+        await handled(follows, 1);
+
+        // Their server is told, so it does not wait for an answer.
+        const reject = await remote.waitFor(
+          (a) => a.type === 'Reject' && a.actor === actor,
+        );
+        expect(reject.object).toMatchObject({
+          type: 'Follow',
+          id: asked.id,
+          actor: nameless,
+          object: actor,
+        });
+        expect(
+          await t.app
+            .get(DataSource)
+            .query(`SELECT id FROM actors WHERE uri = $1`, [nameless]),
+        ).toEqual([]);
+        expect(await incoming(person)).toEqual([]);
+      },
+    );
 
     it('takes follows of groups at the shared inbox', async () => {
       const owner = await registerUser(t);
@@ -546,16 +1006,285 @@ describe('Federation (e2e)', () => {
     it('drops a follow of a hidden person without an answer', async () => {
       const person = await registerUser(t);
       await hideProfile(person);
-      const actor = `${base}/users/${person.account.username}`;
-      // Accepted for processing at the shared inbox, then dropped.
+      const path = `/users/${person.account.username}`;
+      const actor = `${base}${path}`;
+      // Accepted for processing at either inbox (theirs stays, for what
+      // ends what they started), then dropped.
+      const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
       expect(await deliver('/inbox', follow(actor))).toBe(202);
-      const visible = await registerUser(t);
-      const other = `${base}/users/${visible.account.username}`;
+      expect(await deliver(`${path}/inbox`, follow(actor))).toBe(202);
+      await handled(follows, 2);
+      expect(await followsWith(person)).toEqual([]);
+      // A group's Accept, asked for after, arrives alone.
+      const owner = await registerUser(t);
+      const other = `${base}/groups/${await createGroup(owner)}`;
       expect(await deliver('/inbox', follow(other))).toBe(202);
       await remote.waitFor((a) => a.type === 'Accept' && a.actor === other);
-      expect(
-        remote.received.some((a) => a.type === 'Accept' && a.actor === actor),
-      ).toBe(false);
+      // No Accept, nor a Reject.
+      expect(remote.received.some((a) => a.actor === actor)).toBe(false);
+    });
+
+    describe('friend requests from other servers', () => {
+      it('makes a Follow of a person a friend request, unanswered until they answer', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
+        expect(
+          await deliver(`${path}/inbox`, {
+            ...follow(actor),
+            content:
+              '<p>Hi, it&apos;s <b>me</b>!</p><p>See <a href="https://x.example/">x.example</a></p><script>alert(1)</script>',
+          }),
+        ).toBe(202);
+        await handled(follows, 1);
+
+        expect(await incoming(person)).toMatchObject([
+          {
+            actor: { handle: remoteHandle(), displayName: 'Remote Person' },
+            friendship: 'incoming',
+            message: "Hi, it's me!\n\nSee x.example",
+          },
+        ]);
+        await until(async () => (await notified(person)).length === 1);
+        expect(await notified(person)).toMatchObject([
+          { type: 'friend_request' },
+        ]);
+        // A request is no follow yet.
+        expect(await followersCount(path)).toBe(0);
+
+        // Not answered: a group's Accept, asked for after, arrives alone.
+        const owner = await registerUser(t);
+        const slug = await createGroup(owner);
+        const group = `${base}/groups/${slug}`;
+        expect(await deliver('/inbox', follow(group))).toBe(202);
+        await remote.waitFor((a) => a.type === 'Accept' && a.actor === group);
+        expect(remote.received.some((a) => a.actor === actor)).toBe(false);
+
+        // Other servers read that a person answers follows; a group doesn't.
+        expect(
+          (await get(path).expect(200)).body.manuallyApprovesFollowers,
+        ).toBe(true);
+        expect(
+          (await get(`/groups/${slug}`).expect(200)).body
+            .manuallyApprovesFollowers,
+        ).toBe(false);
+      });
+
+      it('takes the same Follow twice as one request, told once', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const handlers = t.app.get(InboxHandlers);
+        const follows = vi.spyOn(handlers, 'follow');
+        const activity = follow(actor);
+        expect(await deliver(`${path}/inbox`, activity)).toBe(202);
+        await handled(follows, 1);
+        expect(await deliver('/inbox', activity)).toBe(202);
+        // Whether Fedify passes it on again or not, it is done once the
+        // handler has run for this marker, delivered after it.
+        const marker = vi.spyOn(handlers, 'like');
+        expect(
+          await deliver(
+            '/inbox',
+            activityOf('Like', `${base}/posts/${newId()}`),
+          ),
+        ).toBe(202);
+        await handled(marker, 1);
+        await Promise.all(follows.mock.results.map((result) => result.value));
+
+        expect(await incoming(person)).toHaveLength(1);
+        await until(async () => (await notified(person)).length === 1);
+        expect(await notified(person)).toMatchObject([
+          { type: 'friend_request' },
+        ]);
+      });
+
+      it('takes a request back with an Undo of its Follow', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const activity = follow(`${base}${path}`);
+        expect(await deliver(`${path}/inbox`, activity)).toBe(202);
+        await until(async () => (await incoming(person)).length === 1);
+        await until(async () => (await notified(person)).length === 1);
+
+        expect(await deliver(`${path}/inbox`, undoOf(activity))).toBe(202);
+        await until(async () => (await incoming(person)).length === 0);
+        await until(async () => (await notified(person)).length === 0);
+        expect(await followsWith(person)).toEqual([]);
+      });
+
+      it('befriends someone who accepts a request and follows back', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const mine = await storeFollow(person, 'mine', 'pending');
+        const accepts = vi.spyOn(t.app.get(InboxHandlers), 'accept');
+        expect(
+          await deliver(
+            `${path}/inbox`,
+            activityOf('Accept', {
+              id: mine,
+              type: 'Follow',
+              actor,
+              object: remote.actorId,
+            }),
+          ),
+        ).toBe(202);
+        await handled(accepts, 1);
+        expect(await followsWith(person)).toMatchObject([
+          { side: 'mine', status: 'accepted', uri: mine },
+        ]);
+        // Following them isn't being friends yet.
+        expect(await friendsOf(person)).toEqual([]);
+
+        const back = follow(actor);
+        expect(await deliver(`${path}/inbox`, back)).toBe(202);
+        const accept = await remote.waitFor(
+          (a) => a.type === 'Accept' && a.actor === actor,
+        );
+        expect(accept.id).toMatch(`${actor}#accepts/`);
+        expect(accept.object).toMatchObject({
+          type: 'Follow',
+          id: back.id,
+          actor: remote.actorId,
+          object: actor,
+        });
+        expect(await friendsOf(person)).toMatchObject([
+          { actor: { handle: remoteHandle() }, friendship: 'friends' },
+        ]);
+        expect(await followsWith(person)).toMatchObject([
+          { side: 'mine', status: 'accepted', uri: mine },
+          { side: 'theirs', status: 'accepted', uri: back.id },
+        ]);
+        await until(async () => (await notified(person)).length === 1);
+        expect(await notified(person)).toMatchObject([
+          { type: 'friend_accepted' },
+        ]);
+      });
+
+      it('befriends someone who follows back before accepting, and the Accept changes nothing', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const mine = await storeFollow(person, 'mine', 'pending');
+        const back = follow(actor);
+        expect(await deliver(`${path}/inbox`, back)).toBe(202);
+        await remote.waitFor(
+          (a) =>
+            a.type === 'Accept' &&
+            a.actor === actor &&
+            (a.object as { id?: string }).id === back.id,
+        );
+        expect(await friendsOf(person)).toHaveLength(1);
+        await until(async () => (await notified(person)).length === 1);
+        const friends = await followsWith(person);
+
+        const accepts = vi.spyOn(t.app.get(InboxHandlers), 'accept');
+        expect(await deliver(`${path}/inbox`, activityOf('Accept', mine))).toBe(
+          202,
+        );
+        await handled(accepts, 1);
+        expect(await followsWith(person)).toEqual(friends);
+        expect(await notified(person)).toMatchObject([
+          { type: 'friend_accepted' },
+        ]);
+      });
+
+      it('answers a Follow from a follower from before requests, as it did', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        await storeFollow(person, 'theirs', 'accepted');
+        const again = follow(actor);
+        expect(await deliver(`${path}/inbox`, again)).toBe(202);
+        const accept = await remote.waitFor(
+          (a) => a.type === 'Accept' && a.actor === actor,
+        );
+        expect(accept.object).toMatchObject({ id: again.id });
+        expect(await followsWith(person)).toMatchObject([
+          { side: 'theirs', status: 'accepted', uri: again.id },
+        ]);
+        expect(await incoming(person)).toEqual([]);
+        expect(await notified(person)).toEqual([]);
+      });
+
+      it('ignores an Accept of someone else’s follow, or from someone else', async () => {
+        const other = await RemoteServer.start();
+        try {
+          const person = await registerUser(t);
+          const path = `/users/${person.account.username}`;
+          const toRemote = await storeFollow(person, 'mine', 'pending');
+          const toOther = await storeFollow(person, 'mine', 'pending', other);
+          const accepts = vi.spyOn(t.app.get(InboxHandlers), 'accept');
+          // Each accepts the request the person sent to the other one.
+          expect(
+            await deliver(
+              `${path}/inbox`,
+              activityOf('Accept', toRemote, other),
+              { from: other },
+            ),
+          ).toBe(202);
+          expect(
+            await deliver(`${path}/inbox`, activityOf('Accept', toOther)),
+          ).toBe(202);
+          await handled(accepts, 2);
+          expect(await followsWith(person)).toMatchObject([
+            { side: 'mine', status: 'pending', uri: toRemote },
+          ]);
+          expect(await followsWith(person, other)).toMatchObject([
+            { side: 'mine', status: 'pending', uri: toOther },
+          ]);
+        } finally {
+          await other.stop();
+        }
+      });
+
+      it('drops a request the other server turns down', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const mine = await storeFollow(person, 'mine', 'pending');
+        const rejects = vi.spyOn(t.app.get(InboxHandlers), 'reject');
+        expect(await deliver(`${path}/inbox`, activityOf('Reject', mine))).toBe(
+          202,
+        );
+        await handled(rejects, 1);
+        expect(await followsWith(person)).toEqual([]);
+      });
+
+      it('ends a friendship the other server rejects, and tells it its own follow is gone', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const mine = await storeFollow(person, 'mine', 'pending');
+        const back = follow(actor);
+        expect(await deliver(`${path}/inbox`, back)).toBe(202);
+        await until(async () => (await friendsOf(person)).length === 1);
+
+        expect(
+          await deliver(
+            `${path}/inbox`,
+            activityOf('Reject', {
+              id: mine,
+              type: 'Follow',
+              actor,
+              object: remote.actorId,
+            }),
+          ),
+        ).toBe(202);
+        const reject = await remote.waitFor(
+          (a) => a.type === 'Reject' && a.actor === actor,
+        );
+        expect(reject.id).toMatch(`${actor}#rejects/`);
+        expect(reject.object).toMatchObject({
+          type: 'Follow',
+          id: back.id,
+          actor: remote.actorId,
+          object: actor,
+        });
+        expect(await followsWith(person)).toEqual([]);
+        expect(await friendsOf(person)).toEqual([]);
+      });
     });
 
     it('takes likes of public posts, and their Undo', async () => {
@@ -607,6 +1336,40 @@ describe('Federation (e2e)', () => {
       await until(async () => (await told()).length === 0);
     });
 
+    it('takes likes of comments, and their Undo', async () => {
+      const author = await registerUser(t);
+      const person = await registerUser(t);
+      const open = await post(author, 'me', 'Comments welcome');
+      const said = await comment(person, open.id, 'Like this one');
+      const like = activityOf('Like', `${base}/posts/${said.id}`);
+      const likes = async () =>
+        (
+          await t
+            .http()
+            .get(`/api/v1/posts/${open.id}/comments`)
+            .set(person.auth)
+            .expect(200)
+        ).body.items[0].likes.count as number;
+      const told = async () =>
+        (await notified(person)) as {
+          type: string;
+          post: { id: string } | null;
+          comment: { id: string } | null;
+        }[];
+
+      expect(await deliver('/inbox', like)).toBe(202);
+      await until(async () => (await likes()) === 1);
+      // Its author is told of a like of the comment, within its post.
+      await until(async () => (await told()).length === 1);
+      expect(await told()).toMatchObject([
+        { type: 'like', post: { id: open.id }, comment: { id: said.id } },
+      ]);
+
+      expect(await deliver('/inbox', undoOf(like))).toBe(202);
+      await until(async () => (await likes()) === 0);
+      await until(async () => (await told()).length === 0);
+    });
+
     describe('Likes and Undos out of order', () => {
       const likeOf = (object: string) => ({
         '@context': 'https://www.w3.org/ns/activitystreams',
@@ -614,13 +1377,6 @@ describe('Federation (e2e)', () => {
         type: 'Like',
         actor: remote.actorId,
         object,
-      });
-      const undoOf = (like: object | string) => ({
-        '@context': 'https://www.w3.org/ns/activitystreams',
-        id: `${remote.origin}/undo/${Math.random()}`,
-        type: 'Undo',
-        actor: remote.actorId,
-        object: like,
       });
       /** The like stored for the post, by anyone: its Like's id. */
       const stored = async (postId: string) =>
@@ -631,18 +1387,8 @@ describe('Federation (e2e)', () => {
               postId,
             ])) as { uri: string }[]
         ).map((row) => row.uri);
-      /** Resolves once the handler has run `times` times in all, and finished. */
-      const handled = async (
-        spy: { mock: { results: { value: unknown }[] } },
-        times: number,
-      ) => {
-        await until(async () => spy.mock.results.length >= times);
-        await spy.mock.results[times - 1].value;
-      };
 
-      afterEach(() => vi.restoreAllMocks());
-
-      it('takes a like back with an Undo of any of its Likes', async () => {
+      it('takes a like back only with an Undo of the Like it keeps', async () => {
         const person = await registerUser(t);
         const path = `/users/${person.account.username}`;
         const open = await post(person, 'me', 'Like it again?');
@@ -660,9 +1406,14 @@ describe('Federation (e2e)', () => {
         await handled(likes, 2);
         expect(await stored(open.id)).toEqual([first.id]);
 
-        // An Undo of the newer one takes the like back all the same.
+        // A late Undo of the Like it replaced leaves the like standing.
         expect(await deliver(`${path}/inbox`, undoOf(second))).toBe(202);
         await handled(undo, 1);
+        expect(await stored(open.id)).toEqual([first.id]);
+
+        // An Undo of the Like it keeps takes it back.
+        expect(await deliver(`${path}/inbox`, undoOf(first))).toBe(202);
+        await handled(undo, 2);
         expect(await stored(open.id)).toEqual([]);
       });
 
@@ -674,9 +1425,10 @@ describe('Federation (e2e)', () => {
         expect(await deliver(`${path}/inbox`, like)).toBe(202);
         await until(async () => (await stored(open.id)).length === 1);
 
-        // Its inbox is gone with the profile; the shared one is still there.
+        // Their inbox stays for what ends what was started, as the shared
+        // one does.
         await hideProfile(person);
-        expect(await deliver('/inbox', undoOf(like))).toBe(202);
+        expect(await deliver(`${path}/inbox`, undoOf(like))).toBe(202);
         await until(async () => (await stored(open.id)).length === 0);
       });
 

@@ -3,18 +3,18 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { Brackets, DataSource, In } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
-import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { likePattern } from '../common/like-pattern.js';
-import { RemoteActorLookup } from '../federation/remote-actor-lookup.js';
+import { RemoteActors } from '../federation/remote-actors.js';
 import { Follow } from '../follows/follow.entity.js';
 import { type Friendship, friendshipOf } from '../follows/follows.service.js';
+import type { Address } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import type { PostPage } from '../posts/post.views.js';
 import { PostsService } from '../posts/posts.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
-import type { Address, SearchQuery } from './search.schemas.js';
+import type { SearchQuery } from './search.schemas.js';
 import type { PersonPage, PersonResult } from './search.views.js';
 
 const notFound = () =>
@@ -34,11 +34,10 @@ export class SearchService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly actors: ActorsService,
-    private readonly lookup: RemoteActorLookup,
+    private readonly remote: RemoteActors,
     private readonly postsService: PostsService,
     private readonly profiles: ProfilesService,
     private readonly urls: InstanceUrls,
-    private readonly activity: ActivityLog,
   ) {}
 
   /**
@@ -91,36 +90,8 @@ export class SearchService {
       if (!actor) throw notFound();
       return (await this.results(user, [actor]))[0];
     }
-    const found = await this.lookup.lookup(name, host);
-    if (found.status === 'found') {
-      if (found.actor.domain === this.urls.domain) throw notFound();
-      const actor = await this.actors.upsertRemote(found.actor);
-      this.activity.record('federation.actor_looked_up', {
-        userId: user.id,
-        actorId: user.actorId,
-        targetActorId: actor.id,
-      });
-      return (await this.results(user, [actor]))[0];
-    }
-    // Their server said no: they're gone, whatever was stored before.
-    if (found.status === 'not_found') throw notFound();
-    const known = await this.knownRemote(name, host);
-    if (known) return (await this.results(user, [known]))[0];
-    throw new AppException(
-      HttpStatus.BAD_GATEWAY,
-      'SERVER_UNREACHABLE',
-      'errors.search.serverUnreachable',
-    );
-  }
-
-  /** A remote actor already stored by its name and server. */
-  private knownRemote(name: string, host: string): Promise<Actor | null> {
-    return this.db
-      .getRepository(Actor)
-      .createQueryBuilder('actor')
-      .where('lower(actor.username) = lower(:name)', { name })
-      .andWhere('actor.domain = :host', { host })
-      .getOne();
+    const actor = await this.remote.resolve(user, name, host);
+    return (await this.results(user, [actor]))[0];
   }
 
   private async results(user: User, actors: Actor[]): Promise<PersonResult[]> {

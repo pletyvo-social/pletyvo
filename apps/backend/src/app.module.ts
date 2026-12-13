@@ -16,6 +16,7 @@ import { createValidationPipe } from './common/validation.pipe.js';
 import type { Env } from './config/env.schema.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
+import { DatabaseOutboxModule } from './database/outbox.module.js';
 import { FederationModule } from './federation/federation.module.js';
 import { FriendsModule } from './friends/friends.module.js';
 import { GroupsModule } from './groups/groups.module.js';
@@ -35,6 +36,8 @@ import { UsersModule } from './users/users.module.js';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     I18nModule.forRootAsync(i18nOptions),
     DatabaseModule,
+    // What other servers are sent, recorded with the change that makes it.
+    DatabaseOutboxModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     // Queues in Redis (Web Push), under REDIS_PREFIX like the rest.
