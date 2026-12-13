@@ -279,7 +279,7 @@ erDiagram
 | Таблиця | Що тримає |
 | --- | --- |
 | `profiles` | `links` (до 4, JSON-масив), `location`, `music` (до 500 символів) і `quote` (до 300), `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущений блок сховано). Групи теж мають рядок |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущені `music` чи `quote` бачить лише власник). Групи теж мають рядок |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` і `post_media`
