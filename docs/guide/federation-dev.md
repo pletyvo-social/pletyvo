@@ -5,7 +5,7 @@ To try federation by hand you need two Pletyvo servers that can reach each other
 ## Why it works this way
 
 - Browsers treat every `*.localhost` name as loopback, so `a.localhost` and `b.localhost` need no `/etc/hosts` entry, and each has its own cookies. (Two servers on `localhost:3101` and `localhost:3102` would share cookies.)
-- The servers speak plain http. Fedify, the federation library, refuses private addresses and looks people up over https only. The development switch `FEDERATION_ALLOW_INSECURE=true` lifts both: federation may fetch from and deliver to localhost, and a lookup that finds nothing over https is tried over http.
+- The servers speak plain http. Fedify, the federation library, refuses private addresses and looks people up over https only. The development switch `FEDERATION_ALLOW_INSECURE=true` lifts both: federation may fetch from and deliver to localhost, a lookup that finds nothing over https is tried over http, and plain-http actors and inboxes are accepted (without it they are refused, and nothing is sent to them).
 - The script sets that switch in the two env files it writes.
 
 ::: danger Never in production
