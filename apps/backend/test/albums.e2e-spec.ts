@@ -143,6 +143,118 @@ describe('Albums (e2e)', () => {
       .expect((res) => expect(res.body.errorCode).toBe('ALBUM_NOT_FOUND'));
   });
 
+  it('puts new photos after the others, even when the clock reads earlier', async () => {
+    const me = await registerUser(t);
+    const { id } = await newAlbum(me);
+    const [a, b, c] = [await upload(me), await upload(me), await upload(me)];
+    await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [a, b] })
+      .expect(200);
+    // The last photo added later than the clock now reads: the tail of a
+    // big batch a moment ago, or a clock that has stepped back since.
+    await t.app
+      .get(DataSource)
+      .query(
+        `UPDATE "album_photos" SET "added_at" = now() + interval '1 minute' WHERE "media_id" = $1`,
+        [b],
+      );
+
+    const album = (
+      await http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .set(me.auth)
+        .send({ mediaIds: [c] })
+        .expect(200)
+    ).body;
+    expect(ids(album.photos)).toEqual([a, b, c]);
+  });
+
+  it('counts a new caption as a change to the album', async () => {
+    const me = await registerUser(t);
+    const { id } = await newAlbum(me);
+    const photo = await upload(me);
+    const before = (
+      await http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .set(me.auth)
+        .send({ mediaIds: [photo] })
+        .expect(200)
+    ).body.updatedAt as string;
+
+    t.clock.advance(1000);
+    const after = (
+      await http()
+        .patch(`/api/v1/albums/${id}/photos/${photo}`)
+        .set(me.auth)
+        .send({ caption: 'Нова' })
+        .expect(200)
+    ).body.updatedAt as string;
+    expect(Date.parse(after)).toBeGreaterThan(Date.parse(before));
+  });
+
+  it("answers others' changes to an album while they hold every connection", async () => {
+    const me = await registerUser(t);
+    const other = await registerUser(t);
+    const { id } = await newAlbum(me);
+    const db = t.app.get(DataSource);
+    const poolSize = (
+      db.driver as unknown as { master: { options: { max: number } } }
+    ).master.options.max;
+    // Its own connection, outside the app's pool: it holds the album while
+    // as many requests as the pool has connections queue up behind it, each
+    // in a transaction. Then none of them may need a second connection.
+    const holder = new DataSource({
+      ...db.options,
+      poolSize: 1,
+    } as typeof db.options);
+    await holder.initialize();
+    const holding = holder.createQueryRunner();
+    try {
+      await holding.startTransaction();
+      await holding.query(
+        'SELECT 1 FROM "photo_albums" WHERE "id" = $1 FOR UPDATE',
+        [id],
+      );
+      const changes = Array.from({ length: poolSize }, () =>
+        http()
+          .patch(`/api/v1/albums/${id}`)
+          .set(other.auth)
+          .send({ title: 'mine' })
+          .timeout(3000)
+          .then(
+            (res) => res.status,
+            (error: Error) => error.message,
+          ),
+      );
+      // pg_stat_activity is read once per transaction unless cleared.
+      const waiting = async () => {
+        await holding.query('SELECT pg_stat_clear_snapshot()');
+        const [{ n }] = (await holding.query(
+          `SELECT count(*) AS "n" FROM pg_stat_activity
+           WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`,
+        )) as { n: string }[];
+        return Number(n);
+      };
+      for (
+        let tries = 0;
+        (await waiting()) < poolSize && tries < 100;
+        tries++
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(await waiting()).toBe(poolSize);
+      await holding.commitTransaction();
+
+      expect(await Promise.all(changes)).toEqual(changes.map(() => 403));
+    } finally {
+      if (holding.isTransactionActive) await holding.rollbackTransaction();
+      await holding.release();
+      await holder.destroy();
+    }
+  });
+
   it('lets only the owner change an album, with their own new uploads', async () => {
     const me = await registerUser(t);
     const other = await registerUser(t);

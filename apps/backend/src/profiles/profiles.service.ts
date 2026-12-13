@@ -85,13 +85,17 @@ export class ProfilesService {
 
   /**
    * The settings of `actorId`'s profile and wall, if the viewer may see them;
-   * null otherwise (or when it isn't a local person).
+   * null otherwise (or when it isn't a local person). Inside a transaction,
+   * pass its `manager`: the read then uses the transaction's connection
+   * rather than waiting for a second one from the pool.
    */
   async settingsIfVisible(
     actorId: string,
     viewer: User | null,
+    manager?: EntityManager,
   ): Promise<ProfileSettings | null> {
-    const settings = await this.settingsRows.findOneBy({ actorId });
+    const rows = manager?.getRepository(ProfileSettings) ?? this.settingsRows;
+    const settings = await rows.findOneBy({ actorId });
     if (
       !settings ||
       !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))

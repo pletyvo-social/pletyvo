@@ -289,7 +289,13 @@ export class AlbumsService {
           { max: MAX_ALBUM_PHOTOS },
         );
       }
-      const now = this.clock.now();
+      // After the album's last photo, even if the clock reads earlier (the
+      // tail of a batch a moment ago, or a clock that stepped back).
+      const [{ last }] = await manager.query<{ last: Date | null }[]>(
+        'SELECT max("added_at") AS "last" FROM "album_photos" WHERE "album_id" = $1',
+        [id],
+      );
+      const now = Math.max(this.clock.now(), (last?.getTime() ?? 0) + 1);
       try {
         await manager.insert(
           AlbumPhoto,
@@ -334,6 +340,11 @@ export class AlbumsService {
         { caption: input.caption },
       );
       if (!affected) throw photoNotFound();
+      await manager.update(
+        PhotoAlbum,
+        { id },
+        { updatedAt: new Date(this.clock.now()) },
+      );
     });
     this.activity.record('album.photo_updated', {
       userId: user.id,
@@ -412,6 +423,7 @@ export class AlbumsService {
       const visible = await this.profiles.settingsIfVisible(
         album.ownerActorId,
         user,
+        manager,
       );
       throw visible ? forbidden() : albumNotFound();
     }
