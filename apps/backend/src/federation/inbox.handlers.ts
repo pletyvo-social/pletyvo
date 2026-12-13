@@ -66,10 +66,11 @@ export class InboxHandlers {
    * A remote actor follows a local one. Of a person, it is a friend request
    * from another person (RemoteFriendships.followed()); a group's follower
    * is stored, and accepted right away. A follow of a person other servers
-   * can't see is dropped without an answer, so it doesn't tell whether they
-   * exist. A person whose address (`@name@server`) the friends API could not
-   * take is turned down with a Reject, and nothing is stored: the person
-   * here could never answer the request.
+   * can't see is dropped without an answer: they take no new requests from
+   * there (their actor shows only the keys that check what ends what they
+   * started, FederatedActors). A person whose address (`@name@server`) the
+   * friends API could not take is turned down with a Reject, and nothing is
+   * stored: the person here could never answer the request.
    */
   async follow(ctx: InboxContext<void>, follow: Follow): Promise<void> {
     if (!follow.id || !follow.actorId) return;

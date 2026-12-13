@@ -47,25 +47,29 @@ export const postIdSchema = z.uuid();
 /** A followers collection another server names for one of its people. */
 const followersUrlSchema = z.url({ protocol: /^https?$/ });
 
-// profile_visibility as ProfilePolicy.view reads it for no viewer.
-const openProfile = (column: string, as: string) =>
-  `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
+// profile_visibility as ProfilePolicy.view reads it for no viewer. The
+// actor the column `openAnyway` names counts as open whatever theirs says.
+const openProfile = (column: string, as: string, openAnyway?: string) => {
+  const open = `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
     WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')`;
+  return openAnyway ? `(${column} = ${openAnyway} OR ${open})` : open;
+};
 
 /**
  * A post's author and wall other servers may see, its columns as `columns`
  * name them: an author whose profile is open to everyone, on their own
  * wall, a group's, or the wall of another person whose profile is open to
- * everyone.
+ * everyone. `openAnyway` as `openProfile()` takes it.
  */
 const openAuthorAndWall = (
   columns: { author: string; wall: string },
   as: string,
+  openAnyway?: string,
 ) =>
-  `${openProfile(columns.author, `${as}_author`)}
+  `${openProfile(columns.author, `${as}_author`, openAnyway)}
     AND (${columns.wall} = ${columns.author}
       OR EXISTS (SELECT 1 FROM "groups" "${as}_group" WHERE "${as}_group"."actor_id" = ${columns.wall})
-      OR ${openProfile(columns.wall, `${as}_wall`)})`;
+      OR ${openProfile(columns.wall, `${as}_wall`, openAnyway)})`;
 
 /**
  * Limits a query on posts (`alias`) to those other servers may see, deleted
@@ -88,24 +92,35 @@ const openAuthorAndWall = (
  * and decides who reads it; a comment on one that isn't public goes to its
  * author alone, for the post's readers (`notes()`). Posts from other
  * servers themselves never are: their authors have no profile here.
+ *
+ * With `withHiddenAuthor`, the post's (or comment's) own author counts as
+ * open to everyone wherever the rules above name them (as its author, as
+ * the author of the post a comment is under, as a wall's owner): for its
+ * deletion, which a person who hid their profile since still sends, so
+ * that what other servers had of them goes there too (FederationDelivery).
+ * Anyone else it names still has to be open to everyone.
  */
 export function whereFederable<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
   alias: string,
-  { friends = false }: { friends?: boolean } = {},
+  {
+    friends = false,
+    withHiddenAuthor = false,
+  }: { friends?: boolean; withHiddenAuthor?: boolean } = {},
 ): SelectQueryBuilder<T> {
+  const openAnyway = withHiddenAuthor ? `${alias}.authorActorId` : undefined;
   // A post's own rules, its columns as `columns` name them.
   const federablePost = (
     columns: { visibility: string; author: string; wall: string },
     as: string,
   ) => {
     const open = `(${columns.visibility} = 'public'
-      AND ${openAuthorAndWall(columns, as)})`;
+      AND ${openAuthorAndWall(columns, as, openAnyway)})`;
     if (!friends) return open;
     return `(${open}
       OR (${columns.visibility} = 'followers'
         AND ${columns.wall} = ${columns.author}
-        AND ${openProfile(columns.author, `${as}_friends`)}))`;
+        AND ${openProfile(columns.author, `${as}_friends`, openAnyway)}))`;
   };
   const parent = '"federable_parent"';
   return query.andWhere(
@@ -119,7 +134,7 @@ export function whereFederable<T extends ObjectLiteral>(
           'federable',
         )})
       OR (${alias}.replyToPostId IS NOT NULL
-        AND ${openProfile(`${alias}.authorActorId`, 'federable_commenter')}
+        AND ${openProfile(`${alias}.authorActorId`, 'federable_commenter', openAnyway)}
         AND EXISTS (SELECT 1 FROM "posts" ${parent}
           WHERE ${parent}."id" = ${alias}.replyToPostId
             AND ((${federablePost(
@@ -195,14 +210,18 @@ export class FederatedPosts {
   /**
    * A post other servers may see, or saw before it was deleted, those for
    * friends included (`whereFederable`): whoever uses it checks who it is
-   * for (`notes()` addresses it).
+   * for (`notes()` addresses it). With `withHiddenAuthor`, also one whose
+   * author hid their profile since (for its deletion).
    */
-  async find(id: string): Promise<Post | null> {
+  async find(
+    id: string,
+    { withHiddenAuthor = false }: { withHiddenAuthor?: boolean } = {},
+  ): Promise<Post | null> {
     if (!postIdSchema.safeParse(id).success) return null;
     return whereFederable(
       this.posts.createQueryBuilder('post').where('post.id = :id', { id }),
       'post',
-      { friends: true },
+      { friends: true, withHiddenAuthor },
     ).getOne();
   }
 

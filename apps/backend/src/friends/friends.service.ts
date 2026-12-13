@@ -502,8 +502,10 @@ export class FriendsService {
 
   /**
    * Refuses to make friends on another server while servers can't see the
-   * user's profile: they couldn't fetch the user's actor to check what is
-   * sent them, so it would be lost without a word.
+   * user's profile: their actor there shows nothing of them but their keys
+   * (FederatedActors), so a request or an answer from them would be lost
+   * without a word. What ends a friendship, or a request, still goes
+   * (FriendFederation).
    */
   private async refuseUnseen(user: User, other: Actor): Promise<void> {
     if (other.domain === null) return;

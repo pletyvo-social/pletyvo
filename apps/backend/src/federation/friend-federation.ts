@@ -21,7 +21,10 @@ import {
   type FriendRemovedEvent,
 } from '../friends/friend.events.js';
 import { renderPlainText } from '../posts/render-post.js';
-import { FederatedActors } from './federated-actors.service.js';
+import {
+  FederatedActors,
+  type FindOptions,
+} from './federated-actors.service.js';
 import { logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
 import {
@@ -42,7 +45,10 @@ interface Sides {
  * back a request, or ended the friendship. Only a local person's own change
  * goes out: what came from another server emits the same events with the
  * remote person as the side that acted, and is never sent back. A person
- * other servers can't see sends nothing: they couldn't check it.
+ * other servers can't see asks and accepts nothing there (FriendsService
+ * refuses), but still ends what they started while servers could: a
+ * request taken back or turned down, a friendship ended. Their actor keeps
+ * the keys that check it (FederatedActors).
  *
  * Activities between two people are queued in the order their changes
  * were made: one at a time per pair, with what RemoteFriendships answers
@@ -151,16 +157,24 @@ export class FriendFederation {
   /** A local person turned down a remote one's request: a Reject of it. */
   @OnEvent(FRIEND_EVENTS.declined)
   declined(event: FriendEvent): Promise<void> {
-    return this.send(event.toActorId, event.fromActorId, async (sides) =>
-      event.followUri ? [rejectOf(sides, event.followUri)] : [],
+    return this.send(
+      event.toActorId,
+      event.fromActorId,
+      async (sides) =>
+        event.followUri ? [rejectOf(sides, event.followUri)] : [],
+      { withHidden: true },
     );
   }
 
   /** A local person took back their request: an Undo of their Follow. */
   @OnEvent(FRIEND_EVENTS.withdrawn)
   withdrawn(event: FriendEvent): Promise<void> {
-    return this.send(event.fromActorId, event.toActorId, async (sides) =>
-      event.followUri ? [undoOf(sides, event.followUri)] : [],
+    return this.send(
+      event.fromActorId,
+      event.toActorId,
+      async (sides) =>
+        event.followUri ? [undoOf(sides, event.followUri)] : [],
+      { withHidden: true },
     );
   }
 
@@ -172,25 +186,31 @@ export class FriendFederation {
    */
   @OnEvent(FRIEND_EVENTS.removed)
   removed(event: FriendRemovedEvent): Promise<void> {
-    return this.send(event.actorId, event.otherActorId, async (sides) => [
-      ...(event.outgoingUri ? [undoOf(sides, event.outgoingUri)] : []),
-      ...(event.incomingUri ? [rejectOf(sides, event.incomingUri)] : []),
-    ]);
+    return this.send(
+      event.actorId,
+      event.otherActorId,
+      async (sides) => [
+        ...(event.outgoingUri ? [undoOf(sides, event.outgoingUri)] : []),
+        ...(event.incomingUri ? [rejectOf(sides, event.incomingUri)] : []),
+      ],
+      { withHidden: true },
+    );
   }
 
   /**
    * Sends what `build` makes from the local person `localId` to the remote
    * one `remoteId`, after what the pair's earlier changes sent. Nothing when
-   * the one isn't local and seen by other servers, or the other isn't
-   * remote.
+   * the one isn't local and seen by other servers (hidden from them too,
+   * with `withHidden`, for what ends something), or the other isn't remote.
    */
   private send(
     localId: string,
     remoteId: string,
     build: (sides: Sides) => Promise<Activity[]>,
+    options: FindOptions = {},
   ): Promise<void> {
     return this.chain.run(localId, remoteId, () =>
-      this.sendNow(localId, remoteId, build),
+      this.sendNow(localId, remoteId, build, options),
     );
   }
 
@@ -198,12 +218,13 @@ export class FriendFederation {
     localId: string,
     remoteId: string,
     build: (sides: Sides) => Promise<Activity[]>,
+    options: FindOptions,
   ): Promise<void> {
     try {
       // The remote side first: most friendships are between people here.
       const remote = await this.actors.findById(remoteId);
       if (!remote || remote.domain === null) return;
-      const local = await this.federated.findById(localId);
+      const local = await this.federated.findById(localId, options);
       if (!local) return;
       const ctx = this.federation.context();
       const actorUri = ctx.getActorUri(local.identifier);

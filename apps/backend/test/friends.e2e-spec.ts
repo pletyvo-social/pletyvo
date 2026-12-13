@@ -512,13 +512,15 @@ describe('Friends (e2e)', () => {
       const findById = federated.findById.bind(federated);
       const held = gate();
       let first = true;
-      vi.spyOn(federated, 'findById').mockImplementation(async (actorId) => {
-        if (actorId === id && first) {
-          first = false;
-          await held.hold();
-        }
-        return findById(actorId);
-      });
+      vi.spyOn(federated, 'findById').mockImplementation(
+        async (actorId, options) => {
+          if (actorId === id && first) {
+            first = false;
+            await held.hold();
+          }
+          return findById(actorId, options);
+        },
+      );
       return held;
     };
     /**
@@ -948,6 +950,99 @@ describe('Friends (e2e)', () => {
       expect(await followsWith(olena)).toMatchObject([
         { side: 'theirs', status: 'pending' },
       ]);
+    });
+
+    it('still ends a friendship on another server once the user hides their profile, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const { follow, back } = await befriendRemote(t, olena, remote);
+      await sent(
+        olena,
+        'Accept',
+        (a) => (a.object as { id?: string })?.id === back,
+      );
+      await hideProfile(olena);
+
+      await http()
+        .delete(`/api/v1/friends/${path()}`)
+        .set(olena.auth)
+        .expect(204);
+      const undo = await sent(olena, 'Undo');
+      const reject = await sent(olena, 'Reject');
+      expect(undo.object).toMatchObject({
+        type: 'Follow',
+        id: follow,
+        actor,
+        object: remote.actorId,
+      });
+      expect(reject.object).toMatchObject({
+        type: 'Follow',
+        id: back,
+        actor: remote.actorId,
+        object: actor,
+      });
+      expect(await followsWith(olena)).toEqual([]);
+    });
+
+    it('still takes back and turns down requests on another server once the user hides their profile', async () => {
+      const olena = await registerUser(t);
+      await ask(olena, handle()).expect(200);
+      const follow = await sent(olena, 'Follow');
+      const petro = await registerUser(t);
+      const theirs = await asked(petro);
+      await hideProfile(olena);
+      await hideProfile(petro);
+
+      await http()
+        .delete(`/api/v1/friends/requests/${path()}`)
+        .query({ direction: 'outgoing' })
+        .set(olena.auth)
+        .expect(204);
+      const undo = await sent(olena, 'Undo');
+      expect(undo.object).toMatchObject({ type: 'Follow', id: follow.id });
+      await http()
+        .delete(`/api/v1/friends/requests/${path()}`)
+        .query({ direction: 'incoming' })
+        .set(petro.auth)
+        .expect(204);
+      const reject = await sent(petro, 'Reject');
+      expect(reject.object).toMatchObject({ type: 'Follow', id: theirs.id });
+    });
+
+    it('still takes an Undo from another server once the user hides their profile, and tells it the user’s follow is gone', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const { follow, back } = await befriendRemote(t, olena, remote);
+      await sent(
+        olena,
+        'Accept',
+        (a) => (a.object as { id?: string })?.id === back,
+      );
+      await hideProfile(olena);
+
+      // At the user's own inbox, which stays for what ends a friendship.
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Undo', {
+            id: back,
+            type: 'Follow',
+            actor: remote.actorId,
+            object: actor,
+          }),
+        ),
+      ).toBe(202);
+      await until(async () => (await followsWith(olena)).length === 0);
+      const undo = await sent(olena, 'Undo');
+      expect(undo.object).toMatchObject({
+        type: 'Follow',
+        id: follow,
+        actor,
+        object: remote.actorId,
+      });
+      expect((await friends(olena)).body.items).toEqual([]);
     });
   });
 });

@@ -251,10 +251,17 @@ describe('Federation (e2e)', () => {
         .expect('Location', `${t.origin}/u/${name}`);
     });
 
-    it('shows nothing of a person whose profile is for signed-in people only', async () => {
+    it('shows nothing of a person whose profile is for signed-in people only, but their keys', async () => {
       const person = await registerUser(t);
       const name = person.account.username;
+      await t
+        .http()
+        .patch('/api/v1/profiles/me')
+        .set(person.auth)
+        .send({ displayName: 'Олена', summary: 'Hello' })
+        .expect(200);
       const { id } = await post(person, 'me', 'Before hiding');
+      const before = (await get(`/users/${name}`).expect(200)).body;
       await hideProfile(person);
 
       await t
@@ -262,7 +269,31 @@ describe('Federation (e2e)', () => {
         .get('/.well-known/webfinger')
         .query({ resource: `acct:${name}@${domain}` })
         .expect(404);
-      await get(`/users/${name}`).expect(404);
+      // Their actor keeps what checks what they still send (the Undo or
+      // Delete of what they started), and nothing else.
+      const actorId = `${base}/users/${name}`;
+      const res = await get(`/users/${name}`).expect(200);
+      expect(Object.keys(res.body).sort()).toEqual([
+        '@context',
+        'assertionMethod',
+        'endpoints',
+        'id',
+        'inbox',
+        'publicKey',
+        'type',
+      ]);
+      const actor = await Person.fromJsonLd(res.body);
+      expect(actor.id?.href).toBe(actorId);
+      expect(actor.inboxId?.href).toBe(`${actorId}/inbox`);
+      expect(actor.endpoints?.sharedInbox?.href).toBe(`${base}/inbox`);
+      const key = await actor.getPublicKey();
+      expect(key?.id?.href).toBe(`${actorId}#main-key`);
+      expect(key?.ownerId?.href).toBe(actorId);
+      // The same keys as before (each may carry its own @context now).
+      expect(res.body).toMatchObject({
+        publicKey: before.publicKey,
+        assertionMethod: before.assertionMethod,
+      });
       await get(`/users/${name}/outbox`).expect(404);
       await get(`/users/${name}/outbox?cursor=`).expect(404);
       await get(`/users/${name}/followers`).expect(404);
@@ -809,6 +840,37 @@ describe('Federation (e2e)', () => {
         ).toEqual([]);
       });
 
+      it('takes one back, and what its author said under it, after they hide their profile', async () => {
+        const person = await befriended();
+        const actor = actorOf(person);
+        const about = (type: string, url: string) =>
+          remote.waitFor(
+            (a) =>
+              a.type === type &&
+              a.actor === actor &&
+              (a.object as Received | undefined)?.id === url,
+          );
+        const forFriends = await post(person, 'me', 'For friends', 'followers');
+        await about('Create', forFriends.url);
+        const said = await comment(person, forFriends.id, 'Under it');
+        const saidUrl = `${base}/posts/${said.id}`;
+        await about('Create', saidUrl);
+        await hideProfile(person);
+
+        await t
+          .http()
+          .delete(`/api/v1/posts/${said.id}`)
+          .set(person.auth)
+          .expect(204);
+        await about('Delete', saidUrl);
+        await t
+          .http()
+          .delete(`/api/v1/posts/${forFriends.id}`)
+          .set(person.auth)
+          .expect(204);
+        await about('Delete', forFriends.url);
+      });
+
       it('takes likes of them from friends alone', async () => {
         const person = await befriended();
         const stranger = await RemoteServer.start();
@@ -941,20 +1003,22 @@ describe('Federation (e2e)', () => {
     it('drops a follow of a hidden person without an answer', async () => {
       const person = await registerUser(t);
       await hideProfile(person);
-      const actor = `${base}/users/${person.account.username}`;
-      // Accepted for processing at the shared inbox, then dropped.
+      const path = `/users/${person.account.username}`;
+      const actor = `${base}${path}`;
+      // Accepted for processing at either inbox (theirs stays, for what
+      // ends what they started), then dropped.
       const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
       expect(await deliver('/inbox', follow(actor))).toBe(202);
-      await handled(follows, 1);
+      expect(await deliver(`${path}/inbox`, follow(actor))).toBe(202);
+      await handled(follows, 2);
       expect(await followsWith(person)).toEqual([]);
       // A group's Accept, asked for after, arrives alone.
       const owner = await registerUser(t);
       const other = `${base}/groups/${await createGroup(owner)}`;
       expect(await deliver('/inbox', follow(other))).toBe(202);
       await remote.waitFor((a) => a.type === 'Accept' && a.actor === other);
-      expect(
-        remote.received.some((a) => a.type === 'Accept' && a.actor === actor),
-      ).toBe(false);
+      // No Accept, nor a Reject.
+      expect(remote.received.some((a) => a.actor === actor)).toBe(false);
     });
 
     describe('friend requests from other servers', () => {
@@ -1358,9 +1422,10 @@ describe('Federation (e2e)', () => {
         expect(await deliver(`${path}/inbox`, like)).toBe(202);
         await until(async () => (await stored(open.id)).length === 1);
 
-        // Its inbox is gone with the profile; the shared one is still there.
+        // Their inbox stays for what ends what was started, as the shared
+        // one does.
         await hideProfile(person);
-        expect(await deliver('/inbox', undoOf(like))).toBe(202);
+        expect(await deliver(`${path}/inbox`, undoOf(like))).toBe(202);
         await until(async () => (await stored(open.id)).length === 0);
       });
 

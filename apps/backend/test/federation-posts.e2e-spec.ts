@@ -932,6 +932,43 @@ describe('Posts from other servers (e2e)', () => {
       expect(second.id).toMatch(`${liker}#likes/`);
     });
 
+    it('sends the Undo of a like once its liker hides their profile, and no new Like', async () => {
+      const { note, id } = await storedNote();
+      const fan = await registerUser(t);
+      const liker = actorUri(t, fan);
+      await like(fan, id);
+      const first = await remote.waitFor(
+        (activity) =>
+          activity.type === 'Like' &&
+          activity.actor === liker &&
+          activity.object === note.id,
+      );
+      await t
+        .http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(fan.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+
+      await unlike(fan, id);
+      const undo = await remote.waitFor(
+        (activity) =>
+          activity.type === 'Undo' &&
+          (activity.object as Received | undefined)?.id === first.id,
+      );
+      expect(undo).toMatchObject({
+        actor: liker,
+        object: { type: 'Like', id: first.id, actor: liker, object: note.id },
+      });
+
+      // Liking again starts something new: nothing goes while hidden.
+      const sent = sending();
+      const liked = vi.spyOn(t.app.get(LikeFederation), 'liked');
+      await like(fan, id);
+      await handled(liked, 1);
+      expect(sent()).toEqual([]);
+    });
+
     it('sends nothing for a like of a post here', async () => {
       const { note, id } = await storedNote();
       // By someone nobody on another server follows: nothing goes out.

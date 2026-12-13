@@ -7,7 +7,10 @@ import { ActorsService } from '../actors/actors.service.js';
 import { newId } from '../common/ids.js';
 import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
-import { FederatedActors } from './federated-actors.service.js';
+import {
+  FederatedActors,
+  type FindOptions,
+} from './federated-actors.service.js';
 import { logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
 import { recipientOf } from './friend-activities.js';
@@ -18,7 +21,9 @@ import { recipientOf } from './friend-activities.js';
  * with an Undo of that Like. Only likes with a Like's id go out: those of a
  * local person, of something whose author is on another server. Likes
  * that came from other servers have none, and are never sent back. A
- * person other servers can't see sends nothing: they couldn't check it.
+ * person other servers can't see sends no Like, but still takes back one
+ * they gave while servers could see them: their actor keeps the keys that
+ * check the Undo (FederatedActors).
  *
  * A person's likes of one post go out in the order they were given and
  * taken back: here one at a time (a Like can't be queued after its Undo),
@@ -56,20 +61,25 @@ export class LikeFederation {
           actor: actorUri,
           object: like,
         }),
+      { withHidden: true },
     );
   }
 
-  /** Sends what `build` makes of the like's Like, after the pair's earlier ones. */
+  /**
+   * Sends what `build` makes of the like's Like, after the pair's earlier
+   * ones. Not from a person other servers can't see, unless `withHidden`.
+   */
   private send(
     event: LikeEvent,
     type: string,
     build: (like: Like, actorUri: URL) => Activity,
+    options: FindOptions = {},
   ): Promise<void> {
     const { uri } = event;
     if (!uri) return Promise.resolve();
     const key = `${event.actorId} ${event.postId}`;
     const sending = (this.running.get(key) ?? Promise.resolve()).then(() =>
-      this.sendNow(event, uri, type, build),
+      this.sendNow(event, uri, type, build, options),
     );
     this.running.set(key, sending);
     void sending.then(() => {
@@ -83,9 +93,10 @@ export class LikeFederation {
     uri: string,
     type: string,
     build: (like: Like, actorUri: URL) => Activity,
+    options: FindOptions,
   ): Promise<void> {
     try {
-      const liker = await this.federated.findById(event.actorId);
+      const liker = await this.federated.findById(event.actorId, options);
       if (!liker) return;
       // Deleted there, and so here: there's nothing left to like.
       const post = await this.posts.findOneBy({ id: event.postId });

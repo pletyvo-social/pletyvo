@@ -33,6 +33,11 @@ import { FederationService } from './federation.service.js';
  * servers alone (`FollowsService.remoteFriends()`), as they are when it is
  * sent: who is no longer a friend gets nothing more of it.
  *
+ * An author who hid their profile from other servers since sends nothing
+ * new nor edited, but still their Deletes (`whereFederable`'s
+ * `withHiddenAuthor`): what those servers had of them goes there too, and
+ * their actor keeps the keys that check it (FederatedActors).
+ *
  * Local comments go the same way, from their author, to the servers that
  * have their post: its own server, for a post from another server; for one
  * of ours, those of the remote followers of its author, and of its group,
@@ -111,9 +116,14 @@ export class FederationDelivery {
     change: 'created' | 'edited' | 'deleted',
   ): Promise<void> {
     try {
-      const post = await this.posts.find(postId);
-      if (!post || (change === 'deleted') !== (post.deletedAt !== null)) return;
-      const author = await this.actors.findById(post.authorActorId);
+      // A deletion ends what other servers had: it goes even once its
+      // author hid their profile from them.
+      const ending = change === 'deleted';
+      const post = await this.posts.find(postId, { withHiddenAuthor: ending });
+      if (!post || ending !== (post.deletedAt !== null)) return;
+      const author = await this.actors.findById(post.authorActorId, {
+        withHidden: ending,
+      });
       if (!author) return;
       if (post.replyToPostId) {
         await this.deliverComment(post, post.replyToPostId, author, change);

@@ -34,7 +34,11 @@ import { SOFTWARE } from './software.js';
  * `groups/{slug}` (actor-identifier.ts), so both keep their addresses under
  * Fedify's one actor route. Every dispatcher answers null (404) for what
  * other servers may not see (FederatedActors, whereFederable), and serves
- * a post for friends to them alone (FederatedPosts.object()).
+ * a post for friends to them alone (FederatedPosts.object()). The one
+ * exception is the actor of a person other servers may not see: its keys
+ * alone, which check what still ends what they started, and its inbox,
+ * where such endings arrive (Fedify takes nothing at the inbox of an actor
+ * it can't find). WebFinger still finds nobody by their name.
  */
 @Injectable()
 export class FederationRoutes implements OnModuleInit {
@@ -54,7 +58,7 @@ export class FederationRoutes implements OnModuleInit {
 
     federation
       .setActorDispatcher('/{+identifier}', async (ctx, identifier) => {
-        const actor = await this.actors.find(identifier);
+        const actor = await this.actors.find(identifier, { withHidden: true });
         return actor && this.actors.document(ctx, actor);
       })
       // WebFinger: acct:{name}@{domain}, people and groups alike.
