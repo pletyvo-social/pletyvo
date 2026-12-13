@@ -118,7 +118,9 @@ stop() {
   local pidfile="$var_dir/$1.pid" pid i
   [ -f "$pidfile" ] || return 0
   pid=$(cat "$pidfile")
-  if kill -0 "$pid" 2>/dev/null; then
+  # A pid left in the file may have been reused by an unrelated process by now:
+  # only signal one that is still a backend or a vite of ours.
+  if kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -Eq 'dist/main\.js|vite'; then
     # The pid may be pnpm's: what it started (vite) has to stop too.
     local pids
     pids="$(descendants "$pid") $pid"
@@ -134,9 +136,12 @@ stop() {
 }
 
 wait_for() { # name url [-o /dev/null]
-  local name=$1 url=$2 i
-  for i in $(seq 1 60); do
-    curl -fsS -o /dev/null "$url" 2>/dev/null && return 0
+  local name=$1 url=$2 deadline=$((SECONDS + 60)) left
+  # A server that takes the connection and then stalls must not hang us: each
+  # request gets at most 3 s, and never more than what is left of the 60 s.
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    left=$((deadline - SECONDS))
+    curl -fsS --max-time "$((left < 3 ? left : 3))" -o /dev/null "$url" 2>/dev/null && return 0
     sleep 1
   done
   echo "federation-dev: $name did not answer $url within 60 s; log tail:" >&2
@@ -145,8 +150,14 @@ wait_for() { # name url [-o /dev/null]
 }
 
 start_backend() {
-  local s=$1
-  (cd "$backend_dir" && launch "$s-api" node --enable-source-maps --env-file="var/federation-dev/$s.env" dist/main.js)
+  local s=$1 key unset_args=()
+  # Node's --env-file never overrides a variable the shell already exports, so
+  # an exported DB_NAME would make both servers share one database. Unsetting
+  # every key of the file first makes the file win. (Sourcing it would break
+  # on values with spaces, like INSTANCE_NAME.)
+  while IFS= read -r key; do unset_args+=(-u "$key"); done \
+    < <(grep -Eo '^[A-Za-z_][A-Za-z0-9_]*' "$var_dir/$s.env")
+  (cd "$backend_dir" && launch "$s-api" env "${unset_args[@]}" node --enable-source-maps --env-file="var/federation-dev/$s.env" dist/main.js)
 }
 
 start_web() {
@@ -215,8 +226,8 @@ status() {
         echo "$s-$kind: stopped"
       fi
     done
-    echo "$s name: $(curl -fsS "http://$s.localhost:$(api_port "$s")/.well-known/nodeinfo" 2>/dev/null \
-      | jq -r '.links[0].href' | xargs curl -fsS 2>/dev/null | jq -r '.metadata.nodeName' 2>/dev/null || echo unreachable)"
+    echo "$s name: $(curl -fsS --max-time 3 "http://$s.localhost:$(api_port "$s")/.well-known/nodeinfo" 2>/dev/null \
+      | jq -r '.links[0].href' | xargs curl -fsS --max-time 3 2>/dev/null | jq -r '.metadata.nodeName' 2>/dev/null || echo unreachable)"
   done
 }
 
