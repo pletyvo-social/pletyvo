@@ -633,7 +633,7 @@ describe('Posts from other servers (e2e)', () => {
       });
     });
 
-    it('follows the edits of a share once what it shares is gone, while it quotes the same post', async () => {
+    it('follows the edits of a share once what it shares is gone, quoting it or nothing, but no other post', async () => {
       const own = await write(olena, 'Gone soon');
       const another = await write(olena, 'Not this one');
       const reshare = (
@@ -673,19 +673,24 @@ describe('Posts from other servers (e2e)', () => {
       await handled(updated, 2);
       expect(await storedText(share.id)).toBe('Through a share');
 
-      // Its quote taken away, or another post quoted: dropped.
+      // Quoting nothing, as Pletyvo sends a share of what is gone: its
+      // words change too.
       await sendQuoting('Update', {
         ...share,
         quoteUrl: undefined,
         content: '<p>Unquoted</p>',
       });
+      await handled(updated, 3);
+      expect(await storedText(share.id)).toBe('Unquoted');
+
+      // Another post quoted: dropped.
       await sendQuoting('Update', {
         ...share,
         quoteUrl: another.url,
         content: `<p>Requoted</p>${reLine(another.url)}`,
       });
       await handled(updated, 4);
-      expect(await storedText(share.id)).toBe('Through a share');
+      expect(await storedText(share.id)).toBe('Unquoted');
     });
 
     it('takes a quote of a post here that its sharer can’t share as a post of its own, line and all', async () => {

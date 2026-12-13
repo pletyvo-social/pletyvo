@@ -353,19 +353,35 @@ export class RemotePosts {
    * Create made it. What a share shares never changes: its Note still
    * quotes that post, or a post here that shares it (a quote of a share
    * shares what that shares, `sharedPostOf()`), whether or not it may be
-   * shared still, or is there still. A post of its own still quotes nothing
+   * shared still, or is there still. Or it quotes nothing, once that post
+   * is gone or its author may not share it any more (`isShareableBy()`):
+   * their server leaves out the quote of what it can't show, as Pletyvo
+   * does (FederatedPosts.notes()); while they may share it, a share without
+   * its quote is somewhere else. A post of its own still quotes nothing
    * here it could share (`sharedPostOf()`).
    */
   private async sharesWhatItShared(
     post: Post,
     note: RemoteNote,
   ): Promise<boolean> {
-    if (!note.quote) return !post.sharedPostId;
     if (!post.sharedPostId) {
-      const author = await this.actorRows.findOneByOrFail({
-        id: post.authorActorId,
-      });
-      return !(await this.sharedPostOf(note.quote, author));
+      return (
+        !note.quote ||
+        !(await this.sharedPostOf(
+          note.quote,
+          await this.actorRows.findOneByOrFail({ id: post.authorActorId }),
+        ))
+      );
+    }
+    if (!note.quote) {
+      const shared = await this.posts.findOneBy({ id: post.sharedPostId });
+      return (
+        !shared ||
+        !(await this.isShareableBy(
+          shared,
+          await this.actorRows.findOneByOrFail({ id: post.authorActorId }),
+        ))
+      );
     }
     const quoted = await this.posts.findOneBy({ uri: note.quote });
     return (
