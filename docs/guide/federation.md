@@ -58,22 +58,21 @@ sequenceDiagram
 
 ## Who may see what
 
-- **Public posts** go to every server where someone follows the author. One delivery per server is enough (the server's *shared inbox*).
-- **Friends-only posts** go only to the friends' own inboxes, one by one. If another server asks for such a post, it gets `404 Not Found` unless the request is signed by one of the author's friends.
+- **Public posts** of people whose profile is open to everyone go to every server where someone follows the author. One delivery per server is enough (the server's *shared inbox*).
+- **Friends-only posts** leave the server only when the author wrote them on their own wall and their profile is open to everyone. They go only to the friends' own inboxes, one by one. Friends-only posts on someone else's wall stay on their server. If another server asks for such a post, it gets `404 Not Found` unless the request is signed by one of the author's friends.
 
 ## Trust and delivery
 
 - **Every message is signed.** Server A signs each request with Alice's private key. Server B checks the signature with her public key before it believes anything. A server can only speak for its own people.
 - **Everything is checked.** What arrives from another server is validated before our code uses it, and stored as plain text.
 - **A server that is down gets it later.** Outgoing activities wait in a queue (Redis) and are retried later (one exception is in the list below).
-- **Order is kept.** Changes between the same two people are sent one at a time, so a request can't arrive after it was withdrawn.
+- **Order is kept where it can be.** Changes between the same two people are sent one at a time, in the order they were made. If one fails and waits for a retry, a later one may still arrive first.
 
 Where this lives in the code: [Module architecture](./architecture#how-a-post-reaches-other-servers). To try it on your machine, start [two servers for development](./federation-dev).
 
 ## Not built yet
 
-- Groups, photo albums, profile pages and messages across servers.
-- A message field on friend requests.
+- Groups on other servers, photo albums, profile pages and messages across servers. (People elsewhere can already follow a public group here and get its posts.)
 - Passing replies on to the other servers that have the post.
 - A limit or block list for replies from other servers under public posts.
 - A retry for a comment on a friends-only post when that post's server is down.
