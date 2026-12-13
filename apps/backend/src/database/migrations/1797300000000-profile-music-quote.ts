@@ -6,8 +6,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * `quote`. Every existing layout gets both (each shows only once filled in),
  * and so does the default.
  */
-export class ProfileMusicQuote1797070000000 implements MigrationInterface {
-  name = 'ProfileMusicQuote1797070000000';
+export class ProfileMusicQuote1797300000000 implements MigrationInterface {
+  name = 'ProfileMusicQuote1797300000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

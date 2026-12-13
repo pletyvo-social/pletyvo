@@ -5,8 +5,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * album per photo. A photo taken out of its album is attached nowhere, so
  * the media cleanup deletes it.
  */
-export class PhotoAlbums1797080000000 implements MigrationInterface {
-  name = 'PhotoAlbums1797080000000';
+export class PhotoAlbums1797400000000 implements MigrationInterface {
+  name = 'PhotoAlbums1797400000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
