@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { FetchError } from '@fedify/fedify';
 import { Like, Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
@@ -10,6 +11,7 @@ import { FederatedPosts } from '../src/federation/federated-posts.service.js';
 import { FederationService } from '../src/federation/federation.service.js';
 import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { LikeFederation } from '../src/federation/like-federation.js';
+import { RemoteFriendships } from '../src/federation/remote-friendships.js';
 import { RemotePosts } from '../src/federation/remote-posts.js';
 import { MediaService } from '../src/media/media.service.js';
 import { MAX_COMMENT_LENGTH } from '../src/posts/post-options.js';
@@ -637,20 +639,78 @@ describe('Posts from other servers (e2e)', () => {
     );
   });
 
-  it('forgets a friend’s posts for friends once nobody here is their friend, for good', async () => {
-    const friend = await RemoteServer.start();
-    try {
-      const ivan = await registerUser(t);
-      const address = remoteHandle(friend);
-      await befriendRemote(t, ivan, friend);
+  describe('a friend’s posts for friends, once nobody here is their friend', () => {
+    /** A server whose actor is nobody's friend here until a test makes them one. */
+    let friend: RemoteServer;
+
+    beforeEach(async () => {
+      friend = await RemoteServer.start();
+    });
+
+    afterEach(() => friend.stop());
+
+    /** A Note for `friend`'s friends, once stored here, and its post's id. */
+    const forFriends = async (reader: Person) => {
       const created = watch('created');
-      const unfriended = vi.spyOn(t.app.get(RemotePosts), 'unfriended');
-      const forFriends = noteBy(friend, { to: [friend.followersId], cc: [] });
+      const note = noteBy(friend, { to: [friend.followersId], cc: [] });
+      await send(friend, 'Create', note);
+      await handled(created, 1);
+      created.mockRestore();
+      return { note, id: (await inFeed(reader, note.id))!.id };
+    };
+
+    const unfriend = (person: Person) =>
+      t
+        .http()
+        .delete(`/api/v1/friends/${remoteHandle(friend)}`)
+        .set(person.auth);
+
+    /**
+     * POSTs `activity` of `friend`'s server to `person`'s inbox, and waits
+     * until RemoteFriendships has handled it (`handler`).
+     */
+    const endedThere = async (
+      person: Person,
+      handler: 'rejected' | 'undone',
+      activity: object,
+    ) => {
+      const spy = vi.spyOn(t.app.get(RemoteFriendships), handler);
+      expect(
+        await deliver(
+          t,
+          friend,
+          `/users/${person.account.username}/inbox`,
+          activity,
+        ),
+      ).toBe(202);
+      await handled(spy, 1);
+      spy.mockRestore();
+    };
+
+    /**
+     * Waits until `friend`'s server has the activity of `type` the app sends
+     * as `person`, so none is left to send once it stops.
+     */
+    const got = (type: string, person: Person) =>
+      friend.waitFor(
+        (activity) =>
+          activity.type === type && activity.actor === actorUri(t, person),
+      );
+
+    /** Waits until `friend`'s server is told `person` ended the friendship. */
+    const toldEnded = async (person: Person) => {
+      await got('Undo', person);
+      await got('Reject', person);
+    };
+
+    it('go when a person here ends the friendship, before they are answered, for good', async () => {
+      const ivan = await registerUser(t);
+      await befriendRemote(t, ivan, friend);
+      const { note, id } = await forFriends(ivan);
+      const created = watch('created');
       const open = noteBy(friend);
-      await send(friend, 'Create', forFriends);
       await send(friend, 'Create', open);
-      await handled(created, 2);
-      const { id } = (await inFeed(ivan, forFriends.id))!;
+      await handled(created, 1);
       const openId = (await inFeed(ivan, open.id))!.id;
       const said = await t
         .http()
@@ -660,49 +720,129 @@ describe('Posts from other servers (e2e)', () => {
         .expect(201);
 
       // Ivan ends it: its edits and deletion would no longer reach here.
-      await t
-        .http()
-        .delete(`/api/v1/friends/${address}`)
-        .set(ivan.auth)
-        .expect(204);
-      await handled(unfriended, 1);
-      expect(await deletedHere(forFriends.id)).toBe(true);
+      // Gone with the friendship, in the same transaction, and told gone.
+      const emitted = vi.spyOn(t.app.get(EventEmitter2), 'emit');
+      await unfriend(ivan).expect(204);
+      expect(await deletedHere(note.id)).toBe(true);
       expect(await deletedHere(said.body.id)).toBe(true);
+      expect(emitted).toHaveBeenCalledWith('post.deleted', { postId: id });
       // Public ones stay, for anyone signed in here.
       expect(await deletedHere(open.id)).toBe(false);
+      expect(emitted).not.toHaveBeenCalledWith('post.deleted', {
+        postId: openId,
+      });
+      emitted.mockRestore();
       await t.http().get(`/api/v1/posts/${openId}`).set(ivan.auth).expect(200);
 
       // Friends again: the old one doesn't come back.
+      await toldEnded(ivan);
       friend.received.splice(0);
-      const { back } = await befriendRemote(t, ivan, friend);
+      await befriendRemote(t, ivan, friend);
       await t.http().get(`/api/v1/posts/${id}`).set(ivan.auth).expect(404);
-      expect(await inFeed(ivan, forFriends.id)).toBeUndefined();
+      expect(await inFeed(ivan, note.id)).toBeUndefined();
+      await got('Accept', ivan);
+    });
 
-      // Their server ends it, with an Undo of its Follow: the same.
-      const again = noteBy(friend, { to: [friend.followersId], cc: [] });
-      await send(friend, 'Create', again);
-      await handled(created, 3);
-      expect(await inFeed(ivan, again.id)).toBeDefined();
+    it('go when their server ends the friendship, with an Undo or a Reject', async () => {
+      const ivan = await registerUser(t);
+      const { back } = await befriendRemote(t, ivan, friend);
+      const undone = await forFriends(ivan);
+      const emitted = vi.spyOn(t.app.get(EventEmitter2), 'emit');
+      // An Undo of their Follow: gone once it is handled, and told gone.
+      await endedThere(
+        ivan,
+        'undone',
+        remoteActivity(friend, 'Undo', {
+          id: back,
+          type: 'Follow',
+          actor: friend.actorId,
+          object: actorUri(t, ivan),
+        }),
+      );
+      expect(await deletedHere(undone.note.id)).toBe(true);
+      expect(emitted).toHaveBeenCalledWith('post.deleted', {
+        postId: undone.id,
+      });
+
+      // A Reject of Ivan's Follow: the same.
+      await got('Undo', ivan);
+      friend.received.splice(0);
+      const { follow } = await befriendRemote(t, ivan, friend);
+      const rejected = await forFriends(ivan);
+      await endedThere(
+        ivan,
+        'rejected',
+        remoteActivity(friend, 'Reject', follow),
+      );
+      expect(await deletedHere(rejected.note.id)).toBe(true);
+      expect(emitted).toHaveBeenCalledWith('post.deleted', {
+        postId: rejected.id,
+      });
       expect(
-        await deliver(
-          t,
-          friend,
-          `/users/${ivan.account.username}/inbox`,
-          remoteActivity(friend, 'Undo', {
-            id: back,
-            type: 'Follow',
-            actor: friend.actorId,
-            object: actorUri(t, ivan),
-          }),
-        ),
-      ).toBe(202);
-      await handled(unfriended, 2);
-      expect(await deletedHere(again.id)).toBe(true);
-    } finally {
-      await friend.stop();
-    }
-    // Two friendships begun and ended with another server.
-  }, 15_000);
+        (await t.http().get('/api/v1/friends').set(ivan.auth).expect(200)).body
+          .items,
+      ).toEqual([]);
+      await got('Reject', ivan);
+      // Two friendships begun and ended with another server.
+    }, 15_000);
+
+    it('stay while someone else here is a friend of theirs', async () => {
+      const ivan = await registerUser(t);
+      const maria = await registerUser(t);
+      await befriendRemote(t, ivan, friend);
+      await befriendRemote(t, maria, friend);
+      const { note, id } = await forFriends(maria);
+
+      await unfriend(ivan).expect(204);
+      expect(await deletedHere(note.id)).toBe(false);
+      await t.http().get(`/api/v1/posts/${id}`).set(maria.auth).expect(200);
+      await t.http().get(`/api/v1/posts/${id}`).set(ivan.auth).expect(404);
+
+      // The last friend here ends it: they go.
+      await unfriend(maria).expect(204);
+      expect(await deletedHere(note.id)).toBe(true);
+      await toldEnded(ivan);
+      await toldEnded(maria);
+    });
+
+    it('stay, with the friendship, when deleting them fails', async () => {
+      const ivan = await registerUser(t);
+      await befriendRemote(t, ivan, friend);
+      const { note, id } = await forFriends(ivan);
+      // The database refuses to delete the post: the unfriend fails with it.
+      const db = t.app.get(DataSource);
+      await db.query(
+        `CREATE FUNCTION refuse_deletion() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`,
+      );
+      await db.query(
+        `CREATE TRIGGER refuse_deletion BEFORE UPDATE OF deleted_at ON posts
+          FOR EACH ROW WHEN (OLD.id = '${id}' AND NEW.deleted_at IS NOT NULL)
+          EXECUTE FUNCTION refuse_deletion()`,
+      );
+      // The 500 is logged with its stack; not in this test's output.
+      const quiet = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await unfriend(ivan).expect(500);
+      } finally {
+        quiet.mockRestore();
+        await db.query('DROP TRIGGER refuse_deletion ON posts');
+        await db.query('DROP FUNCTION refuse_deletion()');
+      }
+      expect(
+        (await t.http().get('/api/v1/friends').set(ivan.auth).expect(200)).body
+          .items,
+      ).toMatchObject([{ actor: { handle: remoteHandle(friend) } }]);
+      await t.http().get(`/api/v1/posts/${id}`).set(ivan.auth).expect(200);
+
+      // Tried again, it ends, and the post goes with it.
+      await unfriend(ivan).expect(204);
+      expect(await deletedHere(note.id)).toBe(true);
+      await toldEnded(ivan);
+    });
+  });
 
   it('takes no edit that changes whom a post is for, or what it replies to', async () => {
     const created = watch('created');

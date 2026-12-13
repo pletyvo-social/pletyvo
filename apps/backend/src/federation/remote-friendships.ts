@@ -22,6 +22,7 @@ import {
   type FriendRemovedEvent,
   type FriendRequestEvents,
 } from '../friends/friend.events.js';
+import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
@@ -33,6 +34,7 @@ import {
   recipientOf,
   sendFriendActivity,
 } from './friend-activities.js';
+import { forgetPostsForFriends } from './posts-for-friends.js';
 import { htmlToPlainText } from './remote-text.js';
 
 /** The words of a request, as a local one's are checked (friend.schemas.ts). */
@@ -223,19 +225,24 @@ export class RemoteFriendships {
     const pair = await this.outgoing(signerUri, followUri);
     if (!pair) return false;
     const { local, remote } = pair;
-    const { declined, removed } = await this.db.transaction(async (manager) => {
-      const { mine, theirs } = await this.follows.pair(
-        manager,
-        local.id,
-        remote.id,
-      );
-      if (mine?.uri !== followUri) return {};
-      await manager.delete(Follow, { id: mine.id });
-      if (mine.status === 'pending') return { declined: mine.id };
-      if (theirs?.status !== 'accepted') return {};
-      await manager.delete(Follow, { id: theirs.id });
-      return { removed: theirs };
-    });
+    const { declined, removed, forgotten } = await this.db.transaction(
+      async (manager) => {
+        const { mine, theirs } = await this.follows.pair(
+          manager,
+          local.id,
+          remote.id,
+        );
+        if (mine?.uri !== followUri) return {};
+        await manager.delete(Follow, { id: mine.id });
+        if (mine.status === 'pending') return { declined: mine.id };
+        if (theirs?.status !== 'accepted') return {};
+        await manager.delete(Follow, { id: theirs.id });
+        return {
+          removed: theirs,
+          forgotten: await forgetPostsForFriends(manager, remote.id),
+        };
+      },
+    );
     if (declined) {
       this.record('federation.friend_declined', remote, local);
       this.emit(FRIEND_EVENTS.declined, {
@@ -247,12 +254,15 @@ export class RemoteFriendships {
     }
     if (removed) {
       this.record('federation.friend_removed', remote, local);
-      this.removed({
-        actorId: remote.id,
-        otherActorId: local.id,
-        outgoingUri: removed.uri,
-        incomingUri: followUri,
-      });
+      this.removed(
+        {
+          actorId: remote.id,
+          otherActorId: local.id,
+          outgoingUri: removed.uri,
+          incomingUri: followUri,
+        },
+        forgotten,
+      );
       if (removed.uri) {
         const identifier = identifierOf(local);
         const actorUri = ctx.getActorUri(identifier);
@@ -289,8 +299,8 @@ export class RemoteFriendships {
     local: Actor,
     followUri: string | undefined,
   ): Promise<void> {
-    const { withdrawn, unfollowed, removed } = await this.db.transaction(
-      async (manager) => {
+    const { withdrawn, unfollowed, removed, forgotten } =
+      await this.db.transaction(async (manager) => {
         await this.follows.lock(manager, local.id, remote.id);
         const ended = await this.follows.remove(
           remote.id,
@@ -307,9 +317,11 @@ export class RemoteFriendships {
         // A follower from before requests, not a friend.
         if (mine?.status !== 'accepted') return { unfollowed: true };
         await manager.delete(Follow, { id: mine.id });
-        return { removed: mine };
-      },
-    );
+        return {
+          removed: mine,
+          forgotten: await forgetPostsForFriends(manager, remote.id),
+        };
+      });
     if (withdrawn) {
       this.record('federation.friend_withdrawn', remote, local);
       this.emit(FRIEND_EVENTS.withdrawn, {
@@ -322,12 +334,15 @@ export class RemoteFriendships {
     if (unfollowed) this.record('federation.unfollowed', remote, local);
     if (removed) {
       this.record('federation.friend_removed', remote, local);
-      this.removed({
-        actorId: remote.id,
-        otherActorId: local.id,
-        outgoingUri: followUri ?? null,
-        incomingUri: removed.uri,
-      });
+      this.removed(
+        {
+          actorId: remote.id,
+          otherActorId: local.id,
+          outgoingUri: followUri ?? null,
+          incomingUri: removed.uri,
+        },
+        forgotten,
+      );
       if (removed.uri) {
         const identifier = identifierOf(local);
         const actorUri = ctx.getActorUri(identifier);
@@ -420,13 +435,17 @@ export class RemoteFriendships {
   }
 
   /**
-   * A friendship the remote person ended, once committed: what was stored
-   * for their friends goes when nobody here is one any more
-   * (RemotePosts.unfriended()). FriendFederation sends nothing back for it:
+   * A friendship the remote person ended, once committed. What was stored
+   * for their friends went with it when nobody here is one any more
+   * (`forgetPostsForFriends()`, `forgotten`): notifications about it go
+   * (NotificationListeners). FriendFederation sends nothing back for it:
    * the side that ended it isn't local.
    */
-  private removed(event: FriendRemovedEvent): void {
+  private removed(event: FriendRemovedEvent, forgotten: string[] = []): void {
     this.events.emit(FRIEND_EVENTS.removed, event);
+    for (const postId of forgotten) {
+      this.events.emit(POST_EVENTS.deleted, { postId } satisfies PostEvent);
+    }
   }
 
   private record(event: ActivityEvent, remote: Actor, local: Actor): void {

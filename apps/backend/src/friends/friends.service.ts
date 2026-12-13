@@ -7,6 +7,7 @@ import { ActorsService } from '../actors/actors.service.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
+import { forgetPostsForFriends } from '../federation/posts-for-friends.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { Follow } from '../follows/follow.entity.js';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../follows/follows.service.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -406,32 +408,48 @@ export class FriendsService {
     this.emit(changed);
   }
 
-  /** Ends a friendship: neither follows the other any more. */
+  /**
+   * Ends a friendship: neither follows the other any more. With a person on
+   * another server, what was stored for their friends goes with it once
+   * nobody here is one (`forgetPostsForFriends()`).
+   */
   async unfriend(user: User, handle: string): Promise<void> {
     const other = await this.person(user, handle, 'known');
-    const removed = await this.db.transaction(async (manager) => {
-      const { mine, theirs } = await this.follows.pair(
-        manager,
-        user.actorId,
-        other.id,
-      );
-      if (friendshipOf(mine, theirs) !== 'friends')
-        throw new AppException(
-          HttpStatus.NOT_FOUND,
-          'NOT_FRIENDS',
-          'errors.friends.notFriends',
+    const { removed, forgotten } = await this.db.transaction(
+      async (manager) => {
+        const { mine, theirs } = await this.follows.pair(
+          manager,
+          user.actorId,
+          other.id,
         );
-      await manager.delete(Follow, { id: mine!.id });
-      await manager.delete(Follow, { id: theirs!.id });
-      return {
-        actorId: user.actorId,
-        otherActorId: other.id,
-        outgoingUri: mine!.uri,
-        incomingUri: theirs!.uri,
-      } satisfies FriendRemovedEvent;
-    });
+        if (friendshipOf(mine, theirs) !== 'friends')
+          throw new AppException(
+            HttpStatus.NOT_FOUND,
+            'NOT_FRIENDS',
+            'errors.friends.notFriends',
+          );
+        await manager.delete(Follow, { id: mine!.id });
+        await manager.delete(Follow, { id: theirs!.id });
+        return {
+          removed: {
+            actorId: user.actorId,
+            otherActorId: other.id,
+            outgoingUri: mine!.uri,
+            incomingUri: theirs!.uri,
+          } satisfies FriendRemovedEvent,
+          forgotten:
+            other.domain === null
+              ? []
+              : await forgetPostsForFriends(manager, other.id),
+        };
+      },
+    );
     this.record('friend.removed', user, other);
     this.events.emit(FRIEND_EVENTS.removed, removed);
+    // Once committed: notifications about them go (NotificationListeners).
+    for (const postId of forgotten) {
+      this.events.emit(POST_EVENTS.deleted, { postId } satisfies PostEvent);
+    }
   }
 
   /**

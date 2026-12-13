@@ -1,5 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import { Inject, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
 import {
@@ -11,13 +11,7 @@ import {
   PUBLIC_COLLECTION,
   type Update,
 } from '@fedify/vocab';
-import {
-  DataSource,
-  type EntityManager,
-  In,
-  IsNull,
-  Repository,
-} from 'typeorm';
+import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import {
   ActorsService,
@@ -25,24 +19,19 @@ import {
 } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { newId } from '../common/ids.js';
-import {
-  FRIEND_EVENTS,
-  type FriendRemovedEvent,
-} from '../friends/friend.events.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { deletePost } from '../posts/delete-post.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import type { PostVisibility } from '../posts/post-options.js';
-import { friendIdsSql } from '../posts/post-visibility.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
-import { logFailure } from './federation-logging.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
 } from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
+import { befriendedHere } from './posts-for-friends.js';
 import { toRemoteActor } from './remote-actor.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 
@@ -65,12 +54,11 @@ import { readRemoteNote, type RemoteNote } from './remote-note.js';
  * alone, as a local one is (`created()`). One for the people it names
  * alone, a direct message, never is. Their server sends its edits and its
  * deletion to their friends alone, so once nobody here is a friend of
- * theirs, it goes (`unfriended()`).
+ * theirs, it goes with the friendship that ended last
+ * (`forgetPostsForFriends()`).
  */
 @Injectable()
 export class RemotePosts {
-  private readonly logger = new Logger('Federation');
-
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
@@ -126,7 +114,7 @@ export class RemotePosts {
     // only when one of them is here.
     if (visibility === 'followers') {
       const known = await this.actors.findRemote(actorUri.href);
-      if (!known || !(await this.befriendedHere(known.id, this.db.manager)))
+      if (!known || !(await befriendedHere(this.db.manager, known.id)))
         return this.inbox.ignore(create, 'nobody here is its actor’s friend');
     }
 
@@ -301,61 +289,6 @@ export class RemotePosts {
   }
 
   /**
-   * A friendship between a person here and one on another server ended,
-   * whichever side ended it (FriendsService, RemoteFriendships). Once nobody
-   * here is a friend of theirs, their posts for friends stored here go, as
-   * their deletion takes them (`deletePost()`: comments, likes, and what
-   * was told about them): their server sends edits and deletions to their
-   * friends alone, so none would reach here any more, and a later
-   * friendship would bring back a post they may have deleted since. A
-   * friendship that starts meanwhile waits for the remote actor's row
-   * (FollowsService.lock()), so it isn't missed; inserts that only refer
-   * to the row (a like, a comment) don't. Deleting again finds nothing, so
-   * running twice changes nothing.
-   */
-  @OnEvent(FRIEND_EVENTS.removed)
-  async unfriended({
-    actorId,
-    otherActorId,
-  }: FriendRemovedEvent): Promise<void> {
-    try {
-      const pair = await this.actorRows.findBy({
-        id: In([actorId, otherActorId]),
-      });
-      const remote = pair.find((actor) => actor.domain !== null);
-      if (!remote || !pair.some((actor) => actor.domain === null)) return;
-      const deleted = await this.db.transaction(async (manager) => {
-        await manager.query(
-          'SELECT id FROM actors WHERE id = $1 FOR NO KEY UPDATE',
-          [remote.id],
-        );
-        if (await this.befriendedHere(remote.id, manager)) return [];
-        const posts = await manager.findBy(Post, {
-          authorActorId: remote.id,
-          visibility: 'followers',
-          replyToPostId: IsNull(),
-          deletedAt: IsNull(),
-        });
-        const gone: Post[] = [];
-        for (const post of posts) {
-          if (await deletePost(manager, post)) gone.push(post);
-        }
-        return gone;
-      });
-      // Once committed: notifications about them go (NotificationListeners).
-      for (const post of deleted) {
-        this.events.emit(POST_EVENTS.deleted, {
-          postId: post.id,
-        } satisfies PostEvent);
-      }
-    } catch (error) {
-      // The friendship has ended either way; the posts stay unread, as
-      // nobody here may read them.
-      logFailure(this.logger, 'Forgetting posts for friends failed', error);
-    }
-  }
-
-  /**
    * Whether the edited Note is where its Create would have had to be for
    * the stored post or comment: a post still replies to nothing, and is for
    * the same people (`audienceOf()`; for friends, its author is fetched for their
@@ -407,18 +340,6 @@ export class RemotePosts {
           WHERE "follow"."followed_actor_id" = actor.id
             AND "follow"."status" = 'accepted')`,
       )
-      .getExists();
-  }
-
-  /** Whether a local person is a friend of the remote actor `remoteId`. */
-  private befriendedHere(
-    remoteId: string,
-    manager: EntityManager,
-  ): Promise<boolean> {
-    return manager
-      .createQueryBuilder(Actor, 'local')
-      .where('local.domain IS NULL')
-      .andWhere(`local.id IN (${friendIdsSql('remoteId')})`, { remoteId })
       .getExists();
   }
 
