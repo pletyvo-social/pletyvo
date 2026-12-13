@@ -223,6 +223,42 @@ describe('readRemoteNote', () => {
       }
     });
 
+    it('goes on to the link among the tags when quoteUrl is not a web address', async () => {
+      const note = await readRemoteNote(
+        await noteOf({
+          '@context': CONTEXT,
+          quoteUrl: 'ftp://here.example/posts/1',
+          tag: [
+            {
+              type: 'Link',
+              mediaType: 'application/activity+json',
+              href: QUOTED,
+            },
+          ],
+        }),
+        'post',
+      );
+      expect(note?.quote).toBe(QUOTED);
+    });
+
+    it('prefers a valid explicit quote to the link among the tags', async () => {
+      const note = await readRemoteNote(
+        await noteOf({
+          '@context': CONTEXT,
+          quoteUrl: QUOTED,
+          tag: [
+            {
+              type: 'Link',
+              mediaType: 'application/activity+json',
+              href: OTHER,
+            },
+          ],
+        }),
+        'post',
+      );
+      expect(note?.quote).toBe(QUOTED);
+    });
+
     it('drops the RE: line of what it quotes from its words as a share', async () => {
       const worded = await readRemoteNote(
         await noteOf({

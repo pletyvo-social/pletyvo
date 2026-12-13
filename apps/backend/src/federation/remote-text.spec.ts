@@ -22,6 +22,25 @@ describe('htmlToPlainText', () => {
     expect(htmlToPlainText('before<script>never shown', 100)).toBe('before');
   });
 
+  it('keeps the text after a script whose body has characters that lower-case longer', () => {
+    // `İ` lower-cases to two code units, which would shift the end tag's place.
+    expect(
+      htmlToPlainText('<script>İİİİİİİİ</script>visible<p>more</p>', 100),
+    ).toBe('visible\n\nmore');
+    expect(
+      htmlToPlainText('<style>İİİİİİİİ</STYLE>visible', 100),
+    ).toBe('visible');
+  });
+
+  it('ends a script at its own end tag, not at one that only starts with its name', () => {
+    expect(
+      htmlToPlainText('a<script>x</scriptfoo>hidden</script>b', 100),
+    ).toBe('ab');
+    expect(htmlToPlainText('a<script>x</script >b', 100)).toBe('ab');
+    expect(htmlToPlainText('a<script>x</script/>b', 100)).toBe('ab');
+    expect(htmlToPlainText('a<script>x</scriptfoo>hidden', 100)).toBe('a');
+  });
+
   it('decodes entities, and leaves unknown ones as text', () => {
     expect(
       htmlToPlainText(

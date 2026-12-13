@@ -52,8 +52,6 @@ export function htmlToPlainText(html: string, max: number): string {
 }
 
 function textOf(html: string): string {
-  // Lower-cased once, to find closing tags whatever their case.
-  const lower = html.toLowerCase();
   let out = '';
   let pre = 0;
   let at = 0;
@@ -108,7 +106,7 @@ function textOf(html: string): string {
     const name = tag[2].toLowerCase();
 
     if (!closing && HIDDEN.has(name)) {
-      const close = lower.indexOf(`</${name}`, at);
+      const close = endTagOf(html, name, at);
       if (close === -1) break;
       const closeEnd = html.indexOf('>', close);
       if (closeEnd === -1) break;
@@ -126,6 +124,18 @@ function textOf(html: string): string {
     }
   }
   return out;
+}
+
+/**
+ * Where the end tag of `name` starts, from `from` on: whatever its case, and
+ * only when the name ends there (`</scriptfoo>` is another tag). Matched in
+ * `html` itself, as lower-casing it could change its length and so the
+ * places in it. -1 when there is none.
+ */
+function endTagOf(html: string, name: string, from: number): number {
+  const end = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
+  end.lastIndex = from;
+  return end.exec(html)?.index ?? -1;
 }
 
 /**

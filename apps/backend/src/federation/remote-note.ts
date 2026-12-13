@@ -172,24 +172,30 @@ function shareWordsOf(
 /**
  * The post a Note quotes, as its server names it: FEP-044f's `quote`
  * first, then `quoteUrl` (or what Fedify reads as it), then the first link
- * to an ActivityStreams object among its tags (FEP-e232). Read as it came:
- * nothing is fetched.
+ * to an ActivityStreams object among its tags (FEP-e232). One that is not a
+ * usable web address is passed over for the next. Read as it came: nothing
+ * is fetched.
  */
 async function quoteOf(note: Note): Promise<URL | null> {
-  const named = note.quoteId ?? note.quoteUrl;
-  if (named) return named;
+  for (const named of [note.quoteId, note.quoteUrl])
+    if (isWebUrl(named)) return named;
   for await (const tag of note.getTags({
     documentLoader: refuse,
     suppressError: true,
   })) {
     if (
       tag instanceof Link &&
-      tag.href &&
+      isWebUrl(tag.href) &&
       OBJECT_LINK_TYPES.includes(tag.mediaType ?? '')
     )
       return tag.href;
   }
   return null;
+}
+
+/** Whether a candidate for the quote passes what the schema asks of a link, so one that does not is passed over. */
+function isWebUrl(url: URL | null): url is URL {
+  return url !== null && webUrl.safeParse(url.href).success;
 }
 
 /**
