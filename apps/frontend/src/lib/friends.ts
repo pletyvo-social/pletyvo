@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from './api'
 import { onSignedOut } from './session'
-import type { FriendLookup, FriendSummary, FriendView } from './views'
+import type { FriendLookup, Friendship, FriendSummary, FriendView } from './views'
 
 /*
  * Friends: `/api/v1/friends` (apps/backend/src/friends). A person is named
@@ -29,6 +29,17 @@ export const dropFriendRequest = (handle: string, direction: 'incoming' | 'outgo
   api<void>(`/friends/requests/${person(handle)}?direction=${direction}`, { method: 'DELETE' })
 
 export const unfriend = (handle: string) => api<void>(`/friends/${person(handle)}`, { method: 'DELETE' })
+
+/**
+ * A person's friends count once the viewer's friendship with them changes:
+ * one more on becoming friends, one fewer on ending it. Never below zero:
+ * the count and the friendship are read apart, so they can disagree.
+ */
+export function friendsCountAfter(count: number, before: Friendship | undefined, after: Friendship): number {
+  if (before === after) return count
+  if (after === 'friends') return count + 1
+  return before === 'friends' ? Math.max(0, count - 1) : count
+}
 
 /** Who an address belongs to, and where the user stands with them. */
 export const lookupFriend = (address: string) =>

@@ -8,6 +8,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { I18nModule } from '@nestjs/i18n';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ActorsModule } from './actors/actors.module.js';
+import { AlbumsModule } from './albums/albums.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { authenticationOptions } from './auth/authentication.options.js';
 import { ActivityLogModule } from './common/activity-log.js';
@@ -63,6 +64,7 @@ import { UsersModule } from './users/users.module.js';
     ProfilesModule,
     GroupsModule,
     FriendsModule,
+    AlbumsModule,
     PostsModule,
     NotificationsModule,
     FederationModule,

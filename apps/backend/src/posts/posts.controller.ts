@@ -87,7 +87,7 @@ export class WallsController {
     errors: {
       [HttpStatus.BAD_REQUEST]: {
         INVALID_MEDIA:
-          'One of `mediaIds` is not a `post_image` picture the user uploaded.',
+          'One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.',
       },
       [HttpStatus.FORBIDDEN]: {
         WALL_CLOSED:

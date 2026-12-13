@@ -74,7 +74,8 @@ export class ProfileAppearance {
 
   /** Checked by `layoutSchema` on the way in. */
   @Column('jsonb', {
-    default: () => `'{"sections": ["about", "links", "groups", "wall"]}'`,
+    default: () =>
+      `'{"sections": ["about", "links", "groups", "music", "quote", "wall"]}'`,
   })
   layout: ProfileLayout;
 

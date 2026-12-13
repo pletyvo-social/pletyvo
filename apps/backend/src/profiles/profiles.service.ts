@@ -4,6 +4,8 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
+import { AlbumPhoto } from '../albums/album-photo.entity.js';
+import { postPhotos } from '../albums/post-photos.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
@@ -83,13 +85,17 @@ export class ProfilesService {
 
   /**
    * The settings of `actorId`'s profile and wall, if the viewer may see them;
-   * null otherwise (or when it isn't a local person).
+   * null otherwise (or when it isn't a local person). Inside a transaction,
+   * pass its `manager`: the read then uses the transaction's connection
+   * rather than waiting for a second one from the pool.
    */
   async settingsIfVisible(
     actorId: string,
     viewer: User | null,
+    manager?: EntityManager,
   ): Promise<ProfileSettings | null> {
-    const settings = await this.settingsRows.findOneBy({ actorId });
+    const rows = manager?.getRepository(ProfileSettings) ?? this.settingsRows;
+    const settings = await rows.findOneBy({ actorId });
     if (
       !settings ||
       !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
@@ -145,6 +151,8 @@ export class ProfilesService {
       summary,
       links,
       location,
+      music,
+      quote,
       birthDate,
       birthDateVisibility,
     } = input;
@@ -164,7 +172,7 @@ export class ProfilesService {
         manager,
         Profile,
         { actorId: actor.id },
-        { links, location, birthDate, birthDateVisibility },
+        { links, location, music, quote, birthDate, birthDateVisibility },
       );
       await updateIfAny(
         manager,
@@ -226,12 +234,22 @@ export class ProfilesService {
   ): Promise<ProfileView> {
     const settings = await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
-    const [profile, appearance, groups, posts, friendship] = await Promise.all([
+    const [
+      profile,
+      appearance,
+      groups,
+      friends,
+      posts,
+      albumPhotos,
+      postPhotoCount,
+      friendship,
+    ] = await Promise.all([
       this.profiles.findOneBy({ actorId: actor.id }),
       this.appearances.findOneBy({ actorId: actor.id }),
       this.db
         .getRepository(GroupMember)
         .countBy({ memberActorId: actor.id, status: 'active' }),
+      this.follows.friendCount(actor.id),
       whereVisible(
         whereTopLevel(
           this.db
@@ -243,6 +261,13 @@ export class ProfilesService {
         'post',
         viewer?.actorId ?? null,
       ).getCount(),
+      this.db
+        .getRepository(AlbumPhoto)
+        .createQueryBuilder('photo')
+        .innerJoin('photo.album', 'album')
+        .where('album.ownerActorId = :owner', { owner: actor.id })
+        .getCount(),
+      postPhotos(this.db, actor.id, viewer?.actorId ?? null).getCount(),
       viewer && !isOwner
         ? this.follows.friendship(viewer.actorId, actor.id)
         : undefined,
@@ -258,6 +283,9 @@ export class ProfilesService {
       isOwner ||
       profile.birthDateVisibility === 'everyone' ||
       (profile.birthDateVisibility === 'signed_in' && viewer !== null);
+    // A block the owner took off the page stays theirs to edit, unseen by others.
+    const blockShown = (section: 'music' | 'quote') =>
+      isOwner || appearance.layout.sections.includes(section);
     return {
       username,
       handle: this.urls.handle(username),
@@ -267,6 +295,8 @@ export class ProfilesService {
       summary: actor.summary,
       links: profile.links,
       location: profile.location,
+      music: blockShown('music') ? profile.music : null,
+      quote: blockShown('quote') ? profile.quote : null,
       ...(birthDateShown && { birthDate: profile.birthDate }),
       ...(isOwner && { birthDateVisibility: profile.birthDateVisibility }),
       appearance: {
@@ -276,7 +306,12 @@ export class ProfilesService {
         avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
         cover: images.get(appearance.coverMediaId ?? '') ?? null,
       },
-      counts: { posts, groups },
+      counts: {
+        posts,
+        groups,
+        friends,
+        photos: albumPhotos + postPhotoCount,
+      },
       isOwner,
       ...(friendship && { friendship }),
       permissions: {

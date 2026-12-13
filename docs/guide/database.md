@@ -105,6 +105,8 @@ erDiagram
     uuid actor_id PK, FK
     jsonb links "up to 4"
     text location
+    text music "up to 500"
+    text quote "up to 300"
     date birth_date
     text birth_date_visibility "only_me | signed_in | everyone"
     timestamptz updated_at
@@ -176,6 +178,31 @@ erDiagram
     text storage_key "ours, or"
     text remote_url "another server's"
     timestamptz created_at
+  }
+```
+
+### Photo albums
+
+```mermaid
+erDiagram
+  actors ||--o{ photo_albums : "owner_actor_id"
+  photo_albums ||--o{ album_photos : "album_id"
+  media ||--o| album_photos : "media_id"
+  media |o--o{ photo_albums : "cover_media_id"
+  photo_albums {
+    uuid id PK "UUIDv7"
+    uuid owner_actor_id FK
+    text title "up to 100"
+    text description "up to 500"
+    uuid cover_media_id FK
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  album_photos {
+    uuid media_id PK, FK
+    uuid album_id FK
+    text caption "up to 500"
+    timestamptz added_at
   }
 ```
 
@@ -251,8 +278,8 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 
 | Table | Holds |
 | --- | --- |
-| `profiles` | `links` (up to 4, JSON array), `location`, `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (section order). Groups have a row too |
+| `profiles` | `links` (up to 4, JSON array), `location`, `music` (up to 500 characters) and `quote` (up to 300), `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (the page's blocks in order: `about`, `links`, `groups`, `music`, `quote`, `wall`; `music` or `quote` left out is shown to its owner only). Groups have a row too |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` and `post_media`
@@ -273,6 +300,12 @@ Who may read a post is decided in one place for queries, `whereVisible()` in `sr
 
 `post_media` attaches up to 10 pictures to a post, in order (`position` 0 to 9).
 
+### `photo_albums` and `album_photos`
+
+A person keeps up to 100 albums of up to 200 photos each. `photo_albums` has the `title` (up to 100 characters), an optional `description` (up to 500) and an optional `cover_media_id`; with no cover chosen, the newest photo stands in. `album_photos` puts one picture (`media` of kind `post_image`) in one album, with an optional `caption` (up to 500) and `added_at`, which orders the album. A picture is in at most one album, and one already attached to a post can't be added.
+
+Taking a photo out of its album, or deleting the album, leaves the picture attached nowhere, and the scheduled job deletes it. A profile's photo count is its album photos plus the pictures in its own posts on its own wall that the viewer may see.
+
 ### `groups` and `group_members`
 
 A group is an actor of type `group`: its slug, name and description stay in `actors`, its look in `profile_appearance`. The `groups` row adds `topics` (up to 5, with a GIN index for search), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) and `created_by_actor_id`.
@@ -281,7 +314,7 @@ A group is an actor of type `group`: its slug, name and description stay in `act
 
 ### `media`
 
-One row per uploaded or remote picture: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` and `alt_text`. Exactly one of `storage_key` (a file we store) or `remote_url` (a picture on another server) is set. Uploads nobody uses are deleted by a scheduled job.
+One row per uploaded or remote picture: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` and `alt_text`. Exactly one of `storage_key` (a file we store) or `remote_url` (a picture on another server) is set. Uploads that no post, profile or album uses are deleted by a scheduled job.
 
 ### `follows`
 
@@ -299,6 +332,7 @@ Who follows whom, between any two actors, local or remote: `status` is `pending`
 | `Groups` | `groups`, `group_members` |
 | `Media` | `media`, and the foreign keys to it from `post_media` and `profile_appearance` |
 | `Follows` | `follows` |
+| `PhotoAlbums` | `photo_albums`, `album_photos` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

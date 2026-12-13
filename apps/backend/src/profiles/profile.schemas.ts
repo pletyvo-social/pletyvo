@@ -8,7 +8,9 @@ import {
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
   COVER_PATTERNS,
+  MAX_MUSIC_LENGTH,
   MAX_PROFILE_LINKS,
+  MAX_QUOTE_LENGTH,
   PROFILE_SECTIONS,
   PROFILE_VISIBILITIES,
   WALL_POLICIES,
@@ -52,6 +54,12 @@ export const updateProfileSchema = updateObject({
   summary: optionalPlainText(2000, { multiline: true }).optional(),
   links: z.array(linkSchema).max(MAX_PROFILE_LINKS).optional(),
   location: optionalPlainText(100).optional(),
+  music: optionalPlainText(MAX_MUSIC_LENGTH, { multiline: true })
+    .optional()
+    .describe('Favourite music, shown in the «music» block.'),
+  quote: optionalPlainText(MAX_QUOTE_LENGTH, { multiline: true })
+    .optional()
+    .describe('A favourite quote, shown in the «quote» block.'),
   birthDate: birthDateSchema.nullable().optional(),
   birthDateVisibility: z.enum(BIRTH_DATE_VISIBILITIES).optional(),
   accent: z.enum(ACCENTS).optional(),

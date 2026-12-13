@@ -26,6 +26,9 @@ const fromView = (v: ProfileView): ProfileFields => ({
   birthDate: v.birthDate ?? '',
   birthDateVisibility: v.birthDateVisibility ?? 'only_me',
   links: v.links,
+  music: v.music ?? '',
+  quote: v.quote ?? '',
+  sections: v.appearance.layout.sections,
   accent: v.appearance.accent,
   coverPattern: v.appearance.coverPattern,
   avatarUrl: v.appearance.avatar?.url,
@@ -35,7 +38,7 @@ const fromView = (v: ProfileView): ProfileFields => ({
 const fromSettings = ({ profileVisibility, wallPolicy }: SettingsView) => ({ profileVisibility, wallPolicy })
 
 /** Sent as `null` when left empty: the backend clears them. */
-const CLEARABLE = ['displayName', 'summary', 'location', 'birthDate'] as const
+const CLEARABLE = ['displayName', 'summary', 'location', 'music', 'quote', 'birthDate'] as const
 const PROFILE_FIELDS = [...CLEARABLE, 'birthDateVisibility', 'links', 'accent', 'coverPattern'] as const
 const SETTINGS_FIELDS = ['profileVisibility', 'wallPolicy'] as const
 
@@ -85,6 +88,7 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
         const value = next[key]
         profilePatch[key] = (CLEARABLE as readonly string[]).includes(key) && value === '' ? null : value
       }
+      if (!same(next.sections, was.sections)) profilePatch.layout = { sections: next.sections }
       const avatarMediaId = pictureChange(avatarId, next.avatarUrl, was.avatarUrl)
       const coverMediaId = pictureChange(coverId, next.coverUrl, was.coverUrl)
       if (avatarMediaId !== undefined) profilePatch.avatarMediaId = avatarMediaId

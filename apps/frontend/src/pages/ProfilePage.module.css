@@ -118,6 +118,52 @@
   font-size: 17px;
 }
 
+.statLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.statLink:hover {
+  text-decoration: underline;
+}
+
+/* Music and quote: what the person chose to show about themselves. */
+.blocks {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.block {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.blockTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.blockText,
+.quoteText {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.quote {
+  margin: 0;
+}
+
+.quoteText {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--color-badge);
+  font-size: 17px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
 @media (max-width: 599px) {
   .cover {
     height: 96px;

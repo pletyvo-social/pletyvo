@@ -41,6 +41,12 @@ export type ActivityEvent =
   | 'friend.request_withdrawn'
   | 'friend.removed'
   | 'media.uploaded'
+  | 'album.created'
+  | 'album.updated'
+  | 'album.deleted'
+  | 'album.photos_added'
+  | 'album.photo_updated'
+  | 'album.photo_removed'
   | 'notification.settings_updated'
   | 'notification.read'
   | 'notification.read_all'
@@ -93,6 +99,7 @@ export interface ActivityIds {
   /** A comment; `postId` is then the post it is under. */
   commentId?: string;
   mediaId?: string;
+  albumId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
 }
@@ -129,6 +136,7 @@ const ACTIVITY_ID_KEYS = [
   'postId',
   'commentId',
   'mediaId',
+  'albumId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];
 

@@ -105,6 +105,8 @@ erDiagram
     uuid actor_id PK, FK
     jsonb links "up to 4"
     text location
+    text music "up to 500"
+    text quote "up to 300"
     date birth_date
     text birth_date_visibility "only_me | signed_in | everyone"
     timestamptz updated_at
@@ -176,6 +178,31 @@ erDiagram
     text storage_key "ours, or"
     text remote_url "another server's"
     timestamptz created_at
+  }
+```
+
+### Фотоальбоми
+
+```mermaid
+erDiagram
+  actors ||--o{ photo_albums : "owner_actor_id"
+  photo_albums ||--o{ album_photos : "album_id"
+  media ||--o| album_photos : "media_id"
+  media |o--o{ photo_albums : "cover_media_id"
+  photo_albums {
+    uuid id PK "UUIDv7"
+    uuid owner_actor_id FK
+    text title "до 100"
+    text description "до 500"
+    uuid cover_media_id FK
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  album_photos {
+    uuid media_id PK, FK
+    uuid album_id FK
+    text caption "до 500"
+    timestamptz added_at
   }
 ```
 
@@ -251,8 +278,8 @@ erDiagram
 
 | Таблиця | Що тримає |
 | --- | --- |
-| `profiles` | `links` (до 4, JSON-масив), `location`, `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (порядок розділів). Групи теж мають рядок |
+| `profiles` | `links` (до 4, JSON-масив), `location`, `music` (до 500 символів) і `quote` (до 300), `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущені `music` чи `quote` бачить лише власник). Групи теж мають рядок |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` і `post_media`
@@ -273,6 +300,12 @@ erDiagram
 
 `post_media` прикріплює до поста до 10 зображень, по порядку (`position` від 0 до 9).
 
+### `photo_albums` і `album_photos`
+
+Людина тримає до 100 альбомів, по 200 фото в кожному. `photo_albums` має назву `title` (до 100 символів), необов'язковий опис `description` (до 500) і необов'язкову обкладинку `cover_media_id`; коли обкладинку не вибрано, її заступає найновіше фото. `album_photos` кладе одне зображення (`media` виду `post_image`) в один альбом, з необов'язковим підписом `caption` (до 500) і часом `added_at`, за яким альбом упорядковано. Зображення буває щонайбільше в одному альбомі, а вже прикріплене до поста додати не можна.
+
+Коли фото прибрати з альбому або видалити альбом, зображення ніде не лишається прикріпленим, і його видаляє запланована задача. Лічильник фото в профілі — це фото з альбомів плюс зображення в його власних постах на його стіні, які глядач може бачити.
+
 ### `groups` і `group_members`
 
 Група — це актор типу `group`: її slug, назва й опис лишаються в `actors`, оформлення — у `profile_appearance`. Рядок `groups` додає `topics` (до 5, з GIN-індексом для пошуку), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) і `created_by_actor_id`.
@@ -281,7 +314,7 @@ erDiagram
 
 ### `media`
 
-Один рядок на завантажене чи віддалене зображення: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` і `alt_text`. Заповнено рівно одне з двох: `storage_key` (файл у нас) або `remote_url` (зображення на іншому сервері). Завантаження, які ніде не використано, видаляє запланована задача.
+Один рядок на завантажене чи віддалене зображення: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` і `alt_text`. Заповнено рівно одне з двох: `storage_key` (файл у нас) або `remote_url` (зображення на іншому сервері). Завантаження, яких не використано ні в пості, ні в профілі, ні в альбомі, видаляє запланована задача.
 
 ### `follows`
 
@@ -299,6 +332,7 @@ erDiagram
 | `Groups` | `groups`, `group_members` |
 | `Media` | `media` і зовнішні ключі до неї з `post_media` та `profile_appearance` |
 | `Follows` | `follows` |
+| `PhotoAlbums` | `photo_albums`, `album_photos` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

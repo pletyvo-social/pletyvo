@@ -12,7 +12,14 @@ export const COVER_PATTERNS = ['weave', 'stripes', 'none'] as const;
 export type CoverPattern = (typeof COVER_PATTERNS)[number];
 
 /** Blocks of the profile page the owner can reorder or leave out. */
-export const PROFILE_SECTIONS = ['about', 'links', 'groups', 'wall'] as const;
+export const PROFILE_SECTIONS = [
+  'about',
+  'links',
+  'groups',
+  'music',
+  'quote',
+  'wall',
+] as const;
 export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
 
 export interface ProfileLayout {
@@ -61,3 +68,9 @@ export interface ProfileLink {
 }
 
 export const MAX_PROFILE_LINKS = 4;
+
+/** Favourite music, as the person writes it. */
+export const MAX_MUSIC_LENGTH = 500;
+
+/** A favourite quote. */
+export const MAX_QUOTE_LENGTH = 300;

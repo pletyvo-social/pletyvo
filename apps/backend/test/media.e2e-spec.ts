@@ -315,6 +315,9 @@ describe('Media (e2e)', () => {
     const unused = await upload(me, 'post_image');
     const inPost = await upload(me, 'post_image');
     const inDeletedPost = await upload(me, 'post_image');
+    const inAlbum = await upload(me, 'post_image');
+    const outOfAlbum = await upload(me, 'post_image');
+    const inDeletedAlbum = await upload(me, 'post_image');
     await http()
       .patch('/api/v1/profiles/me')
       .set(me.auth)
@@ -340,6 +343,35 @@ describe('Media (e2e)', () => {
       .set(me.auth)
       .expect(204);
 
+    const album = await http()
+      .post('/api/v1/albums')
+      .set(me.auth)
+      .send({ title: 'kept' })
+      .expect(201);
+    await http()
+      .post(`/api/v1/albums/${album.body.id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [inAlbum, outOfAlbum] })
+      .expect(200);
+    await http()
+      .delete(`/api/v1/albums/${album.body.id}/photos/${outOfAlbum}`)
+      .set(me.auth)
+      .expect(204);
+    const deletedAlbum = await http()
+      .post('/api/v1/albums')
+      .set(me.auth)
+      .send({ title: 'deleted' })
+      .expect(201);
+    await http()
+      .post(`/api/v1/albums/${deletedAlbum.body.id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [inDeletedAlbum] })
+      .expect(200);
+    await http()
+      .delete(`/api/v1/albums/${deletedAlbum.body.id}`)
+      .set(me.auth)
+      .expect(204);
+
     const cleanup = t.app.get(MediaCleanup);
     const young = await upload(me, 'post_image');
     await cleanup.run();
@@ -347,12 +379,19 @@ describe('Media (e2e)', () => {
 
     t.clock.advance(25 * 60 * 60 * 1000);
     const fresh = await upload(await registerUser(t), 'post_image');
-    expect(await cleanup.run()).toBeGreaterThanOrEqual(4);
-    for (const id of [replaced, unused, inDeletedPost, young]) {
+    expect(await cleanup.run()).toBeGreaterThanOrEqual(6);
+    for (const id of [
+      replaced,
+      unused,
+      inDeletedPost,
+      outOfAlbum,
+      inDeletedAlbum,
+      young,
+    ]) {
       expect(await stored(id)).toBe(false);
       await http().get(paths.get(id)!).expect(404);
     }
-    for (const id of [avatar, inPost, fresh]) {
+    for (const id of [avatar, inPost, inAlbum, fresh]) {
       expect(await stored(id)).toBe(true);
       await http().get(paths.get(id)!).expect(200);
     }
