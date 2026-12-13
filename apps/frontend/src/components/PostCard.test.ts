@@ -194,3 +194,51 @@ describe('PostCard sharing', () => {
     expect(gone.previousElementSibling!.tagName).toBe('HEADER')
   })
 })
+
+describe('PostCard deletion', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  const me = { ...olena, handle: '@me@example.org' }
+  const mine: Post = { ...post, author: me, wall: me, permissions: { ...post.permissions, delete: true } }
+
+  /** What the dialog asking to delete it says. */
+  function asked(shown: Post) {
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: shown, onDelete: vi.fn() }))))
+    act(() => host.querySelector<HTMLButtonElement>('header [aria-haspopup="menu"]')!.click())
+    act(() => host.querySelector<HTMLElement>('[role="menuitem"]')!.click())
+    const dialog = host.querySelector('dialog')!
+    expect(dialog.open).toBe(true)
+    return dialog.textContent
+  }
+
+  const federated = 'Servers that already got the post will be asked to delete it.'
+
+  it('says other servers are asked too, of what was sent to them: public posts and those for friends on her wall', () => {
+    expect(asked(mine)).toContain(federated)
+    expect(asked({ ...mine, visibility: 'followers' })).toContain(federated)
+  })
+
+  it('says nothing of other servers for what stays here', () => {
+    expect(asked({ ...mine, visibility: 'wall_only' })).not.toContain(federated)
+    const wall = { ...olena, id: 'u2', handle: '@ivan@example.org' }
+    expect(asked({ ...mine, wall, visibility: 'followers' })).not.toContain(federated)
+  })
+})

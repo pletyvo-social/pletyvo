@@ -1,4 +1,6 @@
 import type { Activity } from '@fedify/vocab';
+import type { Repository } from 'typeorm';
+import type { Actor } from '../actors/actor.entity.js';
 import type { FollowsService } from '../follows/follows.service.js';
 import type { Post } from '../posts/post.entity.js';
 import type { FederatedActors } from './federated-actors.service.js';
@@ -11,6 +13,7 @@ const row = {
   uri: 'https://pletyvo.test/posts/p1',
   authorActorId: 'a1',
   wallActorId: 'a1',
+  visibility: 'public',
 };
 const live = { ...row, deletedAt: null } as Post;
 const deleted = { ...row, deletedAt: new Date() } as Post;
@@ -62,6 +65,9 @@ function setUp() {
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
+    // Read for comments only, which these posts aren't.
+    {} as Repository<Post>,
+    {} as Repository<Actor>,
   );
   return { delivery, sent, release };
 }

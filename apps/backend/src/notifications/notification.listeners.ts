@@ -109,7 +109,36 @@ export class NotificationListeners {
     });
   }
 
-  /** A comment's likes are told no more once it is gone. */
+  /**
+   * A comment tells the author of the post it is on, whoever wrote it,
+   * here or on another server (`notify()` tells only people here).
+   */
+  @OnEvent(POST_EVENTS.commented)
+  commented({ postId }: PostEvent): Promise<void> {
+    return this.safely(async () => {
+      const comment = await this.posts.findOneBy({
+        id: postId,
+        deletedAt: IsNull(),
+      });
+      if (!comment?.replyToPostId) return;
+      const post = await this.posts.findOneBy({ id: comment.replyToPostId });
+      if (!post) return;
+      await this.notify(
+        {
+          type: 'comment',
+          recipientActorId: post.authorActorId,
+          actorId: comment.authorActorId,
+          postId: post.id,
+          commentId: comment.id,
+          sourceKey: `comment:${comment.id}`,
+        },
+        // Its post's deletion takes the comment with it.
+        () => this.posts.existsBy({ id: comment.id, deletedAt: IsNull() }),
+      );
+    });
+  }
+
+  /** A comment, and its likes, are told no more once it is gone. */
   @OnEvent(POST_EVENTS.commentDeleted)
   commentDeleted({ postId }: PostEvent): Promise<void> {
     return this.safely(() => this.notifications.unnotifyComment(postId));

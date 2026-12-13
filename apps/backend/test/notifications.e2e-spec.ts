@@ -9,6 +9,7 @@ interface NotificationBody {
   actors: { username: string }[];
   actorCount: number;
   post: { id: string; excerpt: string; wall: { username: string } } | null;
+  comment: { id: string; excerpt: string } | null;
   group: { username: string } | null;
   friendship: string | null;
   read: boolean;
@@ -227,6 +228,65 @@ describe('Notifications (e2e)', () => {
       .set(owner.auth)
       .expect(204);
     await listOf(owner, 0);
+  });
+
+  /** A public post of `by`'s, on their own wall, and a way to comment on it. */
+  const postOf = async (by: Person) => {
+    const { id } = (
+      await http()
+        .post('/api/v1/walls/me/posts')
+        .set(by.auth)
+        .send({ content: 'Мій пост' })
+        .expect(201)
+    ).body as { id: string };
+    const comment = async (who: Person, content: string) =>
+      (
+        await http()
+          .post(`/api/v1/posts/${id}/comments`)
+          .set(who.auth)
+          .send({ content })
+          .expect(201)
+      ).body as { id: string };
+    return { id, comment };
+  };
+
+  it("tells a post's author of comments on it, and forgets one deleted", async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const { id, comment } = await postOf(olena);
+
+    // Her own comment tells her nothing; Ivan's, written after it, does.
+    await comment(olena, 'Дякую всім');
+    const ivans = await comment(ivan, 'Гарний пост');
+    const [told] = await listOf(olena, 1);
+    expect(told).toMatchObject({
+      type: 'comment',
+      actors: [{ username: name(ivan) }],
+      actorCount: 1,
+      post: { id, excerpt: 'Мій пост' },
+      comment: { id: ivans.id, excerpt: 'Гарний пост' },
+    });
+    expect(await list(ivan)).toEqual([]);
+
+    await http().delete(`/api/v1/posts/${ivans.id}`).set(ivan.auth).expect(204);
+    await listOf(olena, 0);
+  });
+
+  it('writes nothing of comments once they are turned off', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    await http()
+      .patch('/api/v1/notifications/settings')
+      .set(olena.auth)
+      .send({ mutedTypes: ['comment'] })
+      .expect(200);
+    const { id, comment } = await postOf(olena);
+
+    await comment(ivan, 'Гарний пост');
+    // The like, given after the comment, is told: the comment was handled.
+    await http().put(`/api/v1/posts/${id}/like`).set(ivan.auth).expect(200);
+    const [told] = await listOf(olena, 1);
+    expect(told.type).toBe('like');
   });
 
   it('tells about group invitations, requests to join and their approval', async () => {

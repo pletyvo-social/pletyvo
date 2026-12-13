@@ -589,7 +589,12 @@ describe('Likes and shares (e2e)', () => {
           { type: 'like', actors: [{ username: author.account.username }] },
         ]);
       });
-      expect(await told(author)).toEqual([]);
+      // Of the reader's comment only, not of their own like.
+      await eventually(async () => {
+        expect(await told(author)).toMatchObject([
+          { type: 'comment', actors: [{ username: reader.account.username }] },
+        ]);
+      });
     });
 
     it('tells an author of a share, and takes it back when the share is deleted', async () => {

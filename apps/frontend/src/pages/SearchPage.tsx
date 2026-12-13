@@ -331,17 +331,23 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         </span>
         <span className={`${page.mutedText} ${styles.handle}`}>{actor.handle}</span>
       </div>
-      <div className={styles.actions}>
+      {/* Someone on another server: asked there by their full address, and their page is there. */}
+      <div className={result.local ? styles.actions : `${styles.actions} ${styles.remoteActions}`}>
         {result.self ? (
           <span className={styles.you}>{t('search.you')}</span>
-        ) : !result.local ? (
-          <a href={actor.url} className={styles.external} target="_blank" rel="noopener noreferrer">
-            {t('search.openOn', { server })}
-            <Icon name="external" size={14} />
-          </a>
-        ) : actor.type === 'person' && actor.handle ? (
-          <FriendButton handle={actor.handle} name={name} friendship={result.friendship} onChange={onFriendship} />
-        ) : null}
+        ) : (
+          <>
+            {actor.type === 'person' && actor.handle && (
+              <FriendButton handle={actor.handle} name={name} friendship={result.friendship} onChange={onFriendship} />
+            )}
+            {!result.local && (
+              <a href={actor.url} className={styles.external} target="_blank" rel="noopener noreferrer">
+                {t('search.openOn', { server })}
+                <Icon name="external" size={14} />
+              </a>
+            )}
+          </>
+        )}
       </div>
     </>
   )

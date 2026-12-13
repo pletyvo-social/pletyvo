@@ -1,18 +1,28 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, DataSource, type EntityManager } from 'typeorm';
+import { Brackets, DataSource } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
+import { RemoteActors } from '../federation/remote-actors.js';
 import { Follow } from '../follows/follow.entity.js';
-import { type Friendship, friendshipOf } from '../follows/follows.service.js';
+import {
+  FollowsService,
+  type Friendship,
+  friendshipOf,
+} from '../follows/follows.service.js';
+import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
-import { FRIEND_EVENTS, type FriendEvent } from './friend.events.js';
+import {
+  FRIEND_EVENTS,
+  type FriendEvent,
+  type FriendRemovedEvent,
+} from './friend.events.js';
 import type {
   FriendRequestsQuery,
   FriendsQuery,
@@ -52,9 +62,10 @@ const personNotFound = () =>
 
 /**
  * Friends are two people who follow each other: a request is a follow
- * waiting for an answer, and accepting it makes the follow back. For now
- * between people of this server; people on other servers come with
- * federated follows.
+ * waiting for an answer, and accepting it makes the follow back. The other
+ * person may be on another server: their follows carry the ids of the
+ * Follow activities that made them, and every change the user makes is sent
+ * there once committed (FriendFederation, on the events emitted here).
  */
 @Injectable()
 export class FriendsService {
@@ -63,6 +74,8 @@ export class FriendsService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly actors: ActorsService,
+    private readonly follows: FollowsService,
+    private readonly remote: RemoteActors,
     private readonly profiles: ProfilesService,
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
@@ -162,9 +175,9 @@ export class FriendsService {
    * would go to, before it is sent.
    */
   async lookup(user: User, address: string): Promise<FriendLookup> {
-    const other = await this.person(user, address);
+    const other = await this.person(user, address, 'resolve');
     const [{ mine, theirs }, actors, mutual] = await Promise.all([
-      this.follows(this.db.manager, user, other),
+      this.follows.between(this.db.manager, user.actorId, other.id),
       this.profiles.summaries([other.id]),
       this.mutual(user, [other.id]),
     ]);
@@ -221,21 +234,32 @@ export class FriendsService {
   /**
    * Asks `address` to be friends. Asking someone who already asked the user
    * accepts their request; asking again changes nothing. `message` goes
-   * with a new request.
+   * with a new request. A request to someone on another server gets the id
+   * of the Follow activity that carries it there.
    */
   async request(
     user: User,
     address: string,
     message?: string,
   ): Promise<FriendView> {
-    const other = await this.person(user, address);
+    const other = await this.person(user, address, 'resolve');
+    await this.refuseUnseen(user, other);
     const { friendship, since, event, sent, changed } =
       await this.db.transaction(async (manager) => {
-        const { mine, theirs } = await this.pair(manager, user, other);
+        const { mine, theirs } = await this.follows.pair(
+          manager,
+          user.actorId,
+          other.id,
+        );
         if (friendshipOf(mine, theirs) === 'friends')
           return { friendship: 'friends' as const, since: mine!.updatedAt };
         if (theirs?.status === 'pending') {
-          const since = await this.befriend(manager, user, other);
+          const since = await this.follows.befriend(
+            manager,
+            user.actorId,
+            other.id,
+            this.followUris(user, other, mine, theirs),
+          );
           return {
             friendship: 'friends' as const,
             since,
@@ -257,12 +281,16 @@ export class FriendsService {
         // An accepted follow of someone who doesn't follow back (left from
         // before): a request again.
         if (mine) await manager.delete(Follow, { id: mine.id });
+        const id = newId();
         const row = manager.create(Follow, {
-          id: newId(),
+          id,
           followerActorId: user.actorId,
           followedActorId: other.id,
           status: 'pending',
-          uri: null,
+          uri:
+            other.domain === null
+              ? null
+              : this.urls.followActivity(nameOf(user), id),
           message: message ?? null,
         });
         await manager.insert(Follow, row);
@@ -284,16 +312,30 @@ export class FriendsService {
     return this.view(user, other, friendship, since, sent ?? null);
   }
 
-  /** Accepts the request `handle` sent the user. */
+  /**
+   * Accepts the request `handle` sent the user, whatever became of the
+   * user's own follow of them meanwhile (one their server accepted already
+   * included).
+   */
   async accept(user: User, handle: string): Promise<FriendView> {
-    const other = await this.person(user, handle);
+    const other = await this.person(user, handle, 'known');
+    await this.refuseUnseen(user, other);
     const { since, requestId } = await this.db.transaction(async (manager) => {
-      const { mine, theirs } = await this.pair(manager, user, other);
+      const { mine, theirs } = await this.follows.pair(
+        manager,
+        user.actorId,
+        other.id,
+      );
       if (friendshipOf(mine, theirs) === 'friends')
         return { since: mine!.updatedAt, requestId: null };
       if (theirs?.status !== 'pending') throw requestNotFound();
       return {
-        since: await this.befriend(manager, user, other),
+        since: await this.follows.befriend(
+          manager,
+          user.actorId,
+          other.id,
+          this.followUris(user, other, mine, theirs),
+        ),
         requestId: theirs.id,
       };
     });
@@ -318,9 +360,13 @@ export class FriendsService {
     handle: string,
     direction?: RequestDirection,
   ): Promise<void> {
-    const other = await this.person(user, handle);
+    const other = await this.person(user, handle, 'known');
     const { event, changed } = await this.db.transaction(async (manager) => {
-      const { mine, theirs } = await this.pair(manager, user, other);
+      const { mine, theirs } = await this.follows.pair(
+        manager,
+        user.actorId,
+        other.id,
+      );
       if (direction !== 'outgoing' && theirs?.status === 'pending') {
         await manager.delete(Follow, { id: theirs.id });
         return {
@@ -330,6 +376,7 @@ export class FriendsService {
             requestId: theirs.id,
             fromActorId: other.id,
             toActorId: user.actorId,
+            followUri: theirs.uri,
           },
         };
       }
@@ -342,6 +389,7 @@ export class FriendsService {
             requestId: mine.id,
             fromActorId: user.actorId,
             toActorId: other.id,
+            followUri: mine.uri,
           },
         };
       }
@@ -353,9 +401,13 @@ export class FriendsService {
 
   /** Ends a friendship: neither follows the other any more. */
   async unfriend(user: User, handle: string): Promise<void> {
-    const other = await this.person(user, handle);
-    await this.db.transaction(async (manager) => {
-      const { mine, theirs } = await this.pair(manager, user, other);
+    const other = await this.person(user, handle, 'known');
+    const removed = await this.db.transaction(async (manager) => {
+      const { mine, theirs } = await this.follows.pair(
+        manager,
+        user.actorId,
+        other.id,
+      );
       if (friendshipOf(mine, theirs) !== 'friends')
         throw new AppException(
           HttpStatus.NOT_FOUND,
@@ -364,97 +416,54 @@ export class FriendsService {
         );
       await manager.delete(Follow, { id: mine!.id });
       await manager.delete(Follow, { id: theirs!.id });
+      return {
+        actorId: user.actorId,
+        otherActorId: other.id,
+        outgoingUri: mine!.uri,
+        incomingUri: theirs!.uri,
+      } satisfies FriendRemovedEvent;
     });
     this.record('friend.removed', user, other);
+    this.events.emit(FRIEND_EVENTS.removed, removed);
   }
 
   /**
-   * Both follows accepted; when it happened. The two rows are written anew,
-   * so their time-ordered ids say when the friendship began and the list of
-   * friends reads latest first.
+   * The Follow activity ids a friendship with `other` keeps
+   * (FollowsService.befriend): theirs as it came, and the user's own. A
+   * person on another server who asked first is sent the user's Follow
+   * only now, so it gets an id now. None between people of this server.
    */
-  private async befriend(
-    manager: EntityManager,
+  private followUris(
     user: User,
     other: Actor,
-  ): Promise<Date> {
-    await manager.delete(Follow, {
-      followerActorId: user.actorId,
-      followedActorId: other.id,
-    });
-    await manager.delete(Follow, {
-      followerActorId: other.id,
-      followedActorId: user.actorId,
-    });
-    const rows = [
-      [user.actorId, other.id],
-      [other.id, user.actorId],
-    ].map(([followerActorId, followedActorId]) =>
-      manager.create(Follow, {
-        id: newId(),
-        followerActorId,
-        followedActorId,
-        status: 'accepted',
-        uri: null,
-        message: null,
-      }),
-    );
-    await manager.insert(Follow, rows);
-    const row = await manager.findOneByOrFail(Follow, { id: rows[0].id });
-    return row.updatedAt;
+    mine: Follow | null,
+    theirs: Follow | null,
+  ): { mine: string | null; theirs: string | null } {
+    return {
+      mine:
+        mine?.uri ??
+        (other.domain === null
+          ? null
+          : this.urls.followActivity(nameOf(user), newId())),
+      theirs: theirs?.uri ?? null,
+    };
   }
 
   /**
-   * The follows between the two, read after locking both people's actors, so
-   * two requests crossing (each asking the other) end as friends, not as two
-   * requests.
+   * The person at `address`, whom the user may be friends with: never the
+   * user. One here, by username or handle, whose profile the user may see.
+   * One on another server (`@name@host`) is asked of their server
+   * (`resolve`: to look them up or ask them), or taken as already known
+   * here (`known`: to answer or end what is between them, with no wait on
+   * their server).
    */
-  private async pair(
-    manager: EntityManager,
+  private async person(
     user: User,
-    other: Actor,
-  ): Promise<{ mine: Follow | null; theirs: Follow | null }> {
-    await manager.query(
-      'SELECT id FROM actors WHERE id = ANY($1) ORDER BY id FOR UPDATE',
-      [[user.actorId, other.id]],
-    );
-    return this.follows(manager, user, other);
-  }
-
-  /** The follows between the two, either way. */
-  private async follows(
-    manager: EntityManager,
-    user: User,
-    other: Actor,
-  ): Promise<{ mine: Follow | null; theirs: Follow | null }> {
-    const [mine, theirs] = await Promise.all([
-      manager.findOneBy(Follow, {
-        followerActorId: user.actorId,
-        followedActorId: other.id,
-      }),
-      manager.findOneBy(Follow, {
-        followerActorId: other.id,
-        followedActorId: user.actorId,
-      }),
-    ]);
-    return { mine, theirs };
-  }
-
-  /**
-   * A local person by username or handle, whose profile the user may see. An
-   * address on another server is refused for now; the user themselves too.
-   */
-  private async person(user: User, address: string): Promise<Actor> {
+    address: string,
+    mode: 'resolve' | 'known',
+  ): Promise<Actor> {
     const name = this.urls.localName(address);
-    if (name === null) {
-      if (/^@?[^@\s]+@[^@\s]+$/.test(address))
-        throw new AppException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'REMOTE_FRIENDS_UNSUPPORTED',
-          'errors.friends.remoteUnsupported',
-        );
-      throw personNotFound();
-    }
+    if (name === null) return this.remotePerson(user, address, mode);
     const actor = await this.actors.findLocal(name);
     if (!actor || actor.type !== 'person') throw personNotFound();
     if (actor.id === user.actorId)
@@ -466,6 +475,38 @@ export class FriendsService {
     if (!(await this.profiles.settingsIfVisible(actor.id, user)))
       throw personNotFound();
     return actor;
+  }
+
+  private async remotePerson(
+    user: User,
+    address: string,
+    mode: 'resolve' | 'known',
+  ): Promise<Actor> {
+    const parsed = parseAddress(address);
+    if (!parsed) throw personNotFound();
+    const { name, host } = parsed;
+    const actor =
+      mode === 'resolve'
+        ? await this.remote.resolve(user, name, host)
+        : await this.remote.known(name, host);
+    if (actor?.type !== 'person') throw personNotFound();
+    return actor;
+  }
+
+  /**
+   * Refuses to make friends on another server while servers can't see the
+   * user's profile: they couldn't fetch the user's actor to check what is
+   * sent them, so it would be lost without a word.
+   */
+  private async refuseUnseen(user: User, other: Actor): Promise<void> {
+    if (other.domain === null) return;
+    // Seen as other servers see it: by nobody signed in (FederatedActors).
+    if (await this.profiles.settingsIfVisible(user.actorId, null)) return;
+    throw new AppException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'PROFILE_NOT_FEDERATED',
+      'errors.friends.profileNotFederated',
+    );
   }
 
   /**
@@ -557,7 +598,10 @@ export class FriendsService {
     name,
     ...event
   }: FriendEvent & {
-    name: (typeof FRIEND_EVENTS)[keyof typeof FRIEND_EVENTS];
+    name: Exclude<
+      (typeof FRIEND_EVENTS)[keyof typeof FRIEND_EVENTS],
+      typeof FRIEND_EVENTS.removed
+    >;
   }): void {
     this.events.emit(name, event satisfies FriendEvent);
   }
@@ -577,3 +621,10 @@ const requestNotFound = () =>
     'FRIEND_REQUEST_NOT_FOUND',
     'errors.friends.requestNotFound',
   );
+
+/** The user's local name: authentication loads the actor with the user. */
+function nameOf(user: User): string {
+  const name = user.actor?.username;
+  if (!name) throw new Error('The signed-in user was loaded without its actor');
+  return name;
+}

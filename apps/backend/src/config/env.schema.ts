@@ -217,6 +217,12 @@ const baseSchema = z.object({
       ])
       .optional(),
   ),
+
+  // Development only: lets federation fetch from and deliver to private
+  // addresses (localhost, 10.0.0.0/8, ...) and look people up over plain
+  // http, so two local instances can federate. Never in production, where it
+  // would let other servers make this one reach into its own network.
+  FEDERATION_ALLOW_INSECURE: unsetIfEmpty(z.stringbool().default(false)),
 });
 
 export type Env = z.infer<typeof baseSchema>;
@@ -241,6 +247,13 @@ export const envSchema = baseSchema.superRefine((env, ctx) => {
   checkMedia(env, ctx);
   checkCaptcha(env, ctx);
   checkVapid(env, ctx);
+  if (env.NODE_ENV === 'production' && env.FEDERATION_ALLOW_INSECURE) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['FEDERATION_ALLOW_INSECURE'],
+      message: 'must be false in production',
+    });
+  }
   // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.
   if (!URL.canParse(env.INSTANCE_URL)) return;
   const url = new URL(env.INSTANCE_URL);

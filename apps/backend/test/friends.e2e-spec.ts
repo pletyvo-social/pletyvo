@@ -1,6 +1,18 @@
+import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { newId } from '../src/common/ids.js';
+import { RemoteActorLookup } from '../src/federation/remote-actor-lookup.js';
 import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import {
+  actorUri,
+  befriendRemote,
+  deliver,
+  remoteActivity,
+  remoteHandle,
+  until,
+} from './support/remote-friends.js';
+import { type Received, RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -149,7 +161,7 @@ describe('Friends (e2e)', () => {
     record.mockRestore();
   });
 
-  it('refuses oneself, unknown people and other servers', async () => {
+  it('refuses oneself and unknown people', async () => {
     const olena = await registerUser(t);
     await ask(olena, name(olena))
       .expect(422)
@@ -157,11 +169,6 @@ describe('Friends (e2e)', () => {
     await ask(olena, 'nobody_here_at_all')
       .expect(404)
       .expect((res) => expect(res.body.errorCode).toBe('PROFILE_NOT_FOUND'));
-    await ask(olena, '@olena@elsewhere.example')
-      .expect(422)
-      .expect((res) =>
-        expect(res.body.errorCode).toBe('REMOTE_FRIENDS_UNSUPPORTED'),
-      );
     await ask(olena, 'not a handle')
       .expect(404)
       .expect((res) => expect(res.body.errorCode).toBe('PROFILE_NOT_FOUND'));
@@ -401,14 +408,385 @@ describe('Friends (e2e)', () => {
     await lookup(olena, 'nobody_here_at_all')
       .expect(404)
       .expect((res) => expect(res.body.errorCode).toBe('PROFILE_NOT_FOUND'));
-    await lookup(olena, '@olena@elsewhere.example')
-      .expect(422)
-      .expect((res) =>
-        expect(res.body.errorCode).toBe('REMOTE_FRIENDS_UNSUPPORTED'),
-      );
     await http()
       .get('/api/v1/friends/lookup')
       .query({ address: name(ivan) })
       .expect(401);
+  });
+
+  describe('with people on other servers', () => {
+    let remote: RemoteServer;
+
+    beforeAll(async () => {
+      remote = await RemoteServer.start();
+    });
+
+    afterAll(async () => {
+      await remote.stop();
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const handle = () => remoteHandle(remote);
+    const path = () => encodeURIComponent(handle());
+    const inbox = (person: Person) => `/users/${name(person)}/inbox`;
+    const errorCode =
+      (code: string) => (res: { body: { errorCode: string } }) =>
+        expect(res.body.errorCode).toBe(code);
+    /** What `person` sent the remote server, in the order it arrived. */
+    const sentBy = (person: Person) =>
+      remote.received.filter((a) => a.actor === actorUri(t, person));
+    /** Waits for what `person` sent of `type`, one `also` accepts if given. */
+    const sent = (
+      person: Person,
+      type: string,
+      also?: (activity: Received) => boolean,
+    ) =>
+      remote.waitFor(
+        (a) =>
+          a.type === type &&
+          a.actor === actorUri(t, person) &&
+          (also?.(a) ?? true),
+      );
+    /** The follows between `person` and the remote server's actor. */
+    const followsWith = async (person: Person) =>
+      (await t.app.get(DataSource).query(
+        `SELECT CASE WHEN f.follower_actor_id = l.id THEN 'mine' ELSE 'theirs' END AS side,
+                f.status, f.uri
+           FROM follows f
+           JOIN actors l ON l.uri = $1
+           JOIN actors r ON r.uri = $2
+          WHERE (f.follower_actor_id = l.id AND f.followed_actor_id = r.id)
+             OR (f.follower_actor_id = r.id AND f.followed_actor_id = l.id)
+          ORDER BY side`,
+        [actorUri(t, person), remote.actorId],
+      )) as { side: string; status: string; uri: string }[];
+    /** The remote asks `person` to be friends: its Follow. */
+    const asked = async (person: Person) => {
+      const follow = remoteActivity(remote, 'Follow', actorUri(t, person));
+      expect(await deliver(t, remote, inbox(person), follow)).toBe(202);
+      await until(
+        async () => (await requests(person, 'incoming')).body.items.length > 0,
+      );
+      return follow;
+    };
+    const hideProfile = (person: Person) =>
+      http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(person.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+
+    it('looks someone up on another server', async () => {
+      const olena = await registerUser(t);
+      const found = await lookup(olena, handle()).expect(200);
+      expect(found.body).toMatchObject({
+        actor: { handle: handle(), displayName: 'Remote Person' },
+        friendship: 'none',
+        since: null,
+        mutualFriends: 0,
+        message: null,
+      });
+    });
+
+    it('says when nobody has the name there, or their server is silent', async () => {
+      const olena = await registerUser(t);
+      const lookups = vi.spyOn(t.app.get(RemoteActorLookup), 'lookup');
+      lookups.mockResolvedValueOnce({ status: 'not_found' });
+      await lookup(olena, '@ghost@remote.example')
+        .expect(404)
+        .expect(errorCode('ACTOR_NOT_FOUND'));
+      lookups.mockResolvedValueOnce({ status: 'unreachable' });
+      await ask(olena, '@ghost@silent.example')
+        .expect(502)
+        .expect(errorCode('SERVER_UNREACHABLE'));
+      // A group is nobody to be friends with.
+      lookups.mockResolvedValueOnce({
+        status: 'found',
+        actor: {
+          type: 'group',
+          uri: 'https://remote.example/groups/club',
+          username: 'club',
+          domain: 'remote.example',
+          inboxUrl: 'https://remote.example/groups/club/inbox',
+          sharedInboxUrl: null,
+          displayName: 'Club',
+          publicKeyPem: null,
+        },
+      });
+      await lookup(olena, '@club@remote.example')
+        .expect(404)
+        .expect(errorCode('PROFILE_NOT_FOUND'));
+      // Answering and ending never ask the other server: nobody known
+      // here is nobody to answer.
+      const ghost = encodeURIComponent('@ghost@remote.example');
+      await http()
+        .post(`/api/v1/friends/requests/${ghost}/accept`)
+        .set(olena.auth)
+        .expect(404)
+        .expect(errorCode('PROFILE_NOT_FOUND'));
+      await http()
+        .delete(`/api/v1/friends/requests/${ghost}`)
+        .set(olena.auth)
+        .expect(404)
+        .expect(errorCode('PROFILE_NOT_FOUND'));
+      await http()
+        .delete(`/api/v1/friends/${ghost}`)
+        .set(olena.auth)
+        .expect(404)
+        .expect(errorCode('PROFILE_NOT_FOUND'));
+      expect(lookups).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks someone on another server, who accepts and follows back', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const res = await http()
+        .post('/api/v1/friends/requests')
+        .set(olena.auth)
+        .send({ address: handle(), message: 'Привіт!\n\nЦе Олена.' })
+        .expect(200);
+      expect(res.body).toMatchObject({
+        actor: { handle: handle() },
+        friendship: 'requested',
+        message: 'Привіт!\n\nЦе Олена.',
+      });
+      const follow = await sent(olena, 'Follow');
+      expect(follow.id).toMatch(`${actor}#follows/`);
+      expect(follow).toMatchObject({
+        object: remote.actorId,
+        content: '<p>Привіт!</p><p>Це Олена.</p>',
+      });
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'pending', uri: follow.id },
+      ]);
+
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Accept', follow.id),
+        ),
+      ).toBe(202);
+      const back = remoteActivity(remote, 'Follow', actor);
+      expect(await deliver(t, remote, inbox(olena), back)).toBe(202);
+      await until(async () => (await friends(olena)).body.items.length === 1);
+      expect((await friends(olena)).body.items).toMatchObject([
+        { actor: { handle: handle() }, friendship: 'friends' },
+      ]);
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: back.id },
+      ]);
+    });
+
+    it('accepts a request from another server, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const theirs = await asked(olena);
+
+      const res = await http()
+        .post(`/api/v1/friends/requests/${path()}/accept`)
+        .set(olena.auth)
+        .expect(200);
+      expect(res.body).toMatchObject({
+        actor: { handle: handle() },
+        friendship: 'friends',
+      });
+      const accept = await sent(olena, 'Accept');
+      expect(accept.id).toMatch(`${actor}#accepts/`);
+      expect(accept.object).toMatchObject({
+        type: 'Follow',
+        id: theirs.id,
+        actor: remote.actorId,
+        object: actor,
+      });
+      const follow = await sent(olena, 'Follow');
+      expect(follow.id).toMatch(`${actor}#follows/`);
+      expect(follow.object).toBe(remote.actorId);
+      expect(follow).not.toHaveProperty('content');
+      expect(sentBy(olena)).toEqual([accept, follow]);
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: theirs.id },
+      ]);
+    });
+
+    it('befriends someone on another server who asked first, when asked back', async () => {
+      const olena = await registerUser(t);
+      const theirs = await asked(olena);
+
+      const res = await ask(olena, handle()).expect(200);
+      expect(res.body.friendship).toBe('friends');
+      const accept = await sent(olena, 'Accept');
+      expect(accept.object).toMatchObject({ id: theirs.id });
+      const follow = await sent(olena, 'Follow');
+      expect(sentBy(olena)).toEqual([accept, follow]);
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: theirs.id },
+      ]);
+    });
+
+    it('accepts a request from a server that already accepted the user’s follow', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const theirs = await asked(olena);
+      // The user's follow, accepted there before their request came.
+      const mine = `${actor}#follows/${newId()}`;
+      await t.app.get(DataSource).query(
+        `INSERT INTO follows (id, follower_actor_id, followed_actor_id, status, uri)
+         SELECT $1, l.id, r.id, 'accepted', $2
+           FROM actors l, actors r WHERE l.uri = $3 AND r.uri = $4`,
+        [newId(), mine, actor, remote.actorId],
+      );
+
+      await http()
+        .post(`/api/v1/friends/requests/${path()}/accept`)
+        .set(olena.auth)
+        .expect(200)
+        .expect((res) => expect(res.body.friendship).toBe('friends'));
+      const accept = await sent(olena, 'Accept');
+      expect(accept.object).toMatchObject({ id: theirs.id });
+      const follow = await sent(olena, 'Follow');
+      expect(follow.id).toBe(mine);
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: mine },
+        { side: 'theirs', status: 'accepted', uri: theirs.id },
+      ]);
+    });
+
+    it('turns down a request from another server, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const theirs = await asked(olena);
+
+      await http()
+        .delete(`/api/v1/friends/requests/${path()}`)
+        .query({ direction: 'incoming' })
+        .set(olena.auth)
+        .expect(204);
+      const reject = await sent(olena, 'Reject');
+      expect(reject.id).toMatch(`${actor}#rejects/`);
+      expect(reject.object).toMatchObject({
+        type: 'Follow',
+        id: theirs.id,
+        actor: remote.actorId,
+        object: actor,
+      });
+      expect(await followsWith(olena)).toEqual([]);
+    });
+
+    it('takes back a request to another server, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      await ask(olena, handle()).expect(200);
+      const follow = await sent(olena, 'Follow');
+      await http()
+        .delete(`/api/v1/friends/requests/${path()}`)
+        .query({ direction: 'outgoing' })
+        .set(olena.auth)
+        .expect(204);
+
+      const undo = await sent(olena, 'Undo');
+      expect(undo.id).toMatch(`${actor}#undos/`);
+      expect(undo.object).toMatchObject({
+        type: 'Follow',
+        id: follow.id,
+        actor,
+        object: remote.actorId,
+      });
+      expect(sentBy(olena)).toEqual([follow, undo]);
+      expect(await followsWith(olena)).toEqual([]);
+    });
+
+    it('ends a friendship with someone on another server, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const actor = actorUri(t, olena);
+      const { follow, back } = await befriendRemote(t, olena, remote);
+
+      await http()
+        .delete(`/api/v1/friends/${path()}`)
+        .set(olena.auth)
+        .expect(204);
+      const reject = await sent(olena, 'Reject');
+      const undo = await sent(olena, 'Undo');
+      expect(undo.object).toMatchObject({
+        type: 'Follow',
+        id: follow,
+        actor,
+        object: remote.actorId,
+      });
+      expect(reject.object).toMatchObject({
+        type: 'Follow',
+        id: back,
+        actor: remote.actorId,
+        object: actor,
+      });
+      // Their server's own answers aren't sent back to it.
+      expect(sentBy(olena).map((a) => a.type)).toEqual([
+        'Follow',
+        'Accept',
+        'Undo',
+        'Reject',
+      ]);
+      expect((await friends(olena)).body.items).toEqual([]);
+      expect(await followsWith(olena)).toEqual([]);
+    });
+
+    it('sends nothing back for what another server changed', async () => {
+      const olena = await registerUser(t);
+      const theirs = await asked(olena);
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Undo', theirs),
+        ),
+      ).toBe(202);
+      await until(
+        async () => (await requests(olena, 'incoming')).body.items.length === 0,
+      );
+      await ask(olena, handle()).expect(200);
+      const first = await sent(olena, 'Follow');
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Reject', first.id),
+        ),
+      ).toBe(202);
+      await until(
+        async () => (await requests(olena, 'outgoing')).body.items.length === 0,
+      );
+
+      // Asked again: what was sent until then arrived before this.
+      await ask(olena, handle()).expect(200);
+      const second = await sent(olena, 'Follow', (a) => a.id !== first.id);
+      expect(sentBy(olena)).toEqual([first, second]);
+    });
+
+    it('refuses friends on other servers while they can’t see the user', async () => {
+      const olena = await registerUser(t);
+      await asked(olena);
+      await hideProfile(olena);
+
+      await ask(olena, handle())
+        .expect(422)
+        .expect(errorCode('PROFILE_NOT_FEDERATED'));
+      await http()
+        .post(`/api/v1/friends/requests/${path()}/accept`)
+        .set(olena.auth)
+        .expect(422)
+        .expect(errorCode('PROFILE_NOT_FEDERATED'));
+      // Looking them up is still fine.
+      await lookup(olena, handle()).expect(200);
+      expect(await followsWith(olena)).toMatchObject([
+        { side: 'theirs', status: 'pending' },
+      ]);
+    });
   });
 });

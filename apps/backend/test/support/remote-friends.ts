@@ -1,0 +1,141 @@
+import { ConfigService } from '@nestjs/config';
+import type { Response } from 'supertest';
+import type { Env } from '../../src/config/env.schema.js';
+import type { registerUser, TestApp } from './app.js';
+import type { RemoteServer } from './remote-server.js';
+
+type Person = Awaited<ReturnType<typeof registerUser>>;
+
+/** The remote server's actor as people here write it: `@remote@127.0.0.1:{port}`. */
+export const remoteHandle = (remote: RemoteServer) =>
+  `@remote@${new URL(remote.origin).host}`;
+
+/** The ActivityPub id of a local person. */
+export const actorUri = (t: TestApp, person: Person) =>
+  `${config(t).get('INSTANCE_URL', { infer: true })}/users/${person.account.username}`;
+
+/**
+ * POSTs `activity`, signed by the remote server's actor (or the one whose
+ * key `keyId` is), to `path` (an inbox of the app), as that server would.
+ * The status the app answers.
+ */
+export async function deliver(
+  t: TestApp,
+  remote: RemoteServer,
+  path: string,
+  activity: object,
+  keyId?: string,
+): Promise<number> {
+  const env = config(t);
+  const { headers, body } = await remote.sign(
+    `${env.get('INSTANCE_URL', { infer: true })}${path}`,
+    activity,
+    undefined,
+    keyId,
+  );
+  const res = await t
+    .http()
+    .post(path)
+    .set(headers)
+    .set('Host', env.get('INSTANCE_DOMAIN', { infer: true }))
+    .send(body);
+  return res.status;
+}
+
+/**
+ * GETs `path` (an ActivityPub document of the app) as the remote server
+ * does what isn't for everyone: signed by its actor (authorized fetch).
+ */
+export async function signedGet(
+  t: TestApp,
+  remote: RemoteServer,
+  path: string,
+): Promise<Response> {
+  const env = config(t);
+  const headers = await remote.signGet(
+    `${env.get('INSTANCE_URL', { infer: true })}${path}`,
+  );
+  return t
+    .http()
+    .get(path)
+    .set(headers)
+    .set('Host', env.get('INSTANCE_DOMAIN', { infer: true }))
+    .set('Accept', 'application/activity+json');
+}
+
+/** An activity of `type` by the remote server's actor, with a fresh id. */
+export const remoteActivity = (
+  remote: RemoteServer,
+  type: string,
+  object: unknown,
+) => ({
+  '@context': 'https://www.w3.org/ns/activitystreams',
+  id: `${remote.origin}/${type.toLowerCase()}s/${Math.random()}`,
+  type,
+  actor: remote.actorId,
+  object,
+});
+
+/** Waits until `check` holds, for up to 10 s. */
+export async function until(check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error('Timed out');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
+ * Makes `person` and the remote server's actor friends the way it happens
+ * between two servers: the person asks through the friends API, the remote
+ * accepts their Follow and follows back. The ids of the person's Follow
+ * (`follow`) and of the remote's (`back`).
+ */
+export async function befriendRemote(
+  t: TestApp,
+  person: Person,
+  remote: RemoteServer,
+): Promise<{ follow: string; back: string }> {
+  const actor = actorUri(t, person);
+  const inbox = `/users/${person.account.username}/inbox`;
+  await t
+    .http()
+    .post('/api/v1/friends/requests')
+    .set(person.auth)
+    .send({ address: remoteHandle(remote) })
+    .expect(200);
+  const follow = await remote.waitFor(
+    (activity) => activity.type === 'Follow' && activity.actor === actor,
+  );
+  const followId = follow.id as string;
+  const accepted = await deliver(
+    t,
+    remote,
+    inbox,
+    remoteActivity(remote, 'Accept', {
+      id: followId,
+      type: 'Follow',
+      actor,
+      object: remote.actorId,
+    }),
+  );
+  const back = remoteActivity(remote, 'Follow', actor);
+  const followed = await deliver(t, remote, inbox, back);
+  if (accepted !== 202 || followed !== 202)
+    throw new Error('The app refused the remote’s answer');
+  await until(async () => {
+    const res = await t
+      .http()
+      .get('/api/v1/friends')
+      .set(person.auth)
+      .expect(200);
+    return (res.body.items as { actor: { handle: string } }[]).some(
+      (item) => item.actor.handle === remoteHandle(remote),
+    );
+  });
+  return { follow: followId, back: back.id };
+}
+
+function config(t: TestApp): ConfigService<Env, true> {
+  return t.app.get(ConfigService);
+}

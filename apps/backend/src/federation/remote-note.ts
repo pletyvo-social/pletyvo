@@ -1,0 +1,212 @@
+import { Link, type Note } from '@fedify/vocab';
+import { z } from 'zod';
+import { normalizePlainText } from '../common/plain-text.js';
+import { MAX_COMMENT_LENGTH, MAX_POST_LENGTH } from '../posts/post-options.js';
+import { renderPlainText } from '../posts/render-post.js';
+import { cutPlainText, htmlToPlainText } from './remote-text.js';
+
+/** What a Note from another server becomes here. */
+export type RemoteNoteKind = 'post' | 'comment';
+
+const MAX_LENGTH: Record<RemoteNoteKind, number> = {
+  post: MAX_POST_LENGTH,
+  comment: MAX_COMMENT_LENGTH,
+};
+
+/**
+ * The longest id or link of a Note taken. Real ones are far shorter; this
+ * keeps the link to the original whole within a comment's length.
+ */
+const MAX_URI_LENGTH = 1000;
+const webUrl = z.url({ protocol: /^https?$/ }).max(MAX_URI_LENGTH);
+
+/**
+ * The media types of a link to an ActivityStreams object among a Note's
+ * tags (FEP-e232), which is how some servers name the post a Note quotes.
+ */
+const OBJECT_LINK_TYPES: readonly string[] = [
+  'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
+  'application/activity+json',
+];
+
+/** The fields of a Note read here, as Fedify parsed them. */
+const remoteNoteSchema = z.object({
+  uri: webUrl,
+  authorUri: webUrl,
+  inReplyTo: webUrl.nullable(),
+  addressedTo: z.array(z.string()),
+  content: z.string().nullable(),
+  summary: z.string().nullable(),
+  /** Its page on its own server, if it names one on the web. */
+  url: webUrl.nullable().catch(null),
+  attached: z.boolean(),
+  published: z.date().nullable(),
+  updated: z.date().nullable(),
+  /** The post it quotes, if it names one by a web address. */
+  quote: webUrl.nullable().catch(null),
+});
+
+/** A Note from another server, as a post or a comment stores it. */
+export interface RemoteNote {
+  /** Its ActivityPub id: the stored post's `uri`. */
+  uri: string;
+  /** Whom it is attributed to (the first one, if it names several). */
+  authorUri: string;
+  /** The id of what it replies to, if it is a reply. */
+  inReplyTo: string | null;
+  /** The ids in its `to` and `cc`. */
+  addressedTo: string[];
+  /** When it was written, by its server's word; null if it doesn't say. */
+  published: Date | null;
+  /** When it was last edited, by its server's word; null if it doesn't say. */
+  updated: Date | null;
+  /** Its words as plain text (`contentSource`), within the kind's length. */
+  text: string;
+  /** `text` rendered as our own posts are (`contentHtml`). */
+  html: string;
+  /**
+   * The id of the post it quotes, if it names one: FEP-044f's `quote`,
+   * `quoteUrl` or one of its aliases (Misskey's `_misskey_quote`,
+   * Fedibird's `quoteUri`), or a link to an ActivityStreams object among
+   * its tags (FEP-e232).
+   */
+  quote: string | null;
+  /**
+   * Its words as a share of `quote` keeps them, null when it quotes
+   * nothing: `text` and `html` without the line `RE: {quote}` that servers
+   * add for those that show no quotes (the share shows the post itself),
+   * both empty when that line is all it says.
+   */
+  shareWords: { text: string; html: string } | null;
+}
+
+/**
+ * What is kept of a Note from another server, as a post or a comment
+ * (`kind`, which sets the length: MAX_POST_LENGTH or MAX_COMMENT_LENGTH); null
+ * when it has no usable id or author. Its HTML is never kept: its content
+ * warning (`summary`) and its content become plain text, in that order, a
+ * paragraph each (`htmlToPlainText()`), cut to the length, then rendered as
+ * our own posts are. Pictures from other servers aren't shown here yet
+ * (LATER: a media proxy): a Note with attachments ends with a paragraph
+ * linking to the original (its `url` when that is a web address, else its
+ * id), which stays whole, and a Note with no words is that link alone.
+ * A Note that quotes a post keeps its words twice: as they are, and as a
+ * share of that post keeps them (`shareWords`).
+ * Nothing is fetched: what it names only by id is never dereferenced.
+ */
+export async function readRemoteNote(
+  note: Note,
+  kind: RemoteNoteKind,
+): Promise<RemoteNote | null> {
+  const url = note.url;
+  const parsed = remoteNoteSchema.safeParse({
+    uri: note.id?.href,
+    authorUri: note.attributionId?.href,
+    inReplyTo: note.replyTargetId?.href ?? null,
+    addressedTo: [...note.toIds, ...note.ccIds].map((id) => id.href),
+    content: note.content?.toString() ?? null,
+    summary: note.summary?.toString() ?? null,
+    // A URL, or a Link to one.
+    url: (url instanceof URL ? url : url?.href)?.href ?? null,
+    attached: await hasAttachments(note),
+    published: note.published
+      ? new Date(note.published.epochMilliseconds)
+      : null,
+    updated: note.updated ? new Date(note.updated.epochMilliseconds) : null,
+    quote: (await quoteOf(note))?.href ?? null,
+  });
+  if (!parsed.success) return null;
+  const { content, summary, attached, quote, ...fields } = parsed.data;
+  const max = MAX_LENGTH[kind];
+  const link = fields.url ?? fields.uri;
+  // The content warning, then the content's words (as plain text), cut to
+  // the length; with room for the link, and the blank line before it.
+  const textOf = (words: string) => {
+    const kept = cutPlainText(
+      [summary ? htmlToPlainText(summary, max) : '', words]
+        .filter(Boolean)
+        .join('\n\n'),
+      attached ? max - link.length - 2 : max,
+    );
+    return [kept, attached ? link : ''].filter(Boolean).join('\n\n');
+  };
+  const text = textOf(content ? htmlToPlainText(content, max) : '') || link;
+  return {
+    uri: fields.uri,
+    authorUri: fields.authorUri,
+    inReplyTo: fields.inReplyTo,
+    addressedTo: fields.addressedTo,
+    published: fields.published,
+    updated: fields.updated,
+    text,
+    html: renderPlainText(text),
+    quote,
+    shareWords: quote ? shareWordsOf(content, quote, max, textOf) : null,
+  };
+}
+
+/**
+ * The words of a Note quoting `quote` as a share keeps them: its content
+ * without the line `RE: {quote}` (`textOf()` then makes them a post's).
+ * The content is read past the length by that line, so the line goes
+ * before the words are cut, and leaves no cut-off address behind.
+ */
+function shareWordsOf(
+  content: string | null,
+  quote: string,
+  max: number,
+  textOf: (words: string) => string,
+): { text: string; html: string } {
+  const line = `RE: ${quote}`;
+  const words = content
+    ? htmlToPlainText(content, max + line.length + 2)
+        .split('\n')
+        .filter((each) => each !== line)
+        .join('\n')
+    : '';
+  // One blank line between paragraphs, as before the line went.
+  const text = textOf(normalizePlainText(words, { multiline: true }));
+  return { text, html: text ? renderPlainText(text) : '' };
+}
+
+/**
+ * The post a Note quotes, as its server names it: FEP-044f's `quote`
+ * first, then `quoteUrl` (or what Fedify reads as it), then the first link
+ * to an ActivityStreams object among its tags (FEP-e232). Read as it came:
+ * nothing is fetched.
+ */
+async function quoteOf(note: Note): Promise<URL | null> {
+  const named = note.quoteId ?? note.quoteUrl;
+  if (named) return named;
+  for await (const tag of note.getTags({
+    documentLoader: refuse,
+    suppressError: true,
+  })) {
+    if (
+      tag instanceof Link &&
+      tag.href &&
+      OBJECT_LINK_TYPES.includes(tag.mediaType ?? '')
+    )
+      return tag.href;
+  }
+  return null;
+}
+
+/**
+ * Whether the Note has attachments, read as it came. Those it names by id
+ * (or embeds with one) are counted by their ids; embedded ones without an
+ * id, as Mastodon sends its pictures, are read where they are. A document
+ * loader that refuses everything makes sure none is fetched.
+ */
+async function hasAttachments(note: Note): Promise<boolean> {
+  if (note.attachmentIds.length > 0) return true;
+  const first = await note
+    .getAttachments({ documentLoader: refuse, suppressError: true })
+    [Symbol.asyncIterator]()
+    .next();
+  return !first.done;
+}
+
+function refuse(): Promise<never> {
+  return Promise.reject(new Error('Attachments are not fetched'));
+}

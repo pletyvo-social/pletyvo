@@ -1,9 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
-import type { DocumentLoader } from '@fedify/fedify';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { DocumentLoader, DocumentLoaderOptions } from '@fedify/fedify';
 import { isActor } from '@fedify/vocab';
 import { z } from 'zod';
 import type { RemoteActorInput } from '../actors/actors.service.js';
-import { FederationService } from './federation.service.js';
+import {
+  FEDERATION_SETTINGS,
+  FederationService,
+  type FederationSettings,
+} from './federation.service.js';
 import { toRemoteActor } from './remote-actor.js';
 
 /** How long a person waits for another server before being told it's silent. */
@@ -27,16 +31,37 @@ const missingAnswer = z.object({
 });
 
 /**
+ * What a WebFinger answer must hold for us to follow it: links, of which
+ * the `self` one with an ActivityPub type names the actor.
+ */
+const webFingerAnswer = z.object({
+  links: z
+    .array(
+      z.object({
+        rel: z.string(),
+        type: z.string().optional(),
+        href: z.url().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/**
  * Finds a person or group on another server by address: WebFinger, then
  * the actor itself. Fedify refuses private addresses unless the
  * federation allows them (tests), so a typed address can't reach into
- * this server's own network.
+ * this server's own network. With `httpLookup` (development only), a
+ * server that doesn't answer over https is tried over plain http too.
  */
 @Injectable()
 export class RemoteActorLookup {
   private readonly logger = new Logger('RemoteActorLookup');
 
-  constructor(private readonly federation: FederationService) {}
+  constructor(
+    private readonly federation: FederationService,
+    @Inject(FEDERATION_SETTINGS)
+    private readonly settings: FederationSettings,
+  ) {}
 
   async lookup(name: string, host: string): Promise<RemoteLookup> {
     // One deadline for the whole lookup. When it passes, the requests made
@@ -74,18 +99,28 @@ export class RemoteActorLookup {
     // Fedify answers null when the actor's document can't be fetched,
     // whatever the reason; these keep the reasons.
     const failures: unknown[] = [];
-    const object = await until(
+    const options = {
       signal,
-      ctx.lookupObject(`@${name}@${host}`, {
-        signal,
-        contextLoader: withSignal(ctx.contextLoader, signal),
-        documentLoader: (url, options) =>
-          documentLoader(url, options).catch((error: unknown) => {
-            failures.push(error);
-            throw error;
-          }),
-      }),
+      contextLoader: withSignal(ctx.contextLoader, signal),
+      documentLoader: (url: string, loaderOptions?: DocumentLoaderOptions) =>
+        documentLoader(url, loaderOptions).catch((error: unknown) => {
+          failures.push(error);
+          throw error;
+        }),
+    };
+    let object = await until(
+      signal,
+      ctx.lookupObject(`@${name}@${host}`, options),
     );
+    // WebFinger over https found nobody and no document answered: the
+    // server may just not speak https (a development one).
+    if (!isActor(object) && failures.length === 0 && this.settings.httpLookup) {
+      const href = await until(
+        signal,
+        this.webFingerOverHttp(name, host, signal),
+      );
+      if (href) object = await until(signal, ctx.lookupObject(href, options));
+    }
     if (isActor(object)) {
       const actor = await until(signal, toRemoteActor(object, documentLoader));
       if (actor) return { status: 'found', actor };
@@ -97,12 +132,54 @@ export class RemoteActorLookup {
         : { status: 'unreachable' };
     }
     // No actor: a server that answers NodeInfo is there and said no.
-    const left = LOOKUP_TIMEOUT_MS - (Date.now() - started);
-    const info = await until(
-      signal,
-      ctx.lookupNodeInfo(`https://${host}/`, { timeout: left }),
-    ).catch(() => undefined);
+    const nodeInfo = (url: string) =>
+      until(
+        signal,
+        ctx.lookupNodeInfo(url, {
+          timeout: LOOKUP_TIMEOUT_MS - (Date.now() - started),
+        }),
+      ).catch(() => undefined);
+    const info =
+      (await nodeInfo(`https://${host}/`)) ??
+      (this.settings.httpLookup
+        ? await nodeInfo(`http://${host}/`)
+        : undefined);
     return info ? { status: 'not_found' } : { status: 'unreachable' };
+  }
+
+  /**
+   * The actor's address from the WebFinger of `@name@host` over plain http,
+   * which Fedify never speaks for `acct:`. Null when the server doesn't
+   * answer or names no ActivityPub actor. Development only.
+   */
+  private async webFingerOverHttp(
+    name: string,
+    host: string,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const url = new URL(`http://${host}/.well-known/webfinger`);
+    url.searchParams.set('resource', `acct:${name}@${host}`);
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/jrd+json' },
+        redirect: 'error',
+        signal,
+      });
+      if (!response.ok) return null;
+      const answer = webFingerAnswer.safeParse(await response.json());
+      if (!answer.success) return null;
+      const self = answer.data.links?.find(
+        (link) =>
+          link.rel === 'self' &&
+          link.href !== undefined &&
+          (link.type === 'application/activity+json' ||
+            link.type?.startsWith('application/ld+json')),
+      );
+      return self?.href ?? null;
+    } catch {
+      // Silent, refused or not JSON: no actor from here.
+      return null;
+    }
   }
 }
 

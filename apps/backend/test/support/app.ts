@@ -79,7 +79,10 @@ export async function createTestApp({
     .useValue(new PasswordHasher({ logN: 10 }))
     // The fake remote servers of federation tests run on localhost.
     .overrideProvider(FEDERATION_SETTINGS)
-    .useValue({ allowPrivateAddress: true } satisfies FederationSettings)
+    .useValue({
+      allowPrivateAddress: true,
+      httpLookup: true,
+    } satisfies FederationSettings)
     // Off unless asked for, even when the developer's .env sets VAPID keys.
     .overrideProvider(VAPID_KEYS)
     .useValue(vapid)

@@ -1,18 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { InjectRepository } from '@nestjs/typeorm';
 import type { Context } from '@fedify/fedify';
 import type { Activity, Recipient } from '@fedify/vocab';
+import { Repository } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
 import {
   FollowsService,
   type RemoteFollower,
 } from '../follows/follows.service.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
-import type { Post } from '../posts/post.entity.js';
+import { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
+import { logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
 
 /**
@@ -24,6 +28,19 @@ import { FederationService } from './federation.service.js';
  *   group also Announces it to its followers.
  * - edited: Update, to the same followers.
  * - deleted: Delete with a Tombstone, to the same followers.
+ *
+ * A post for friends goes the same way to the author's friends on other
+ * servers alone (`FollowsService.remoteFriends()`), as they are when it is
+ * sent: who is no longer a friend gets nothing more of it.
+ *
+ * Local comments go the same way, from their author, to the servers that
+ * have their post: its own server, for a post from another server; for one
+ * of ours, those of the remote followers of its author, and of its group,
+ * or of its author's friends, for a post for friends. (A post's deletion
+ * takes its comments with it there: they aren't deleted one by one.)
+ *
+ * What isn't for everyone goes to each recipient's own inbox, never to a
+ * server's shared one (`send()`).
  *
  * A post's changes go out in the order they happened: here one at a time
  * (a Create read before a deletion can't be queued after its Delete), and in
@@ -40,6 +57,8 @@ export class FederationDelivery {
     private readonly posts: FederatedPosts,
     private readonly actors: FederatedActors,
     private readonly follows: FollowsService,
+    @InjectRepository(Post) private readonly postRows: Repository<Post>,
+    @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
   ) {}
 
   @OnEvent(POST_EVENTS.created)
@@ -54,6 +73,21 @@ export class FederationDelivery {
 
   @OnEvent(POST_EVENTS.deleted)
   deleted({ postId }: PostEvent): Promise<void> {
+    return this.inTurn(postId, 'deleted');
+  }
+
+  @OnEvent(POST_EVENTS.commented)
+  commented({ postId }: PostEvent): Promise<void> {
+    return this.inTurn(postId, 'created');
+  }
+
+  @OnEvent(POST_EVENTS.commentEdited)
+  commentEdited({ postId }: PostEvent): Promise<void> {
+    return this.inTurn(postId, 'edited');
+  }
+
+  @OnEvent(POST_EVENTS.commentDeleted)
+  commentDeleted({ postId }: PostEvent): Promise<void> {
     return this.inTurn(postId, 'deleted');
   }
 
@@ -81,26 +115,33 @@ export class FederationDelivery {
       if (!post || (change === 'deleted') !== (post.deletedAt !== null)) return;
       const author = await this.actors.findById(post.authorActorId);
       if (!author) return;
+      if (post.replyToPostId) {
+        await this.deliverComment(post, post.replyToPostId, author, change);
+        return;
+      }
       const group = await this.groupOf(post);
       const ctx = this.federation.context();
-      const authorFollowers = await this.follows.remoteFollowers([
-        author.actor.id,
-      ]);
+      // A post for friends (on its author's own wall, so in no group) goes
+      // to their friends alone, not to whoever only follows them.
+      const authorFollowers =
+        post.visibility === 'public'
+          ? await this.follows.remoteFollowers([author.actor.id])
+          : await this.follows.remoteFriends(author.actor.id);
       const groupFollowers = group
         ? await this.follows.remoteFollowers([group.actor.id])
         : [];
 
+      const [note] = await this.posts.notes(ctx, [post]);
       if (change === 'deleted') {
         await this.send(
           ctx,
           post,
           author,
           [...authorFollowers, ...groupFollowers],
-          this.posts.delete(ctx, post, author),
+          this.posts.delete(post, note),
         );
         return;
       }
-      const [note] = await this.posts.notes(ctx, [post]);
       if (change === 'edited') {
         await this.send(
           ctx,
@@ -129,11 +170,60 @@ export class FederationDelivery {
       }
     } catch (error) {
       // Delivery never fails the request that changed the post.
-      this.logger.error(
-        `Delivering post ${postId} failed`,
-        error instanceof Error ? error.stack : undefined,
-      );
+      logFailure(this.logger, `Delivering post ${postId} failed`, error);
     }
+  }
+
+  /** A local comment, from its author, to the servers that have its post. */
+  private async deliverComment(
+    comment: Post,
+    postId: string,
+    author: FederatedActor,
+    change: 'created' | 'edited' | 'deleted',
+  ): Promise<void> {
+    const post = await this.postRows.findOneBy({ id: postId });
+    if (!post) return;
+    const ctx = this.federation.context();
+    const servers = await this.serversOf(post);
+    const [note] = await this.posts.notes(ctx, [comment]);
+    await this.send(
+      ctx,
+      comment,
+      author,
+      servers,
+      change === 'deleted'
+        ? this.posts.delete(comment, note)
+        : change === 'edited'
+          ? this.posts.update(comment, note)
+          : this.posts.create(comment, note),
+    );
+  }
+
+  /**
+   * Whom to send what is said under a post, for the servers that have it:
+   * its author, when the post is from another server; else the remote
+   * followers it went to, its author's and its group's, or its author's
+   * friends, for a post for friends.
+   */
+  private async serversOf(post: Post): Promise<RemoteFollower[]> {
+    const author = await this.actorRows.findOneBy({ id: post.authorActorId });
+    if (!author) return [];
+    if (author.domain !== null) {
+      return [
+        {
+          uri: author.uri,
+          inboxUrl: author.inboxUrl,
+          sharedInboxUrl: author.sharedInboxUrl,
+        },
+      ];
+    }
+    if (post.visibility !== 'public')
+      return this.follows.remoteFriends(author.id);
+    const group = await this.groupOf(post);
+    return this.follows.remoteFollowers([
+      author.id,
+      ...(group ? [group.actor.id] : []),
+    ]);
   }
 
   /** The group whose wall the post is on, if it is one's. */
@@ -147,16 +237,22 @@ export class FederationDelivery {
     ctx: Context<void>,
     post: Post,
     sender: FederatedActor,
-    followers: RemoteFollower[],
+    recipients: RemoteFollower[],
     activity: Activity,
   ): Promise<void> {
-    if (followers.length === 0) return;
-    // One delivery per server that has a shared inbox, not one per follower.
+    if (recipients.length === 0) return;
+    // For everyone: one delivery per server that has a shared inbox, not
+    // one per follower. Otherwise to each recipient's own inbox, which
+    // tells their server whom it was sent to: a shared inbox is for what
+    // a server may give any of its people who follow the sender.
     await ctx.sendActivity(
       { identifier: sender.identifier },
-      unique(followers).map(toRecipient),
+      unique(recipients).map(toRecipient),
       activity,
-      { preferSharedInbox: true, orderingKey: post.uri },
+      {
+        preferSharedInbox: post.visibility === 'public',
+        orderingKey: post.uri,
+      },
     );
   }
 }

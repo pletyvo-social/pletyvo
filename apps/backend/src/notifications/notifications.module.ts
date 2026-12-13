@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { ClockModule } from '../common/clock.js';
 import { Follow } from '../follows/follow.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
+import { InstanceModule } from '../instance/instance.module.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
@@ -57,6 +58,7 @@ import { WebPushModule } from './web-push.module.js';
     WebPushModule,
     ProfilesModule,
     ClockModule,
+    InstanceModule,
   ],
   controllers: [NotificationsController, PushSubscriptionsController],
   providers: [

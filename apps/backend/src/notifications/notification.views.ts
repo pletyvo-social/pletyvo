@@ -39,7 +39,7 @@ export const notificationSchema = z
       })
       .nullable()
       .describe(
-        'The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`.',
+        'The comment it is about, if any: the one written on `post` (`comment`), or the one liked, so the line is about it and not about `post` (`like`).',
       ),
     group: actorSummarySchema
       .nullable()

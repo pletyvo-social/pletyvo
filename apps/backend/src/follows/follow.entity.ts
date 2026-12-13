@@ -15,7 +15,8 @@ import { Actor } from '../actors/actor.entity.js';
 /**
  * - `pending`: asked, not yet accepted (an actor that approves its followers
  *   by hand, or a follow sent to another server that hasn't answered).
- * - `accepted`: following. Local actors accept every follow for now.
+ * - `accepted`: following. Groups accept every follow at once; people answer
+ *   friend requests.
  */
 export const FOLLOW_STATUSES = ['pending', 'accepted'] as const;
 export type FollowStatus = (typeof FOLLOW_STATUSES)[number];

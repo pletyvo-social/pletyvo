@@ -11,8 +11,11 @@ export const ACTOR_SEGMENTS = {
   group: 'groups',
 } as const satisfies Record<ActorType, string>;
 
-/** Post ids as `newId()` makes them; lower case, so each post has one address. */
-const postIdSchema = z
+/**
+ * Ids as `newId()` makes them, of posts and of Follow activities; lower
+ * case, so each has one address.
+ */
+const idSchema = z
   .uuid('Not a lower-case UUID')
   .refine((id) => id === id.toLowerCase(), 'Not a lower-case UUID');
 
@@ -78,7 +81,23 @@ export class InstanceUrls {
 
   /** `{base}/posts/{id}`, whoever wrote the post and on whatever wall. */
   post(id: string): string {
-    return `${this.base}/posts/${postIdSchema.parse(id)}`;
+    return `${this.base}/posts/${idSchema.parse(id)}`;
+  }
+
+  /**
+   * The id of a Follow activity the person `name` sends to another server:
+   * `{actor}#follows/{followId}`. Other servers name it in their answer.
+   */
+  followActivity(name: string, followId: string): string {
+    return `${this.actor('person', name)}#follows/${idSchema.parse(followId)}`;
+  }
+
+  /**
+   * The id of a Like activity the person `name` sends to another server:
+   * `{actor}#likes/{likeId}`. Its Undo names it when the like is taken back.
+   */
+  likeActivity(name: string, likeId: string): string {
+    return `${this.actor('person', name)}#likes/${idSchema.parse(likeId)}`;
   }
 
   /**

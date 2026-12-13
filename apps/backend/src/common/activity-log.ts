@@ -51,11 +51,33 @@ export type ActivityEvent =
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
   | 'federation.unfollowed'
+  // A person on another server asked a local one to be friends, took it
+  // back, accepted or turned down a local one's request, or ended a
+  // friendship (`actorId` theirs, `targetActorId` the local person's).
+  | 'federation.friend_requested'
+  | 'federation.friend_withdrawn'
+  | 'federation.friend_accepted'
+  | 'federation.friend_declined'
+  | 'federation.friend_removed'
   // A user looked up a person or group on another server by address.
   | 'federation.actor_looked_up'
   // Someone on another server liked a local post or comment, or took it back.
   | 'federation.liked'
-  | 'federation.unliked';
+  | 'federation.unliked'
+  // A person on another server sent a post, an edit of it, or its deletion
+  // (`actorId` theirs, `postId` the stored post).
+  | 'federation.post_received'
+  | 'federation.post_updated'
+  | 'federation.post_deleted'
+  // A person on another server shared a post here, quoting it (`actorId`
+  // theirs, `postId` the stored share).
+  | 'federation.shared'
+  // A person on another server commented on a post here (one of ours or
+  // one stored from their server), edited their comment or deleted it
+  // (`actorId` theirs, `postId` the post, `commentId` the stored comment).
+  | 'federation.commented'
+  | 'federation.comment_updated'
+  | 'federation.comment_deleted';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

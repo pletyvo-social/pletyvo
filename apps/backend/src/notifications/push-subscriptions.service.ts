@@ -11,6 +11,7 @@ import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
 import { User } from '../users/user.entity.js';
 import type { NotificationType } from './notification-types.js';
 import type { NotificationView } from './notification.views.js';
@@ -71,6 +72,7 @@ export class PushSubscriptionsService {
     private readonly i18n: I18nService,
     private readonly clock: Clock,
     private readonly activity: ActivityLog,
+    private readonly urls: InstanceUrls,
   ) {}
 
   /**
@@ -294,7 +296,7 @@ export class PushSubscriptionsService {
       type: view.type,
       title: String(title),
       body: String(body),
-      url: pathOf(view, user.actorId),
+      url: pathOf(view, user.actorId, this.urls.domain),
       tag: groupKey,
       unread: count,
     };

@@ -71,6 +71,10 @@ function guideSidebar(prefix: string, uk: boolean): DefaultTheme.SidebarItem[] {
           link: `${prefix}guide/architecture`,
         },
         { text: uk ? 'Схема бази даних' : 'Database schema', link: `${prefix}guide/database` },
+        {
+          text: uk ? 'Два сервери для розробки' : 'Two servers for development',
+          link: `${prefix}guide/federation-dev`,
+        },
       ],
     },
     {

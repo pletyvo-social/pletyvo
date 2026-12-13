@@ -36,18 +36,49 @@ describe('pushBodyKey', () => {
 });
 
 describe('pathOf', () => {
-  const actor = { id: 'a', type: 'person', username: 'olena' };
+  const domain = 'here.example';
+  const actor = {
+    id: 'a',
+    type: 'person',
+    username: 'olena',
+    handle: '@olena@here.example',
+  };
 
   it('opens the post itself for what is about a post, else the person or group', () => {
     const post = { id: 'p1', excerpt: '', wall: actor };
-    expect(pathOf({ type: 'like', post, actors: [actor] } as never, 'me')).toBe(
-      '/p/p1',
-    );
+    expect(
+      pathOf({ type: 'like', post, actors: [actor] } as never, 'me', domain),
+    ).toBe('/p/p1');
     expect(
       pathOf(
         { type: 'friend_request', post: null, actors: [actor] } as never,
         'me',
+        domain,
       ),
     ).toBe('/u/olena');
+  });
+
+  it('opens the friends page for a person on another server, who has no page here', () => {
+    // `/u/bob` would open the page of a namesake here, or nobody's.
+    const remote = {
+      id: 'b',
+      type: 'person',
+      username: 'bob',
+      handle: '@bob@there.example',
+    };
+    const nameless = { ...remote, username: null, handle: null };
+    for (const [type, from] of [
+      ['friend_request', remote],
+      ['friend_accepted', remote],
+      ['friend_request', nameless],
+    ] as const) {
+      expect(
+        pathOf(
+          { type, post: null, group: null, actors: [from] } as never,
+          'me',
+          domain,
+        ),
+      ).toBe('/friends');
+    }
   });
 });

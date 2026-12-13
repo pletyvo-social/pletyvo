@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { ApiError } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { MyProfileContext, type MyProfile } from '../lib/myProfile'
 import type { PersonResult } from '../lib/search'
 import type { ActorSummary } from '../lib/views'
@@ -172,6 +172,29 @@ describe('SearchPage', () => {
     expect(text()).toContain('Книжковий клуб Олени')
     // No posts: no posts heading.
     expect(host.querySelector('#search-posts-title')).toBeNull()
+  })
+
+  it('offers a person on another server a friend request, and their server; a group there only its server', async () => {
+    const bob = actor('bob', 'b.localhost:3102', 'Bob')
+    answers.set('/search/people?q=bob', {
+      items: [person(bob), person({ ...actor('bobs_band', 'b.localhost:3102', 'Bob’s band'), type: 'group' })],
+      nextCursor: null,
+    })
+    answers.set('/friends/requests', { actor: bob, friendship: 'requested', since: '2026-12-13T00:00:00.000Z', mutualFriends: 0, message: null })
+    await open('/search?q=bob&tab=people')
+
+    const [bobRow, bandRow] = [...host.querySelectorAll('li')]
+    expect(bobRow.querySelector('button')?.textContent).toBe('Додати в друзі')
+    const bobServer = [...bobRow.querySelectorAll('a')].find((a) => a.textContent === 'Відкрити на b.localhost:3102')
+    expect(bobServer?.href).toBe('https://b.localhost:3102/users/bob')
+    expect(bobServer?.target).toBe('_blank')
+    expect(bandRow.querySelector('button')).toBeNull()
+    expect(bandRow.textContent).toContain('Відкрити на b.localhost:3102')
+
+    // Asked of their server by their full address.
+    await act(async () => bobRow.querySelector('button')!.click())
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/friends/requests', { method: 'POST', body: { address: '@bob@b.localhost:3102' } })
+    expect(bobRow.textContent).toContain('Заявку надіслано')
   })
 
   it('says when nothing is found', async () => {

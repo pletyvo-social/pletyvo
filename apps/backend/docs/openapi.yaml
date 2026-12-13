@@ -1895,7 +1895,7 @@ paths:
   /api/v1/friends/lookup:
     get:
       summary: Look someone up by address
-      description: Who they are and where the user stands with them, to show before asking them to be friends.
+      description: Who they are and where the user stands with them, to show before asking them to be friends. Someone on another server is asked of that server (up to a few seconds) and kept here.
       operationId: friendsLookup
       tags:
         - Friends
@@ -1930,21 +1930,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: |-
-            - `FRIEND_SELF`: The address is the user’s own.
-            - `REMOTE_FRIENDS_UNSUPPORTED`: The address is on another server, which friends can’t reach yet.
+          description: "- `FRIEND_SELF`: The address is the user’s own."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, or isn’t a fediverse server, and nobody at that address is known here."
           content:
             application/json:
               schema:
@@ -2012,7 +2018,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     post:
       summary: Ask someone to be friends
-      description: If they already asked the user, they become friends at once. Asking again changes nothing. Only people on this server for now.
+      description: If they already asked the user, they become friends at once. Asking again changes nothing. Someone on another server is asked of that server first, and sent the request there.
       operationId: friendsRequest
       tags:
         - Friends
@@ -2060,7 +2066,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
           content:
             application/json:
               schema:
@@ -2074,7 +2082,7 @@ paths:
         "422":
           description: |-
             - `FRIEND_SELF`: The address is the user’s own.
-            - `REMOTE_FRIENDS_UNSUPPORTED`: The address is on another server, which friends can’t reach yet.
+            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
           content:
             application/json:
               schema:
@@ -2085,10 +2093,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, or isn’t a fediverse server, and nobody at that address is known here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/friends/requests/{person}/accept:
     post:
       summary: Accept a friend request
-      description: Accepting one already accepted changes nothing.
+      description: Accepting one already accepted changes nothing. Someone on another server is told there.
       operationId: friendsAccept
       tags:
         - Friends
@@ -2124,8 +2138,16 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
             - `FRIEND_REQUEST_NOT_FOUND`: No request between the user and this person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `FRIEND_SELF`: The address is the user’s own.
+            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
           content:
             application/json:
               schema:
@@ -2139,7 +2161,7 @@ paths:
   /api/v1/friends/requests/{person}:
     delete:
       summary: Take back or turn down a friend request
-      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that came the other way meanwhile is left alone.
+      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told; the server of someone on another server is, so it drops the request too. Give the direction the user saw, so a request that came the other way meanwhile is left alone.
       operationId: friendsDropRequest
       tags:
         - Friends
@@ -2180,7 +2202,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
             - `FRIEND_REQUEST_NOT_FOUND`: No request between the user and this person.
           content:
             application/json:
@@ -2195,7 +2217,7 @@ paths:
   /api/v1/friends/{person}:
     delete:
       summary: Stop being friends
-      description: Neither follows the other any more. They aren't told.
+      description: Neither follows the other any more. They aren't told; the server of someone on another server is, so it ends the friendship too.
       operationId: friendsUnfriend
       tags:
         - Friends
@@ -2227,8 +2249,134 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user.
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
             - `NOT_FRIENDS`: The user and this person aren’t friends.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /users/{username}:
+    get:
+      summary: A person’s address, in a browser
+      description: Redirects to the profile in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPerson
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/u/{username}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /groups/{slug}:
+    get:
+      summary: A group’s address, in a browser
+      description: Redirects to the group in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesGroup
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/g/{slug}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /posts/{id}:
+    get:
+      summary: A post’s address, in a browser
+      description: Redirects to the post in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPost
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/p/{id}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
           content:
             application/json:
               schema:
@@ -2335,7 +2483,7 @@ paths:
                   type: string
                 visibility:
                   default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
                   type: string
                   enum:
                     - public
@@ -2841,7 +2989,7 @@ paths:
                   type: string
                 visibility:
                   default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
                   type: string
                   enum:
                     - public
@@ -3443,132 +3591,6 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /users/{username}:
-    get:
-      summary: A person’s address, in a browser
-      description: Redirects to the profile in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
-      operationId: federationPagesPerson
-      tags:
-        - FederationPages
-      security: []
-      parameters:
-        - name: username
-          required: true
-          in: path
-          description: A username or group slug, as in the address (lower case).
-          schema:
-            type: string
-            pattern: ^[a-z0-9_]{3,30}$
-      responses:
-        "302":
-          description: To `{FRONTEND_ORIGIN}/u/{username}`.
-          headers:
-            Location:
-              description: The page in the web app.
-              schema:
-                type: string
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /groups/{slug}:
-    get:
-      summary: A group’s address, in a browser
-      description: Redirects to the group in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
-      operationId: federationPagesGroup
-      tags:
-        - FederationPages
-      security: []
-      parameters:
-        - name: slug
-          required: true
-          in: path
-          description: A username or group slug, as in the address (lower case).
-          schema:
-            type: string
-            pattern: ^[a-z0-9_]{3,30}$
-      responses:
-        "302":
-          description: To `{FRONTEND_ORIGIN}/g/{slug}`.
-          headers:
-            Location:
-              description: The page in the web app.
-              schema:
-                type: string
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /posts/{id}:
-    get:
-      summary: A post’s address, in a browser
-      description: Redirects to the post in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
-      operationId: federationPagesPost
-      tags:
-        - FederationPages
-      security: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "302":
-          description: To `{FRONTEND_ORIGIN}/p/{id}`.
-          headers:
-            Location:
-              description: The page in the web app.
-              schema:
-                type: string
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
           content:
             application/json:
               schema:
@@ -4994,7 +5016,7 @@ components:
           additionalProperties: false
         comment:
           nullable: true
-          description: "The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`."
+          description: "The comment it is about, if any: the one written on `post` (`comment`), or the one liked, so the line is about it and not about `post` (`like`)."
           type: object
           properties:
             id:

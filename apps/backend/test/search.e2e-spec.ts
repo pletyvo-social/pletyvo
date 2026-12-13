@@ -9,6 +9,7 @@ import {
   registerUser,
   type TestApp,
 } from './support/app.js';
+import { RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -272,6 +273,20 @@ describe('Search (e2e)', () => {
       });
       const silent = await address(olena, '@ghost@silent.example').expect(502);
       expect(silent.body.errorCode).toBe('SERVER_UNREACHABLE');
+    });
+
+    it('finds someone on a server that speaks only http, when development allows it', async () => {
+      const remote = await RemoteServer.start();
+      try {
+        const host = new URL(remote.origin).host;
+        const res = await address(olena, `@remote@${host}`).expect(200);
+        expect(res.body).toMatchObject({
+          actor: { handle: `@remote@${host}` },
+          local: false,
+        });
+      } finally {
+        await remote.stop();
+      }
     });
 
     it('falls back to who is already known when their server is silent', async () => {

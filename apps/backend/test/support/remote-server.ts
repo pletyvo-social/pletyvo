@@ -8,8 +8,9 @@ export type Received = Record<string, unknown> & { type: string };
 
 /**
  * Another ActivityPub server, as small as the tests need: one actor
- * (`/actor`, with its RSA key) and its inbox, which keeps what it receives.
- * It runs on localhost, which only the test app may reach
+ * (`/actor`, with its RSA key), a second person beside it (`/neighbour`,
+ * with the same key under its own id), and their inbox, which keeps what
+ * it receives. It runs on localhost, which only the test app may reach
  * (`allowPrivateAddress`).
  */
 export class RemoteServer {
@@ -29,6 +30,35 @@ export class RemoteServer {
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
         res.end(JSON.stringify(remote.actorDocument()));
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/neighbour') {
+        res.writeHead(200, { 'Content-Type': 'application/activity+json' });
+        res.end(JSON.stringify(remote.actorDocument('neighbour')));
+        return;
+      }
+      // WebFinger by address, which the app asks over plain http for a
+      // host that isn't https (`FEDERATION_ALLOW_INSECURE`).
+      const host = new URL(remote.origin).host;
+      const asked = new URL(req.url!, remote.origin);
+      if (
+        req.method === 'GET' &&
+        asked.pathname === '/.well-known/webfinger' &&
+        asked.searchParams.get('resource') === `acct:remote@${host}`
+      ) {
+        res.writeHead(200, { 'Content-Type': 'application/jrd+json' });
+        res.end(
+          JSON.stringify({
+            subject: `acct:remote@${host}`,
+            links: [
+              {
+                rel: 'self',
+                type: 'application/activity+json',
+                href: remote.actorId,
+              },
+            ],
+          }),
+        );
         return;
       }
       const answers = req.method === 'GET' && remote.documents.get(req.url!);
@@ -70,6 +100,20 @@ export class RemoteServer {
     return `${this.actorId}#main-key`;
   }
 
+  /** The actor's followers collection, as its posts for followers name it. */
+  get followersId(): string {
+    return `${this.origin}/followers`;
+  }
+
+  /** Another person on this server, who signs with `neighbourKeyId`. */
+  get neighbourId(): string {
+    return `${this.origin}/neighbour`;
+  }
+
+  get neighbourKeyId(): string {
+    return `${this.neighbourId}#main-key`;
+  }
+
   /**
    * GETs of `path` answer `answers` in turn, the last one from then on: a
    * status code, or a document (200).
@@ -86,12 +130,14 @@ export class RemoteServer {
   /**
    * `activity` POSTed to `url` (on the test app, as `INSTANCE_URL` names
    * it), with a draft-cavage HTTP Signature as Mastodon makes them, by
-   * `privateKey` (this actor's unless given). Send it with `send()`.
+   * `privateKey` (this actor's unless given), under `keyId` (this actor's
+   * unless given). Send it with `send()`.
    */
   async sign(
     url: string,
     activity: object,
     privateKey: CryptoKey = this.keys.privateKey,
+    keyId = this.keyId,
   ): Promise<{ headers: Record<string, string>; body: string }> {
     const body = JSON.stringify(activity);
     const signed = await signRequest(
@@ -101,10 +147,25 @@ export class RemoteServer {
         body,
       }),
       privateKey,
-      new URL(this.keyId),
+      new URL(keyId),
       { spec: 'draft-cavage-http-signatures-12' },
     );
     return { headers: Object.fromEntries(signed.headers), body };
+  }
+
+  /**
+   * The headers of a GET of `url` (on the test app, as `INSTANCE_URL`
+   * names it) signed by this actor, as a server fetches what isn't for
+   * everyone (authorized fetch).
+   */
+  async signGet(url: string): Promise<Record<string, string>> {
+    const signed = await signRequest(
+      new Request(url, { headers: { Accept: 'application/activity+json' } }),
+      this.keys.privateKey,
+      new URL(this.keyId),
+      { spec: 'draft-cavage-http-signatures-12' },
+    );
+    return Object.fromEntries(signed.headers);
   }
 
   /** Waits until the inbox has received an activity `match` accepts. */
@@ -122,23 +183,28 @@ export class RemoteServer {
     }
   }
 
-  private actorDocument() {
+  private actorDocument(name: 'remote' | 'neighbour' = 'remote') {
+    const [id, keyId, followers] =
+      name === 'remote'
+        ? [this.actorId, this.keyId, this.followersId]
+        : [
+            this.neighbourId,
+            this.neighbourKeyId,
+            `${this.neighbourId}/followers`,
+          ];
     return {
       '@context': [
         'https://www.w3.org/ns/activitystreams',
         'https://w3id.org/security/v1',
       ],
-      id: this.actorId,
+      id,
       type: 'Person',
-      preferredUsername: 'remote',
-      name: 'Remote Person',
+      preferredUsername: name,
+      name: name === 'remote' ? 'Remote Person' : 'Neighbour Person',
       inbox: `${this.origin}/inbox`,
+      followers,
       endpoints: { sharedInbox: `${this.origin}/inbox` },
-      publicKey: {
-        id: this.keyId,
-        owner: this.actorId,
-        publicKeyPem: this.publicKeyPem,
-      },
+      publicKey: { id: keyId, owner: id, publicKeyPem: this.publicKeyPem },
     };
   }
 }

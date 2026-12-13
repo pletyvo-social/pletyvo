@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { ActorLink } from '../components/ActorLink'
 import { AddFriendDialog } from '../components/AddFriendDialog'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
@@ -359,9 +359,9 @@ export function FriendsPage() {
                       />
                       <div className={styles.info}>
                         <div className={styles.nameLine}>
-                          <Link to={`/u/${friend.actor.username}`} className={styles.name}>
+                          <ActorLink actor={friend.actor} className={styles.name}>
                             {name}
-                          </Link>
+                          </ActorLink>
                           {remote && <span className={styles.server}>{theirServer}</span>}
                         </div>
                         {tab === 'friends' ? (

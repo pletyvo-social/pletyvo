@@ -30,13 +30,25 @@ export function actorPath(actor: ActorSummary, ownActorId: string): string {
   return actor.id === ownActorId ? '/me' : `/u/${actor.username}`;
 }
 
-/** Where a notification leads, as the web app's line leads: the post, the group, or the person. */
-export function pathOf(view: NotificationView, ownActorId: string): string {
+/**
+ * Where a notification leads, as the web app's line leads: the post, the
+ * group, or the person. A person on another server (`domain` is this
+ * server's) has no page in the app, and `/u/{their name}` would open a
+ * namesake's here: their line (a friend request, or one accepted) leads to
+ * the friends page, where those are.
+ */
+export function pathOf(
+  view: NotificationView,
+  ownActorId: string,
+  domain: string,
+): string {
   if (view.post) return `/p/${view.post.id}`;
   if (view.group) return actorPath(view.group, ownActorId);
-  return view.actors[0]
-    ? actorPath(view.actors[0], ownActorId)
-    : '/notifications';
+  const [first] = view.actors;
+  if (!first) return '/notifications';
+  return first.handle?.split('@').at(-1) === domain
+    ? actorPath(first, ownActorId)
+    : '/friends';
 }
 
 /**

@@ -1,3 +1,4 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -307,5 +308,31 @@ describe('Comments (e2e)', () => {
     }
     expect(JSON.stringify(record.mock.calls)).not.toContain('Secret');
     record.mockRestore();
+  });
+
+  it('tells its listeners of each comment written, edited and deleted', async () => {
+    const owner = await registerUser(t);
+    const visitor = await registerUser(t);
+    const { id } = await post(owner, 'me', 'A post');
+    const emit = vi.spyOn(t.app.get(EventEmitter2), 'emit');
+    const reply = (await comment(visitor, id, 'Words').expect(201)).body;
+    await http()
+      .patch(`/api/v1/posts/${reply.id}`)
+      .set(visitor.auth)
+      .send({ content: 'Other words' })
+      .expect(200);
+    await http()
+      .delete(`/api/v1/posts/${reply.id}`)
+      .set(visitor.auth)
+      .expect(204);
+
+    expect(
+      emit.mock.calls.filter(([event]) => String(event).startsWith('comment.')),
+    ).toEqual([
+      ['comment.created', { postId: reply.id }],
+      ['comment.edited', { postId: reply.id }],
+      ['comment.deleted', { postId: reply.id }],
+    ]);
+    emit.mockRestore();
   });
 });

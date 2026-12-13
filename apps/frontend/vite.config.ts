@@ -4,6 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Two dev servers started from this folder (docs/guide/federation-dev.md)
+  // each need their own dependency cache, or they overwrite each other's.
+  cacheDir: process.env.PLETYVO_VITE_CACHE_DIR ?? 'node_modules/.vite',
   devtools: {
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',

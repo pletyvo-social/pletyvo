@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -15,7 +16,7 @@ import {
   type Federation,
 } from '@fedify/fedify';
 import { RedisKvStore, RedisMessageQueue } from '@fedify/redis';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { Env } from '../config/env.schema.js';
@@ -31,9 +32,33 @@ export interface FederationSettings {
    * e2e tests turn it on for the fake remote server they run on localhost.
    */
   allowPrivateAddress: boolean;
+  /**
+   * Look people up over plain http when https fails at the network level.
+   * For local development only: Fedify's `acct:` WebFinger is https-only,
+   * so two local instances on http can't find each other without it.
+   */
+  httpLookup: boolean;
 }
 
 export const FEDERATION_SETTINGS = Symbol('FEDERATION_SETTINGS');
+
+/**
+ * The Express response of the federation request being answered
+ * (`middleware()`), for what decides while Fedify answers it
+ * (`answerPrivately()`).
+ */
+const answering = new AsyncLocalStorage<ExpressResponse>();
+
+/**
+ * Marks the answer to the federation request being answered as for who
+ * asked alone (`Cache-Control: private`), so no shared cache, such as a
+ * reverse proxy, keeps it for anyone else: what only a signed request may
+ * read, and the 404 the others get. It holds when Fedify answers nothing
+ * and Nest does (FederationPagesController).
+ */
+export function answerPrivately(): void {
+  answering.getStore()?.setHeader('Cache-Control', 'private');
+}
 
 /**
  * The paths Fedify answers: WebFinger, NodeInfo, actors and their
@@ -139,10 +164,12 @@ export class FederationService
       // Public documents: any web page may read them, without cookies.
       const open = req.method === 'GET' || req.method === 'HEAD';
       if (open) res.setHeader('Access-Control-Allow-Origin', '*');
-      return handle(req, res, (error?: unknown) => {
-        if (open) res.removeHeader('Access-Control-Allow-Origin');
-        next(error);
-      });
+      return answering.run(res, () =>
+        handle(req, res, (error?: unknown) => {
+          if (open) res.removeHeader('Access-Control-Allow-Origin');
+          next(error);
+        }),
+      );
     };
   }
 

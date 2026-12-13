@@ -112,7 +112,9 @@ export class FederatedActors {
       assertionMethods: keys.map((key) => key.multikey),
       icon: image(appearance?.avatarMediaId),
       image: image(appearance?.coverMediaId),
-      manuallyApprovesFollowers: false,
+      // A Follow of a person is a friend request, which they answer; a group
+      // takes every follower.
+      manuallyApprovesFollowers: actor.type === 'person',
     };
     return actor.type === 'group' ? new Group(values) : new Person(values);
   }

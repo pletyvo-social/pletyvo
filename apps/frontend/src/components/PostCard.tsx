@@ -256,7 +256,10 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
           }}
         >
           <p>{t(`post.delete.body.${right}`, { name })}</p>
-          {right === 'author' && post.visibility === 'public' && <p>{t('post.delete.federated')}</p>}
+          {/* Other servers get public posts, and those for friends on the author's own wall. */}
+          {right === 'author' && (post.visibility === 'public' || (post.visibility === 'followers' && place === 'ownWall')) && (
+            <p>{t('post.delete.federated')}</p>
+          )}
         </ConfirmDialog>
       )}
 

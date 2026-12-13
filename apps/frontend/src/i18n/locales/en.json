@@ -94,7 +94,7 @@
     "explain": {
       "ownWall": {
         "wall_only": "It stays on your wall: not in feeds, not sent to other servers.",
-        "followers": "Only your friends will see it. It isn’t sent to other servers yet."
+        "followers": "Only your friends will see it. It’s sent to your friends on other servers too."
       },
       "otherWall": {
         "wall_only": "It stays on this wall: not in feeds, not sent to other servers.",
@@ -550,6 +550,7 @@
     "youAsked": "request sent",
     "justNow": "just now",
     "nowFriendsRow": "You're friends now",
+    "remoteSent": "Your request went to {{server}}. You'll be friends once {{name}} accepts it.",
     "searchLabel": "Search your friends",
     "serversLabel": "Friends' server",
     "allServers": "All",
@@ -567,7 +568,7 @@
     "serversTitle_other": "Friends on {{count}} servers",
     "yourServer": "your server",
     "requestsAsideTitle": "Where requests come from",
-    "requestsAsideBody": "For now, requests come from people on your server. Once friendship works between servers, you'll see a person's server next to their name."
+    "requestsAsideBody": "Requests come from people on your server and on other servers. For someone on another server, their server shows next to their name."
   },
   "notifications": {
     "title": "Notifications",

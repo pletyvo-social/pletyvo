@@ -1,7 +1,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '../i18n'
+import i18n from '../i18n'
+import { ApiError } from '../lib/api'
 import { askFriend, lookupFriend } from '../lib/friends'
 import type { FriendLookup, FriendView } from '../lib/views'
 import { AddFriendDialog } from './AddFriendDialog'
@@ -51,6 +52,7 @@ describe('AddFriendDialog', () => {
   let answer: { resolve: (view: FriendView) => void; reject: (error: unknown) => void }
 
   beforeEach(async () => {
+    await i18n.changeLanguage('en')
     // jsdom has no modal dialogs.
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true
@@ -85,6 +87,7 @@ describe('AddFriendDialog', () => {
     vi.resetAllMocks()
   })
 
+  const text = () => host.textContent ?? ''
   const note = () => host.querySelector('textarea')
   const send = () => act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
 
@@ -96,6 +99,8 @@ describe('AddFriendDialog', () => {
     expect(note()!.readOnly).toBe(true)
     await act(async () => answer.resolve({ ...olena, friendship: 'requested', since: '2026-12-12T00:00:00Z' }))
     expect(note()).toBeNull()
+    // Olena is on this server: nothing to say about where it went.
+    expect(text()).not.toContain('went to')
   })
 
   it('lets the note be edited again when sending fails', async () => {
@@ -104,5 +109,52 @@ describe('AddFriendDialog', () => {
     await act(async () => answer.reject(new Error('offline')))
     expect(note()!.readOnly).toBe(false)
     expect(note()!.value).toBe('Hi')
+  })
+
+  /** Bob, on another server. */
+  const bob: FriendLookup = {
+    ...olena,
+    actor: {
+      ...olena.actor,
+      id: 'http://b.localhost:3102/users/bob',
+      username: 'bob',
+      handle: '@bob@b.localhost:3102',
+      displayName: 'Bob',
+      url: 'http://b.localhost:3102/users/bob',
+    },
+  }
+
+  /** Looks up `address` instead, answered with `found`. */
+  async function lookUp(address: string, found: FriendLookup | Error) {
+    if (found instanceof Error) vi.mocked(lookupFriend).mockRejectedValue(found)
+    else vi.mocked(lookupFriend).mockResolvedValue(found)
+    type(host.querySelector('input')!, address)
+    await act(() => vi.advanceTimersByTimeAsync(400))
+  }
+
+  it('says a request to someone on another server went there, and when they become friends', async () => {
+    await lookUp('bob@b.localhost:3102', bob)
+    send()
+    expect(askFriend).toHaveBeenCalledWith('@bob@b.localhost:3102', undefined)
+    await act(async () => answer.resolve({ ...bob, friendship: 'requested', since: '2026-12-13T00:00:00Z' }))
+    expect(text()).toContain("Your request went to b.localhost:3102. You'll be friends once Bob accepts it.")
+  })
+
+  it('shows why another server cannot be asked', async () => {
+    await lookUp('bob@b.localhost:3102', bob)
+    send()
+    const why = "Other servers can't see your profile, because it is visible only to people signed in here."
+    await act(async () => answer.reject(new ApiError(422, 'PROFILE_NOT_FEDERATED', why)))
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(why)
+  })
+
+  it('tells nobody by that name on another server from a server that does not answer', async () => {
+    await lookUp('bobby@b.localhost:3102', new ApiError(404, 'ACTOR_NOT_FOUND', 'Nobody has that name on that server.'))
+    expect(text()).toContain("There's no @bobby on b.localhost:3102. Check the name.")
+    expect(text()).not.toContain('Try again')
+
+    await lookUp('bob@c.localhost:3103', new ApiError(502, 'SERVER_UNREACHABLE', "That server isn't answering. Try again later."))
+    expect(text()).toContain("That server isn't answering. Try again later.")
+    expect(text()).toContain('Try again')
   })
 })

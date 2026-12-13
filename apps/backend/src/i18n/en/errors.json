@@ -58,7 +58,7 @@
     "notFriends": "You and this person aren't friends.",
     "requestNotFound": "There's no friend request between you.",
     "self": "That's your own address.",
-    "remoteUnsupported": "For now, you can only add people from this server as friends."
+    "profileNotFederated": "Other servers can't see your profile, because it is visible only to people signed in here. Make it visible to everyone to add friends from other servers."
   },
   "notifications": {
     "notFound": "This notification doesn't exist.",
