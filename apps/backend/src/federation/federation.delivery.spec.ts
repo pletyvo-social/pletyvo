@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import type { Mock } from 'vitest';
 import type { Activity } from '@fedify/vocab';
 import type { Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
@@ -106,6 +107,46 @@ describe('FederationDelivery', () => {
       { type: 'Create', orderingKey: live.uri },
       { type: 'Delete', orderingKey: live.uri },
     ]);
+  });
+
+  describe('a comment', () => {
+    const comment = {
+      ...row,
+      id: 'c1',
+      uri: 'https://pletyvo.test/posts/c1',
+      deletedAt: null,
+      replyToPostId: live.id,
+    } as Post;
+
+    it("waits for its post's delivery and is queued with its post's key", async () => {
+      const { delivery, sent, release } = setUp();
+      const comments = delivery as unknown as { posts: { find: Mock } };
+      // The post is read first (its Create), then the comment.
+      comments.posts.find.mockReset();
+      comments.posts.find
+        .mockResolvedValueOnce(live)
+        .mockResolvedValue(comment);
+      const rows = delivery as unknown as {
+        postRows: { findOneBy: Mock };
+        actorRows: { findOneBy: Mock };
+      };
+      rows.postRows.findOneBy = vi.fn(async () => live);
+      rows.actorRows.findOneBy = vi.fn(async () => ({
+        id: 'a1',
+        domain: null,
+      }));
+      const created = delivery.created({ postId: live.id });
+      const commented = delivery.commented({ postId: comment.id });
+      // The comment runs as far as it can while the post's Create waits.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(sent).toEqual([]);
+      release();
+      await Promise.all([created, commented]);
+      expect(sent).toEqual([
+        { type: 'Create', orderingKey: live.uri },
+        { type: 'Create', orderingKey: live.uri },
+      ]);
+    });
   });
 
   describe('with plain http not allowed', () => {

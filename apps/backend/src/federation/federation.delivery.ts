@@ -31,8 +31,9 @@ import { FederationService } from './federation.service.js';
  * - deleted: Delete with a Tombstone, to the same followers.
  *
  * A post for friends goes the same way to the author's friends on other
- * servers alone (`FollowsService.remoteFriends()`), as they are when it is
- * sent: who is no longer a friend gets nothing more of it.
+ * servers alone (`FollowsService.remoteFriends()`), as they are when the
+ * delivery starts: who stops being a friend after that still gets what was
+ * already handed to Fedify's queue, and nothing sent later.
  *
  * An author who hid their profile from other servers since sends nothing
  * new nor edited, but still their Deletes (`whereFederable`'s
@@ -50,7 +51,9 @@ import { FederationService } from './federation.service.js';
  *
  * A post's changes go out in the order they happened: here one at a time
  * (a Create read before a deletion can't be queued after its Delete), and in
- * Fedify's queue with the post as ordering key.
+ * Fedify's queue with the post as ordering key. A comment's changes also wait
+ * for those of its post running here, and go in Fedify's queue with its
+ * post's key: another server drops a reply whose post it doesn't have yet.
  */
 @Injectable()
 export class FederationDelivery {
@@ -194,6 +197,8 @@ export class FederationDelivery {
   ): Promise<void> {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
+    // Queued behind what its post is still having delivered here.
+    await this.running.get(post.id);
     const ctx = this.federation.context();
     const servers = await this.serversOf(post);
     const [note] = await this.posts.notes(ctx, [comment]);
@@ -207,6 +212,7 @@ export class FederationDelivery {
         : change === 'edited'
           ? this.posts.update(comment, note)
           : this.posts.create(comment, note),
+      post.uri,
     );
   }
 
@@ -250,6 +256,7 @@ export class FederationDelivery {
     sender: FederatedActor,
     recipients: RemoteFollower[],
     activity: Activity,
+    orderingKey = post.uri,
   ): Promise<void> {
     if (recipients.length === 0) return;
     // For everyone: one delivery per server that has a shared inbox, not
@@ -264,7 +271,7 @@ export class FederationDelivery {
     if (to.length === 0) return;
     await ctx.sendActivity({ identifier: sender.identifier }, to, activity, {
       preferSharedInbox: post.visibility === 'public',
-      orderingKey: post.uri,
+      orderingKey,
     });
   }
 }
