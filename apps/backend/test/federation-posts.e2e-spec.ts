@@ -633,6 +633,61 @@ describe('Posts from other servers (e2e)', () => {
       });
     });
 
+    it('follows the edits of a share once what it shares is gone, while it quotes the same post', async () => {
+      const own = await write(olena, 'Gone soon');
+      const another = await write(olena, 'Not this one');
+      const reshare = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${own.id}/shares`)
+          .set(taras.auth)
+          .send({ content: 'Seen this?' })
+          .expect(201)
+      ).body as { url: string };
+      const created = watch('created');
+      const share = noteBy(remote, {
+        quoteUrl: own.url,
+        content: `<p>Shared</p>${reLine(own.url)}`,
+      });
+      await sendQuoting('Create', share);
+      await handled(created, 1);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${own.id}`)
+        .set(olena.auth)
+        .expect(204);
+
+      // Still quoting it, or a share here of it: its words change.
+      const updated = watch('updated');
+      await sendQuoting('Update', {
+        ...share,
+        content: `<p>Still shared</p>${reLine(own.url)}`,
+      });
+      await handled(updated, 1);
+      expect(await storedText(share.id)).toBe('Still shared');
+      await sendQuoting('Update', {
+        ...share,
+        quoteUrl: reshare.url,
+        content: `<p>Through a share</p>${reLine(reshare.url)}`,
+      });
+      await handled(updated, 2);
+      expect(await storedText(share.id)).toBe('Through a share');
+
+      // Its quote taken away, or another post quoted: dropped.
+      await sendQuoting('Update', {
+        ...share,
+        quoteUrl: undefined,
+        content: '<p>Unquoted</p>',
+      });
+      await sendQuoting('Update', {
+        ...share,
+        quoteUrl: another.url,
+        content: `<p>Requoted</p>${reLine(another.url)}`,
+      });
+      await handled(updated, 4);
+      expect(await storedText(share.id)).toBe('Through a share');
+    });
+
     it('takes a quote of a post here that its sharer can’t share as a post of its own, line and all', async () => {
       const hidden = await registerUser(t);
       const theirs = await write(hidden, 'Hidden soon');

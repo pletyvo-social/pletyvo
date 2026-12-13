@@ -306,16 +306,14 @@ export class RemotePosts {
   /**
    * Whom the edited Note is for, if it is where its Create would have had
    * to be for the stored post or comment; null when it isn't. A post still
-   * replies to nothing, and shares what it shares, as its Create found it
-   * (`sharedPostOf()`): a share still quotes that post, a post of its own
-   * nothing here it could share. A comment is still under the same post.
-   * Then `'same'`: for the same people (`audienceOf()`; its author is
-   * fetched for their followers collection when it isn't public, and
-   * without them nothing is said: null); `'friends'`: a public post now for
-   * its author's friends; `'nobody'`: a post now for the people it names
-   * alone, a comment no longer for its post's readers
-   * (`FederatedPosts.isForReadersOf()`). A post for friends made public is
-   * where it never was: null.
+   * replies to nothing, and shares what it shares (`sharesWhatItShared()`).
+   * A comment is still under the same post. Then `'same'`: for the same
+   * people (`audienceOf()`; its author is fetched for their followers
+   * collection when it isn't public, and without them nothing is said:
+   * null); `'friends'`: a public post now for its author's friends;
+   * `'nobody'`: a post now for the people it names alone, a comment no
+   * longer for its post's readers (`FederatedPosts.isForReadersOf()`). A
+   * post for friends made public is where it never was: null.
    */
   private async staysInPlace(
     ctx: InboxContext<void>,
@@ -334,14 +332,8 @@ export class RemotePosts {
         ? 'same'
         : 'nobody';
     }
-    if (note.inReplyTo) return null;
-    const shared = note.quote
-      ? await this.sharedPostOf(
-          note.quote,
-          await this.actorRows.findOneByOrFail({ id: post.authorActorId }),
-        )
-      : null;
-    if ((shared?.id ?? null) !== post.sharedPostId) return null;
+    if (note.inReplyTo || !(await this.sharesWhatItShared(post, note)))
+      return null;
     let audience: PostVisibility | null = 'public';
     if (!note.addressedTo.includes(PUBLIC_COLLECTION.href)) {
       const actor = await update.getActor({
@@ -354,6 +346,33 @@ export class RemotePosts {
     if (audience === post.visibility) return 'same';
     if (audience === null) return 'nobody';
     return post.visibility === 'public' ? 'friends' : null;
+  }
+
+  /**
+   * Whether the edited Note shares what the stored post shares, as its
+   * Create made it. What a share shares never changes: its Note still
+   * quotes that post, or a post here that shares it (a quote of a share
+   * shares what that shares, `sharedPostOf()`), whether or not it may be
+   * shared still, or is there still. A post of its own still quotes nothing
+   * here it could share (`sharedPostOf()`).
+   */
+  private async sharesWhatItShared(
+    post: Post,
+    note: RemoteNote,
+  ): Promise<boolean> {
+    if (!note.quote) return !post.sharedPostId;
+    if (!post.sharedPostId) {
+      const author = await this.actorRows.findOneByOrFail({
+        id: post.authorActorId,
+      });
+      return !(await this.sharedPostOf(note.quote, author));
+    }
+    const quoted = await this.posts.findOneBy({ uri: note.quote });
+    return (
+      !!quoted &&
+      (quoted.id === post.sharedPostId ||
+        quoted.sharedPostId === post.sharedPostId)
+    );
   }
 
   /**
