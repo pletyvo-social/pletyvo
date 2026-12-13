@@ -489,6 +489,10 @@
     "openCover": "Open cover",
     "failed": "Couldn't load the full-size photo.",
     "download": "Download",
+    "downloadFailed": "Couldn't save the photo.",
+    "openOriginal": "Open it in a new tab",
+    "more": "Show more",
+    "less": "Show less",
     "thumbnails": "All photos",
     "swipeHint": "Swipe sideways. Pull down to close."
   },

@@ -171,7 +171,10 @@
   transform: scale(1.02);
 }
 
+/* Fills the box even when its shape differs from the full one's (a square
+   small avatar of a wide photo): blurred, the cropped edges don't show. */
 .picture[data-sized="true"] .placeholder {
+  object-fit: cover;
   clip-path: inset(0 round 4px);
 }
 
@@ -208,6 +211,30 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.unsaved {
+  position: absolute;
+  inset: 72px var(--space-4) auto;
+  z-index: 1;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 12px;
+  background: rgb(20 16 12 / 80%);
+  font-size: 14px;
+  text-align: center;
+}
+
+.unsaved a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.unsaved a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .retry:focus-visible {
@@ -298,10 +325,13 @@
   align-items: center;
 }
 
+/* A 24 px square to tap at least, the dot in the middle. */
 .dotButton {
   display: flex;
   align-items: center;
-  padding: 9px 6px;
+  justify-content: center;
+  min-width: 24px;
+  padding: 9px 3px;
   border: 0;
   background: none;
   cursor: pointer;
@@ -333,6 +363,12 @@
   max-width: 760px;
 }
 
+.longText {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+}
+
 .captionText,
 .alt {
   margin: 0;
@@ -345,6 +381,30 @@
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow: hidden;
+}
+
+/* Read in full: as tall as it needs, and it scrolls past a third of the screen. */
+.captionText[data-expanded],
+.alt[data-expanded] {
+  display: block;
+  max-height: 33dvh;
+  overflow-y: auto;
+}
+
+.more {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: #e6dccd;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .alt {
@@ -367,7 +427,8 @@
     display: none;
   }
 
-  .close ~ .barButton {
+  /* With no counter or title between them, download still keeps to the right. */
+  .download {
     margin-inline-start: auto;
   }
 
@@ -421,6 +482,10 @@
 
   .captionAuthor {
     display: flex;
+  }
+
+  .longText {
+    justify-items: start;
   }
 
   .captionText,

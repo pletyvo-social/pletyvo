@@ -1,4 +1,11 @@
-import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   type DragAxis,
@@ -65,8 +72,13 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag | null>(null);
   const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
+  // The picture whose download failed, to offer opening it instead.
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const open = viewing !== null;
 
   useEffect(() => {
@@ -86,7 +98,21 @@ export function PhotoViewer({ viewing, onChange }: Props) {
     if (viewing && next >= 0 && next < count && next !== index)
       onChange({ ...viewing, index: next });
   };
-  const close = () => onChange(null);
+  const close = () => {
+    setUnsaved(null);
+    onChange(null);
+  };
+
+  // The arrow that had focus goes at the first or last photo: the other one
+  // (or ×) takes it, so the arrow keys still reach the viewer.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog?.open || dialog.contains(document.activeElement)) return;
+    for (const button of [previousRef.current, nextRef.current, closeRef.current]) {
+      button?.focus();
+      if (button && document.activeElement === button) return;
+    }
+  }, [index]);
 
   const endDrag = (cancelled: boolean) => {
     const current = drag.current;
@@ -162,19 +188,24 @@ export function PhotoViewer({ viewing, onChange }: Props) {
               target="_blank"
               rel="noopener"
               onClick={(e) => {
+                setUnsaved(null);
                 // A browser downloads only same-origin links itself; a picture
                 // on another server (a media domain, a CDN) is fetched instead.
                 if (isSameOrigin(photo.url)) return;
                 e.preventDefault();
-                void downloadFrom(photo.url);
+                const url = photo.url;
+                void downloadFrom(url).then((saved) => {
+                  if (!saved && ref.current?.open) setUnsaved(url);
+                });
               }}
-              className={styles.barButton}
+              className={`${styles.barButton} ${styles.download}`}
               aria-label={t("photo.download")}
               title={t("photo.download")}
             >
               <Icon name="download" size={18} />
             </a>
             <button
+              ref={closeRef}
               type="button"
               className={`${styles.barButton} ${styles.close}`}
               onClick={close}
@@ -184,6 +215,17 @@ export function PhotoViewer({ viewing, onChange }: Props) {
               <span className="visually-hidden">{t("photo.close")}</span>
             </button>
           </div>
+
+          {unsaved === photo.url && (
+            // The server won't hand the picture over, and the click that asked is
+            // too long ago to open a tab: this link opens it with a click of its own.
+            <p className={styles.unsaved} role="alert">
+              {t("photo.downloadFailed")}{" "}
+              <a href={photo.url} target="_blank" rel="noopener">
+                {t("photo.openOriginal")}
+              </a>
+            </p>
+          )}
 
           <div
             className={styles.frame}
@@ -208,9 +250,7 @@ export function PhotoViewer({ viewing, onChange }: Props) {
               const current = drag.current;
               const touch = e.touches[0];
               if (!current || !touch) return;
-              current.dx = touch.clientX - current.startX;
-              current.dy = touch.clientY - current.startY;
-              current.axis ??= dragAxis(current.dx, current.dy);
+              moveDrag(current, touch);
               if (current.axis)
                 setOffset(
                   dragOffset(
@@ -222,12 +262,18 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                   ),
                 );
             }}
-            onTouchEnd={() => endDrag(false)}
+            onTouchEnd={(e) => {
+              // Where the finger lifts counts, even past the last move.
+              const touch = e.changedTouches[0];
+              if (drag.current && touch) moveDrag(drag.current, touch);
+              endDrag(false);
+            }}
             onTouchCancel={() => endDrag(true)}
           >
             <Picture key={photo.url} photo={photo} offset={offset} />
             {hasPrevious && (
               <button
+                ref={previousRef}
                 type="button"
                 className={`${styles.step} ${styles.previous}`}
                 onClick={() => show(index - 1)}
@@ -238,6 +284,7 @@ export function PhotoViewer({ viewing, onChange }: Props) {
             )}
             {hasNext && (
               <button
+                ref={nextRef}
                 type="button"
                 className={`${styles.step} ${styles.next}`}
                 onClick={() => show(index + 1)}
@@ -302,9 +349,19 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                   <Author about={about} className={styles.captionAuthor} />
                 )}
                 {about?.caption && (
-                  <p className={styles.captionText}>{about.caption}</p>
+                  <LongText
+                    key={about.caption}
+                    text={about.caption}
+                    className={styles.captionText}
+                  />
                 )}
-                {photo.altText && <p className={styles.alt}>{photo.altText}</p>}
+                {photo.altText && (
+                  <LongText
+                    key={photo.altText}
+                    text={photo.altText}
+                    className={styles.alt}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -342,6 +399,54 @@ function Author({
           <span className={styles.authorDetail}>{about.detail}</span>
         )}
       </span>
+    </div>
+  );
+}
+
+/**
+ * Text shown in three lines at most, with a button to read the rest when
+ * there is more; the whole of it scrolls if it is taller than its room.
+ */
+function LongText({ text, className }: { text: string; className: string }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const textId = useId();
+
+  useLayoutEffect(() => {
+    const paragraph = ref.current;
+    if (!paragraph || expanded) return;
+    const measure = () =>
+      setLong(paragraph.scrollHeight > paragraph.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [expanded]);
+
+  return (
+    <div className={styles.longText}>
+      <p
+        ref={ref}
+        id={textId}
+        className={className}
+        data-expanded={expanded || undefined}
+      >
+        {text}
+      </p>
+      {long && (
+        <button
+          type="button"
+          className={styles.more}
+          aria-expanded={expanded}
+          aria-controls={textId}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {t(expanded ? "photo.less" : "photo.more")}
+        </button>
+      )}
     </div>
   );
 }
@@ -459,6 +564,13 @@ function Picture({
   );
 }
 
+/** Moves a drag to where the finger is, and picks its axis once it can. */
+function moveDrag(current: Drag, touch: { clientX: number; clientY: number }) {
+  current.dx = touch.clientX - current.startX;
+  current.dy = touch.clientY - current.startY;
+  current.axis ??= dragAxis(current.dx, current.dy);
+}
+
 function isSameOrigin(url: string): boolean {
   try {
     return new URL(url, window.location.href).origin === window.location.origin;
@@ -467,8 +579,11 @@ function isSameOrigin(url: string): boolean {
   }
 }
 
-/** Saves a picture from another server, or opens it when that server won't share it. */
-async function downloadFrom(url: string) {
+/**
+ * Saves a picture from another server. False when that server won't hand it
+ * over (no CORS, an error): the viewer then offers a link to open it.
+ */
+async function downloadFrom(url: string): Promise<boolean> {
   try {
     const response = await fetch(url, { mode: "cors", credentials: "omit" });
     if (!response.ok) throw new Error(`${response.status}`);
@@ -480,7 +595,8 @@ async function downloadFrom(url: string) {
     );
     link.click();
     setTimeout(() => URL.revokeObjectURL(blob), 1000);
+    return true;
   } catch {
-    window.open(url, "_blank", "noopener");
+    return false;
   }
 }
