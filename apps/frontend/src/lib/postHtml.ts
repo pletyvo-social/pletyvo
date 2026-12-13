@@ -25,3 +25,22 @@ export function cleanPostHtml(content: string): string {
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   })
 }
+
+/** Marks where a paragraph begins or ends, until the edges become line breaks (U+2029). */
+const PARAGRAPH_EDGE = '\u2029'
+
+/**
+ * `content` as plain text, for where HTML has no place (the photo viewer's
+ * caption): one line per paragraph or line break, links as their text.
+ */
+export function postPlainText(content: string): string {
+  const root = document.createElement('div')
+  root.innerHTML = purify.sanitize(content, { ALLOWED_TAGS: ['p', 'br'], ALLOWED_ATTR: [], KEEP_CONTENT: true })
+  for (const br of root.querySelectorAll('br')) br.replaceWith('\n')
+  // A paragraph starts and ends a line, and so does the text around it: none of it is lost.
+  for (const p of root.querySelectorAll('p')) {
+    p.before(PARAGRAPH_EDGE)
+    p.after(PARAGRAPH_EDGE)
+  }
+  return (root.textContent ?? '').replace(/\s*\u2029[\u2029\s]*/g, '\n').trim()
+}

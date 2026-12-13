@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { initialOf, useMyProfile } from '../lib/myProfile'
-import { cleanPostHtml } from '../lib/postHtml'
+import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { deleteRight, placeOf, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
@@ -14,7 +14,7 @@ import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
-import { PhotoViewer, type PhotoViewing } from './PhotoViewer'
+import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import { ShareDialog } from './ShareDialog'
 import { VerifiedBadge } from './VerifiedBadge'
 import styles from './PostCard.module.css'
@@ -172,7 +172,22 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
       {/* A share may come without words of its own. */}
       {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
 
-      {post.media.length > 0 && <Gallery media={post.media} />}
+      {post.media.length > 0 && (
+        <Gallery
+          media={post.media}
+          about={() => ({
+            name,
+            // The viewer covers the page, so it names the wall even where the card leaves it out.
+            detail: [onOtherWall && actorName(post.wall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
+            avatar: {
+              initial: initialOf(name),
+              color: avatarColorOf(author.handle ?? author.id),
+              src: author.avatar?.smallUrl,
+            },
+            caption: postPlainText(post.content) || undefined,
+          })}
+        />
+      )}
 
       {post.share && <SharedEmbed post={post.share.post} />}
 
@@ -281,7 +296,7 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
  * Up to four pictures in a grid; the last one says how many more there are.
  * A picture opens in the viewer, which goes through all of them.
  */
-function Gallery({ media }: { media: Image[] }) {
+function Gallery({ media, about }: { media: Image[]; about: () => PhotoAbout }) {
   const { t } = useTranslation()
   const [viewing, setViewing] = useState<PhotoViewing | null>(null)
   const shown = media.slice(0, 4)
@@ -306,7 +321,7 @@ function Gallery({ media }: { media: Image[] }) {
             // A new tab when asked for one (Ctrl, ⌘, Shift, middle button).
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
             e.preventDefault()
-            setViewing({ photos: media, index: n })
+            setViewing({ photos: media, index: n, about: about() })
           }}
         >
           <img
@@ -389,7 +404,21 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
         </div>
       </div>
       {html && <div className={`${styles.text} ${styles.embedText}`} dangerouslySetInnerHTML={{ __html: html }} />}
-      {post.media.length > 0 && <Gallery media={post.media} />}
+      {post.media.length > 0 && (
+        <Gallery
+          media={post.media}
+          about={() => ({
+            name,
+            detail: timeText,
+            avatar: {
+              initial: initialOf(name),
+              color: avatarColorOf(author.handle ?? author.id),
+              src: author.avatar?.smallUrl,
+            },
+            caption: postPlainText(post.content) || undefined,
+          })}
+        />
+      )}
     </div>
   )
 }
