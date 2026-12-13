@@ -120,7 +120,9 @@ export class InboxHandlers {
   /**
    * Answers `follow` of the local person `target` with a Reject, as the
    * person's answers to friend requests are sent, so the other server does
-   * not wait for one.
+   * not wait for one. Sent at once, not after the pair's other friendship
+   * activities (FriendActivityChain): it tells of no change made here, so
+   * there is nothing for it to wait on.
    */
   private async turnDown(
     ctx: InboxContext<void>,

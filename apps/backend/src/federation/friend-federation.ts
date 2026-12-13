@@ -16,6 +16,7 @@ import { Follow } from '../follows/follow.entity.js';
 import { FollowsService } from '../follows/follows.service.js';
 import {
   FRIEND_EVENTS,
+  type FriendAcceptedEvent,
   type FriendEvent,
   type FriendRemovedEvent,
 } from '../friends/friend.events.js';
@@ -23,7 +24,11 @@ import { renderPlainText } from '../posts/render-post.js';
 import { FederatedActors } from './federated-actors.service.js';
 import { logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
-import { recipientOf, sendFriendActivity } from './friend-activities.js';
+import {
+  FriendActivityChain,
+  recipientOf,
+  sendFriendActivity,
+} from './friend-activities.js';
 
 /** The remote person, and the local one's ActivityPub id. */
 interface Sides {
@@ -40,40 +45,52 @@ interface Sides {
  * other servers can't see sends nothing: they couldn't check it.
  *
  * Activities between two people are queued in the order their changes
- * were made: here one at a time per pair (a request read before it was
- * withdrawn can't be queued after its Undo), and in Fedify's queue with one
- * ordering key per pair. A failure is logged, never thrown: the change is
+ * were made: one at a time per pair, with what RemoteFriendships answers
+ * (FriendActivityChain: a request read before it was withdrawn can't be
+ * queued after its Undo), and in Fedify's queue with one ordering key per
+ * pair. What is read when its turn comes is sent only while it is still
+ * what the change made. A failure is logged, never thrown: the change is
  * committed already.
  */
 @Injectable()
 export class FriendFederation {
   private readonly logger = new Logger('Federation');
-  /** The last sending between each pair still running, for the next to wait on. */
-  private readonly running = new Map<string, Promise<void>>();
 
   constructor(
     private readonly federation: FederationService,
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
     private readonly follows: FollowsService,
+    private readonly chain: FriendActivityChain,
     @InjectDataSource() private readonly db: DataSource,
   ) {}
 
-  /** A local person asked a remote one: their Follow, with the message. */
+  /**
+   * A local person asked a remote one: their Follow, with the message, while
+   * the follow it made stands, found by the Follow's id. Their Follow may
+   * have crossed it and made them friends (FollowsService.befriend() writes
+   * the rows anew): the person's Follow is still what makes the follow
+   * there.
+   */
   @OnEvent(FRIEND_EVENTS.requested)
   requested(event: FriendEvent): Promise<void> {
     return this.send(
       event.fromActorId,
       event.toActorId,
       async ({ remote, actorUri }) => {
-        const row = await this.db
-          .getRepository(Follow)
-          .findOneBy({ id: event.requestId });
-        // Withdrawn or answered meanwhile: whatever ended it says so.
-        if (row?.status !== 'pending' || !row.uri) return [];
+        const uri = event.followUri;
+        if (!uri) return [];
+        const row = await this.db.getRepository(Follow).findOneBy({
+          followerActorId: event.fromActorId,
+          followedActorId: event.toActorId,
+          uri,
+        });
+        // Withdrawn or turned down meanwhile: whatever ended it says so.
+        // Asked again since: that request sends its own.
+        if (!row) return [];
         return [
           new FollowActivity({
-            id: new URL(row.uri),
+            id: new URL(uri),
             actor: actorUri,
             object: new URL(remote.uri),
             content: row.message ? renderPlainText(row.message) : null,
@@ -86,10 +103,11 @@ export class FriendFederation {
   /**
    * A local person accepted a remote one's request (or asked someone who
    * had asked them): an Accept of their Follow, then the person's own
-   * Follow, which makes the follow back there.
+   * Follow, which makes the follow back there. Only for the friendship
+   * this accept made: its two follows, by their Follows' ids.
    */
   @OnEvent(FRIEND_EVENTS.accepted)
-  accepted(event: FriendEvent): Promise<void> {
+  accepted(event: FriendAcceptedEvent): Promise<void> {
     return this.send(
       event.toActorId,
       event.fromActorId,
@@ -99,12 +117,15 @@ export class FriendFederation {
           event.toActorId,
           event.fromActorId,
         );
-        // Ended meanwhile: whatever ended it says so.
+        // Ended meanwhile: whatever ended it says so. Made again since: that
+        // accept sends its own.
         if (
           mine?.status !== 'accepted' ||
           !mine.uri ||
+          mine.uri !== event.followBackUri ||
           theirs?.status !== 'accepted' ||
-          !theirs.uri
+          !theirs.uri ||
+          theirs.uri !== event.followUri
         )
           return [];
         return [
@@ -168,15 +189,9 @@ export class FriendFederation {
     remoteId: string,
     build: (sides: Sides) => Promise<Activity[]>,
   ): Promise<void> {
-    const key = [localId, remoteId].sort().join(' ');
-    const sending = (this.running.get(key) ?? Promise.resolve()).then(() =>
+    return this.chain.run(localId, remoteId, () =>
       this.sendNow(localId, remoteId, build),
     );
-    this.running.set(key, sending);
-    void sending.then(() => {
-      if (this.running.get(key) === sending) this.running.delete(key);
-    });
-    return sending;
   }
 
   private async sendNow(

@@ -20,6 +20,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { FederationPagesController } from './federation-pages.controller.js';
 import { FederationDelivery } from './federation.delivery.js';
 import { FederationRoutes } from './federation.routes.js';
+import { FriendActivityChain } from './friend-activities.js';
 import { FriendFederation } from './friend-federation.js';
 import {
   FEDERATION_SETTINGS,
@@ -85,6 +86,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemotePosts,
     FederationRoutes,
     FederationDelivery,
+    FriendActivityChain,
     FriendFederation,
     LikeFederation,
     RemoteActorLookup,

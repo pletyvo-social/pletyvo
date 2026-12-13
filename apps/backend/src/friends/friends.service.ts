@@ -20,8 +20,8 @@ import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import {
   FRIEND_EVENTS,
-  type FriendEvent,
   type FriendRemovedEvent,
+  type FriendRequestEvents,
 } from './friend.events.js';
 import type {
   FriendRequestsQuery,
@@ -254,11 +254,12 @@ export class FriendsService {
         if (friendshipOf(mine, theirs) === 'friends')
           return { friendship: 'friends' as const, since: mine!.updatedAt };
         if (theirs?.status === 'pending') {
+          const uris = this.followUris(user, other, mine, theirs);
           const since = await this.follows.befriend(
             manager,
             user.actorId,
             other.id,
-            this.followUris(user, other, mine, theirs),
+            uris,
           );
           return {
             friendship: 'friends' as const,
@@ -269,6 +270,8 @@ export class FriendsService {
               requestId: theirs.id,
               fromActorId: other.id,
               toActorId: user.actorId,
+              followUri: uris.theirs,
+              followBackUri: uris.mine,
             },
           };
         }
@@ -304,6 +307,7 @@ export class FriendsService {
             requestId: row.id,
             fromActorId: user.actorId,
             toActorId: other.id,
+            followUri: row.uri,
           },
         };
       });
@@ -320,32 +324,35 @@ export class FriendsService {
   async accept(user: User, handle: string): Promise<FriendView> {
     const other = await this.person(user, handle, 'known');
     await this.refuseUnseen(user, other);
-    const { since, requestId } = await this.db.transaction(async (manager) => {
+    const { since, accepted } = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.follows.pair(
         manager,
         user.actorId,
         other.id,
       );
       if (friendshipOf(mine, theirs) === 'friends')
-        return { since: mine!.updatedAt, requestId: null };
+        return { since: mine!.updatedAt, accepted: null };
       if (theirs?.status !== 'pending') throw requestNotFound();
+      const uris = this.followUris(user, other, mine, theirs);
       return {
         since: await this.follows.befriend(
           manager,
           user.actorId,
           other.id,
-          this.followUris(user, other, mine, theirs),
+          uris,
         ),
-        requestId: theirs.id,
+        accepted: { requestId: theirs.id, uris },
       };
     });
-    if (requestId) {
+    if (accepted) {
       this.record('friend.accepted', user, other);
       this.emit({
         name: FRIEND_EVENTS.accepted,
-        requestId,
+        requestId: accepted.requestId,
         fromActorId: other.id,
         toActorId: user.actorId,
+        followUri: accepted.uris.theirs,
+        followBackUri: accepted.uris.mine,
       });
     }
     return this.view(user, other, 'friends', since, null);
@@ -594,16 +601,8 @@ export class FriendsService {
   }
 
   /** After the change is committed; listeners run on their own (notifications). */
-  private emit({
-    name,
-    ...event
-  }: FriendEvent & {
-    name: Exclude<
-      (typeof FRIEND_EVENTS)[keyof typeof FRIEND_EVENTS],
-      typeof FRIEND_EVENTS.removed
-    >;
-  }): void {
-    this.events.emit(name, event satisfies FriendEvent);
+  private emit({ name, ...event }: FriendChange): void {
+    this.events.emit(name, event);
   }
 
   private record(event: ActivityEvent, user: User, other: Actor): void {
@@ -614,6 +613,13 @@ export class FriendsService {
     });
   }
 }
+
+/** A change to a friend request: what it emits, with the event's name. */
+type FriendChange = {
+  [Name in keyof FriendRequestEvents]: FriendRequestEvents[Name] & {
+    name: Name;
+  };
+}[keyof FriendRequestEvents];
 
 const requestNotFound = () =>
   new AppException(

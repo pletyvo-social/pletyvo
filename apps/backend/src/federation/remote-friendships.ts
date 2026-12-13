@@ -19,22 +19,21 @@ import { Follow } from '../follows/follow.entity.js';
 import { FollowsService } from '../follows/follows.service.js';
 import {
   FRIEND_EVENTS,
-  type FriendEvent,
   type FriendRemovedEvent,
+  type FriendRequestEvents,
 } from '../friends/friend.events.js';
 import { actorIdentifier } from './actor-identifier.js';
 import type { FederatedActor } from './federated-actors.service.js';
-import { recipientOf, sendFriendActivity } from './friend-activities.js';
+import {
+  FriendActivityChain,
+  recipientOf,
+  sendFriendActivity,
+} from './friend-activities.js';
 import { htmlToPlainText } from './remote-text.js';
 
 /** The words of a request, as a local one's are checked (friend.schemas.ts). */
 const MESSAGE_LENGTH = 300;
 const messageSchema = optionalPlainText(MESSAGE_LENGTH, { multiline: true });
-
-type FriendEventName = Exclude<
-  (typeof FRIEND_EVENTS)[keyof typeof FRIEND_EVENTS],
-  typeof FRIEND_EVENTS.removed
->;
 
 /**
  * Friendships between local people and people on other servers, as their
@@ -45,9 +44,10 @@ type FriendEventName = Exclude<
  * Each change locks both people's actor rows, then reads their two follows
  * (FollowsService.pair(), as FriendsService does), so activities that
  * cross, or arrive twice, end the same. Events are emitted, and answers
- * sent, once it is committed. Changes made here emit friend events with the
- * remote person as the side that acted, so nothing that reacts to them
- * sends them back.
+ * sent, once it is committed: answers after what the pair's earlier changes
+ * send (FriendActivityChain, shared with FriendFederation). Changes made
+ * here emit friend events with the remote person as the side that acted,
+ * so nothing that reacts to them sends them back.
  *
  * A friendship is two accepted follows: when one ends, the other ends too,
  * and the other server is told only when a row was in fact deleted, which
@@ -62,6 +62,7 @@ export class RemoteFriendships {
     private readonly follows: FollowsService,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly chain: FriendActivityChain,
   ) {}
 
   /**
@@ -98,7 +99,7 @@ export class RemoteFriendships {
             mine: mine.uri,
             theirs: followUri,
           });
-          return { answer: true, accepted: mine.id };
+          return { answer: true, accepted: mine };
         }
         if (theirs) {
           await setUri(manager, theirs, followUri);
@@ -121,9 +122,11 @@ export class RemoteFriendships {
     if (accepted) {
       this.record('federation.friend_accepted', remote, local);
       this.emit(FRIEND_EVENTS.accepted, {
-        requestId: accepted,
+        requestId: accepted.id,
         fromActorId: local.id,
         toActorId: remote.id,
+        followUri: accepted.uri,
+        followBackUri: followUri,
       });
     }
     if (requested) {
@@ -132,6 +135,7 @@ export class RemoteFriendships {
         requestId: requested,
         fromActorId: remote.id,
         toActorId: local.id,
+        followUri,
       });
     }
     if (answer) {
@@ -139,6 +143,7 @@ export class RemoteFriendships {
       await this.send(
         ctx,
         target.identifier,
+        local,
         remote,
         follower,
         new Accept({
@@ -176,7 +181,7 @@ export class RemoteFriendships {
           mine: mine.uri,
           theirs: theirs.uri,
         });
-        return mine.id;
+        return { requestId: mine.id, followBackUri: theirs.uri };
       }
       await manager.update(
         Follow,
@@ -188,9 +193,11 @@ export class RemoteFriendships {
     if (befriended) {
       this.record('federation.friend_accepted', remote, local);
       this.emit(FRIEND_EVENTS.accepted, {
-        requestId: befriended,
+        requestId: befriended.requestId,
         fromActorId: local.id,
         toActorId: remote.id,
+        followUri,
+        followBackUri: befriended.followBackUri,
       });
     }
     return true;
@@ -246,6 +253,7 @@ export class RemoteFriendships {
         await this.send(
           ctx,
           identifier,
+          local,
           remote,
           recipientOf(remote),
           new Reject({
@@ -320,6 +328,7 @@ export class RemoteFriendships {
         await this.send(
           ctx,
           identifier,
+          local,
           remote,
           recipientOf(remote),
           new Undo({
@@ -368,30 +377,38 @@ export class RemoteFriendships {
   }
 
   /**
-   * Sends `activity` from the local person to the remote one, after what it
-   * answers is committed. Follow traffic between the two goes out in order.
-   * A failure is logged: the change stands, and retrying the activity that
-   * made it would find nothing left to change, nor anything to send.
+   * Sends `activity` from the local person (`local`, Fedify's `identifier`)
+   * to the remote one, after what it answers is committed and after what
+   * the pair's earlier changes send (FriendActivityChain). Follow traffic
+   * between the two goes out in order. A failure is logged: the change
+   * stands, and retrying the activity that made it would find nothing left
+   * to change, nor anything to send.
    */
   private send(
     ctx: InboxContext<void>,
     identifier: string,
+    local: Actor,
     remote: Actor,
     recipient: Recipient,
     activity: Activity,
   ): Promise<void> {
-    return sendFriendActivity(
-      ctx,
-      identifier,
-      remote,
-      recipient,
-      activity,
-      this.logger,
+    return this.chain.run(local.id, remote.id, () =>
+      sendFriendActivity(
+        ctx,
+        identifier,
+        remote,
+        recipient,
+        activity,
+        this.logger,
+      ),
     );
   }
 
   /** After the change is committed; listeners run on their own (notifications). */
-  private emit(name: FriendEventName, event: FriendEvent): void {
+  private emit<Name extends keyof FriendRequestEvents>(
+    name: Name,
+    event: FriendRequestEvents[Name],
+  ): void {
     this.events.emit(name, event);
   }
 

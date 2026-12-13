@@ -1,6 +1,8 @@
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { newId } from '../src/common/ids.js';
+import { FederatedActors } from '../src/federation/federated-actors.service.js';
+import { FederationService } from '../src/federation/federation.service.js';
 import { RemoteActorLookup } from '../src/federation/remote-actor-lookup.js';
 import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -476,6 +478,74 @@ describe('Friends (e2e)', () => {
         .set(person.auth)
         .send({ profileVisibility: 'signed_in' })
         .expect(200);
+    const acceptRemote = (person: Person) =>
+      http()
+        .post(`/api/v1/friends/requests/${path()}/accept`)
+        .set(person.auth)
+        .expect(200);
+    /**
+     * Something held until `release()`: `reached` resolves once it waits,
+     * `hold()` waits there.
+     */
+    const gate = () => {
+      let release!: () => void;
+      let reach!: () => void;
+      const open = new Promise<void>((resolve) => (release = resolve));
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const hold = () => {
+        reach();
+        return open;
+      };
+      return { reached, release, hold };
+    };
+    /**
+     * Holds the first sending of `person`'s friendship changes before it
+     * reads their follows: FriendFederation looks the person up first.
+     */
+    const holdChange = async (person: Person) => {
+      const [{ id }] = (await t.app
+        .get(DataSource)
+        .query('SELECT id FROM actors WHERE uri = $1', [
+          actorUri(t, person),
+        ])) as { id: string }[];
+      const federated = t.app.get(FederatedActors);
+      const findById = federated.findById.bind(federated);
+      const held = gate();
+      let first = true;
+      vi.spyOn(federated, 'findById').mockImplementation(async (actorId) => {
+        if (actorId === id && first) {
+          first = false;
+          await held.hold();
+        }
+        return findById(actorId);
+      });
+      return held;
+    };
+    /**
+     * Holds the first activity a friendship change hands to Fedify, made
+     * and on its way.
+     */
+    const holdFirstSend = () => {
+      const federation = t.app.get(FederationService);
+      const context = federation.context.bind(federation);
+      const held = gate();
+      let first = true;
+      vi.spyOn(federation, 'context').mockImplementation(() => {
+        const ctx = context();
+        const send = ctx.sendActivity.bind(ctx) as (
+          ...args: unknown[]
+        ) => Promise<void>;
+        ctx.sendActivity = (async (...args: unknown[]) => {
+          if (first) {
+            first = false;
+            await held.hold();
+          }
+          return send(...args);
+        }) as typeof ctx.sendActivity;
+        return ctx;
+      });
+      return held;
+    };
 
     it('looks someone up on another server', async () => {
       const olena = await registerUser(t);
@@ -773,6 +843,91 @@ describe('Friends (e2e)', () => {
       await ask(olena, handle()).expect(200);
       const second = await sent(olena, 'Follow', (a) => a.id !== first.id);
       expect(sentBy(olena)).toEqual([first, second]);
+    });
+
+    it('sends the user’s Follow when theirs crossed it, then the Accept of theirs', async () => {
+      const olena = await registerUser(t);
+      const held = await holdChange(olena);
+      await ask(olena, handle()).expect(200);
+      await held.reached;
+      // Their Follow comes before the user's is sent: they asked too.
+      const theirs = remoteActivity(remote, 'Follow', actorUri(t, olena));
+      expect(await deliver(t, remote, inbox(olena), theirs)).toBe(202);
+      await until(async () => (await friends(olena)).body.items.length === 1);
+      held.release();
+
+      const follow = await sent(olena, 'Follow');
+      const accept = await sent(olena, 'Accept');
+      expect(accept.object).toMatchObject({ type: 'Follow', id: theirs.id });
+      expect(sentBy(olena)).toEqual([follow, accept]);
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: theirs.id },
+      ]);
+    });
+
+    it('sends what an accept made only for the friendship it made', async () => {
+      const olena = await registerUser(t);
+      const first = await asked(olena);
+      const held = await holdChange(olena);
+      await acceptRemote(olena);
+      await held.reached;
+      const [mine] = await followsWith(olena);
+      // Ended, asked and accepted again before the first accept is sent.
+      await http()
+        .delete(`/api/v1/friends/${path()}`)
+        .set(olena.auth)
+        .expect(204);
+      const second = await asked(olena);
+      await acceptRemote(olena);
+      held.release();
+
+      // The second friendship's Follow is the last thing sent.
+      await sent(olena, 'Follow');
+      const all = sentBy(olena);
+      expect(all.map((a) => a.type)).toEqual([
+        'Undo',
+        'Reject',
+        'Accept',
+        'Follow',
+      ]);
+      const [undo, reject, accept, follow] = all;
+      expect(undo.object).toMatchObject({ type: 'Follow', id: mine.uri });
+      expect(reject.object).toMatchObject({ type: 'Follow', id: first.id });
+      expect(accept.object).toMatchObject({ type: 'Follow', id: second.id });
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: second.id },
+      ]);
+    });
+
+    it('queues the Undo of a friendship ended there after what accepting it sends', async () => {
+      const olena = await registerUser(t);
+      const theirs = await asked(olena);
+      const held = holdFirstSend();
+      await acceptRemote(olena);
+      // The Accept and the Follow are made, on their way out, when their
+      // Undo ends the friendship.
+      await held.reached;
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Undo', theirs),
+        ),
+      ).toBe(202);
+      await until(async () => (await followsWith(olena)).length === 0);
+      held.release();
+
+      const accept = await sent(olena, 'Accept');
+      const follow = await sent(olena, 'Follow');
+      const undo = await sent(olena, 'Undo');
+      // Their server takes the Follow as a request, which the Undo ends.
+      expect(sentBy(olena)).toEqual([accept, follow, undo]);
+      expect(accept.object).toMatchObject({ id: theirs.id });
+      expect(undo.object).toMatchObject({ type: 'Follow', id: follow.id });
+      expect((await friends(olena)).body.items).toEqual([]);
     });
 
     it('refuses friends on other servers while they can’t see the user', async () => {

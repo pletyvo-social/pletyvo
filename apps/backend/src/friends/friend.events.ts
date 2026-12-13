@@ -5,6 +5,7 @@
  */
 export const FRIEND_EVENTS = {
   requested: 'friend.requested',
+  /** The request is accepted, and the two are friends (FriendAcceptedEvent). */
   accepted: 'friend.accepted',
   declined: 'friend.declined',
   withdrawn: 'friend.withdrawn',
@@ -21,9 +22,31 @@ export interface FriendEvent {
   toActorId: string;
   /**
    * The id of the Follow activity that made the request, when it went to or
-   * came from another server: what an answer to it names.
+   * came from another server: what an answer to it names. Null between
+   * people of this server.
    */
-  followUri?: string | null;
+  followUri: string | null;
+}
+
+/**
+ * `FRIEND_EVENTS.accepted`: `toActorId` accepted the request, and follows
+ * `fromActorId` back. With both Follow activities' ids, what acts on it
+ * later tells the friendship it made from one made after it.
+ */
+export interface FriendAcceptedEvent extends FriendEvent {
+  /**
+   * The id of the Follow activity of the follow back, when it went to or
+   * came from another server. Null between people of this server.
+   */
+  followBackUri: string | null;
+}
+
+/** What each change to a friend request emits, by event name. */
+export interface FriendRequestEvents {
+  [FRIEND_EVENTS.requested]: FriendEvent;
+  [FRIEND_EVENTS.accepted]: FriendAcceptedEvent;
+  [FRIEND_EVENTS.declined]: FriendEvent;
+  [FRIEND_EVENTS.withdrawn]: FriendEvent;
 }
 
 /**
