@@ -24,7 +24,7 @@ export function recipientOf(actor: Actor): Recipient {
 export async function sendFriendActivity(
   ctx: Context<void>,
   identifier: string,
-  remote: Actor,
+  remote: Pick<Actor, 'uri'>,
   recipient: Recipient,
   activity: Activity,
   logger: Logger,

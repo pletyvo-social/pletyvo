@@ -109,12 +109,14 @@ describe('Federation (e2e)', () => {
     {
       privateKey,
       from = remote,
-    }: { privateKey?: CryptoKey; from?: RemoteServer } = {},
+      keyId,
+    }: { privateKey?: CryptoKey; from?: RemoteServer; keyId?: string } = {},
   ) => {
     const { headers, body } = await from.sign(
       `${base}${path}`,
       activity,
       privateKey,
+      keyId,
     );
     const res = await t
       .http()
@@ -876,6 +878,50 @@ describe('Federation (e2e)', () => {
       await until(async () => (await incoming(person)).length === 0);
     });
 
+    it.each([
+      ['no preferredUsername', undefined],
+      ['a space in its preferredUsername', 'two words'],
+    ])(
+      'turns down a Follow from a person with %s, and stores nothing',
+      async (_case, preferredUsername) => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const actor = `${base}${path}`;
+        const nameless = `${remote.origin}/nameless-${Math.random()}`;
+        const id = new URL(nameless).pathname;
+        remote.serve(id, remote.personAt(id, { preferredUsername }));
+        const asked = {
+          ...follow(actor),
+          actor: nameless,
+        };
+        const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
+
+        expect(
+          await deliver(`${path}/inbox`, asked, {
+            keyId: `${nameless}#main-key`,
+          }),
+        ).toBe(202);
+        await handled(follows, 1);
+
+        // Their server is told, so it does not wait for an answer.
+        const reject = await remote.waitFor(
+          (a) => a.type === 'Reject' && a.actor === actor,
+        );
+        expect(reject.object).toMatchObject({
+          type: 'Follow',
+          id: asked.id,
+          actor: nameless,
+          object: actor,
+        });
+        expect(
+          await t.app
+            .get(DataSource)
+            .query(`SELECT id FROM actors WHERE uri = $1`, [nameless]),
+        ).toEqual([]);
+        expect(await incoming(person)).toEqual([]);
+      },
+    );
+
     it('takes follows of groups at the shared inbox', async () => {
       const owner = await registerUser(t);
       const slug = await createGroup(owner);
@@ -1275,7 +1321,7 @@ describe('Federation (e2e)', () => {
             ])) as { uri: string }[]
         ).map((row) => row.uri);
 
-      it('takes a like back with an Undo of any of its Likes', async () => {
+      it('takes a like back only with an Undo of the Like it keeps', async () => {
         const person = await registerUser(t);
         const path = `/users/${person.account.username}`;
         const open = await post(person, 'me', 'Like it again?');
@@ -1293,9 +1339,14 @@ describe('Federation (e2e)', () => {
         await handled(likes, 2);
         expect(await stored(open.id)).toEqual([first.id]);
 
-        // An Undo of the newer one takes the like back all the same.
+        // A late Undo of the Like it replaced leaves the like standing.
         expect(await deliver(`${path}/inbox`, undoOf(second))).toBe(202);
         await handled(undo, 1);
+        expect(await stored(open.id)).toEqual([first.id]);
+
+        // An Undo of the Like it keeps takes it back.
+        expect(await deliver(`${path}/inbox`, undoOf(first))).toBe(202);
+        await handled(undo, 2);
         expect(await stored(open.id)).toEqual([]);
       });
 

@@ -9,7 +9,8 @@ import {
   getTypeId,
   isActor,
   Like,
-  type Reject,
+  type Recipient,
+  Reject,
   type Undo,
 } from '@fedify/vocab';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -19,6 +20,7 @@ import { ActivityLog } from '../common/activity-log.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import { PostLike } from '../posts/post-like.entity.js';
@@ -31,6 +33,7 @@ import {
 import { FederatedPosts, postIdSchema } from './federated-posts.service.js';
 import { logFailure } from './federation-logging.js';
 import { parseActorIdentifier } from './actor-identifier.js';
+import { sendFriendActivity } from './friend-activities.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -64,7 +67,9 @@ export class InboxHandlers {
    * from another person (RemoteFriendships.followed()); a group's follower
    * is stored, and accepted right away. A follow of a person other servers
    * can't see is dropped without an answer, so it doesn't tell whether they
-   * exist.
+   * exist. A person whose address (`@name@server`) the friends API could not
+   * take is turned down with a Reject, and nothing is stored: the person
+   * here could never answer the request.
    */
   async follow(ctx: InboxContext<void>, follow: Follow): Promise<void> {
     if (!follow.id || !follow.actorId) return;
@@ -83,6 +88,13 @@ export class InboxHandlers {
     if (target.actor.type === 'person') {
       if (input.type !== 'person')
         return this.ignore(follow, 'only a person befriends a person');
+      if (
+        !input.username ||
+        !parseAddress(`@${input.username}@${input.domain}`)
+      ) {
+        await this.turnDown(ctx, follow, follower, target);
+        return this.ignore(follow, 'its actor has no usable address');
+      }
       const remote = await this.actors.upsertRemote(input);
       return this.friendships.followed(ctx, follow, follower, remote, target);
     }
@@ -106,12 +118,42 @@ export class InboxHandlers {
   }
 
   /**
+   * Answers `follow` of the local person `target` with a Reject, as the
+   * person's answers to friend requests are sent, so the other server does
+   * not wait for one.
+   */
+  private async turnDown(
+    ctx: InboxContext<void>,
+    follow: Follow,
+    follower: Recipient,
+    target: FederatedActor,
+  ): Promise<void> {
+    const actorUri = ctx.getActorUri(target.identifier);
+    await sendFriendActivity(
+      ctx,
+      target.identifier,
+      { uri: follower.id!.href },
+      follower,
+      new Reject({
+        id: new URL(`#rejects/${newId()}`, actorUri),
+        actor: actorUri,
+        object: new Follow({
+          id: follow.id,
+          actor: follower.id,
+          object: actorUri,
+        }),
+      }),
+      this.logger,
+    );
+  }
+
+  /**
    * A remote actor likes a local post or comment other servers may see,
    * when they may read it (`FederatedPosts.readableBy()`, of a comment's
    * post for a comment): one for friends, only a friend of its author.
    * Liking twice is liking once: another Like of it only changes which
-   * Like's id the like keeps (the last one taken), and an Undo of any of
-   * the actor's Likes of it takes the like back (`undoLike()`).
+   * Like's id the like keeps (the last one taken), and only an Undo of that
+   * Like takes the like back (`undoLike()`).
    */
   async like(ctx: InboxContext<void>, like: Like): Promise<void> {
     if (!like.id || !like.actorId) return;
@@ -240,12 +282,12 @@ export class InboxHandlers {
   }
 
   /**
-   * Takes back the actor's like of the post that Like is of, whichever of
-   * their Likes stored it, and whatever became of the post since (deleted
-   * likes are gone already). Which of two Likes is the newer can't be told
-   * from the order they arrive in, and an Undo says the actor doesn't like
-   * it now (Mastodon and Misskey read it so too). Remembered for a Like
-   * not stored yet.
+   * Takes back the actor's like of the post that Like is of, when that Like
+   * is the one the like keeps, and whatever became of the post since
+   * (deleted likes are gone already). A late Undo of an earlier Like leaves
+   * a newer one standing: which of two Likes is the newer can't be told from
+   * the order they arrive in, but the one kept is the last one taken.
+   * Every Undo is remembered, so a Like not stored yet stays undone.
    */
   private async undoLike(
     ctx: InboxContext<void>,
@@ -278,6 +320,7 @@ export class InboxHandlers {
         .delete()
         .from(PostLike)
         .where('post_id = :postId', { postId })
+        .andWhere('uri = :uri', { uri })
         .andWhere(
           `actor_id = (SELECT "id" FROM "actors" WHERE "uri" = :actorUri AND "domain" IS NOT NULL)`,
           { actorUri },

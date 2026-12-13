@@ -183,6 +183,26 @@ export class RemoteServer {
     }
   }
 
+  /**
+   * A person at `path` on this server, with the same key and inbox as its
+   * actor, and `changes` over the document (a name left out is `undefined`).
+   * Serve it with `serve()`; sign as it with `sign()`, under `${id}#main-key`.
+   */
+  personAt(path: string, changes: Record<string, unknown> = {}) {
+    const id = `${this.origin}${path}`;
+    return {
+      ...this.actorDocument(),
+      id,
+      followers: `${id}/followers`,
+      publicKey: {
+        id: `${id}#main-key`,
+        owner: id,
+        publicKeyPem: this.publicKeyPem,
+      },
+      ...changes,
+    };
+  }
+
   private actorDocument(name: 'remote' | 'neighbour' = 'remote') {
     const [id, keyId, followers] =
       name === 'remote'
