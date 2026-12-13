@@ -78,6 +78,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Federation (basic)** | WebFinger and NodeInfo; ActivityPub actors for users and groups; follow and receive posts across servers |
 | **Self-hosting** | Docker Compose setup with PostgreSQL and Redis |
 | **Installable web app** | Add to home screen on Android, iOS and desktop; opens full screen; app shell works offline |
+| **Notifications** | A bell for friend requests, posts on your wall and group news, live while the app is open; optional push to a closed browser (Web Push, through the browser's own push service); a switch per kind |
 | **i18n** | Full UI in English and Ukrainian |
 
 ## Roadmap

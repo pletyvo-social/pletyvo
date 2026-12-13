@@ -13,6 +13,7 @@ interface PostRecord {
   authorActorId: string;
   wallActorId: string;
   visibility: PostVisibility;
+  replyToPostId?: string | null;
 }
 
 /**
@@ -42,14 +43,44 @@ export class PostPolicy {
 
   /**
    * Reading one post on a wall the viewer can see: open ones, or
-   * `followers` ones as their author, the wall's owner or a member of the
-   * wall's group. The SQL twin is `whereVisible()`.
+   * `followers` ones as their author, the wall's owner, a friend of the
+   * wall's owner (`friend`) when the owner wrote it on their own wall (not
+   * what others wrote there for the owner alone), or a member of the wall's
+   * group. The SQL twin is `whereVisible()`.
    */
-  view(viewer: User | null, post: PostRecord, role: GroupRole | null): boolean {
+  view(
+    viewer: User | null,
+    post: PostRecord,
+    role: GroupRole | null,
+    friend = false,
+  ): boolean {
     if (OPEN_VISIBILITIES.includes(post.visibility)) return true;
     return (
-      viewer !== null && (isAuthorOrWallOwner(viewer, post) || role !== null)
+      viewer !== null &&
+      (isAuthorOrWallOwner(viewer, post) ||
+        role !== null ||
+        (friend && post.authorActorId === post.wallActorId))
     );
+  }
+
+  /**
+   * Commenting on a post the user can read: on a person's wall, anyone
+   * signed in; on a group's, its active members (`role`).
+   */
+  comment(
+    _user: User,
+    wallType: 'person' | 'group',
+    role: GroupRole | null,
+  ): boolean {
+    return wallType === 'person' || role !== null;
+  }
+
+  /**
+   * Sharing a post on one's own wall: only a public post, which anyone who
+   * sees the sharer's wall may read too; never a comment.
+   */
+  share(_user: User, post: PostRecord): boolean {
+    return post.visibility === 'public' && !post.replyToPostId;
   }
 
   /** Only the author changes what they wrote. */
@@ -57,7 +88,10 @@ export class PostPolicy {
     return user.actorId === post.authorActorId;
   }
 
-  /** The author, the owner of the wall it's on, or the group's moderators and up. */
+  /**
+   * The author, the owner of the wall it's on, or the group's moderators and
+   * up. The same for a comment: it sits on its post's wall.
+   */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }

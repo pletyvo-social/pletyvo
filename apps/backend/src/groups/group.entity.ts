@@ -51,6 +51,10 @@ export class Group {
   @Column('text', { name: 'post_policy', default: 'members' })
   postPolicy: GroupPostPolicy;
 
+  /** What members agree to keep to: plain text with line breaks, or none. */
+  @Column('text', { nullable: true })
+  rules: string | null;
+
   /** Who made it; null once their account is gone. Owners are in group_members. */
   @Column('uuid', { name: 'created_by_actor_id', nullable: true })
   createdByActorId: string | null;

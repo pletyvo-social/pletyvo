@@ -23,6 +23,18 @@ export const instanceSchema = z
       .describe(
         'Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.',
       ),
+    push: z
+      .object({
+        publicKey: z
+          .string()
+          .describe(
+            "The server's VAPID public key (base64url): `applicationServerKey` for `pushManager.subscribe()`.",
+          ),
+      })
+      .nullable()
+      .describe(
+        'Set when the server can push notifications to closed browsers; null when push is off.',
+      ),
   })
   .meta({ id: 'Instance' });
 export type Instance = z.infer<typeof instanceSchema>;

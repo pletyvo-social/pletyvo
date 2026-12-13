@@ -214,4 +214,201 @@ describe('Friends (e2e)', () => {
       .expect(204);
     expect(names(await requests(ivan, 'incoming'))).toEqual([]);
   });
+
+  const summary = async (of: Person) =>
+    (await http().get('/api/v1/friends/summary').set(of.auth).expect(200))
+      .body as {
+      friends: number;
+      incoming: number;
+      outgoing: number;
+      servers: { domain: string; local: boolean; friends: number }[];
+    };
+  const lookup = (by: Person, address: string) =>
+    http().get('/api/v1/friends/lookup').query({ address }).set(by.auth);
+  const befriend = async (a: Person, b: Person) => {
+    await ask(a, name(b)).expect(200);
+    await accept(b, a).expect(200);
+  };
+
+  it('counts friends and requests, and the servers of friends', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+    const marta = await registerUser(t);
+    await befriend(olena, ivan);
+    await ask(olena, name(petro)).expect(200);
+    await ask(marta, name(olena)).expect(200);
+
+    expect(await summary(olena)).toEqual({
+      friends: 1,
+      incoming: 1,
+      outgoing: 1,
+      servers: [
+        { domain: t.app.get(InstanceUrls).domain, local: true, friends: 1 },
+      ],
+    });
+    expect(await summary(petro)).toEqual({
+      friends: 0,
+      incoming: 1,
+      outgoing: 0,
+      servers: [],
+    });
+    await http().get('/api/v1/friends/summary').expect(401);
+  });
+
+  it('finds friends by name and by server', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+    await befriend(olena, ivan);
+    await befriend(olena, petro);
+    const find = async (query: Record<string, string>) =>
+      names(
+        await http()
+          .get('/api/v1/friends')
+          .query(query)
+          .set(olena.auth)
+          .expect(200),
+      );
+
+    expect(await find({ query: name(ivan).slice(2).toUpperCase() })).toEqual([
+      name(ivan),
+    ]);
+    // `%` and `_` match only themselves.
+    expect(await find({ query: '%' })).toEqual([]);
+    expect(await find({ query: '  ' })).toEqual([name(petro), name(ivan)]);
+    expect(await find({ server: t.app.get(InstanceUrls).domain })).toEqual([
+      name(petro),
+      name(ivan),
+    ]);
+    expect(await find({ server: 'elsewhere.example' })).toEqual([]);
+  });
+
+  it('counts the friends two people have in common', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+    const marta = await registerUser(t);
+    await befriend(olena, ivan);
+    await befriend(petro, ivan);
+    await befriend(olena, marta);
+    await befriend(petro, marta);
+
+    const asked = await ask(petro, name(olena)).expect(200);
+    expect(asked.body.mutualFriends).toBe(2);
+    const incoming = await requests(olena, 'incoming');
+    expect(incoming.body.items[0]).toMatchObject({
+      actor: { username: name(petro) },
+      mutualFriends: 2,
+    });
+    // Ivan and Marta aren't friends, so they have Olena and Petro in common.
+    const list = await friends(ivan);
+    expect(
+      list.body.items.map(
+        (item: { mutualFriends: number }) => item.mutualFriends,
+      ),
+    ).toEqual([0, 0]);
+    expect((await lookup(ivan, name(marta)).expect(200)).body).toMatchObject({
+      friendship: 'none',
+      mutualFriends: 2,
+    });
+  });
+
+  it('sends a few words with a request, until it is answered', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+
+    await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(ivan), message: 'x'.repeat(301) })
+      .expect(400);
+    const asked = await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(ivan), message: '  Привіт! Бачилися на толоці.  ' })
+      .expect(200);
+    expect(asked.body.message).toBe('Привіт! Бачилися на толоці.');
+    expect((await requests(ivan, 'incoming')).body.items[0].message).toBe(
+      'Привіт! Бачилися на толоці.',
+    );
+    expect((await requests(olena, 'outgoing')).body.items[0].message).toBe(
+      'Привіт! Бачилися на толоці.',
+    );
+    expect((await lookup(ivan, name(olena)).expect(200)).body).toMatchObject({
+      friendship: 'incoming',
+      message: 'Привіт! Бачилися на толоці.',
+    });
+
+    const accepted = await accept(ivan, olena).expect(200);
+    expect(accepted.body.message).toBeNull();
+    expect((await friends(ivan)).body.items[0].message).toBeNull();
+  });
+
+  it('strips control and bidi characters from the message', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+    const petro = await registerUser(t);
+
+    // A NUL would fail the insert; a bidi override could disguise the text.
+    const asked = await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(ivan), message: 'При\u0000віт \u202Eтут' })
+      .expect(200);
+    expect(asked.body.message).toBe('Привіт тут');
+    expect((await requests(ivan, 'incoming')).body.items[0].message).toBe(
+      'Привіт тут',
+    );
+
+    // Nothing left after normalizing: sent as no message.
+    const blank = await http()
+      .post('/api/v1/friends/requests')
+      .set(olena.auth)
+      .send({ address: name(petro), message: ' \u0000\u202E\u200B\t\r\n ' })
+      .expect(200);
+    expect(blank.body.message).toBeNull();
+    expect(
+      (await requests(petro, 'incoming')).body.items[0].message,
+    ).toBeNull();
+  });
+
+  it('looks people up before asking them', async () => {
+    const olena = await registerUser(t);
+    const ivan = await registerUser(t);
+
+    const found = await lookup(
+      olena,
+      t.app.get(InstanceUrls).handle(name(ivan)),
+    ).expect(200);
+    expect(found.body).toMatchObject({
+      actor: { username: name(ivan) },
+      friendship: 'none',
+      since: null,
+      mutualFriends: 0,
+      message: null,
+      summary: null,
+    });
+    await ask(olena, name(ivan)).expect(200);
+    expect((await lookup(olena, name(ivan)).expect(200)).body).toMatchObject({
+      friendship: 'requested',
+      since: expect.any(String),
+    });
+
+    await lookup(olena, name(olena))
+      .expect(422)
+      .expect((res) => expect(res.body.errorCode).toBe('FRIEND_SELF'));
+    await lookup(olena, 'nobody_here_at_all')
+      .expect(404)
+      .expect((res) => expect(res.body.errorCode).toBe('PROFILE_NOT_FOUND'));
+    await lookup(olena, '@olena@elsewhere.example')
+      .expect(422)
+      .expect((res) =>
+        expect(res.body.errorCode).toBe('REMOTE_FRIENDS_UNSUPPORTED'),
+      );
+    await http()
+      .get('/api/v1/friends/lookup')
+      .query({ address: name(ivan) })
+      .expect(401);
+  });
 });

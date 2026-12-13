@@ -193,3 +193,107 @@ describe('the offer after sign-in', () => {
     expect(lib.currentOffer()).toBe('ios')
   })
 })
+
+describe('the offer from Settings', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(UA.windowsChrome)
+    window.matchMedia = vi.fn(() => ({ matches: false }) as MediaQueryList)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('opens after a no, and the offer after sign-in stays away', async () => {
+    const lib = await load()
+    fireBeforeInstallPrompt('accepted')
+    lib.offerInstall()
+    lib.rememberChoice('dismissed')
+    expect(lib.currentOffer()).toBeNull()
+    expect(lib.availableInstall()).toBe('desktop')
+
+    lib.requestInstall()
+    expect(lib.currentOffer()).toBe('desktop')
+    lib.rememberChoice('dismissed')
+    expect(lib.currentOffer()).toBeNull()
+    expect(localStorage.getItem(INSTALL_CHOICE_KEY)).toBe('dismissed')
+
+    // The next sign-in, on a new page: still no offer on its own.
+    const next = await load()
+    fireBeforeInstallPrompt('accepted')
+    next.offerInstall()
+    expect(next.currentOffer()).toBeNull()
+  })
+
+  it("opens the browser's dialog from there", async () => {
+    const lib = await load()
+    const { prompt } = fireBeforeInstallPrompt('accepted')
+    lib.requestInstall()
+    expect(lib.currentOffer()).toBe('desktop')
+    await lib.installApp()
+    expect(prompt).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(INSTALL_CHOICE_KEY)).toBe('installed')
+    expect(lib.currentOffer()).toBeNull()
+  })
+
+  it('shows the Share steps on an iPhone, after a no too', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(UA.iphone)
+    localStorage.setItem(INSTALL_CHOICE_KEY, 'dismissed')
+    const lib = await load()
+    expect(lib.availableInstall()).toBe('ios')
+    lib.requestInstall()
+    expect(lib.currentOffer()).toBe('ios')
+  })
+
+  it("doesn't open again on its own once closed", async () => {
+    const lib = await load()
+    fireBeforeInstallPrompt('accepted')
+    lib.requestInstall()
+    lib.rememberChoice('dismissed')
+    // Chromium offers the app again later on the same page.
+    fireBeforeInstallPrompt('accepted')
+    expect(lib.currentOffer()).toBeNull()
+  })
+
+  it("doesn't open again on its own after the browser refused its dialog", async () => {
+    const lib = await load()
+    const { event } = fireBeforeInstallPrompt('accepted')
+    event.prompt.mockRejectedValueOnce(new Error('NotAllowedError'))
+    lib.requestInstall()
+    await lib.installApp()
+    expect(lib.currentOffer()).toBeNull()
+    fireBeforeInstallPrompt('accepted')
+    expect(lib.currentOffer()).toBeNull()
+  })
+
+  it("offers nothing where the browser can't install it", async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(UA.windowsFirefox)
+    const lib = await load()
+    expect(lib.availableInstall()).toBeNull()
+    lib.requestInstall()
+    expect(lib.currentOffer()).toBeNull()
+  })
+
+  it('offers nothing inside the installed app', async () => {
+    window.matchMedia = vi.fn((query: string) => ({ matches: query === '(display-mode: standalone)' }) as MediaQueryList)
+    const lib = await load()
+    fireBeforeInstallPrompt('accepted')
+    expect(lib.availableInstall()).toBeNull()
+    lib.requestInstall()
+    expect(lib.currentOffer()).toBeNull()
+  })
+
+  it('goes away, and closes, once the app is installed', async () => {
+    const lib = await load()
+    fireBeforeInstallPrompt('accepted')
+    lib.requestInstall()
+    const listener = vi.fn()
+    const unsubscribe = lib.subscribeToOffer(listener)
+    window.dispatchEvent(new Event('appinstalled'))
+    expect(listener).toHaveBeenCalled()
+    expect(lib.availableInstall()).toBeNull()
+    expect(lib.currentOffer()).toBeNull()
+    unsubscribe()
+  })
+})

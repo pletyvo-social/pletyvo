@@ -11,11 +11,29 @@ docker compose run --rm migrate && docker compose up -d
 
 With `PLETYVO_VERSION=latest` in `.env`, `pull` fetches the newest release. With a release's tag, change it to the new one first.
 
+People who have Pletyvo open don't need to reload it themselves. An open tab or installed app looks for a new web app every hour and whenever it comes back to the front. Once it has one, it shows "A new version of Pletyvo is ready" with a Reload button, and loads the new version by itself on the next move to another page, or once it's in the background with nothing unsent in it (typed text or pictures picked for a post). The upgrade to the release that brings this is the exception: a tab or installed app opened before it keeps the old web app, which can't move by itself. It needs reloading or reopening by hand, sometimes twice (the first time can still bring up the old version), and moves by itself on every later upgrade.
+
 `migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version: set `PLETYVO_VERSION` to its tag and `pull` again), then run the last line again.
 
 Don't upgrade with a plain `docker compose pull && docker compose up -d`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
 
-A migration that succeeded is in the database for good. Going back to an older version needs its migrations reverted first (`docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert`, once per migration, with the newer image), or a restore from the backup taken before the upgrade.
+A migration that succeeded is in the database for good. Going back to an older version needs the migrations it doesn't have reverted first, or a restore from the backup taken before the upgrade (see [Backups](#backups)).
+
+To revert, first see which migrations to undo. The older release's own image lists the migrations it has, and `migration:show` with the current one marks the applied ones with `[X]`:
+
+```bash
+docker run --rm ghcr.io/pletyvo-social/pletyvo-backend:OLDER_TAG ls dist/database/migrations
+docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:show
+```
+
+The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Stop the backend, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
+
+```bash
+docker compose stop backend
+docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert
+```
+
+Each run of the second line, with the newer image, undoes the newest applied migration; run it once for each migration to undo. Then set `PLETYVO_VERSION` to the older tag, `pull` and `up -d`. A revert can set data aside that the older version can't read (comments, for one), and upgrading again brings it back. So when you upgrade again after going back, stop the backend before `migrate` too, as the older backend would read that data as its own.
 
 ## Backups
 
@@ -53,6 +71,8 @@ docker compose up -d --wait postgres
 docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-exists < pletyvo.dump \
   && docker compose up -d
 ```
+
+`up -d` runs `migrate` first, so the backend runs the version that `PLETYVO_VERSION` names, with that version's migrations applied to the restored database. To go back to the version the backup was taken on, set `PLETYVO_VERSION` to its tag and `docker compose pull` before these commands, and on an instance that is running, `docker compose stop backend` first. A restore brings back the database as it was when the dump was made: whatever people wrote after that is gone.
 
 To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
 

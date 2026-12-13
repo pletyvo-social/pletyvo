@@ -3,9 +3,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorKey } from '../actors/actor-key.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ClockModule } from '../common/clock.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
+import { PostLike } from '../posts/post-like.entity.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
@@ -22,10 +24,14 @@ import {
   FederationService,
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteActorLookup } from './remote-actor-lookup.js';
+import { UndoneLike } from './undone-like.entity.js';
+import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
 
 /**
  * ActivityPub with Fedify: WebFinger, NodeInfo, actors, outboxes, posts,
- * inboxes (Follow, Undo), and delivery of new posts to followers. Its
+ * inboxes (Follow, Like, Undo), delivery of new posts to followers, and
+ * finding people on other servers by address. Its
  * middleware is mounted by configureApp(), ahead of Nest's.
  */
 @Module({
@@ -34,11 +40,14 @@ import { InboxHandlers } from './inbox.handlers.js';
       Actor,
       ActorKey,
       Post,
+      PostLike,
       PostMedia,
       ProfileAppearance,
+      UndoneLike,
       User,
     ]),
     ActorsModule,
+    ClockModule,
     FollowsModule,
     InstanceModule,
     MediaModule,
@@ -56,7 +65,9 @@ import { InboxHandlers } from './inbox.handlers.js';
     InboxHandlers,
     FederationRoutes,
     FederationDelivery,
+    RemoteActorLookup,
+    UndoneLikesCleanup,
   ],
-  exports: [FederationService],
+  exports: [FederationService, RemoteActorLookup],
 })
 export class FederationModule {}

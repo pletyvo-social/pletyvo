@@ -1,0 +1,33 @@
+/*
+ * A cover's colour with its decorative pattern drawn over it: put the class
+ * on the cover and `data-pattern` on the same element (`weave`, `stripes`,
+ * `none`). The same drawing as the profile cover (ProfilePage.module.css).
+ */
+.patterned {
+  position: relative;
+  transition: background-color 150ms ease;
+}
+
+.patterned[data-pattern='weave']::after,
+.patterned[data-pattern='stripes']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.3;
+  background-color: var(--color-surface);
+  mask-repeat: repeat;
+  -webkit-mask-repeat: repeat;
+  pointer-events: none;
+}
+
+.patterned[data-pattern='weave']::after {
+  --weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='20'%3E%3Cpath d='M0 10c10 0 10-8 20-8s10 8 20 8' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E");
+  mask-image: var(--weave);
+  -webkit-mask-image: var(--weave);
+}
+
+.patterned[data-pattern='stripes']::after {
+  --stripes: repeating-linear-gradient(135deg, black 0 6px, transparent 6px 18px);
+  mask-image: var(--stripes);
+  -webkit-mask-image: var(--stripes);
+}

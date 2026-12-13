@@ -5,11 +5,10 @@ import { Button } from '../components/Button'
 import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { TextField } from '../components/TextField'
-import { api, ApiError } from '../lib/api'
+import { ApiError, signIn } from '../lib/api'
 import { offerInstall } from '../lib/installPrompt'
 import { useInstance } from '../lib/instance'
 import { returnPath } from '../lib/returnTo'
-import { signedIn, type AccessToken } from '../lib/session'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 
@@ -43,12 +42,7 @@ export function LoginPage() {
 
     setBusy(true)
     try {
-      const access = await api<AccessToken>('/auth/login', {
-        method: 'POST',
-        auth: false,
-        body: { email: email.trim(), password, captchaToken: captcha.token ?? undefined },
-      })
-      signedIn(access)
+      await signIn('/auth/login', { email: email.trim(), password, captchaToken: captcha.token ?? undefined })
       // The app opens with the offer to install it, unless they've answered it before.
       offerInstall()
       void navigate(returnPath(location.state), { replace: true })

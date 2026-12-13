@@ -17,6 +17,14 @@ export type ActivityEvent =
   | 'post.created'
   | 'post.edited'
   | 'post.deleted'
+  | 'post.liked'
+  | 'post.unliked'
+  | 'post.shared'
+  | 'comment.created'
+  | 'comment.edited'
+  | 'comment.deleted'
+  | 'comment.liked'
+  | 'comment.unliked'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'
@@ -33,9 +41,21 @@ export type ActivityEvent =
   | 'friend.request_withdrawn'
   | 'friend.removed'
   | 'media.uploaded'
+  | 'notification.settings_updated'
+  | 'notification.read'
+  | 'notification.read_all'
+  | 'notification.dismissed'
+  // A browser took Web Push for a sign-in, or stopped.
+  | 'push.subscribed'
+  | 'push.unsubscribed'
   // A person or group on another server followed or unfollowed a local one.
   | 'federation.followed'
-  | 'federation.unfollowed';
+  | 'federation.unfollowed'
+  // A user looked up a person or group on another server by address.
+  | 'federation.actor_looked_up'
+  // Someone on another server liked a local post or comment, or took it back.
+  | 'federation.liked'
+  | 'federation.unliked';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,
@@ -48,6 +68,8 @@ export interface ActivityIds {
   /** Whom an action was done to: the member banned, invited, ... */
   targetActorId?: string;
   postId?: string;
+  /** A comment; `postId` is then the post it is under. */
+  commentId?: string;
   mediaId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
@@ -83,6 +105,7 @@ const ACTIVITY_ID_KEYS = [
   'groupId',
   'targetActorId',
   'postId',
+  'commentId',
   'mediaId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];

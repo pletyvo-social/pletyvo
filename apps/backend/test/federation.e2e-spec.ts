@@ -1,8 +1,12 @@
 import { ConfigService } from '@nestjs/config';
+import { I18nService } from '@nestjs/i18n';
 import { generateCryptoKeyPair } from '@fedify/fedify';
 import { Group, Note, Person } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
+import { ActorsService } from '../src/actors/actors.service.js';
 import type { Env } from '../src/config/env.schema.js';
+import { InboxHandlers } from '../src/federation/inbox.handlers.js';
+import { UndoneLikesCleanup } from '../src/federation/undone-likes.cleanup.js';
 import { FollowsService } from '../src/follows/follows.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { RemoteServer } from './support/remote-server.js';
@@ -300,6 +304,66 @@ describe('Federation (e2e)', () => {
         object: { id: url },
       });
     });
+    it('quotes the post a share shares', async () => {
+      const owner = await registerUser(t);
+      const reader = await registerUser(t);
+      const shared = await post(reader, 'me', 'Worth reading');
+      const share = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${shared.id}/shares`)
+          .set(owner.auth)
+          .send({ content: 'Look' })
+          .expect(201)
+      ).body as { id: string };
+      const quote = await Note.fromJsonLd(
+        (await get(`/posts/${share.id}`).expect(200)).body,
+      );
+      expect(quote.quoteUrl?.href).toBe(shared.url);
+      expect(quote.content?.toString()).toBe(
+        `<p>Look</p><p class="quote-inline">RE: <a href="${shared.url}">${shared.url}</a></p>`,
+      );
+    });
+
+    it('says a wordless share’s post is unavailable once it is deleted or hidden', async () => {
+      const owner = await registerUser(t);
+      const deletes = await registerUser(t);
+      const hides = await registerUser(t);
+      const share = async (id: string) =>
+        (
+          await t
+            .http()
+            .post(`/api/v1/posts/${id}/shares`)
+            .set(owner.auth)
+            .send({})
+            .expect(201)
+        ).body as { id: string };
+      const gone = await post(deletes, 'me', 'Gone soon');
+      const hidden = await post(hides, 'me', 'Hidden soon');
+      const ofGone = await share(gone.id);
+      const ofHidden = await share(hidden.id);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${gone.id}`)
+        .set(deletes.auth)
+        .expect(204);
+      await hideProfile(hides);
+
+      const config: ConfigService<Env, true> = t.app.get(ConfigService);
+      const line = t.app
+        .get(I18nService)
+        .translate('federation.sharedPostUnavailable', {
+          locale: config.get('DEFAULT_LOCALE', { infer: true }),
+        });
+      // The same line for both: nothing tells the hidden one's address.
+      for (const { id } of [ofGone, ofHidden]) {
+        const note = await Note.fromJsonLd(
+          (await get(`/posts/${id}`).expect(200)).body,
+        );
+        expect(note.quoteUrl).toBeNull();
+        expect(note.content?.toString()).toBe(`<p>${String(line)}</p>`);
+      }
+    });
   });
 
   describe('inbox', () => {
@@ -492,6 +556,218 @@ describe('Federation (e2e)', () => {
       expect(
         remote.received.some((a) => a.type === 'Accept' && a.actor === actor),
       ).toBe(false);
+    });
+
+    it('takes likes of public posts, and their Undo', async () => {
+      const person = await registerUser(t);
+      const path = `/users/${person.account.username}`;
+      const open = await post(person, 'me', 'Like it?');
+      const like = {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${remote.origin}/likes/${Math.random()}`,
+        type: 'Like',
+        actor: remote.actorId,
+        object: open.url,
+      };
+      const likes = async () =>
+        (
+          await t
+            .http()
+            .get(`/api/v1/posts/${open.id}`)
+            .set(person.auth)
+            .expect(200)
+        ).body.likes.count as number;
+
+      expect(await deliver(`${path}/inbox`, like)).toBe(202);
+      await until(async () => (await likes()) === 1);
+      // The author is told, once, of a like from another server.
+      const told = async () =>
+        (
+          await t
+            .http()
+            .get('/api/v1/notifications')
+            .set(person.auth)
+            .expect(200)
+        ).body.items as { type: string }[];
+      await until(async () => (await told()).length === 1);
+      expect(await told()).toMatchObject([{ type: 'like' }]);
+      // A second delivery of the same Like changes nothing.
+      expect(await deliver('/inbox', like)).toBe(202);
+
+      expect(
+        await deliver(`${path}/inbox`, {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${remote.origin}/undo/${Math.random()}`,
+          type: 'Undo',
+          actor: remote.actorId,
+          object: like,
+        }),
+      ).toBe(202);
+      await until(async () => (await likes()) === 0);
+      await until(async () => (await told()).length === 0);
+    });
+
+    describe('Likes and Undos out of order', () => {
+      const likeOf = (object: string) => ({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${remote.origin}/likes/${Math.random()}`,
+        type: 'Like',
+        actor: remote.actorId,
+        object,
+      });
+      const undoOf = (like: object | string) => ({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: `${remote.origin}/undo/${Math.random()}`,
+        type: 'Undo',
+        actor: remote.actorId,
+        object: like,
+      });
+      /** The like stored for the post, by anyone: its Like's id. */
+      const stored = async (postId: string) =>
+        (
+          (await t.app
+            .get(DataSource)
+            .query(`SELECT uri FROM post_likes WHERE post_id = $1`, [
+              postId,
+            ])) as { uri: string }[]
+        ).map((row) => row.uri);
+      /** Resolves once the handler has run `times` times in all, and finished. */
+      const handled = async (
+        spy: { mock: { results: { value: unknown }[] } },
+        times: number,
+      ) => {
+        await until(async () => spy.mock.results.length >= times);
+        await spy.mock.results[times - 1].value;
+      };
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it('takes a like back with an Undo of any of its Likes', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Like it again?');
+        const first = likeOf(open.url);
+        const second = likeOf(open.url);
+        const handlers = t.app.get(InboxHandlers);
+        const likes = vi.spyOn(handlers, 'like');
+        const undo = vi.spyOn(handlers, 'undo');
+
+        // The newer Like arrives first; the older one, then, only changes
+        // which Like's id the one like keeps.
+        expect(await deliver(`${path}/inbox`, second)).toBe(202);
+        await handled(likes, 1);
+        expect(await deliver(`${path}/inbox`, first)).toBe(202);
+        await handled(likes, 2);
+        expect(await stored(open.id)).toEqual([first.id]);
+
+        // An Undo of the newer one takes the like back all the same.
+        expect(await deliver(`${path}/inbox`, undoOf(second))).toBe(202);
+        await handled(undo, 1);
+        expect(await stored(open.id)).toEqual([]);
+      });
+
+      it('takes a like back after its post is hidden from other servers', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Soon for signed-in people');
+        const like = likeOf(open.url);
+        expect(await deliver(`${path}/inbox`, like)).toBe(202);
+        await until(async () => (await stored(open.id)).length === 1);
+
+        // Its inbox is gone with the profile; the shared one is still there.
+        await hideProfile(person);
+        expect(await deliver('/inbox', undoOf(like))).toBe(202);
+        await until(async () => (await stored(open.id)).length === 0);
+      });
+
+      it('tries an Undo again while its Like can’t be fetched, and drops one whose Like is gone', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Fetched later');
+        const like = likeOf(open.url);
+        const undo = vi.spyOn(t.app.get(InboxHandlers), 'undo');
+        expect(await deliver(`${path}/inbox`, like)).toBe(202);
+        await until(async () => (await stored(open.id)).length === 1);
+
+        // The Undo names its Like by id; that server fails for a while (each
+        // fetch knocks twice, signed one way then the other), then answers.
+        remote.serve(new URL(like.id).pathname, 503, 503, like);
+        expect(await deliver(`${path}/inbox`, undoOf(like.id))).toBe(202);
+        await until(async () => undo.mock.results.length === 1);
+        await expect(undo.mock.results[0].value).rejects.toThrow('503');
+        // Fedify tries it again after a second or two, at its queue's next poll.
+        await until(async () => (await stored(open.id)).length === 0);
+
+        // A Like that isn't there anymore leaves nothing to undo or retry.
+        const gone = likeOf(open.url);
+        expect(await deliver(`${path}/inbox`, undoOf(gone.id))).toBe(202);
+        await until(async () => undo.mock.results.length === 3);
+        await undo.mock.results[2].value;
+      }, 20_000);
+
+      it('lets an Undo win over its Like still being processed', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Changed my mind');
+        const like = likeOf(open.url);
+        const handlers = t.app.get(InboxHandlers);
+        const likes = vi.spyOn(handlers, 'like');
+        const undo = vi.spyOn(handlers, 'undo');
+        const actors = t.app.get(ActorsService);
+        const upsert = actors.upsertRemote.bind(actors);
+        // While the Like has fetched who sent it, the Undo comes and goes.
+        vi.spyOn(actors, 'upsertRemote').mockImplementationOnce(
+          async (input) => {
+            expect(await deliver(`${path}/inbox`, undoOf(like))).toBe(202);
+            await handled(undo, 1);
+            return upsert(input);
+          },
+        );
+
+        expect(await deliver(`${path}/inbox`, like)).toBe(202);
+        await handled(likes, 1);
+        expect(await stored(open.id)).toEqual([]);
+      });
+
+      it('drops a Like whose post is deleted while it is processed', async () => {
+        const person = await registerUser(t);
+        const path = `/users/${person.account.username}`;
+        const open = await post(person, 'me', 'Deleted soon');
+        const likes = vi.spyOn(t.app.get(InboxHandlers), 'like');
+        const actors = t.app.get(ActorsService);
+        const upsert = actors.upsertRemote.bind(actors);
+        vi.spyOn(actors, 'upsertRemote').mockImplementationOnce(
+          async (input) => {
+            await t
+              .http()
+              .delete(`/api/v1/posts/${open.id}`)
+              .set(person.auth)
+              .expect(204);
+            return upsert(input);
+          },
+        );
+
+        expect(await deliver(`${path}/inbox`, likeOf(open.url))).toBe(202);
+        await handled(likes, 1);
+        expect(await stored(open.id)).toEqual([]);
+      });
+
+      it('forgets Undos of Likes after a day', async () => {
+        const db = t.app.get(DataSource);
+        const old = `${remote.origin}/likes/${Math.random()}`;
+        const recent = `${remote.origin}/likes/${Math.random()}`;
+        await db.query(
+          `INSERT INTO undone_likes (uri, actor_uri, created_at)
+           VALUES ($1, $3, now() - interval '25 hours'), ($2, $3, now())`,
+          [old, recent, remote.actorId],
+        );
+        expect(await t.app.get(UndoneLikesCleanup).run()).toBe(1);
+        const left = (await db.query(
+          `SELECT uri FROM undone_likes WHERE uri IN ($1, $2)`,
+          [old, recent],
+        )) as { uri: string }[];
+        expect(left).toEqual([{ uri: recent }]);
+      });
     });
 
     it('logs and drops other activities', async () => {

@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { plainText } from '../common/plain-text.js';
+import { optionalPlainText, plainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import {
+  MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
   MAX_POST_MEDIA,
   POST_VISIBILITIES,
@@ -17,7 +18,7 @@ export const createPostSchema = strictObject({
     .enum(POST_VISIBILITIES)
     .default('public')
     .describe(
-      "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only.",
+      "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet).",
     ),
   mediaIds: z
     .array(z.uuid())
@@ -33,9 +34,35 @@ export type CreatePostInput = z.infer<typeof createPostSchema>;
 /**
  * Only the text changes: who could read a post may already have it (and
  * other servers too), so narrowing its audience afterwards would mislead.
+ * Empty is for a share, whose words may be cleared as they may be left out
+ * when sharing; the service refuses it for a post or a comment, knowing
+ * which one it is.
  */
-export const updatePostSchema = strictObject({ content: contentSchema });
+export const updatePostSchema = strictObject({
+  content: optionalPlainText(MAX_POST_LENGTH, { multiline: true }).describe(
+    'Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some.',
+  ),
+});
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
+
+export const createCommentSchema = strictObject({
+  content: plainText(MAX_COMMENT_LENGTH, { multiline: true }).describe(
+    'Plain text; line breaks are kept and http(s) addresses become links.',
+  ),
+});
+export type CreateCommentInput = z.infer<typeof createCommentSchema>;
+
+/**
+ * Sharing a post on the user's own wall, with their words above it or
+ * none. The share is a post of its own, with its own visibility.
+ */
+export const sharePostSchema = strictObject({
+  content: optionalPlainText(MAX_POST_LENGTH, { multiline: true })
+    .default(null)
+    .describe('The sharer’s own words above the shared post; may be left out.'),
+  visibility: createPostSchema.shape.visibility,
+});
+export type SharePostInput = z.infer<typeof sharePostSchema>;
 
 /** `?cursor=<id of the last post seen>&limit=20`, newest first. Unknown parameters are ignored. */
 export const pageQuerySchema = z.object({

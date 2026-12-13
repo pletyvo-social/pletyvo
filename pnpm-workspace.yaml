@@ -28,3 +28,6 @@ allowBuilds:
   "@scarf/scarf": false
   # esbuild (through VitePress in docs/) checks its platform binary on install.
   esbuild: true
+  # An optional native speed-up of msgpackr (through bullmq, the backend's
+  # push queue), built on install; msgpackr works without it.
+  msgpackr-extract: false

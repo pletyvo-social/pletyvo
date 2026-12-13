@@ -41,6 +41,6 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
     AllowedOriginGuard,
     RegistrationOpenGuard,
   ],
-  exports: [PostgresRefreshTokenStore],
+  exports: [PostgresRefreshTokenStore, RefreshCookie, AllowedOriginGuard],
 })
 export class AuthModule {}

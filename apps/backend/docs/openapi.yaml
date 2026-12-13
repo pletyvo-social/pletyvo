@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, and the captcha that sign-up and sign-in need, if any."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications."
       operationId: instanceGet
       tags:
         - Instance
@@ -912,6 +912,11 @@ paths:
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
                   type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
+                  type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
                   maxItems: 5
@@ -1199,6 +1204,11 @@ paths:
                   nullable: true
                   maxLength: 2000
                   description: "What the group is about: plain text with line breaks. `null` or empty clears it."
+                  type: string
+                rules:
+                  nullable: true
+                  maxLength: 5000
+                  description: "What members agree to keep to: plain text with line breaks. `null` or empty clears it."
                   type: string
                 topics:
                   description: "Tags the search filters by, up to 5: `кіно`, `kyiv`."
@@ -1745,6 +1755,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/group-topics:
+    get:
+      summary: Topics in use
+      description: "The topics local groups use most, each with how many groups have it, as counted up to a minute ago: for browsing groups by topic."
+      operationId: groupTopicsList
+      tags:
+        - GroupTopics
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: limit
+          required: false
+          in: query
+          description: How many topics.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: The topics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupTopicList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/friends:
     get:
       summary: The signed-in user's friends
@@ -1754,6 +1809,20 @@ paths:
       security:
         - bearer: []
       parameters:
+        - name: query
+          required: false
+          in: query
+          description: Only friends whose name or username contains this (case ignored).
+          schema:
+            type: string
+            maxLength: 100
+        - name: server
+          required: false
+          in: query
+          description: Only friends from this server, by domain (`pletyvo.social`); this server’s own domain for its people.
+          schema:
+            type: string
+            maxLength: 253
         - name: cursor
           required: false
           in: query
@@ -1785,6 +1854,91 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/summary:
+    get:
+      summary: How many friends and requests the signed-in user has
+      description: For the counts on tabs and menus, and the servers of friends.
+      operationId: friendsSummary
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendSummary"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/friends/lookup:
+    get:
+      summary: Look someone up by address
+      description: Who they are and where the user stands with them, to show before asking them to be friends.
+      operationId: friendsLookup
+      tags:
+        - Friends
+      security:
+        - bearer: []
+      parameters:
+        - name: address
+          required: true
+          in: query
+          description: "Whom to look up: a username (`olena`) or address (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendLookup"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `FRIEND_SELF`: The address is the user’s own.
+            - `REMOTE_FRIENDS_UNSUPPORTED`: The address is on another server, which friends can’t reach yet.
           content:
             application/json:
               schema:
@@ -1876,6 +2030,11 @@ paths:
                   minLength: 1
                   maxLength: 320
                   description: "Whom to ask: a username (`olena`) or address (`@olena@example.org`)."
+                message:
+                  description: A few words for the person asked; shown with the request.
+                  nullable: true
+                  maxLength: 300
+                  type: string
               required:
                 - address
               additionalProperties: false
@@ -1980,7 +2139,7 @@ paths:
   /api/v1/friends/requests/{person}:
     delete:
       summary: Take back or turn down a friend request
-      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that changed meanwhile is left alone.
+      description: Takes back the user's request to the person (`outgoing`), or turns down the person's request to the user (`incoming`). They aren't told. Give the direction the user saw, so a request that came the other way meanwhile is left alone.
       operationId: friendsDropRequest
       tags:
         - Friends
@@ -2176,7 +2335,7 @@ paths:
                   type: string
                 visibility:
                   default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of followers or members, not sent to other servers). followers: on a group's wall, its members; on a person's, for now the author and the wall owner only."
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
                   type: string
                   enum:
                     - public
@@ -2291,7 +2450,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     patch:
       summary: Edit a post
-      description: The author only. Changes the text; the visibility stays.
+      description: The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.
       operationId: postsUpdate
       tags:
         - Posts
@@ -2313,8 +2472,9 @@ paths:
               type: object
               properties:
                 content:
+                  nullable: true
                   maxLength: 5000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some."
                   type: string
               required:
                 - content
@@ -2330,6 +2490,8 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
+            - `CONTENT_REQUIRED`: The text is empty, and it is not a share.
           content:
             application/json:
               schema:
@@ -2366,7 +2528,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a post
-      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone.
+      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.
       operationId: postsRemove
       tags:
         - Posts
@@ -2413,10 +2575,330 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/comments:
+    get:
+      summary: A post's comments
+      description: Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.
+      operationId: postsComments
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments have none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Comment on a post
+      description: Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).
+      operationId: postsComment
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  maxLength: 2000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments take none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/like:
+    put:
+      summary: Like a post or a comment
+      description: Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.
+      operationId: postsLike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a like back
+      description: Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.
+      operationId: postsUnlike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/shares:
+    post:
+      summary: Share a post on your wall
+      description: A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.
+      operationId: postsShare
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: The sharer’s own words above the shared post; may be left out.
+                  nullable: true
+                  maxLength: 5000
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (not sent to other servers yet)."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_SHAREABLE`: The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.
+            - `WALL_CLOSED`: The user closed their own wall to new posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/feed:
     get:
       summary: The signed-in user's feed
-      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). Pages like a wall."
+      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall."
       operationId: feedList
       tags:
         - Feed
@@ -2454,6 +2936,513 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications:
+    get:
+      summary: The signed-in user's notifications
+      description: Likes and reposts of one post show as one line, with up to three of the people; everything else as a line of its own.
+      operationId: notificationsList
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Groups per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: types
+          required: false
+          in: query
+          description: Only these types, comma-separated (`friend_request,friend_accepted`). Leave out for all.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/unread-count:
+    get:
+      summary: How many notifications are unread
+      operationId: notificationsUnreadCount
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadNotificationCount"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/stream:
+    get:
+      summary: Live notifications
+      description: |-
+        Server-Sent Events, with the access token in the `Authorization` header (read it with `fetch`; `EventSource` can’t send it):
+
+        - `notification`: a new notification, as the `Notification` line of the list it is now in.
+        - `read`: another tab read (`id`: that line, up to it) or read everything up to `upTo`.
+        - `dismissed`: another tab dismissed the line `id`: take it off the list, and ask `unread-count` again.
+        - `removed`: notifications were taken back (a request withdrawn, a post deleted), or hidden or shown again (requests to join, to who stopped or started moderating a group): ask `unread-count` and the list again.
+
+        A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.
+      operationId: notificationsStream
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The stream of events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/settings:
+    get:
+      summary: Notification settings
+      operationId: notificationsSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The user's settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change notification settings
+      description: A type turned off gets no new notifications, in the list or pushed; those already there stay.
+      operationId: notificationsUpdateSettings
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mutedTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - friend_request
+                      - friend_accepted
+                      - comment
+                      - reply
+                      - like
+                      - repost
+                      - mention
+                      - wall_post
+                      - group_invite
+                      - group_join_request
+                      - group_join_approved
+                  description: Types the user gets no notifications of; [] for all of them.
+              required:
+                - mutedTypes
+              additionalProperties: false
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/read-all:
+    post:
+      summary: Mark all notifications as read
+      description: Up to the newest one the user saw, so one that arrived meanwhile stays unread.
+      operationId: notificationsReadAll
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upTo:
+                  type: string
+                  format: uuid
+                  description: "The newest notification the user saw: it and everything before it is read, what came after stays unread."
+              required:
+                - upTo
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}/read:
+    post:
+      summary: Mark a notification as read
+      description: "With the rest of its group (likes of one post, ...) up to it: what came after stays unread."
+      operationId: notificationsRead
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/notifications/{id}:
+    delete:
+      summary: Dismiss a notification
+      description: Removes it from the list, with the rest of its group up to it.
+      operationId: notificationsDismiss
+      tags:
+        - Notifications
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: "A notification id: the `id` of a group in the list."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOTIFICATION_NOT_FOUND`: No such notification of the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/push-subscription:
+    post:
+      summary: Push notifications to this browser
+      description: "What `pushManager.subscribe()` gave, with the server's `push.publicKey` from `GET /instance`. One per sign-in (the refresh cookie's): a new one replaces it, and it ends when the sign-in does. Each new notification is then pushed: who did what and where it leads, never what anyone wrote."
+      operationId: pushSubscriptionsSubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+                keys:
+                  type: object
+                  properties:
+                    p256dh:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{87}$
+                      description: The browser's public key.
+                    auth:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{22}$
+                      description: The browser's authentication secret.
+                  required:
+                    - p256dh
+                    - auth
+                  additionalProperties: false
+                expirationTime:
+                  description: As the browser gives it; not used.
+                  nullable: true
+                  type: number
+              required:
+                - endpoint
+                - keys
+              additionalProperties: false
+      responses:
+        "204":
+          description: Subscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: |-
+            - `UNAUTHORIZED`: The access token is missing, expired or invalid.
+            - `SESSION_ENDED`: No refresh cookie, or its sign-in has ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PUSH_DISABLED`: Push is off on this server (no VAPID keys)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PUSH_ENDPOINT_UNSUPPORTED`: The endpoint isn't at a browser's push service this server sends to."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Stop pushing notifications to this browser
+      description: Unsubscribing an endpoint that is gone already changes nothing.
+      operationId: pushSubscriptionsUnsubscribe
+      tags:
+        - PushSubscriptions
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+              required:
+                - endpoint
+              additionalProperties: false
+      responses:
+        "204":
+          description: Unsubscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
             application/json:
               schema:
@@ -2590,6 +3579,179 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/search/people:
+    get:
+      summary: Find people
+      description: "By part of the username or display name, case ignored: people here, and people of other servers this one already knows. Newest accounts first."
+      operationId: searchPeople
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: q
+          required: true
+          in: query
+          description: "What to look for: part of a name, a username or a post."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/search/posts:
+    get:
+      summary: Find posts
+      description: "By part of the text, case ignored: the posts the user may read, newest first, without comments (read under their post) or the posts meant to stay on their wall (`wall_only`)."
+      operationId: searchPosts
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: q
+          required: true
+          in: query
+          description: "What to look for: part of a name, a username or a post."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/search/address:
+    get:
+      summary: Find someone by address
+      description: A person or group at `@name@server`. One on another server is asked of that server (up to a few seconds) and kept here, so it can be shown and followed.
+      operationId: searchAddress
+      tags:
+        - Search
+      security:
+        - bearer: []
+      parameters:
+        - name: address
+          required: true
+          in: query
+          description: "Whom to find: `@name@server`, here or on another server."
+          schema:
+            type: string
+            maxLength: 320
+            pattern: ^@?([^@\s/:]{1,100})@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?::\d{1,5})?)$
+      responses:
+        "200":
+          description: Who is at the address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonResult"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ACTOR_NOT_FOUND`: Nobody has that name on that server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server didn’t answer, or isn’t a fediverse server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     bearer:
@@ -2709,11 +3871,23 @@ components:
             - provider
             - siteKey
           additionalProperties: false
+        push:
+          nullable: true
+          description: Set when the server can push notifications to closed browsers; null when push is off.
+          type: object
+          properties:
+            publicKey:
+              type: string
+              description: "The server's VAPID public key (base64url): `applicationServerKey` for `pushManager.subscribe()`."
+          required:
+            - publicKey
+          additionalProperties: false
       required:
         - name
         - domain
         - registrationOpen
         - captcha
+        - push
       additionalProperties: false
     Media:
       type: object
@@ -3077,6 +4251,10 @@ components:
           nullable: true
           description: Plain text with line breaks.
           type: string
+        rules:
+          nullable: true
+          description: "What members agree to keep to: plain text with line breaks."
+          type: string
         topics:
           type: array
           items:
@@ -3166,6 +4344,7 @@ components:
         - url
         - name
         - description
+        - rules
         - topics
         - joinPolicy
         - postPolicy
@@ -3249,6 +4428,20 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/Image"
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+          description: The cover's colour, for a card's band.
+        coverPattern:
+          type: string
+          enum:
+            - weave
+            - stripes
+            - none
         counts:
           type: object
           properties:
@@ -3271,6 +4464,8 @@ components:
         - topics
         - joinPolicy
         - avatar
+        - accent
+        - coverPattern
         - counts
         - membership
       additionalProperties: false
@@ -3361,6 +4556,29 @@ components:
         - url
         - avatar
       additionalProperties: false
+    GroupTopicList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupTopic"
+          description: The most used first; equal counts in alphabetical order.
+      required:
+        - items
+      additionalProperties: false
+    GroupTopic:
+      type: object
+      properties:
+        topic:
+          type: string
+        groups:
+          type: integer
+          description: Groups with this topic.
+      required:
+        - topic
+        - groups
+      additionalProperties: false
     FriendPage:
       type: object
       properties:
@@ -3395,10 +4613,91 @@ components:
           description: When they became friends, or when the request was made.
           type: string
           format: date-time
+        mutualFriends:
+          type: integer
+          description: How many friends the user and this person have in common.
+        message:
+          nullable: true
+          description: The words sent with the request, while it waits for an answer; null otherwise.
+          type: string
       required:
         - actor
         - friendship
         - since
+        - mutualFriends
+        - message
+      additionalProperties: false
+    FriendSummary:
+      type: object
+      properties:
+        friends:
+          type: integer
+        incoming:
+          type: integer
+          description: Requests waiting for the user.
+        outgoing:
+          type: integer
+          description: Requests the user waits on.
+        servers:
+          type: array
+          items:
+            type: object
+            properties:
+              domain:
+                type: string
+              local:
+                type: boolean
+                description: This server.
+              friends:
+                type: integer
+            required:
+              - domain
+              - local
+              - friends
+            additionalProperties: false
+          description: The servers of the user’s friends, the most friends first.
+      required:
+        - friends
+        - incoming
+        - outgoing
+        - servers
+      additionalProperties: false
+    FriendLookup:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+          description: "none: nothing between them. friends: friends. requested: the user asked and waits for an answer. incoming: they asked the user."
+        since:
+          nullable: true
+          description: When they became friends, or when the request was made; null with nothing between them.
+          type: string
+          format: date-time
+        mutualFriends:
+          type: integer
+          description: How many friends the user and this person have in common.
+        message:
+          nullable: true
+          description: The words sent with the request, while it waits for an answer; null otherwise.
+          type: string
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+      required:
+        - actor
+        - friendship
+        - since
+        - mutualFriends
+        - message
+        - summary
       additionalProperties: false
     PostPage:
       type: object
@@ -3451,6 +4750,19 @@ components:
           items:
             $ref: "#/components/schemas/Image"
           description: Its pictures, in order.
+        share:
+          nullable: true
+          description: The post this one shares; null when it shares none.
+          type: object
+          properties:
+            post:
+              nullable: true
+              description: Null once that post is deleted, or when the viewer may not read it.
+              allOf:
+                - $ref: "#/components/schemas/SharedPost"
+          required:
+            - post
+          additionalProperties: false
         createdAt:
           type: string
           format: date-time
@@ -3458,6 +4770,140 @@ components:
           nullable: true
           type: string
           format: date-time
+        likes:
+          $ref: "#/components/schemas/Likes"
+        comments:
+          type: integer
+          description: How many comments it has; `GET /posts/{id}/comments` lists them.
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            comment:
+              type: boolean
+              description: "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's."
+            share:
+              type: boolean
+              description: "Whether the viewer may share it on their own wall: a public post, not a comment."
+          required:
+            - edit
+            - delete
+            - comment
+            - share
+          additionalProperties: false
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - text
+        - visibility
+        - media
+        - share
+        - createdAt
+        - editedAt
+        - likes
+        - comments
+        - permissions
+      additionalProperties: false
+    SharedPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        wall:
+          $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: Safe HTML, as a post’s `content`.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - media
+        - createdAt
+        - editedAt
+      additionalProperties: false
+    Likes:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+          description: The viewer likes it; false when signed out.
+      required:
+        - count
+        - liked
+      additionalProperties: false
+    CommentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+          description: Newest first; show them the other way round.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        postId:
+          type: string
+          format: uuid
+          description: The post it is under.
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        likes:
+          $ref: "#/components/schemas/Likes"
         permissions:
           type: object
           properties:
@@ -3471,14 +4917,200 @@ components:
           additionalProperties: false
       required:
         - id
-        - url
+        - postId
         - author
-        - wall
         - content
         - text
-        - visibility
-        - media
         - createdAt
         - editedAt
+        - likes
         - permissions
+      additionalProperties: false
+    NotificationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+          description: The latest first, by their latest notification.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The group's latest notification. Reading or dismissing it reads or dismisses the group, up to it.
+        type:
+          type: string
+          enum:
+            - friend_request
+            - friend_accepted
+            - comment
+            - reply
+            - like
+            - repost
+            - mention
+            - wall_post
+            - group_invite
+            - group_join_request
+            - group_join_approved
+        actors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorSummary"
+          description: "Who did it: up to three, the latest first."
+        actorCount:
+          type: integer
+          description: How many people did it, the ones not in `actors` too.
+        post:
+          nullable: true
+          description: The post it is about, if any. For a comment, the post it is on.
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+            wall:
+              description: The wall it is on.
+              allOf:
+                - $ref: "#/components/schemas/ActorSummary"
+          required:
+            - id
+            - excerpt
+            - wall
+          additionalProperties: false
+        comment:
+          nullable: true
+          description: "The comment it is about, if any: set when a comment was liked, so the line is about it and not about `post`."
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            excerpt:
+              type: string
+              description: The start of its text.
+          required:
+            - id
+            - excerpt
+          additionalProperties: false
+        group:
+          nullable: true
+          description: The group, for the group types.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          nullable: true
+          description: For friend requests and accepted ones, where the user and the person stand now (a request answered meanwhile shows it).
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+        read:
+          type: boolean
+        createdAt:
+          description: When the latest of the group happened.
+          type: string
+          format: date-time
+      required:
+        - id
+        - type
+        - actors
+        - actorCount
+        - post
+        - comment
+        - group
+        - friendship
+        - read
+        - createdAt
+      additionalProperties: false
+    UnreadNotificationCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          maximum: 100
+          description: Unread lines of the list (a group counts once), at most 100.
+      required:
+        - count
+      additionalProperties: false
+    NotificationSettings:
+      type: object
+      properties:
+        mutedTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - friend_request
+              - friend_accepted
+              - comment
+              - reply
+              - like
+              - repost
+              - mention
+              - wall_post
+              - group_invite
+              - group_join_request
+              - group_join_approved
+          description: Types the user gets no notifications of.
+      required:
+        - mutedTypes
+      additionalProperties: false
+    PersonPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonResult"
+          description: The newest accounts first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    PersonResult:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        friendship:
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+          description: "none: nothing between them. friends: friends. requested: the user asked and waits for an answer. incoming: they asked the user."
+        local:
+          type: boolean
+          description: Whether they are on this server.
+        self:
+          type: boolean
+          description: Whether it is the signed-in user.
+      required:
+        - actor
+        - friendship
+        - local
+        - self
       additionalProperties: false

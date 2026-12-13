@@ -16,6 +16,12 @@ import {
   FEDERATION_SETTINGS,
   type FederationSettings,
 } from '../../src/federation/federation.service.js';
+import {
+  PUSH_SETTINGS,
+  type PushSettings,
+  VAPID_KEYS,
+  type VapidKeys,
+} from '../../src/notifications/web-push.service.js';
 
 /** Real time plus an offset that tests move forward. */
 export class FakeClock extends Clock {
@@ -50,16 +56,20 @@ export type FakeCaptcha = Pick<
  * password hashing. Rate limits are off unless a test is about them.
  * hCaptcha is off (as without its keys) unless a test passes a fake;
  * sign-up follows ALLOW_NEW_USERS unless a test passes a fake.
- * Federation may reach private addresses, for fake remote servers.
+ * Federation may reach private addresses, for fake remote servers. Web
+ * Push is off unless a test passes VAPID keys; its push services may be
+ * anywhere (a fake one on localhost).
  */
 export async function createTestApp({
   throttle = false,
   captcha,
   registration,
+  vapid = null,
 }: {
   throttle?: boolean;
   captcha?: FakeCaptcha;
   registration?: FakeRegistration;
+  vapid?: VapidKeys | null;
 } = {}): Promise<TestApp> {
   const clock = new FakeClock();
   let builder = Test.createTestingModule({ imports: [AppModule] })
@@ -69,7 +79,12 @@ export async function createTestApp({
     .useValue(new PasswordHasher({ logN: 10 }))
     // The fake remote servers of federation tests run on localhost.
     .overrideProvider(FEDERATION_SETTINGS)
-    .useValue({ allowPrivateAddress: true } satisfies FederationSettings);
+    .useValue({ allowPrivateAddress: true } satisfies FederationSettings)
+    // Off unless asked for, even when the developer's .env sets VAPID keys.
+    .overrideProvider(VAPID_KEYS)
+    .useValue(vapid)
+    .overrideProvider(PUSH_SETTINGS)
+    .useValue({ anyEndpoint: true } satisfies PushSettings);
   if (!throttle) {
     builder = builder
       .overrideProvider(ThrottlerGuard)
