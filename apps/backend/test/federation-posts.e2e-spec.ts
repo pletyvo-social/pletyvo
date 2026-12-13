@@ -5,6 +5,7 @@ import { FetchError } from '@fedify/fedify';
 import { Like, Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
+import { ActorsService } from '../src/actors/actors.service.js';
 import { ActivityLog } from '../src/common/activity-log.js';
 import type { Env } from '../src/config/env.schema.js';
 import { FederatedPosts } from '../src/federation/federated-posts.service.js';
@@ -13,6 +14,7 @@ import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { LikeFederation } from '../src/federation/like-federation.js';
 import { RemoteFriendships } from '../src/federation/remote-friendships.js';
 import { RemotePosts } from '../src/federation/remote-posts.js';
+import { FollowsService } from '../src/follows/follows.service.js';
 import { MediaService } from '../src/media/media.service.js';
 import { MAX_COMMENT_LENGTH } from '../src/posts/post-options.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -182,6 +184,36 @@ describe('Posts from other servers (e2e)', () => {
         [uri],
       );
     return count;
+  };
+
+  /** Whom the post or comment with this id is for, as stored. */
+  const visibilityOf = async (id: string) => {
+    const [row] = await t.app
+      .get(DataSource)
+      .query<{ visibility: string }[]>(
+        'SELECT visibility FROM posts WHERE id = $1',
+        [id],
+      );
+    return row?.visibility;
+  };
+
+  /**
+   * A point the app's code stops at (`stop()`, from a spy) until the test
+   * lets it go on (`go()`); `stopped` settles once it is there.
+   */
+  const gate = () => {
+    let arrived!: () => void;
+    let go!: () => void;
+    const stopped = new Promise<void>((resolve) => (arrived = resolve));
+    const released = new Promise<void>((resolve) => (go = resolve));
+    return {
+      stopped,
+      go,
+      stop: async () => {
+        arrived();
+        await released;
+      },
+    };
   };
 
   it('takes a public post of a friend, as plain text, for every signed-in reader', async () => {
@@ -549,6 +581,58 @@ describe('Posts from other servers (e2e)', () => {
       });
     });
 
+    it('takes no edit that changes what a post shares', async () => {
+      const own = await write(olena, 'Share me');
+      const another = await write(olena, 'Not this one');
+      const created = watch('created');
+      const share = noteBy(remote, {
+        quoteUrl: own.url,
+        content: `<p>Shared</p>${reLine(own.url)}`,
+      });
+      const plain = noteBy(remote, { content: '<p>Plain</p>' });
+      await sendQuoting('Create', share);
+      await sendQuoting('Create', plain);
+      await handled(created, 2);
+
+      const updated = watch('updated');
+      const refused = [
+        // Its quote taken away, or another post quoted.
+        { ...share, quoteUrl: undefined, content: '<p>Unquoted</p>' },
+        {
+          ...share,
+          quoteUrl: another.url,
+          content: `<p>Requoted</p>${reLine(another.url)}`,
+        },
+        // A post of its own made a share.
+        {
+          ...plain,
+          quoteUrl: own.url,
+          content: `<p>Quoting</p>${reLine(own.url)}`,
+        },
+      ];
+      for (const note of refused) await sendQuoting('Update', note);
+      await handled(updated, refused.length);
+      expect(await inFeed(olena, share.id)).toMatchObject({
+        text: 'Shared',
+        share: { post: { id: own.id } },
+      });
+      expect(await inFeed(olena, plain.id)).toMatchObject({
+        text: 'Plain',
+        share: null,
+      });
+
+      // Still quoting what it shares: its words change.
+      await sendQuoting('Update', {
+        ...share,
+        content: `<p>Reworded</p>${reLine(own.url)}`,
+      });
+      await handled(updated, refused.length + 1);
+      expect(await inFeed(olena, share.id)).toMatchObject({
+        text: 'Reworded',
+        share: { post: { id: own.id } },
+      });
+    });
+
     it('takes a quote of a post here that its sharer can’t share as a post of its own, line and all', async () => {
       const hidden = await registerUser(t);
       const theirs = await write(hidden, 'Hidden soon');
@@ -637,6 +721,122 @@ describe('Posts from other servers (e2e)', () => {
     expect(Date.parse(later!.editedAt!)).toBeGreaterThan(
       Date.parse('2026-12-02T09:00:00Z'),
     );
+  });
+
+  it('takes no edit older than the one it has, whatever comes first', async () => {
+    const { note } = await storedNote();
+    const updated = watch('updated');
+    await send(remote, 'Update', {
+      ...note,
+      content: '<p>Newer</p>',
+      updated: '2026-12-02T10:02:00Z',
+    });
+    await handled(updated, 1);
+
+    // Older ones that come later change nothing: neither its words, nor
+    // whom it is for.
+    await send(remote, 'Update', {
+      ...note,
+      content: '<p>Older</p>',
+      updated: '2026-12-02T10:01:00Z',
+    });
+    await send(remote, 'Update', {
+      ...note,
+      to: [remote.followersId],
+      cc: [],
+      content: '<p>Older, for friends</p>',
+      updated: '2026-12-02T10:01:30Z',
+    });
+    await send(remote, 'Update', {
+      ...note,
+      to: [actorUri(t, olena)],
+      cc: [],
+      content: '<p>Older, for her</p>',
+      updated: '2026-12-02T10:01:45Z',
+    });
+    await handled(updated, 4);
+    expect(await inFeed(olena, note.id)).toMatchObject({
+      text: 'Newer',
+      visibility: 'public',
+      editedAt: '2026-12-02T10:02:00.000Z',
+    });
+
+    // A newer one does.
+    await send(remote, 'Update', {
+      ...note,
+      content: '<p>Newest</p>',
+      updated: '2026-12-02T10:03:00Z',
+    });
+    await handled(updated, 5);
+    expect(await inFeed(olena, note.id)).toMatchObject({
+      text: 'Newest',
+      editedAt: '2026-12-02T10:03:00.000Z',
+    });
+  });
+
+  it('follows an edit that makes a post or a comment for fewer people', async () => {
+    const created = watch('created');
+    const updated = watch('updated');
+    const open = noteBy(remote, { content: '<p>Open</p>' });
+    const openToo = noteBy(remote, { content: '<p>Open too</p>' });
+    await send(remote, 'Create', open);
+    await send(remote, 'Create', openToo);
+    await handled(created, 2);
+    const reply = noteBy(remote, {
+      inReplyTo: open.id,
+      content: '<p>Reply</p>',
+    });
+    await send(remote, 'Create', reply);
+    await handled(created, 3);
+    const { id } = (await inFeed(olena, open.id))!;
+    const openTooId = (await inFeed(olena, openToo.id))!.id;
+    const [{ id: replyId }] = await t.app
+      .get(DataSource)
+      .query<{ id: string }[]>('SELECT id FROM posts WHERE uri = $1', [
+        reply.id,
+      ]);
+    const said = (
+      await t
+        .http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Mine' })
+        .expect(201)
+    ).body as { id: string };
+    const emitted = vi.spyOn(t.app.get(EventEmitter2), 'emit');
+
+    // For its author's friends now: Olena is one, so it stays, with its new
+    // words, for them alone, and what is said under it with it.
+    await send(remote, 'Update', {
+      ...open,
+      to: [remote.followersId],
+      cc: [],
+      content: '<p>Friends now</p>',
+    });
+    await handled(updated, 1);
+    expect(await inFeed(olena, open.id)).toMatchObject({
+      text: 'Friends now',
+      visibility: 'followers',
+    });
+    await t.http().get(`/api/v1/posts/${id}`).set(taras.auth).expect(404);
+    expect(await visibilityOf(said.id)).toBe('followers');
+    expect(await visibilityOf(replyId)).toBe('followers');
+
+    // For the people it names alone: a post is no post here any more, nor
+    // a comment one for its post's readers. Both go, and are told gone.
+    const olenas = actorUri(t, olena);
+    await send(remote, 'Update', { ...openToo, to: [olenas], cc: [] });
+    await send(remote, 'Update', { ...reply, to: [olenas], cc: [] });
+    await handled(updated, 3);
+    expect(await deletedHere(openToo.id)).toBe(true);
+    expect(await deletedHere(reply.id)).toBe(true);
+    expect(emitted).toHaveBeenCalledWith('post.deleted', {
+      postId: openTooId,
+    });
+    expect(emitted).toHaveBeenCalledWith('comment.deleted', {
+      postId: replyId,
+    });
+    expect(await deletedHere(open.id)).toBe(false);
   });
 
   describe('a friend’s posts for friends, once nobody here is their friend', () => {
@@ -786,6 +986,84 @@ describe('Posts from other servers (e2e)', () => {
       // Two friendships begun and ended with another server.
     }, 15_000);
 
+    it('aren’t taken from a Create that waits while the friendship ends', async () => {
+      const ivan = await registerUser(t);
+      await befriendRemote(t, ivan, friend);
+      const db = t.app.get(DataSource);
+      // The Create stops once it has checked the friendship and stored its
+      // author.
+      const actors = t.app.get(ActorsService);
+      const upsertRemote = actors.upsertRemote.bind(actors);
+      const create = gate();
+      vi.spyOn(actors, 'upsertRemote').mockImplementationOnce(async (input) => {
+        const author = await upsertRemote(input);
+        await create.stop();
+        return author;
+      });
+      const created = watch('created');
+      const note = noteBy(friend, { to: [friend.followersId], cc: [] });
+      await send(friend, 'Create', note);
+      await create.stopped;
+      // Ivan ends the friendship: it stops with both people's rows held.
+      const follows = t.app.get(FollowsService);
+      const pair = follows.pair.bind(follows);
+      const ending = gate();
+      vi.spyOn(follows, 'pair').mockImplementationOnce(async (...args) => {
+        const found = await pair(...args);
+        await ending.stop();
+        return found;
+      });
+      const unfriended = unfriend(ivan)
+        .expect(204)
+        .then(() => undefined);
+      try {
+        await ending.stopped;
+        // The Create goes on, and waits for the friendship's change to end.
+        create.go();
+        await until(async () => {
+          const [{ waiting }] = await db.query<{ waiting: number }[]>(
+            `SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%'`,
+          );
+          return waiting > 0;
+        });
+      } finally {
+        create.go();
+        ending.go();
+        await unfriended;
+      }
+      // Nobody here is their friend once it ends: it isn't taken.
+      await handled(created, 1);
+      expect(await storedCount(note.id)).toBe(0);
+      await toldEnded(ivan);
+    }, 15_000);
+
+    it('go when an edit makes a public one for friends', async () => {
+      const ivan = await registerUser(t);
+      await befriendRemote(t, ivan, friend);
+      const created = watch('created');
+      const open = noteBy(friend);
+      await send(friend, 'Create', open);
+      await handled(created, 1);
+      const { id } = (await inFeed(ivan, open.id))!;
+      await unfriend(ivan).expect(204);
+      expect(await deletedHere(open.id)).toBe(false);
+
+      // Nobody here may read it once it is for their friends.
+      const emitted = vi.spyOn(t.app.get(EventEmitter2), 'emit');
+      const updated = watch('updated');
+      await send(friend, 'Update', {
+        ...open,
+        to: [friend.followersId],
+        cc: [],
+      });
+      await handled(updated, 1);
+      expect(await deletedHere(open.id)).toBe(true);
+      expect(emitted).toHaveBeenCalledWith('post.deleted', { postId: id });
+      await toldEnded(ivan);
+    });
+
     it('stay while someone else here is a friend of theirs', async () => {
       const ivan = await registerUser(t);
       const maria = await registerUser(t);
@@ -844,7 +1122,7 @@ describe('Posts from other servers (e2e)', () => {
     });
   });
 
-  it('takes no edit that changes whom a post is for, or what it replies to', async () => {
+  it('takes no edit that makes a post for more people, or moves it', async () => {
     const created = watch('created');
     const updated = watch('updated');
     const open = noteBy(remote, { content: '<p>Open</p>' });
@@ -865,14 +1143,12 @@ describe('Posts from other servers (e2e)', () => {
     expect(await storedText(reply.id)).toBe('Reply');
 
     const refused = [
-      // Narrowed, or made a reply.
-      { ...open, to: [remote.followersId], cc: [], content: '<p>No</p>' },
+      // Made a reply.
       { ...open, inReplyTo: forFriends.id, content: '<p>No</p>' },
       // Widened.
       { ...forFriends, to: [PUBLIC], content: '<p>No</p>' },
-      // Moved under another post, or made not for everyone under a public one.
+      // Moved under another post.
       { ...reply, inReplyTo: forFriends.id, content: '<p>No</p>' },
-      { ...reply, to: [remote.followersId], cc: [], content: '<p>No</p>' },
     ];
     for (const note of refused) await send(remote, 'Update', note);
     // The same people as before: taken.
@@ -1685,20 +1961,23 @@ describe('Posts from other servers (e2e)', () => {
         );
       expect(told).toBe(2);
 
-      // Nor is an edit that makes it for its author alone taken.
+      // An edit for the same people is taken; one that makes it for its
+      // author alone takes it away: it is no longer for the post's readers.
+      await send(remote, 'Update', {
+        ...forHerFriends,
+        content: '<p>Edited</p>',
+      });
+      await handled(updated, 1);
+      expect(await storedText(forHerFriends.id)).toBe('Edited');
       await send(remote, 'Update', {
         ...forHerFriends,
         to: [olenas],
         content: '<p>Narrowed</p>',
       });
-      await handled(updated, 1);
-      expect(await storedText(forHerFriends.id)).toBe('For her friends');
-      await send(remote, 'Update', {
-        ...forHerFriends,
-        content: '<p>Edited</p>',
-      });
       await handled(updated, 2);
-      expect(await storedText(forHerFriends.id)).toBe('Edited');
+      expect(await deletedHere(forHerFriends.id)).toBe(true);
+      const herFriends = comments.find((c) => c.text === 'For her friends')!;
+      await until(async () => (await toldAbout(herFriends.id)) === 0);
     });
 
     it('takes no reply to a post of someone other servers may not see', async () => {

@@ -31,7 +31,7 @@ import {
   type FederationSettings,
 } from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
-import { befriendedHere } from './posts-for-friends.js';
+import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
 import { toRemoteActor } from './remote-actor.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 
@@ -112,10 +112,12 @@ export class RemotePosts {
     // A `followers` post on its author's wall is read by the author's
     // friends here (PostPolicy.view, whereVisible), as local ones: kept
     // only when one of them is here.
+    const unfriended = () =>
+      this.inbox.ignore(create, 'nobody here is its actor’s friend');
     if (visibility === 'followers') {
       const known = await this.actors.findRemote(actorUri.href);
       if (!known || !(await befriendedHere(this.db.manager, known.id)))
-        return this.inbox.ignore(create, 'nobody here is its actor’s friend');
+        return unfriended();
     }
 
     const author = await this.actors.upsertRemote(sender.input);
@@ -123,18 +125,31 @@ export class RemotePosts {
     // post shows under its words, without the line that names it.
     const shared = note.quote && (await this.sharedPostOf(note.quote, author));
     const id = newId();
-    const stored = await this.store(
-      this.db.manager,
-      shared && note.shareWords ? { ...note, ...note.shareWords } : note,
-      {
-        id,
-        authorActorId: author.id,
-        wallActorId: author.id,
-        visibility,
-        replyToPostId: null,
-        sharedPostId: shared ? shared.id : null,
-      },
-    );
+    const store = (manager: EntityManager) =>
+      this.store(
+        manager,
+        shared && note.shareWords ? { ...note, ...note.shareWords } : note,
+        {
+          id,
+          authorActorId: author.id,
+          wallActorId: author.id,
+          visibility,
+          replyToPostId: null,
+          sharedPostId: shared ? shared.id : null,
+        },
+      );
+    // For friends: checked again as it is stored, held so a friendship
+    // that ends meanwhile either comes first, and it isn't stored, or
+    // waits, and takes it with the rest (`lockBefriendedHere()`).
+    const stored =
+      visibility === 'followers'
+        ? await this.db.transaction(async (manager) =>
+            (await lockBefriendedHere(manager, author.id))
+              ? store(manager)
+              : null,
+          )
+        : await store(this.db.manager);
+    if (stored === null) return unfriended();
     if (!stored)
       return this.inbox.ignore(create, 'its object is stored already');
     this.activity.record(
@@ -216,9 +231,16 @@ export class RemotePosts {
   /**
    * Its author edits a post stored here: its words change, as the Note
    * reads now (fetched when the Update names it by id only), and it reads
-   * as edited, when the Note says (`updated`). Only its words: an edit that
-   * would make it for other people or put it under something else is
-   * dropped (`staysInPlace()`), and a share stays a share of what it shares.
+   * as edited, when the Note says (`updated`); an edit older than the one
+   * it has, come late, changes nothing (`edit()`). It stays where it is
+   * (`staysInPlace()`): an edit that would put it under something else,
+   * make it share something else or make it for more people is dropped,
+   * and a share keeps its words without the line that names what it
+   * shares. One that makes it for fewer people is followed: a public post
+   * now for its author's friends is kept for them while one of them is
+   * here (`narrow()`); otherwise it goes, as their deletion of it would, as
+   * does a post now for the people it names alone, or a comment no longer
+   * for its post's readers.
    */
   async updated(ctx: InboxContext<void>, update: Update): Promise<void> {
     if (!update.actorId || !update.objectId)
@@ -235,28 +257,24 @@ export class RemotePosts {
     );
     if (!note || note.uri !== post.uri || !isTheirs(note, update.actorId))
       return this.inbox.ignore(update, 'its object is not its actor’s');
-    if (!(await this.staysInPlace(ctx, update, post, note)))
-      return this.inbox.ignore(update, 'it changes whom its object is for');
+    const place = await this.staysInPlace(ctx, update, post, note);
+    if (!place)
+      return this.inbox.ignore(update, 'it changes its object’s place');
     // A share keeps its words without the line that names what it shares.
     const words = (post.sharedPostId && note.shareWords) || note;
+    const change =
+      place === 'same'
+        ? (await this.edit(this.db.manager, post, words, note.updated)) &&
+          'updated'
+        : await this.db.transaction((manager) =>
+            this.narrow(manager, post, words, note.updated, place),
+          );
     // Deleted meanwhile, it stays deleted.
-    const { affected } = await this.posts
-      .createQueryBuilder()
-      .update(Post)
-      .set({
-        contentSource: words.text,
-        contentHtml: words.html,
-        // When its server says it was edited, but never before it was
-        // written nor later than now (LEAST() skips a null: now).
-        editedAt: () =>
-          'GREATEST(created_at, LEAST(CAST(:updated AS timestamptz), now()))',
-      })
-      .setParameter('updated', note.updated)
-      .where({ id: post.id, deletedAt: IsNull() })
-      .execute();
-    if (!affected)
-      return this.inbox.ignore(update, 'its object is no post of its actor');
-    this.record('updated', post);
+    if (!change)
+      return this.inbox.ignore(update, 'its object is deleted or edited later');
+    this.record(change, post);
+    // Once committed: notifications about it go (NotificationListeners).
+    if (change === 'deleted') this.deletedHere(post);
   }
 
   /**
@@ -282,48 +300,154 @@ export class RemotePosts {
       return this.inbox.ignore(activity, 'its object is deleted already');
     this.record('deleted', post);
     // Once committed: notifications about it go (NotificationListeners).
-    this.events.emit(
-      post.replyToPostId ? POST_EVENTS.commentDeleted : POST_EVENTS.deleted,
-      { postId: post.id } satisfies PostEvent,
-    );
+    this.deletedHere(post);
   }
 
   /**
-   * Whether the edited Note is where its Create would have had to be for
-   * the stored post or comment: a post still replies to nothing, and is for
-   * the same people (`audienceOf()`; for friends, its author is fetched for their
-   * followers collection); a comment still under the same post, and still
-   * for its readers (`FederatedPosts.isForReadersOf()`).
+   * Whom the edited Note is for, if it is where its Create would have had
+   * to be for the stored post or comment; null when it isn't. A post still
+   * replies to nothing, and shares what it shares, as its Create found it
+   * (`sharedPostOf()`): a share still quotes that post, a post of its own
+   * nothing here it could share. A comment is still under the same post.
+   * Then `'same'`: for the same people (`audienceOf()`; its author is
+   * fetched for their followers collection when it isn't public, and
+   * without them nothing is said: null); `'friends'`: a public post now for
+   * its author's friends; `'nobody'`: a post now for the people it names
+   * alone, a comment no longer for its post's readers
+   * (`FederatedPosts.isForReadersOf()`). A post for friends made public is
+   * where it never was: null.
    */
   private async staysInPlace(
     ctx: InboxContext<void>,
     update: Update,
     post: Post,
     note: RemoteNote,
-  ): Promise<boolean> {
+  ): Promise<'same' | 'friends' | 'nobody' | null> {
     if (post.replyToPostId) {
       const parent = note.inReplyTo && (await this.repliedTo(note.inReplyTo));
-      return (
-        !!parent &&
-        parent.id === post.replyToPostId &&
-        (await this.federatedPosts.isForReadersOf(
-          ctx,
-          parent,
-          note.addressedTo,
-        ))
-      );
+      if (!parent || parent.id !== post.replyToPostId) return null;
+      return (await this.federatedPosts.isForReadersOf(
+        ctx,
+        parent,
+        note.addressedTo,
+      ))
+        ? 'same'
+        : 'nobody';
     }
-    if (note.inReplyTo) return false;
-    if (post.visibility === 'public')
-      return note.addressedTo.includes(PUBLIC_COLLECTION.href);
-    const actor = await update.getActor({
-      documentLoader: ctx.documentLoader,
-    });
-    const followers =
-      isActor(actor) && actor.id?.href === update.actorId?.href
-        ? actor.followersId
+    if (note.inReplyTo) return null;
+    const shared = note.quote
+      ? await this.sharedPostOf(
+          note.quote,
+          await this.actorRows.findOneByOrFail({ id: post.authorActorId }),
+        )
+      : null;
+    if ((shared?.id ?? null) !== post.sharedPostId) return null;
+    let audience: PostVisibility | null = 'public';
+    if (!note.addressedTo.includes(PUBLIC_COLLECTION.href)) {
+      const actor = await update.getActor({
+        documentLoader: ctx.documentLoader,
+      });
+      if (!isActor(actor) || actor.id?.href !== update.actorId?.href)
+        return null;
+      audience = audienceOf(note, actor.followersId);
+    }
+    if (audience === post.visibility) return 'same';
+    if (audience === null) return 'nobody';
+    return post.visibility === 'public' ? 'friends' : null;
+  }
+
+  /**
+   * In the caller's transaction, an edit that makes the stored post or
+   * comment for fewer people (`staysInPlace()`). A post now for its
+   * author's friends is kept for them, with its new words, while one of
+   * them is here, checked as it is written (`lockBefriendedHere()`: a
+   * friendship that ends meanwhile then takes it with their other posts
+   * for friends). Otherwise it goes (`deletePost()`), unless it was edited
+   * later. What changed; null when nothing did: it was deleted meanwhile,
+   * or edited later than this edit.
+   */
+  private async narrow(
+    manager: EntityManager,
+    post: Post,
+    words: Pick<RemoteNote, 'text' | 'html'>,
+    updated: Date | null,
+    place: 'friends' | 'nobody',
+  ): Promise<'updated' | 'deleted' | null> {
+    if (
+      place === 'friends' &&
+      (await lockBefriendedHere(manager, post.authorActorId))
+    ) {
+      return (await this.edit(manager, post, words, updated, 'followers'))
+        ? 'updated'
         : null;
-    return audienceOf(note, followers) === post.visibility;
+    }
+    if (!(await this.lockUnedited(manager, post, updated))) return null;
+    return (await deletePost(manager, post)) ? 'deleted' : null;
+  }
+
+  /**
+   * Writes the stored post's or comment's new words, as edited when its
+   * server says (`updated`, `EDITED_AT`), and, for a post now for its
+   * author's friends, `visibility`, which its comments have too. Not when
+   * it is deleted, nor when it was edited later than that: an older edit
+   * that comes late changes nothing. Checked in the statement that writes,
+   * so two edits at once can't undo each other. Whether it changed.
+   */
+  private async edit(
+    manager: EntityManager,
+    post: Post,
+    words: Pick<RemoteNote, 'text' | 'html'>,
+    updated: Date | null,
+    visibility?: PostVisibility,
+  ): Promise<boolean> {
+    const { affected } = await manager
+      .createQueryBuilder()
+      .update(Post)
+      .set({
+        contentSource: words.text,
+        contentHtml: words.html,
+        editedAt: () => EDITED_AT,
+        ...(visibility && { visibility }),
+      })
+      .setParameter('updated', updated)
+      .where({ id: post.id, deletedAt: IsNull() })
+      .andWhere(NOT_EDITED_LATER)
+      .execute();
+    if (!affected) return false;
+    if (visibility) {
+      await manager.update(Post, { replyToPostId: post.id }, { visibility });
+    }
+    return true;
+  }
+
+  /**
+   * In the caller's transaction: holds the stored post or comment (a
+   * comment's post first, in the order deleting the post takes them), and
+   * says whether it is live and not edited later than an edit dated
+   * `updated` (`NOT_EDITED_LATER`).
+   */
+  private async lockUnedited(
+    manager: EntityManager,
+    post: Post,
+    updated: Date | null,
+  ): Promise<boolean> {
+    if (
+      post.replyToPostId &&
+      !(await lockLivePostOrComment(manager, {
+        id: post.replyToPostId,
+        replyToPostId: null,
+      }))
+    ) {
+      return false;
+    }
+    const held = await manager
+      .createQueryBuilder(Post, 'post')
+      .select('post.id')
+      .where({ id: post.id, deletedAt: IsNull() })
+      .andWhere(NOT_EDITED_LATER, { updated })
+      .setLock('for_no_key_update')
+      .getOne();
+    return held !== null;
   }
 
   /** Whether a local person follows the remote actor `uri` names (accepted). */
@@ -482,7 +606,26 @@ export class RemotePosts {
       postId: post.id,
     });
   }
+
+  /** Says the post or the comment is deleted (`post.deleted`, `comment.deleted`). */
+  private deletedHere(post: Post): void {
+    this.events.emit(
+      post.replyToPostId ? POST_EVENTS.commentDeleted : POST_EVENTS.deleted,
+      { postId: post.id } satisfies PostEvent,
+    );
+  }
 }
+
+/**
+ * When an edit the Note dates `:updated` was made, as stored: when its
+ * server says, but never before the post was written nor later than now
+ * (LEAST() skips a null: now).
+ */
+const EDITED_AT =
+  'GREATEST(created_at, LEAST(CAST(:updated AS timestamptz), now()))';
+
+/** A post not edited later than an edit dated `:updated` (`EDITED_AT`). */
+const NOT_EDITED_LATER = `(edited_at IS NULL OR edited_at <= ${EDITED_AT})`;
 
 /**
  * Whether the Note is the actor's own: on their server (its id has the

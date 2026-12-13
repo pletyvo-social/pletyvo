@@ -17,6 +17,26 @@ export function befriendedHere(
 }
 
 /**
+ * `befriendedHere()`, held so until the caller's transaction ends: the
+ * remote actor's row is read `FOR SHARE`, which waits for a friendship
+ * change of theirs in progress (FollowsService.lock()) and makes the next
+ * one wait. So a post for their friends that the transaction writes
+ * because one is here isn't missed by the change that ends the last
+ * friendship: that change waits for it, then deletes it with their other
+ * posts for friends (`forgetPostsForFriends()`), or came first, and this
+ * finds nobody here is a friend of theirs.
+ */
+export async function lockBefriendedHere(
+  manager: EntityManager,
+  remoteId: string,
+): Promise<boolean> {
+  await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+    remoteId,
+  ]);
+  return befriendedHere(manager, remoteId);
+}
+
+/**
  * A friendship between a person here and one on another server
  * (`remoteId`) ended, whichever side ended it (FriendsService.unfriend(),
  * RemoteFriendships), in the caller's transaction that deleted its follows,
@@ -29,6 +49,9 @@ export function befriendedHere(
  * with the friendship or not at all: a failure here fails the change that
  * ended it. A friendship with someone else here that starts meanwhile waits
  * for the remote actor's row (FollowsService.lock()), so it isn't missed;
+ * so does a post for their friends that comes meanwhile, or one an edit
+ * makes for them (RemotePosts, `lockBefriendedHere()`), which then finds
+ * nobody here is a friend of theirs and isn't kept;
  * inserts that only refer to the row (a like, a comment) don't, so they
  * can't deadlock with this, and one that holds its post already
  * (lockLivePostOrComment) is deleted with it. Deleting again finds nothing,
