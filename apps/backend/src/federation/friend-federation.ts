@@ -18,8 +18,9 @@ import {
   FederatedActors,
   type FindOptions,
 } from './federated-actors.service.js';
-import { consumer, handOff } from './federation-outbox.js';
+import { consumer } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
+import { FederationHandOffs } from './hand-offs.js';
 import {
   acceptOf,
   recipientOf,
@@ -52,9 +53,10 @@ interface Sides {
  * outbox's `pairKey()`: a request read before it was withdrawn can't be
  * queued after its Undo), and in Fedify's queue with one ordering key per
  * pair. What is read when its turn comes is sent only while it is still
- * what the change made. A failure is thrown, and the outbox tries the
- * change's message again later (`handOff()`): the Accept, Reject or Undo
- * it sends keeps its id, made from the message's.
+ * what the change made. A failure, or a try out of time, is tried again
+ * later (FederationHandOffs, one activity after the other, none once the
+ * try is out of time): the Accept, Reject or Undo it sends keeps its id,
+ * made from the message's.
  */
 @Injectable()
 export class FriendFederation {
@@ -65,6 +67,7 @@ export class FriendFederation {
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
     private readonly follows: FollowsService,
+    private readonly handOffs: FederationHandOffs,
     @InjectDataSource() private readonly db: DataSource,
   ) {}
 
@@ -76,8 +79,9 @@ export class FriendFederation {
    * there.
    */
   @OnOutboxMessage(FRIEND_EVENTS.requested, consumer('FriendFederation'))
-  requested(event: FriendEvent): Promise<void> {
+  requested(event: FriendEvent, context: OutboxHandlerContext): Promise<void> {
     return this.send(
+      context,
       event.fromActorId,
       event.toActorId,
       async ({ remote, actorUri }) => {
@@ -112,9 +116,10 @@ export class FriendFederation {
   @OnOutboxMessage(FRIEND_EVENTS.accepted, consumer('FriendFederation'))
   accepted(
     event: FriendAcceptedEvent,
-    { message }: OutboxHandlerContext,
+    context: OutboxHandlerContext,
   ): Promise<void> {
     return this.send(
+      context,
       event.toActorId,
       event.fromActorId,
       async ({ remote, actorUri }) => {
@@ -135,7 +140,7 @@ export class FriendFederation {
         )
           return [];
         return [
-          acceptOf(actorUri, remote.uri, theirs.uri, message.id),
+          acceptOf(actorUri, remote.uri, theirs.uri, context.message.id),
           new FollowActivity({
             id: new URL(mine.uri),
             actor: actorUri,
@@ -148,16 +153,15 @@ export class FriendFederation {
 
   /** A local person turned down a remote one's request: a Reject of it. */
   @OnOutboxMessage(FRIEND_EVENTS.declined, consumer('FriendFederation'))
-  declined(
-    event: FriendEvent,
-    { message }: OutboxHandlerContext,
-  ): Promise<void> {
+  declined(event: FriendEvent, context: OutboxHandlerContext): Promise<void> {
+    const { id } = context.message;
     return this.send(
+      context,
       event.toActorId,
       event.fromActorId,
       async ({ remote, actorUri }) =>
         event.followUri
-          ? [rejectOf(actorUri, remote.uri, event.followUri, message.id)]
+          ? [rejectOf(actorUri, remote.uri, event.followUri, id)]
           : [],
       { withHidden: true },
     );
@@ -165,16 +169,15 @@ export class FriendFederation {
 
   /** A local person took back their request: an Undo of their Follow. */
   @OnOutboxMessage(FRIEND_EVENTS.withdrawn, consumer('FriendFederation'))
-  withdrawn(
-    event: FriendEvent,
-    { message }: OutboxHandlerContext,
-  ): Promise<void> {
+  withdrawn(event: FriendEvent, context: OutboxHandlerContext): Promise<void> {
+    const { id } = context.message;
     return this.send(
+      context,
       event.fromActorId,
       event.toActorId,
       async ({ remote, actorUri }) =>
         event.followUri
-          ? [undoOf(actorUri, remote.uri, event.followUri, message.id)]
+          ? [undoOf(actorUri, remote.uri, event.followUri, id)]
           : [],
       { withHidden: true },
     );
@@ -189,17 +192,19 @@ export class FriendFederation {
   @OnOutboxMessage(FRIEND_EVENTS.removed, consumer('FriendFederation'))
   removed(
     event: FriendRemovedEvent,
-    { message }: OutboxHandlerContext,
+    context: OutboxHandlerContext,
   ): Promise<void> {
+    const { id } = context.message;
     return this.send(
+      context,
       event.actorId,
       event.otherActorId,
       async ({ remote, actorUri }) => [
         ...(event.outgoingUri
-          ? [undoOf(actorUri, remote.uri, event.outgoingUri, message.id)]
+          ? [undoOf(actorUri, remote.uri, event.outgoingUri, id)]
           : []),
         ...(event.incomingUri
-          ? [rejectOf(actorUri, remote.uri, event.incomingUri, message.id)]
+          ? [rejectOf(actorUri, remote.uri, event.incomingUri, id)]
           : []),
       ],
       { withHidden: true },
@@ -208,30 +213,32 @@ export class FriendFederation {
 
   /**
    * Hands what `build` makes, from the local person `localId` to the remote
-   * one `remoteId`, to Fedify. Nothing when the one isn't local and seen by
-   * other servers (hidden from them too, with `withHidden`, for what ends
-   * something), or the other isn't remote.
+   * one `remoteId`, to Fedify, one activity after the other, in the try of
+   * the message `context` is of. Nothing when the one isn't local and seen
+   * by other servers (hidden from them too, with `withHidden`, for what
+   * ends something), or the other isn't remote.
    */
   private send(
+    context: OutboxHandlerContext,
     localId: string,
     remoteId: string,
     build: (sides: Sides) => Promise<Activity[]>,
     options: FindOptions = {},
   ): Promise<void> {
-    return handOff(
+    return this.handOffs.run(
+      context,
       this.logger,
       'Sending a friendship change failed',
-      async () => {
+      async (handOff) => {
         // The remote side first: most friendships are between people here.
         const remote = await this.actors.findById(remoteId);
         if (!remote || remote.domain === null) return;
         const local = await this.federated.findById(localId, options);
         if (!local) return;
-        const ctx = this.federation.context();
-        const actorUri = ctx.getActorUri(local.identifier);
+        const actorUri = handOff.ctx.getActorUri(local.identifier);
         for (const activity of await build({ remote, actorUri })) {
           await sendFriendActivity(
-            ctx,
+            handOff,
             local.identifier,
             remote,
             recipientOf(remote),

@@ -1,4 +1,3 @@
-import type { Logger } from '@nestjs/common';
 import type { NewOutboxMessage, OnOutboxMessage } from '@nestjs/outbox';
 import { newId } from '../common/ids.js';
 import {
@@ -8,7 +7,6 @@ import {
 } from '../friends/friend.events.js';
 import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
-import { failureKind, logFailure } from './federation-logging.js';
 
 /**
  * What other servers are sent goes through the outbox
@@ -17,11 +15,12 @@ import { failureKind, logFailure } from './federation-logging.js';
  * change is never committed without it, nor a message without its change.
  * Once committed, the relay hands it to its handler, which hands the
  * activities to Fedify's queue (retried there while a server is down), and
- * deletes it only after that worked. A hand-off that fails is tried again
- * (`handOff()`); one the process didn't live to make is made after a
- * restart. So each is sent at least once, rarely twice: a hand-off that
- * worked but wasn't noted as done goes again, with the same activity ids,
- * which other servers drop the second time.
+ * deletes it only after that worked. A hand-off that fails, or runs out
+ * of time, is tried again (FederationHandOffs); one the process didn't
+ * live to make is made after a restart. So each is sent at least once,
+ * rarely twice: a hand-off that worked but wasn't noted as done goes
+ * again, with the same activity ids, which other servers drop the second
+ * time.
  *
  * A message holds what to send, not the activity: the change's ids, as its
  * event has them, and its own id, which the ids of the Accept, Reject and
@@ -32,7 +31,11 @@ import { failureKind, logFailure } from './federation-logging.js';
  * more, and to whom a post is for at that moment.
  *
  * Messages with the same key are handed off one at a time, in the order
- * their transactions committed, whichever instance recorded them:
+ * their transactions committed, whichever instance recorded them, and
+ * their activities reach Fedify's queue in that order: a try that ran out
+ * of time sends nothing after, and a send it had under way is waited for
+ * before the next of its key (FederationHandOffs, which says what is left
+ * across instances). Keys:
  *
  * - a pair of actors (`pairKey()`): friendship activities, those of what
  *   the local person did (FriendFederation) and those answering what came
@@ -185,32 +188,4 @@ function message<P>(
   payload: P,
 ): NewOutboxMessage<P> {
   return { id: newId(), topic, key, payload };
-}
-
-/**
- * Runs `send`, which hands a message's activities to Fedify. A failure is
- * logged as logFailure() does, and thrown again, saying what failed and its
- * kind only (HandOffError): the outbox tries the message again later, and
- * logs and keeps (as a dead letter's history) the message of what it
- * catches, which must name nobody on another server.
- */
-export async function handOff(
-  logger: Logger,
-  what: string,
-  send: () => Promise<void>,
-): Promise<void> {
-  try {
-    await send();
-  } catch (error) {
-    logFailure(logger, what, error);
-    throw new HandOffError(`${what}: ${failureKind(error)}`);
-  }
-}
-
-/** A hand-off to Fedify that failed, by what failed and its kind alone. */
-export class HandOffError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'HandOffError';
-  }
 }

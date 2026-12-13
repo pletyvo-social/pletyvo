@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OnOutboxMessage } from '@nestjs/outbox';
+import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Context } from '@fedify/fedify';
 import type { Activity, Recipient } from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
@@ -16,9 +15,10 @@ import {
   FederatedActors,
 } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
-import { consumer, handOff, POST_TOPICS } from './federation-outbox.js';
+import { consumer, POST_TOPICS } from './federation-outbox.js';
 import { secureRecipients } from './secure-recipients.js';
 import { FederationService } from './federation.service.js';
+import { FederationHandOffs, type HandOff } from './hand-offs.js';
 
 /**
  * Sends local posts to followers on other servers, through Fedify's queue
@@ -55,8 +55,9 @@ import { FederationService } from './federation.service.js';
  * Create read before a deletion can't be queued after its Delete), and in
  * Fedify's queue with the post as ordering key. A comment's changes go in
  * Fedify's queue with its post's key too: another server drops a reply
- * whose post it doesn't have yet. A failure is thrown, and the outbox tries
- * the change's message again later (`handOff()`).
+ * whose post it doesn't have yet. A failure, or a try out of time, is
+ * tried again later (FederationHandOffs, which keeps a try out of time
+ * from sending anything after what follows it).
  */
 @Injectable()
 export class FederationDelivery {
@@ -64,6 +65,7 @@ export class FederationDelivery {
 
   constructor(
     private readonly federation: FederationService,
+    private readonly handOffs: FederationHandOffs,
     private readonly posts: FederatedPosts,
     private readonly actors: FederatedActors,
     private readonly follows: FollowsService,
@@ -72,45 +74,59 @@ export class FederationDelivery {
   ) {}
 
   @OnOutboxMessage(POST_TOPICS.post.created, consumer('FederationDelivery'))
-  created({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'created');
+  created({ postId }: PostEvent, context: OutboxHandlerContext): Promise<void> {
+    return this.deliver(context, postId, 'created');
   }
 
   @OnOutboxMessage(POST_TOPICS.post.edited, consumer('FederationDelivery'))
-  edited({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'edited');
+  edited({ postId }: PostEvent, context: OutboxHandlerContext): Promise<void> {
+    return this.deliver(context, postId, 'edited');
   }
 
   @OnOutboxMessage(POST_TOPICS.post.deleted, consumer('FederationDelivery'))
-  deleted({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'deleted');
+  deleted({ postId }: PostEvent, context: OutboxHandlerContext): Promise<void> {
+    return this.deliver(context, postId, 'deleted');
   }
 
   @OnOutboxMessage(POST_TOPICS.comment.created, consumer('FederationDelivery'))
-  commented({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'created');
+  commented(
+    { postId }: PostEvent,
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.deliver(context, postId, 'created');
   }
 
   @OnOutboxMessage(POST_TOPICS.comment.edited, consumer('FederationDelivery'))
-  commentEdited({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'edited');
+  commentEdited(
+    { postId }: PostEvent,
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.deliver(context, postId, 'edited');
   }
 
   @OnOutboxMessage(POST_TOPICS.comment.deleted, consumer('FederationDelivery'))
-  commentDeleted({ postId }: PostEvent): Promise<void> {
-    return this.deliver(postId, 'deleted');
+  commentDeleted(
+    { postId }: PostEvent,
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.deliver(context, postId, 'deleted');
   }
 
   private deliver(
+    context: OutboxHandlerContext,
     postId: string,
     change: 'created' | 'edited' | 'deleted',
   ): Promise<void> {
-    return handOff(this.logger, `Delivering post ${postId} failed`, () =>
-      this.deliverNow(postId, change),
+    return this.handOffs.run(
+      context,
+      this.logger,
+      `Delivering post ${postId} failed`,
+      (handOff) => this.deliverNow(handOff, postId, change),
     );
   }
 
   private async deliverNow(
+    handOff: HandOff,
     postId: string,
     change: 'created' | 'edited' | 'deleted',
   ): Promise<void> {
@@ -124,11 +140,17 @@ export class FederationDelivery {
     });
     if (!author) return;
     if (post.replyToPostId) {
-      await this.deliverComment(post, post.replyToPostId, author, change);
+      await this.deliverComment(
+        handOff,
+        post,
+        post.replyToPostId,
+        author,
+        change,
+      );
       return;
     }
     const group = await this.groupOf(post);
-    const ctx = this.federation.context();
+    const { ctx, signal } = handOff;
     // A post for friends (on its author's own wall, so in no group) goes
     // to their friends alone, not to whoever only follows them.
     const authorFollowers =
@@ -139,10 +161,10 @@ export class FederationDelivery {
       ? await this.follows.remoteFollowers([group.actor.id])
       : [];
 
-    const [note] = await this.posts.notes(ctx, [post]);
+    const [note] = await this.posts.notes(ctx, [post], { signal });
     if (change === 'deleted') {
       await this.send(
-        ctx,
+        handOff,
         post,
         author,
         [...authorFollowers, ...groupFollowers],
@@ -152,7 +174,7 @@ export class FederationDelivery {
     }
     if (change === 'edited') {
       await this.send(
-        ctx,
+        handOff,
         post,
         author,
         [...authorFollowers, ...groupFollowers],
@@ -161,7 +183,7 @@ export class FederationDelivery {
       return;
     }
     await this.send(
-      ctx,
+      handOff,
       post,
       author,
       authorFollowers,
@@ -169,7 +191,7 @@ export class FederationDelivery {
     );
     if (group) {
       await this.send(
-        ctx,
+        handOff,
         post,
         group,
         groupFollowers,
@@ -180,6 +202,7 @@ export class FederationDelivery {
 
   /** A local comment, from its author, to the servers that have its post. */
   private async deliverComment(
+    handOff: HandOff,
     comment: Post,
     postId: string,
     author: FederatedActor,
@@ -187,11 +210,12 @@ export class FederationDelivery {
   ): Promise<void> {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
-    const ctx = this.federation.context();
     const servers = await this.serversOf(post);
-    const [note] = await this.posts.notes(ctx, [comment]);
+    const [note] = await this.posts.notes(handOff.ctx, [comment], {
+      signal: handOff.signal,
+    });
     await this.send(
-      ctx,
+      handOff,
       comment,
       author,
       servers,
@@ -239,7 +263,7 @@ export class FederationDelivery {
   }
 
   private async send(
-    ctx: Context<void>,
+    handOff: HandOff,
     post: Post,
     sender: FederatedActor,
     recipients: RemoteFollower[],
@@ -257,7 +281,7 @@ export class FederationDelivery {
       this.logger,
     );
     if (to.length === 0) return;
-    await ctx.sendActivity({ identifier: sender.identifier }, to, activity, {
+    await handOff.send({ identifier: sender.identifier }, to, activity, {
       preferSharedInbox: post.visibility === 'public',
       orderingKey,
     });

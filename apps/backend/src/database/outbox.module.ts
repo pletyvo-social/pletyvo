@@ -1,9 +1,24 @@
 import { Module } from '@nestjs/common';
-import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
+import {
+  OutboxModule,
+  type OutboxModuleOptions,
+  OutboxStorage,
+} from '@nestjs/outbox';
 import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { DataSource } from 'typeorm';
 import { ClockModule } from '../common/clock.js';
 import { OutboxDeadLettersCleanup } from './outbox-dead-letters.cleanup.js';
+
+/**
+ * The relay and its retries. A poll every second; claims leased for 30 s;
+ * 10 s for each try of a hand-off, which only reads what it sends and hands
+ * it to Fedify's queue (a remote fetch it makes is aborted with it,
+ * FederationHandOffs); 25 tries, from 1 s apart, doubling up to 10 min.
+ */
+export const OUTBOX_OPTIONS = {
+  relay: { pollInterval: '1s', lease: '30s', publishTimeout: '10s' },
+  retry: { attempts: 25, backoff: { delay: '1s', maxDelay: '10m' } },
+} satisfies OutboxModuleOptions;
 
 /**
  * The transactional outbox (@nestjs/outbox) on this database: work that must
@@ -16,12 +31,15 @@ import { OutboxDeadLettersCleanup } from './outbox-dead-letters.cleanup.js';
  * restart). Messages that share a key go one at a time, in the order their
  * transactions committed, whichever instance recorded them: a claim takes a
  * message only once those before it in its key are done (`FOR UPDATE SKIP
- * LOCKED`, under a lock), so instances never hand off the same message at
- * once, nor one ahead of its key. What other servers are sent goes this
- * way (src/federation/federation-outbox.ts).
+ * LOCKED`, under a lock), so no two relays claim the same message, nor one
+ * ahead of its key. What other servers are sent goes this way
+ * (src/federation/federation-outbox.ts).
  *
  * A handler that fails, or takes more than 10 s (the relay's next claim
- * waits for it), is tried again later, waiting longer each time (1 s,
+ * waits for it), is tried again later. One out of time may still be
+ * running then: its signal aborts, and FederationHandOffs keeps it from
+ * sending anything out of order (and says what is left of that across
+ * instances). Each try waits longer than the last (1 s,
  * doubling up to 10 min, less by up to half at random): 25 tries over
  * about one and a quarter to two and a half hours, which a Redis restart
  * or a short outage fits in. Each failure is logged by the message's topic
@@ -38,14 +56,7 @@ import { OutboxDeadLettersCleanup } from './outbox-dead-letters.cleanup.js';
  * started, for another instance or the next start to take.
  */
 @Module({
-  imports: [
-    ClockModule,
-    // The relay as it comes: a poll every second, claims leased for 30 s,
-    // 10 s for each hand-off.
-    OutboxModule.forRoot({
-      retry: { attempts: 25, backoff: { delay: '1s', maxDelay: '10m' } },
-    }),
-  ],
+  imports: [ClockModule, OutboxModule.forRoot(OUTBOX_OPTIONS)],
   providers: [
     {
       provide: PostgresOutboxStore,

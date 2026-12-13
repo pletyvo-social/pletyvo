@@ -331,9 +331,13 @@ export class FederatedPosts {
    * (fetched; Fedify keeps it a while). Null when they are gone there (404,
    * 410) or it names none there: a server speaks for its own collections
    * only, not for those of people here. Any other failure is thrown, so
-   * that whoever asked can try again later.
+   * that whoever asked can try again later. `signal` aborts the fetch.
    */
-  async followersOf(ctx: Context<void>, author: Actor): Promise<URL | null> {
+  async followersOf(
+    ctx: Context<void>,
+    author: Actor,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<URL | null> {
     if (author.domain === null) {
       return ctx.getFollowersUri(
         actorIdentifier({ type: author.type, name: author.username! }),
@@ -341,7 +345,7 @@ export class FederatedPosts {
     }
     let document: unknown;
     try {
-      ({ document } = await ctx.documentLoader(author.uri));
+      ({ document } = await ctx.documentLoader(author.uri, { signal }));
     } catch (error) {
       const status =
         error instanceof FetchError ? error.response?.status : undefined;
@@ -349,8 +353,8 @@ export class FederatedPosts {
       throw error;
     }
     const actor = await ApObject.fromJsonLd(document, {
-      documentLoader: ctx.documentLoader,
-      contextLoader: ctx.contextLoader,
+      documentLoader: (url) => ctx.documentLoader(url, { signal }),
+      contextLoader: (url) => ctx.contextLoader(url, { signal }),
     }).catch(() => null);
     if (!isActor(actor) || actor.id?.href !== author.uri) return null;
     const followers = followersUrlSchema.safeParse(actor.followersId?.href);
@@ -437,9 +441,13 @@ export class FederatedPosts {
    * Under a post on another server that isn't public, it is addressed to
    * the followers collection that server names for the post's author
    * (`followersOf()`), and throws ReadersUnknownError while that can't be
-   * fetched.
+   * fetched. `signal` aborts what is fetched.
    */
-  async notes(ctx: Context<void>, posts: Post[]): Promise<Note[]> {
+  async notes(
+    ctx: Context<void>,
+    posts: Post[],
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<Note[]> {
     if (posts.length === 0) return [];
     const sharedIds = [
       ...new Set(posts.flatMap((post) => post.sharedPostId ?? [])),
@@ -487,9 +495,11 @@ export class FederatedPosts {
             async (actor) =>
               [
                 actor.id,
-                await this.followersOf(ctx, actor).catch((error: unknown) => {
-                  throw new ReadersUnknownError({ cause: error });
-                }),
+                await this.followersOf(ctx, actor, { signal }).catch(
+                  (error: unknown) => {
+                    throw new ReadersUnknownError({ cause: error });
+                  },
+                ),
               ] as const,
           ),
       ),

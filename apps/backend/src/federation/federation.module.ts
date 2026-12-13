@@ -22,6 +22,7 @@ import { FederationDelivery } from './federation.delivery.js';
 import { FederationRoutes } from './federation.routes.js';
 import { FollowActivities } from './friend-activities.js';
 import { FriendFederation } from './friend-federation.js';
+import { FederationHandOffs } from './hand-offs.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
@@ -87,6 +88,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemotePosts,
     FederationRoutes,
     FederationDelivery,
+    FederationHandOffs,
     FollowActivities,
     FriendFederation,
     LikeFederation,

@@ -10,8 +10,9 @@ import {
   FederatedActors,
   type FindOptions,
 } from './federated-actors.service.js';
-import { consumer, handOff } from './federation-outbox.js';
+import { consumer } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
+import { FederationHandOffs, type HandOff } from './hand-offs.js';
 import { recipientOf } from './friend-activities.js';
 import { secureRecipients } from './secure-recipients.js';
 
@@ -32,8 +33,8 @@ import { secureRecipients } from './secure-recipients.js';
  * ordering key per person and post. Each Like goes with the id its like
  * was stored with, which the message carries, so an Undo always names the
  * Like it takes back; the Undo's own id is made from the message's. A
- * failure is thrown, and the outbox tries the message again later
- * (`handOff()`): the like stands here either way.
+ * failure, or a try out of time, is tried again later
+ * (FederationHandOffs): the like stands here either way.
  */
 @Injectable()
 export class LikeFederation {
@@ -41,24 +42,26 @@ export class LikeFederation {
 
   constructor(
     private readonly federation: FederationService,
+    private readonly handOffs: FederationHandOffs,
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
   ) {}
 
   @OnOutboxMessage(POST_EVENTS.liked, consumer('LikeFederation'))
-  liked(event: LikeEvent): Promise<void> {
-    return this.send(event, 'Like', (like) => like);
+  liked(event: LikeEvent, context: OutboxHandlerContext): Promise<void> {
+    return this.send(context, event, 'Like', (like) => like);
   }
 
   @OnOutboxMessage(POST_EVENTS.unliked, consumer('LikeFederation'))
-  unliked(event: LikeEvent, { message }: OutboxHandlerContext): Promise<void> {
+  unliked(event: LikeEvent, context: OutboxHandlerContext): Promise<void> {
     return this.send(
+      context,
       event,
       'Undo',
       (like, actorUri) =>
         new Undo({
-          id: new URL(`#undos/${message.id}`, actorUri),
+          id: new URL(`#undos/${context.message.id}`, actorUri),
           actor: actorUri,
           object: like,
         }),
@@ -67,10 +70,12 @@ export class LikeFederation {
   }
 
   /**
-   * Hands what `build` makes of the like's Like to Fedify. Not from a
-   * person other servers can't see, unless `withHidden`.
+   * Hands what `build` makes of the like's Like to Fedify, in the try of the
+   * message `context` is of. Not from a person other servers can't see,
+   * unless `withHidden`.
    */
   private send(
+    context: OutboxHandlerContext,
     event: LikeEvent,
     type: string,
     build: (like: Like, actorUri: URL) => Activity,
@@ -79,12 +84,16 @@ export class LikeFederation {
     const { uri } = event;
     if (!uri) return Promise.resolve();
     // The type only: ids and addresses would name people on other servers.
-    return handOff(this.logger, `Sending a ${type} activity failed`, () =>
-      this.sendNow(event, uri, build, options),
+    return this.handOffs.run(
+      context,
+      this.logger,
+      `Sending a ${type} activity failed`,
+      (handOff) => this.sendNow(handOff, event, uri, build, options),
     );
   }
 
   private async sendNow(
+    handOff: HandOff,
     event: LikeEvent,
     uri: string,
     build: (like: Like, actorUri: URL) => Activity,
@@ -97,8 +106,7 @@ export class LikeFederation {
     if (!post || post.deletedAt) return;
     const author = await this.actors.findById(post.authorActorId);
     if (!author || author.domain === null) return;
-    const ctx = this.federation.context();
-    const actorUri = ctx.getActorUri(liker.identifier);
+    const actorUri = handOff.ctx.getActorUri(liker.identifier);
     const like = new Like({
       id: new URL(uri),
       actor: actorUri,
@@ -110,7 +118,7 @@ export class LikeFederation {
       this.logger,
     );
     if (!to) return;
-    await ctx.sendActivity(
+    await handOff.send(
       { identifier: liker.identifier },
       to,
       build(like, actorUri),

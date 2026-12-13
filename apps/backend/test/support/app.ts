@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import { ConfigService } from '@nestjs/config';
+import { OUTBOX_MODULE_OPTIONS, type OutboxRelayOptions } from '@nestjs/outbox';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
@@ -12,6 +13,7 @@ import { CaptchaVerifier } from '../../src/captcha/captcha-verifier.js';
 import { Registration } from '../../src/instance/registration.js';
 import { Clock } from '../../src/common/clock.js';
 import type { Env } from '../../src/config/env.schema.js';
+import { OUTBOX_OPTIONS } from '../../src/database/outbox.module.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
@@ -58,18 +60,21 @@ export type FakeCaptcha = Pick<
  * sign-up follows ALLOW_NEW_USERS unless a test passes a fake.
  * Federation may reach private addresses, for fake remote servers. Web
  * Push is off unless a test passes VAPID keys; its push services may be
- * anywhere (a fake one on localhost).
+ * anywhere (a fake one on localhost). The outbox's relay runs as in
+ * production, with `relay` over its settings (a shorter time per try).
  */
 export async function createTestApp({
   throttle = false,
   captcha,
   registration,
   vapid = null,
+  relay,
 }: {
   throttle?: boolean;
   captcha?: FakeCaptcha;
   registration?: FakeRegistration;
   vapid?: VapidKeys | null;
+  relay?: OutboxRelayOptions;
 } = {}): Promise<TestApp> {
   const clock = new FakeClock();
   let builder = Test.createTestingModule({ imports: [AppModule] })
@@ -89,6 +94,12 @@ export async function createTestApp({
     .useValue(vapid)
     .overrideProvider(PUSH_SETTINGS)
     .useValue({ anyEndpoint: true } satisfies PushSettings);
+  if (relay) {
+    builder = builder.overrideProvider(OUTBOX_MODULE_OPTIONS).useValue({
+      ...OUTBOX_OPTIONS,
+      relay: { ...OUTBOX_OPTIONS.relay, ...relay },
+    });
+  }
   if (!throttle) {
     builder = builder
       .overrideProvider(ThrottlerGuard)

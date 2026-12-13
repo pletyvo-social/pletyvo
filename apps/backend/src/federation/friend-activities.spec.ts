@@ -10,6 +10,7 @@ import type {
 import type { FollowActivity } from './federation-outbox.js';
 import type { FederationService } from './federation.service.js';
 import { FollowActivities } from './friend-activities.js';
+import { FederationHandOffs } from './hand-offs.js';
 
 const base = new URL('https://pletyvo.test');
 const remote = {
@@ -43,8 +44,13 @@ function setUp(found: FederatedActor = local('person')) {
       ) => {},
     ),
   };
+  const federation = {
+    context: () => ctx,
+    allowInsecure: true,
+  } as unknown as FederationService;
   const activities = new FollowActivities(
-    { context: () => ctx, allowInsecure: true } as unknown as FederationService,
+    federation,
+    new FederationHandOffs(federation),
     {
       findById: async (_id: string, { withHidden }: FindOptions = {}) =>
         found.hidden && !withHidden ? null : found,
@@ -60,7 +66,11 @@ function setUp(found: FederatedActor = local('person')) {
   return { activities, ctx, sent };
 }
 
-const message = (id: string) => ({ message: { id } }) as OutboxHandlerContext;
+const message = (id: string) =>
+  ({
+    message: { id, key: `pair:l1 ${remote.id}` },
+    signal: new AbortController().signal,
+  }) as unknown as OutboxHandlerContext;
 const of = (type: FollowActivity['type']): FollowActivity => ({
   type,
   localActorId: 'l1',

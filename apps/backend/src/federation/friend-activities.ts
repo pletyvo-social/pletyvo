@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
-import type { Context } from '@fedify/fedify';
 import {
   Accept,
   type Activity,
@@ -16,10 +15,10 @@ import {
   consumer,
   FOLLOW_TOPICS,
   type FollowActivity,
-  handOff,
   type TurnedDownFollow,
 } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
+import { FederationHandOffs, type HandOff } from './hand-offs.js';
 import { secureRecipients } from './secure-recipients.js';
 
 /** Where to deliver to a remote actor, from its row. */
@@ -37,14 +36,15 @@ export function recipientOf(
 
 /**
  * Hands `activity` from the local actor `identifier` to Fedify for
- * `remote`. Follow traffic between the two goes in Fedify's queue in order:
- * one ordering key per pair, whichever side's change it tells. Not sent at
- * all to an inbox that isn't https unless `allowInsecure`
- * (secureRecipients()). A failure is thrown: the outbox message that sends
- * it is tried again (`handOff()`).
+ * `remote`, in the hand-off of an outbox message (HandOff.send()). Follow
+ * traffic between the two goes in Fedify's queue in order: one ordering
+ * key per pair, whichever side's change it tells. Not sent at all to an
+ * inbox that isn't https unless `allowInsecure` (secureRecipients()). A
+ * failure is thrown: the outbox message that sends it is tried again
+ * (FederationHandOffs.run()).
  */
 export async function sendFriendActivity(
-  ctx: Context<void>,
+  handOff: HandOff,
   identifier: string,
   remote: Pick<Actor, 'uri'>,
   recipient: Recipient,
@@ -54,8 +54,8 @@ export async function sendFriendActivity(
 ): Promise<void> {
   const [to] = secureRecipients([recipient], allowInsecure, logger);
   if (!to) return;
-  const local = ctx.getActorUri(identifier).href;
-  await ctx.sendActivity({ identifier }, to, activity, {
+  const local = handOff.ctx.getActorUri(identifier).href;
+  await handOff.send({ identifier }, to, activity, {
     preferSharedInbox: true,
     orderingKey: `friend:${[local, remote.uri].sort().join(' ')}`,
   });
@@ -140,6 +140,7 @@ export class FollowActivities {
 
   constructor(
     private readonly federation: FederationService,
+    private readonly handOffs: FederationHandOffs,
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
   ) {}
@@ -147,23 +148,28 @@ export class FollowActivities {
   @OnOutboxMessage(FOLLOW_TOPICS.activity, consumer('FollowActivities'))
   activity(
     { type, localActorId, remoteActorId, followUri }: FollowActivity,
-    { message }: OutboxHandlerContext,
+    context: OutboxHandlerContext,
   ): Promise<void> {
-    return handOff(
+    return this.handOffs.run(
+      context,
       this.logger,
       `Sending a ${type} activity failed`,
-      async () => {
+      async (handOff) => {
         const remote = await this.actors.findById(remoteActorId);
         if (!remote || remote.domain === null) return;
         const local = await this.federated.findById(localActorId, {
           withHidden: type !== 'Accept',
         });
         if (!local) return;
-        const ctx = this.federation.context();
-        const actorUri = ctx.getActorUri(local.identifier);
+        const actorUri = handOff.ctx.getActorUri(local.identifier);
         const build =
           type === 'Accept' ? acceptOf : type === 'Reject' ? rejectOf : undoOf;
-        const activity = build(actorUri, remote.uri, followUri, message.id);
+        const activity = build(
+          actorUri,
+          remote.uri,
+          followUri,
+          context.message.id,
+        );
         if (local.actor.type === 'group') {
           // To the follower's own inbox, with no ordering key: a group's
           // follows send nothing else to keep its Accept in order with.
@@ -173,15 +179,11 @@ export class FollowActivities {
             this.logger,
           );
           if (to)
-            await ctx.sendActivity(
-              { identifier: local.identifier },
-              to,
-              activity,
-            );
+            await handOff.send({ identifier: local.identifier }, to, activity);
           return;
         }
         await sendFriendActivity(
-          ctx,
+          handOff,
           local.identifier,
           remote,
           recipientOf(remote),
@@ -196,24 +198,24 @@ export class FollowActivities {
   @OnOutboxMessage(FOLLOW_TOPICS.turnedDown, consumer('FollowActivities'))
   turnedDown(
     { localActorId, follower, followUri }: TurnedDownFollow,
-    { message }: OutboxHandlerContext,
+    context: OutboxHandlerContext,
   ): Promise<void> {
-    return handOff(
+    return this.handOffs.run(
+      context,
       this.logger,
       'Sending a Reject activity failed',
-      async () => {
+      async (handOff) => {
         const local = await this.federated.findById(localActorId, {
           withHidden: true,
         });
         if (!local) return;
-        const ctx = this.federation.context();
-        const actorUri = ctx.getActorUri(local.identifier);
+        const actorUri = handOff.ctx.getActorUri(local.identifier);
         await sendFriendActivity(
-          ctx,
+          handOff,
           local.identifier,
           follower,
           recipientOf(follower),
-          rejectOf(actorUri, follower.uri, followUri, message.id),
+          rejectOf(actorUri, follower.uri, followUri, context.message.id),
           this.logger,
           this.federation.allowInsecure,
         );

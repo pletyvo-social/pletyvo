@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import type { OutboxHandlerContext } from '@nestjs/outbox';
 import type { Mock } from 'vitest';
 import type { Activity } from '@fedify/vocab';
 import type { Repository } from 'typeorm';
@@ -9,6 +10,7 @@ import type { FederatedActors } from './federated-actors.service.js';
 import type { FederatedPosts } from './federated-posts.service.js';
 import { FederationDelivery } from './federation.delivery.js';
 import type { FederationService } from './federation.service.js';
+import { FederationHandOffs } from './hand-offs.js';
 
 const row = {
   id: 'p1',
@@ -71,11 +73,13 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   const follows = {
     remoteFollowers: vi.fn(async () => [options.remote ?? follower]),
   };
+  const federation = {
+    context: () => ctx,
+    allowInsecure: options.allowInsecure ?? true,
+  } as unknown as FederationService;
   const delivery = new FederationDelivery(
-    {
-      context: () => ctx,
-      allowInsecure: options.allowInsecure ?? true,
-    } as unknown as FederationService,
+    federation,
+    new FederationHandOffs(federation),
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
@@ -86,14 +90,21 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   return { delivery, sent, recipients, release };
 }
 
+/** One try of the hand-off of the message of `postId`'s change. */
+const attempt = (postId: string) =>
+  ({
+    message: { id: `m-${postId}`, key: `post:${postId}` },
+    signal: new AbortController().signal,
+  }) as unknown as OutboxHandlerContext;
+
 describe('FederationDelivery', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("orders a post's activities in Fedify's queue by the post", async () => {
     const { delivery, sent, release } = setUp();
     release();
-    await delivery.created({ postId: live.id });
-    await delivery.deleted({ postId: live.id });
+    await delivery.created({ postId: live.id }, attempt(live.id));
+    await delivery.deleted({ postId: live.id }, attempt(live.id));
     expect(sent).toEqual([
       { type: 'Create', orderingKey: live.uri },
       { type: 'Delete', orderingKey: live.uri },
@@ -124,7 +135,7 @@ describe('FederationDelivery', () => {
         domain: null,
       }));
       release();
-      await delivery.commented({ postId: comment.id });
+      await delivery.commented({ postId: comment.id }, attempt(comment.id));
       expect(sent).toEqual([{ type: 'Create', orderingKey: live.uri }]);
     });
   });
@@ -139,9 +150,9 @@ describe('FederationDelivery', () => {
     ).federation.context();
     ctx.sendActivity.mockRejectedValueOnce(new Error('Redis is down'));
     release();
-    await expect(delivery.created({ postId: live.id })).rejects.toThrow(
-      `Delivering post ${live.id} failed: Error`,
-    );
+    await expect(
+      delivery.created({ postId: live.id }, attempt(live.id)),
+    ).rejects.toThrow(`Delivering post ${live.id} failed: Error`);
   });
 
   describe('with plain http not allowed', () => {
@@ -162,7 +173,7 @@ describe('FederationDelivery', () => {
         remote: plain,
       });
       release();
-      await delivery.created({ postId: live.id });
+      await delivery.created({ postId: live.id }, attempt(live.id));
       expect(sent).toEqual([]);
     });
 
@@ -172,7 +183,7 @@ describe('FederationDelivery', () => {
         remote: { ...follower, sharedInboxUrl: plain.sharedInboxUrl },
       });
       release();
-      await delivery.created({ postId: live.id });
+      await delivery.created({ postId: live.id }, attempt(live.id));
       expect(sent).toHaveLength(1);
       expect(recipients[0]).toEqual([
         {
