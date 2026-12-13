@@ -11,6 +11,7 @@ import type { PhotoAbout } from "../components/PhotoViewer";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { ApiError, errorText } from "../lib/api";
+import { friendsCountAfter } from "../lib/friends";
 import {
   ACCENT_TOKEN,
   initialOf,
@@ -24,7 +25,6 @@ import {
   actorName,
   avatarColorOf,
   serverOf,
-  type Friendship,
   type ProfileView,
 } from "../lib/views";
 import page from "./Page.module.css";
@@ -181,9 +181,11 @@ export function ProfilePage() {
                     friendship,
                     counts: {
                       ...p.counts,
-                      friends:
-                        p.counts.friends +
-                        friendsChange(p.friendship, friendship),
+                      friends: friendsCountAfter(
+                        p.counts.friends,
+                        p.friendship,
+                        friendship,
+                      ),
                     },
                   }))
                 }
@@ -274,16 +276,6 @@ export function ProfilePage() {
       <ProfileBlocks blocks={blocksBelow} />
     </main>
   );
-}
-
-/** How the person's friends count moves when the viewer's friendship with them changes. */
-function friendsChange(
-  before: Friendship | undefined,
-  after: Friendship,
-): number {
-  if (before === after) return 0;
-  if (after === "friends") return 1;
-  return before === "friends" ? -1 : 0;
 }
 
 /** The music and quote blocks, in the given order, in one card; nothing when there are none. */
