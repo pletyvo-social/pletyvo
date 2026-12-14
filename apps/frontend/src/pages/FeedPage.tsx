@@ -31,15 +31,12 @@ export function FeedPage() {
   const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
   const federation = useResource<Federation>('/profiles/me/federation')
   const serverFriends =
-    federation.loaded.status === 'ready' ? (
-      t('feed.yourServerFriends', { count: federation.loaded.data.remoteServerCount })
-    ) : federation.loaded.status === 'loading' ? (
-      // Holds the place of the longest sentence, the one for no servers, while
-      // the count loads, so the card doesn't grow when it arrives.
-      <span className={styles.pending} aria-hidden="true">
-        {t('feed.yourServerFriends', { count: 0 })}
-      </span>
-    ) : null
+    federation.loaded.status === 'ready'
+      ? t('feed.yourServerFriends', { count: federation.loaded.data.remoteServerCount })
+      : null
+  // The side cards show whole, once what they list is in, so neither grows
+  // and moves the other; below the feed (narrow screens) they wait for it too.
+  const asideReady = groups.loaded.status !== 'loading' && federation.loaded.status !== 'loading'
 
   return (
     <div className={page.withAside}>
@@ -87,35 +84,39 @@ export function FeedPage() {
         />
       </main>
 
-      <aside className={page.aside}>
-        <Card>
-          <CardTitle>{t('feed.myGroups')}</CardTitle>
-          {groups.loaded.status === 'ready' && (
-            <div className={page.linkList}>
-              {groups.loaded.data.items.slice(0, 5).map((group) => (
-                <Link key={group.slug} to={`/g/${group.slug}`}>
-                  {group.name}
-                </Link>
-              ))}
-              <Link to="/groups" className={page.secondaryLink}>
-                {groups.loaded.data.items.length > 0
-                  ? t('feed.allGroups', { count: groups.loaded.data.items.length })
-                  : t('group.listEmpty')}
-              </Link>
-            </div>
-          )}
-        </Card>
-        <Card>
-          <CardTitle>{t('feed.yourServer')}</CardTitle>
-          <p className={page.mutedText}>
-            <Trans
-              i18nKey="feed.yourServerHost"
-              values={{ host: serverOf(mine.handle) }}
-              components={{ b: <b /> }}
-            />{' '}
-            {serverFriends}
-          </p>
-        </Card>
+      <aside className={page.aside} data-waiting={feed.status === 'loading' || !asideReady || undefined}>
+        {asideReady && (
+          <>
+            <Card>
+              <CardTitle>{t('feed.myGroups')}</CardTitle>
+              {groups.loaded.status === 'ready' && (
+                <div className={page.linkList}>
+                  {groups.loaded.data.items.slice(0, 5).map((group) => (
+                    <Link key={group.slug} to={`/g/${group.slug}`}>
+                      {group.name}
+                    </Link>
+                  ))}
+                  <Link to="/groups" className={page.secondaryLink}>
+                    {groups.loaded.data.items.length > 0
+                      ? t('feed.allGroups', { count: groups.loaded.data.items.length })
+                      : t('group.listEmpty')}
+                  </Link>
+                </div>
+              )}
+            </Card>
+            <Card>
+              <CardTitle>{t('feed.yourServer')}</CardTitle>
+              <p className={page.mutedText}>
+                <Trans
+                  i18nKey="feed.yourServerHost"
+                  values={{ host: serverOf(mine.handle) }}
+                  components={{ b: <b /> }}
+                />{' '}
+                {serverFriends}
+              </p>
+            </Card>
+          </>
+        )}
       </aside>
     </div>
   )
