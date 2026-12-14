@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { AlbumCard, AlbumCardPlaceholder } from "../components/AlbumCard";
@@ -20,7 +21,7 @@ import {
   useMyProfile,
   type ProfileSection,
 } from "../lib/myProfile";
-import { publishPost } from "../lib/posts";
+import { type Post, publishPost } from "../lib/posts";
 import { usePosts } from "../lib/usePosts";
 import { useResource } from "../lib/useResource";
 import {
@@ -40,11 +41,25 @@ export function ProfilePage() {
   const { profile: mine } = useMyProfile();
   const profile = useResource<ProfileView>(`/profiles/${wall}`);
   const posts = usePosts(`/walls/${wall}/posts`);
-  const recount = (by: number) =>
+  // Bumped when the person's own photos in posts change, to read the albums again.
+  const [photosVersion, setPhotosVersion] = useState(0);
+  /**
+   * Counts a post in or out; its pictures count among the person's photos
+   * when it is their own, on their own wall.
+   */
+  const recount = (post: Post, by: 1 | -1) => {
+    const photos =
+      post.author.id === post.wall.id ? post.media.length * by : 0;
     profile.update((p) => ({
       ...p,
-      counts: { ...p.counts, posts: p.counts.posts + by },
+      counts: {
+        ...p.counts,
+        posts: p.counts.posts + by,
+        photos: p.counts.photos + photos,
+      },
     }));
+    if (photos !== 0) setPhotosVersion((v) => v + 1);
+  };
 
   const { loaded } = profile;
   if (
@@ -248,7 +263,12 @@ export function ProfilePage() {
       <ProfileBlocks blocks={blocksAbove} />
 
       {view.counts.photos > 0 && (
-        <ProfilePhotos who={wall} to={photos} count={view.counts.photos} />
+        <ProfilePhotos
+          who={wall}
+          to={photos}
+          count={view.counts.photos}
+          version={photosVersion}
+        />
       )}
 
       <Card>
@@ -266,8 +286,9 @@ export function ProfilePage() {
             place={isMe ? "ownWall" : "otherWall"}
             hint={isMe ? undefined : t("composer.hint.otherWall")}
             onSubmit={async (draft) => {
-              posts.add(await publishPost(username ?? "me", draft));
-              recount(1);
+              const post = await publishPost(username ?? "me", draft);
+              posts.add(post);
+              recount(post, 1);
             }}
           />
         ) : (
@@ -281,7 +302,7 @@ export function ProfilePage() {
         stream={posts}
         empty={t("post.empty")}
         wallHandle={view.handle}
-        onDeleted={() => recount(-1)}
+        onDeleted={(post) => recount(post, -1)}
       />
 
       <ProfileBlocks blocks={blocksBelow} />
@@ -298,13 +319,23 @@ function ProfilePhotos({
   who,
   to,
   count,
+  version,
 }: {
   who: string;
   to: string;
   count: number;
+  /** Changes when the person's photos in posts do: the albums are read again. */
+  version: number;
 }) {
   const { t } = useTranslation();
   const list = useResource<AlbumList>(`/profiles/${who}/albums`);
+  const { refresh } = list;
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    void refresh();
+  }, [version, refresh]);
   const { loaded } = list;
   const tiles =
     loaded.status === "ready"

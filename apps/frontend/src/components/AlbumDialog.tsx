@@ -90,6 +90,8 @@ export function AlbumDialog({ open, album, onClose, onSaved, onDeleted }: Props)
       className={styles.dialog}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // Escape in the delete confirmation inside reaches here too: it closes only that.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         if (!busy) onClose()
       }}

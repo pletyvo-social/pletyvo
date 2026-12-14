@@ -18,6 +18,9 @@ import styles from './PhotosPage.module.css'
 /** Posts read per page; each has up to ten pictures. */
 const POSTS_PER_PAGE = 10
 
+/** A picture in a post: the same picture may be in more than one. */
+const photoKey = (photo: PostPhoto) => `${photo.postId}:${photo.image.id}`
+
 /**
  * «From posts»: the pictures of a person's own posts on their wall, newest
  * first. It gathers itself, so nobody changes it here.
@@ -28,7 +31,7 @@ export function PostPhotosPage() {
   const { username } = useParams()
   const who = encodeURIComponent(username ?? 'me')
   const profile = useResource<ProfileView>(`/profiles/${who}`)
-  const photos = usePaged<PostPhoto>(`/profiles/${who}/photos`, POSTS_PER_PAGE, (photo) => photo.image.id)
+  const photos = usePaged<PostPhoto>(`/profiles/${who}/photos`, POSTS_PER_PAGE, photoKey)
   const [viewing, setViewing] = useState<PhotoViewing | null>(null)
 
   const failure = profile.loaded.status === 'failed' ? profile.loaded.error : photos.status === 'failed' ? photos.error : null
@@ -89,7 +92,7 @@ export function PostPhotosPage() {
       ) : (
         <ul className={styles.grid} aria-label={t('albums.photosLabel')}>
           {photos.items.map((photo, n) => (
-            <li key={photo.image.id}>
+            <li key={photoKey(photo)}>
               <button
                 type="button"
                 className={styles.tile}
