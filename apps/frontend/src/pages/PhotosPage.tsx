@@ -139,7 +139,11 @@ export function PhotosPage() {
                   aria-haspopup="dialog"
                   aria-label={photo.image.altText || t('albums.openPhoto', { n: n + 1, count: albums.recent.length })}
                   onClick={() =>
-                    setViewing({ photos: albums.recent.map((item) => item.image), index: n, about })
+                    setViewing({
+                      photos: albums.recent.map((item) => ({ ...item.image, caption: item.caption })),
+                      index: n,
+                      about,
+                    })
                   }
                 >
                   <img src={photo.image.smallUrl} alt="" className={styles.tileImage} loading="lazy" decoding="async" />

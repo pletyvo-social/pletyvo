@@ -362,10 +362,15 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                     key={caption}
                     text={caption}
                     className={styles.captionText}
+                    slot
                   />
                 ) : (
                   ownCaptions && (
-                    <p className={styles.captionText} aria-hidden="true" />
+                    <div
+                      className={styles.longText}
+                      data-slot
+                      aria-hidden="true"
+                    />
                   )
                 )}
                 {photo.altText && (
@@ -420,7 +425,16 @@ function Author({
  * Text shown in three lines at most, with a button to read the rest when
  * there is more; the whole of it scrolls if it is taller than its room.
  */
-function LongText({ text, className }: { text: string; className: string }) {
+function LongText({
+  text,
+  className,
+  slot,
+}: {
+  text: string;
+  className: string;
+  /** A photo's caption, whose room the other photos keep too. */
+  slot?: boolean;
+}) {
   const { t } = useTranslation();
   const ref = useRef<HTMLParagraphElement>(null);
   const [long, setLong] = useState(false);
@@ -440,7 +454,7 @@ function LongText({ text, className }: { text: string; className: string }) {
   }, [expanded]);
 
   return (
-    <div className={styles.longText}>
+    <div className={styles.longText} data-slot={slot || undefined}>
       <p
         ref={ref}
         id={textId}

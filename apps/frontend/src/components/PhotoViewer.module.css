@@ -384,8 +384,15 @@
 }
 
 /* An album's captions: the most a caption shows folded, for each picture. */
-.caption[data-reserve] .captionText {
-  min-height: calc(3 * 1.4em);
+/*
+ * When some photos of a collection have captions, every photo keeps the room
+ * of a long one, three lines and «More» under them, so the picture above
+ * stays the same size from one photo to the next.
+ */
+.caption[data-reserve] [data-slot] {
+  align-content: start;
+  /* Three lines of 15px text, the gap, and «More» (13px text and its padding). */
+  min-height: calc(3 * 15px * 1.4 + var(--space-1) + 23px);
 }
 
 /* Read in full: as tall as it needs, and it scrolls past a third of the screen. */
