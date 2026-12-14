@@ -105,8 +105,15 @@ export class AlbumsService {
         .addOrderBy('pm.position', 'ASC')
         .limit(RECENT)
         .getRawMany<{ media_id: string; post_id: string; at: Date }>(),
-      this.db.query<{ media_id: string; album_id: string; at: Date }[]>(
-        `SELECT "photo"."media_id", "photo"."album_id", "photo"."added_at" AS "at"
+      this.db.query<
+        {
+          media_id: string;
+          album_id: string;
+          caption: string | null;
+          at: Date;
+        }[]
+      >(
+        `SELECT "photo"."media_id", "photo"."album_id", "photo"."caption", "photo"."added_at" AS "at"
            FROM "album_photos" "photo"
            JOIN "photo_albums" "album" ON "album"."id" = "photo"."album_id"
           WHERE "album"."owner_actor_id" = $1
@@ -122,12 +129,14 @@ export class AlbumsService {
         mediaId: row.media_id,
         albumId: row.album_id,
         postId: null,
+        caption: row.caption,
         at: new Date(row.at),
       })),
       ...postRows.map((row) => ({
         mediaId: row.media_id,
         albumId: null,
         postId: row.post_id,
+        caption: null,
         at: new Date(row.at),
       })),
     ]
@@ -551,6 +560,7 @@ export class AlbumsService {
         displayName: owner.displayName,
       },
       isOwner: viewer?.actorId === owner.id,
+      coverChosen: album.coverMediaId !== null,
       photos: photos.flatMap((photo) => {
         const image = images.get(photo.mediaId);
         return image

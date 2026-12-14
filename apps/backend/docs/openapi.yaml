@@ -5438,6 +5438,10 @@ components:
           description: The post it is in; null for an album’s photo.
           type: string
           format: uuid
+        caption:
+          nullable: true
+          description: Its caption in the album; null for a post’s picture.
+          type: string
         at:
           description: When it was added to its album, or its post written.
           type: string
@@ -5446,6 +5450,7 @@ components:
         - image
         - albumId
         - postId
+        - caption
         - at
       additionalProperties: false
     PostPhotoPage:
@@ -5530,6 +5535,9 @@ components:
         isOwner:
           type: boolean
           description: Whether the viewer may change it.
+        coverChosen:
+          type: boolean
+          description: Whether its owner chose the cover; false while its newest photo stands in.
         photos:
           type: array
           items:
@@ -5546,6 +5554,7 @@ components:
         - updatedAt
         - owner
         - isOwner
+        - coverChosen
         - photos
       additionalProperties: false
     AlbumPhoto:

@@ -80,6 +80,8 @@ describe('Albums (e2e)', () => {
     expect(ids(album.photos)).toEqual([a, b, c]);
     expect(album).toMatchObject({ photoCount: 3, isOwner: false });
     expect(album.cover.id).toBe(c);
+    // The newest stands in until the owner chooses one.
+    expect(album.coverChosen).toBe(false);
     expect(album.previews.map((image: { id: string }) => image.id)).toEqual([
       c,
       b,
@@ -94,6 +96,7 @@ describe('Albums (e2e)', () => {
         .expect(200)
     ).body;
     expect(album.cover.id).toBe(a);
+    expect(album.coverChosen).toBe(true);
     expect(album.title).toBe('Трамваї Львова');
 
     album = (
@@ -486,6 +489,11 @@ describe('Albums (e2e)', () => {
       .set(me.auth)
       .send({ mediaIds: [a1, a2] })
       .expect(200);
+    await http()
+      .patch(`/api/v1/albums/${id}/photos/${a2}`)
+      .set(me.auth)
+      .send({ caption: 'Підзамче' })
+      .expect(200);
     // Hours apart, taking turns: the older post, a1, the newer post, a2.
     const db = t.app.get(DataSource);
     const hoursAgo = (
@@ -516,8 +524,16 @@ describe('Albums (e2e)', () => {
     };
     const mine = await recent(me);
     expect(ids(mine)).toEqual([a2, p3, a1, p1, p2]);
-    expect(mine[0]).toMatchObject({ albumId: id, postId: null });
-    expect(mine[1]).toMatchObject({ albumId: null, postId: newer });
+    expect(mine[0]).toMatchObject({
+      albumId: id,
+      postId: null,
+      caption: 'Підзамче',
+    });
+    expect(mine[1]).toMatchObject({
+      albumId: null,
+      postId: newer,
+      caption: null,
+    });
     // A post for friends only stays out of a stranger's view.
     expect(ids(await recent(stranger))).toEqual([a2, a1, p1, p2]);
   });
