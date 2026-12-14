@@ -23,14 +23,16 @@ export function Menu({ items, label, trigger, buttonClassName }: Props) {
   const button = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const menuId = useId()
-  // The list hangs left from the button; near the left edge it hangs right instead.
-  const [alignStart, setAlignStart] = useState(false)
+  // The list hangs left from the button; it moves over as far as it must to stay in the window.
+  const [shift, setShift] = useState(0)
 
   useLayoutEffect(() => {
-    if (!open) return
-    const left = list.current?.getBoundingClientRect().left ?? 0
-    if (left < EDGE) setAlignStart(true)
-    return () => setAlignStart(false)
+    if (!open || !list.current) return
+    const { left, right } = list.current.getBoundingClientRect()
+    const width = document.documentElement.clientWidth
+    if (left < EDGE) setShift(EDGE - left)
+    else if (right > width - EDGE) setShift(width - EDGE - right)
+    return () => setShift(0)
   }, [open])
 
   useEffect(() => {
@@ -78,7 +80,13 @@ export function Menu({ items, label, trigger, buttonClassName }: Props) {
         {trigger ?? <Icon name="more" size={20} />}
       </button>
       {open && (
-        <ul ref={list} id={menuId} role="menu" className={styles.menu} data-align={alignStart ? 'start' : undefined}>
+        <ul
+          ref={list}
+          id={menuId}
+          role="menu"
+          className={styles.menu}
+          style={shift ? { translate: `${shift}px 0` } : undefined}
+        >
           {items.map((item) => (
             <li key={item.id} role="none">
               <button
