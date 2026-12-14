@@ -45,7 +45,6 @@ When a task says how to test, follow it. When it says nothing, cover the behavio
 
 These override the generic NestJS guidance above and in the skills.
 
-- Work only in `apps/backend` (and `packages/*` when a task says so). Don't touch the frontend.
 - Check Nest's first-party packages before third-party ones.
 - Validation is Zod, everywhere: request bodies and params (`@Body({ schema })`, `@Param(..., { schema })`; the global pipe answers 400 `VALIDATION_FAILED` with translated `issues`), environment variables at every entry point (`parseEnv()` in `src/config/validate-env.ts`: the app, the TypeORM CLI, the test setup), token claims, ids, and what other servers send that our code reads (remote actors: `src/federation/remote-actor.ts`; Fedify itself checks signatures and parses activities). No hand-written checks (`typeof`, `.test()`, ad-hoc `if`s) for input.
 - Activity logs: every action people take (registered, signed in, created a post, liked, joined a group, ...) is logged with `ActivityLog.record()` (`src/common/activity-log.ts`), carrying ids only (`userId`, `actorId`, `postId`, ...). Never emails, names, handles, IPs, user agents or post text. Add a name to `ActivityEvent` for each new action.
