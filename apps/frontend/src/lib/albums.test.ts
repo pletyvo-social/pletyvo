@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
-import { addPhotos, type AlbumList, inTurns, photosPath, photoTotals, pickPhotos } from './albums'
+import { addPhotos, type AlbumList, inTurns, photosPath, photoTotals, pickPhotos, SLOW_DOWN, uploadAlbumPhoto } from './albums'
 import { clearSession, signedIn } from './session'
 
 const file = (name: string, type = 'image/jpeg', size = 1000) => new File([new Uint8Array(size)], name, { type })
@@ -73,7 +73,7 @@ describe('addPhotos', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends twenty at a time, in order, and gives the album after the last', async () => {
+  it('sends twenty at a time, in order, and tells each that went in', async () => {
     signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
     const sent: string[][] = []
     vi.stubGlobal(
@@ -85,9 +85,67 @@ describe('addPhotos', () => {
       }),
     )
     const ids = Array.from({ length: 45 }, (_, n) => `m${n}`)
-    const album = await addPhotos('album', ids)
+    const added: [number, number][] = []
+    await addPhotos('album', ids, (album, chunk) => added.push([album.photoCount, chunk.length]))
     expect(sent.map((batch) => batch.length)).toEqual([20, 20, 5])
     expect(sent.flat()).toEqual(ids)
-    expect(album.photoCount).toBe(45)
+    expect(added).toEqual([
+      [20, 20],
+      [40, 20],
+      [45, 5],
+    ])
+  })
+
+  it('tells the requests that went in before one failed', async () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        ++calls === 1
+          ? new Response(JSON.stringify({ id: 'album', photoCount: 20 }))
+          : new Response(JSON.stringify({ statusCode: 500, errorCode: 'INTERNAL', message: 'Down' }), { status: 500 }),
+      ),
+    )
+    const added: string[][] = []
+    const ids = Array.from({ length: 25 }, (_, n) => `m${n}`)
+    await expect(addPhotos('album', ids, (_album, chunk) => added.push(chunk))).rejects.toThrow('Down')
+    expect(added).toEqual([ids.slice(0, 20)])
+  })
+})
+
+describe('uploadAlbumPhoto', () => {
+  afterEach(() => {
+    clearSession()
+    vi.unstubAllGlobals()
+  })
+
+  const busy = () =>
+    new Response(JSON.stringify({ statusCode: 429, errorCode: 'TOO_MANY_REQUESTS', message: 'Slow down' }), {
+      status: 429,
+    })
+
+  it('waits and tries again while the server takes no more uploads', async () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => (++calls < 3 ? busy() : new Response(JSON.stringify({ id: 'media-1' }), { status: 201 }))),
+    )
+    const waits: number[] = []
+    const id = await uploadAlbumPhoto(file('a.jpg'), () => false, async (ms) => void waits.push(ms))
+    expect(id).toBe('media-1')
+    expect(waits).toEqual([SLOW_DOWN.waitMs, SLOW_DOWN.waitMs])
+  })
+
+  it('gives up after a few tries, or at once when stopped', async () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    vi.stubGlobal('fetch', vi.fn(async () => busy()))
+    const waits: number[] = []
+    await expect(uploadAlbumPhoto(file('a.jpg'), () => false, async (ms) => void waits.push(ms))).rejects.toThrow(
+      'Slow down',
+    )
+    expect(waits).toHaveLength(SLOW_DOWN.tries - 1)
+    await expect(uploadAlbumPhoto(file('a.jpg'), () => true, async () => {})).rejects.toThrow('Slow down')
   })
 })

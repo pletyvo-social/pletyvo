@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AlbumDialog } from '../components/AlbumDialog'
@@ -21,10 +21,11 @@ import {
   removePhoto,
   setCaption,
   updateAlbum,
+  uploadAlbumPhoto,
 } from '../lib/albums'
 import { api, ApiError, errorText } from '../lib/api'
-import { uploadImage } from '../lib/media'
 import { IMAGE_TYPES, initialOf, LIMITS } from '../lib/myProfile'
+import { sessionGeneration } from '../lib/session'
 import { formatDay } from '../lib/time'
 import { useResource } from '../lib/useResource'
 import { actorName, avatarColorOf } from '../lib/views'
@@ -49,6 +50,16 @@ const PARALLEL_UPLOADS = 3
 /** How long a message stays over the page. */
 const NOTICE_MS = 8000
 
+/** Runs each change given after the ones before it have been answered, failed or not. */
+function useOneAtATime() {
+  const last = useRef<Promise<unknown>>(Promise.resolve())
+  return useCallback(<T,>(run: () => Promise<T>): Promise<T> => {
+    const turn = last.current.then(run)
+    last.current = turn.catch(() => undefined)
+    return turn
+  }, [])
+}
+
 /** An album and its photos; its owner adds, captions and removes them. `/albums/:id`. */
 export function AlbumPage() {
   const { t, i18n } = useTranslation()
@@ -64,6 +75,16 @@ export function AlbumPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   // Photos go into the album in the order they were picked, a batch after the one before.
   const adding = useRef<Promise<unknown>>(Promise.resolve())
+  // Changes to the album go one at a time, so each answer is newer than the one before.
+  const inOrder = useOneAtATime()
+  // Uploads still waiting stop when the page goes.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   // A message goes after a while; the next one replaces it.
   useEffect(() => {
@@ -104,41 +125,75 @@ export function AlbumPage() {
   const change = (upload: Upload, patch: Partial<Upload>) =>
     setUploads((all) => all.map((item) => (item.key === upload.key ? { ...item, ...patch } : item)))
 
-  /** Uploads a batch, then adds what went up to the album, after any batch before it. */
+  /**
+   * Uploads a batch, then adds what went up to the album, after any batch
+   * picked before it. Uploads picked by someone who has since signed out, or
+   * left the page, don't go on.
+   */
   async function send(batch: Upload[]) {
-    const ids = await inTurns(batch, PARALLEL_UPLOADS, async (upload) => {
+    const session = sessionGeneration()
+    const stopped = () => !alive.current || sessionGeneration() !== session
+    const uploaded = inTurns(batch, PARALLEL_UPLOADS, async (upload) => {
       if (upload.mediaId) return upload.mediaId
+      if (stopped()) return null
       try {
-        const mediaId = await uploadImage('post_image', upload.file)
+        const mediaId = await uploadAlbumPhoto(upload.file, stopped)
         change(upload, { mediaId })
         return mediaId
       } catch (failure) {
+        if (stopped()) return null
         const error = errorText(failure)
         change(upload, { status: 'failed', error })
         setNotice(error)
         return null
       }
     })
-    const done = batch.flatMap((upload, n) => (ids[n] ? [{ upload, mediaId: ids[n] }] : []))
-    if (done.length === 0) return
+    // Its place in line is taken now, while the pictures go up, so a quicker
+    // batch picked later still goes in after it.
     const turn = adding.current.then(async () => {
-      try {
-        const now = await addPhotos(
-          view.id,
-          done.map((item) => item.mediaId),
-        )
-        album.update(() => now)
-        const keys = new Set(done.map((item) => item.upload.key))
-        setUploads((all) => all.filter((item) => !keys.has(item.key)))
-        done.forEach((item) => URL.revokeObjectURL(item.upload.url))
-      } catch (failure) {
-        const error = errorText(failure)
-        done.forEach((item) => change(item.upload, { status: 'failed', mediaId: item.mediaId, error }))
-        setNotice(error)
-      }
+      const ids = await uploaded
+      const done = batch.flatMap((upload, n) => (ids[n] ? [{ upload, mediaId: ids[n] }] : []))
+      if (done.length > 0 && !stopped()) await inOrder(() => attach(done))
     })
-    adding.current = turn
+    adding.current = turn.catch(() => undefined)
     await turn
+  }
+
+  /** Adds uploaded pictures; those that went in leave the uploads, the others can be tried again. */
+  async function attach(done: { upload: Upload; mediaId: string }[]) {
+    const settle = (mediaIds: Iterable<string>) => {
+      const ids = new Set(mediaIds)
+      const gone = done.filter((item) => ids.has(item.mediaId))
+      const keys = new Set(gone.map((item) => item.upload.key))
+      setUploads((all) => all.filter((item) => !keys.has(item.key)))
+      gone.forEach((item) => URL.revokeObjectURL(item.upload.url))
+    }
+    try {
+      await addPhotos(
+        view.id,
+        done.map((item) => item.mediaId),
+        (now, mediaIds) => {
+          album.update(() => now)
+          settle(mediaIds)
+        },
+      )
+    } catch (failure) {
+      const error = errorText(failure)
+      // An answer lost on the way may hide photos that did go in: the album says.
+      const inAlbum = new Set<string>()
+      try {
+        const now = await api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`)
+        album.update(() => now)
+        now.photos.forEach((photo) => inAlbum.add(photo.image.id))
+        settle(inAlbum)
+      } catch {
+        // Not read: they stay, to be tried again.
+      }
+      done
+        .filter((item) => !inAlbum.has(item.mediaId))
+        .forEach((item) => change(item.upload, { status: 'failed', mediaId: item.mediaId, error }))
+      setNotice(error)
+    }
   }
 
   function pick(files: File[]) {
@@ -187,12 +242,13 @@ export function AlbumPage() {
 
   function menuFor(photo: AlbumPhoto): MenuItem[] {
     const items: MenuItem[] = []
-    if (view.cover?.id !== photo.image.id) {
+    // The newest photo stands in until one is chosen: it can be chosen too, to stay.
+    if (!view.coverChosen || view.cover?.id !== photo.image.id) {
       items.push({
         id: 'cover',
         label: t('albums.photo.makeCover'),
         icon: 'image',
-        onSelect: () => void act(() => updateAlbum(view.id, { coverMediaId: photo.image.id })),
+        onSelect: () => void act(() => inOrder(() => updateAlbum(view.id, { coverMediaId: photo.image.id }))),
       })
     }
     items.push(
@@ -358,7 +414,13 @@ export function AlbumPage() {
             album={view}
             onClose={() => setEditing(false)}
             onSaved={(now) => {
-              album.update(() => now)
+              // Only what the dialog changed: photos added meanwhile may be newer than its answer.
+              album.update((current) => ({
+                ...current,
+                title: now.title,
+                description: now.description,
+                updatedAt: now.updatedAt > current.updatedAt ? now.updatedAt : current.updatedAt,
+              }))
               setEditing(false)
             }}
             onDeleted={() => navigate(photosPath(undefined), { replace: true })}
@@ -369,7 +431,8 @@ export function AlbumPage() {
             onClose={() => setCaptioning(null)}
             onSave={async (caption) => {
               if (!captioning) return
-              const now = await setCaption(view.id, captioning.image.id, caption)
+              const photoId = captioning.image.id
+              const now = await inOrder(() => setCaption(view.id, photoId, caption))
               album.update(() => now)
               setCaptioning(null)
             }}
@@ -383,21 +446,34 @@ export function AlbumPage() {
               const photo = removing
               setRemoving(null)
               if (!photo) return
+              const at = view.photos.findIndex((item) => item.image.id === photo.image.id)
               // Gone from the grid at once; the album comes back with its new cover and count.
               album.update((now) => ({
                 ...now,
                 photos: now.photos.filter((item) => item.image.id !== photo.image.id),
                 photoCount: now.photoCount - 1,
               }))
-              void act(async () => {
-                try {
-                  await removePhoto(view.id, photo.image.id)
-                } catch (failure) {
-                  // Still there: it comes back with the album below.
-                  setNotice(errorText(failure))
-                }
-                return api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`)
-              })
+              void act(() =>
+                inOrder(async () => {
+                  try {
+                    await removePhoto(view.id, photo.image.id)
+                  } catch (failure) {
+                    // Still in the album: back where it was.
+                    album.update((now) =>
+                      now.photos.some((item) => item.image.id === photo.image.id)
+                        ? now
+                        : {
+                            ...now,
+                            photos: [...now.photos.slice(0, at), photo, ...now.photos.slice(at)],
+                            photoCount: now.photoCount + 1,
+                          },
+                    )
+                    throw failure
+                  }
+                  // Without the album read again, the grid is still right; only the cover may wait.
+                  return api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`).catch(() => undefined)
+                }),
+              )
             }}
           >
             <p>{t('albums.photo.removeBody')}</p>

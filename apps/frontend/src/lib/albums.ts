@@ -1,4 +1,5 @@
-import { api } from './api'
+import { api, ApiError } from './api'
+import { uploadImage } from './media'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
 import type { Image } from './views'
 
@@ -39,11 +40,20 @@ export type AlbumPhoto = { image: Image; caption: string | null; addedAt: string
 export type AlbumView = AlbumSummary & {
   owner: { username: string; handle: string; displayName: string | null }
   isOwner: boolean
+  /** Whether its owner chose the cover; false while its newest photo stands in. */
+  coverChosen: boolean
   photos: AlbumPhoto[]
 }
 
 /** `RecentPhoto`: one of a person's newest photos, from an album or a post. */
-export type RecentPhoto = { image: Image; albumId: string | null; postId: string | null; at: string }
+export type RecentPhoto = {
+  image: Image
+  albumId: string | null
+  postId: string | null
+  /** Its caption in the album; null for a post's picture. */
+  caption: string | null
+  at: string
+}
 
 /** `AlbumList`: `GET /profiles/{username}/albums`. */
 export type AlbumList = {
@@ -100,17 +110,42 @@ export function deleteAlbum(id: string): Promise<void> {
   return api<void>(`/albums/${id}`, { method: 'DELETE' })
 }
 
-/** Adds uploaded pictures, in order, a request per `perAdd`; gives the album after the last. */
-export async function addPhotos(id: string, mediaIds: string[]): Promise<AlbumView> {
-  let album: AlbumView | undefined
+/**
+ * Adds uploaded pictures, in order, a request per `perAdd`. Each request that
+ * goes through is told to `added` with the album after it, so a later one
+ * failing doesn't hide the photos already in.
+ */
+export async function addPhotos(
+  id: string,
+  mediaIds: string[],
+  added: (album: AlbumView, mediaIds: string[]) => void,
+): Promise<void> {
   for (let at = 0; at < mediaIds.length; at += ALBUM_LIMITS.perAdd) {
-    album = await api<AlbumView>(`/albums/${id}/photos`, {
-      method: 'POST',
-      body: { mediaIds: mediaIds.slice(at, at + ALBUM_LIMITS.perAdd) },
-    })
+    const chunk = mediaIds.slice(at, at + ALBUM_LIMITS.perAdd)
+    added(await api<AlbumView>(`/albums/${id}/photos`, { method: 'POST', body: { mediaIds: chunk } }), chunk)
   }
-  if (!album) throw new Error('No photos to add')
-  return album
+}
+
+/** When the server takes no more uploads for now (30 a minute): wait, and try again a few times. */
+export const SLOW_DOWN = { waitMs: 20_000, tries: 4 } as const
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Uploads a picture for an album. Told to slow down, it waits and tries
+ * again, unless `stopped()` says the page or the sign-in it began in is gone.
+ */
+export async function uploadAlbumPhoto(file: File, stopped: () => boolean, wait = sleep): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await uploadImage('post_image', file)
+    } catch (failure) {
+      const busy = failure instanceof ApiError && failure.status === 429
+      if (!busy || attempt >= SLOW_DOWN.tries || stopped()) throw failure
+      await wait(SLOW_DOWN.waitMs)
+      if (stopped()) throw failure
+    }
+  }
 }
 
 export function setCaption(id: string, photoId: string, caption: string): Promise<AlbumView> {
