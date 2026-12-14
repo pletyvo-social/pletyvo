@@ -181,11 +181,11 @@
     "profileVisibilityOptions": {
       "everyone": {
         "label": "Everyone",
-        "hint": "Even without signing in, and from other servers."
+        "hint": "People on other servers too."
       },
       "signed_in": {
-        "label": "Signed-in people only",
-        "hint": "Without signing in, only your name and picture show."
+        "label": "Only people on this server",
+        "hint": "Other servers don't see even your name or picture."
       }
     },
     "wallPolicy": "Who can post on your wall",
