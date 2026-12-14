@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, type IconName } from './Icon'
 import styles from './Menu.module.css'
 
@@ -13,12 +13,25 @@ type Props = {
   buttonClassName?: string
 }
 
+/** The least room kept between an open list and the window's edge. */
+const EDGE = 8
+
 /** A button that opens a list of actions. Arrow keys move, Escape closes. */
 export function Menu({ items, label, trigger, buttonClassName }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLUListElement>(null)
   const menuId = useId()
+  // The list hangs left from the button; near the left edge it hangs right instead.
+  const [alignStart, setAlignStart] = useState(false)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const left = list.current?.getBoundingClientRect().left ?? 0
+    if (left < EDGE) setAlignStart(true)
+    return () => setAlignStart(false)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -65,7 +78,7 @@ export function Menu({ items, label, trigger, buttonClassName }: Props) {
         {trigger ?? <Icon name="more" size={20} />}
       </button>
       {open && (
-        <ul id={menuId} role="menu" className={styles.menu}>
+        <ul ref={list} id={menuId} role="menu" className={styles.menu} data-align={alignStart ? 'start' : undefined}>
           {items.map((item) => (
             <li key={item.id} role="none">
               <button
