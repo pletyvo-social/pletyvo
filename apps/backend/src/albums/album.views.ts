@@ -56,6 +56,28 @@ export const albumListSchema = z
       .describe(
         'Pictures in the person’s own posts on their wall that the viewer may see.',
       ),
+    recent: z
+      .array(
+        z
+          .object({
+            image: imageSchema,
+            albumId: z
+              .uuid()
+              .nullable()
+              .describe('The album it is in; null for a post’s picture.'),
+            postId: z
+              .uuid()
+              .nullable()
+              .describe('The post it is in; null for an album’s photo.'),
+            at: z
+              .date()
+              .describe('When it was added to its album, or its post written.'),
+          })
+          .meta({ id: 'RecentPhoto' }),
+      )
+      .describe(
+        'The newest few photos, from the albums and those posts together: the newest first.',
+      ),
     canCreate: z
       .boolean()
       .describe('Whether the viewer may add an album here.'),
