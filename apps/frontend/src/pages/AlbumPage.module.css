@@ -1,0 +1,191 @@
+.item {
+  position: relative;
+  min-width: 0;
+}
+
+/* The owner's «⋯» over the photo's corner. No z-index: its menu opens over the next photos. */
+.menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.menuButton {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-text);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 25%, transparent);
+}
+
+.menuButton:hover,
+.menuButton[aria-expanded='true'] {
+  background: var(--color-surface);
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.coverMark {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* A photo on its way: its own preview, dimmed, with what is happening over it. */
+.pending {
+  cursor: default;
+}
+
+.pending img {
+  opacity: 0.45;
+}
+
+.progress {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.bar {
+  position: relative;
+  width: 70%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+.bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--color-link);
+  animation: slide 1.1s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.failed {
+  color: var(--color-like);
+}
+
+.retryRow {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.small:hover {
+  background: var(--color-active);
+}
+
+.notices {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-6);
+  z-index: 20;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: 14px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 30%, transparent);
+  pointer-events: auto;
+}
+
+.notice > span {
+  flex: 1;
+}
+
+.noticeClose {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+}
+
+.noticeClose:hover {
+  background: color-mix(in srgb, var(--color-surface) 15%, transparent);
+}
+
+@media (max-width: 899px) {
+  .menuButton {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* Above the bottom menu. */
+  .notices {
+    bottom: calc(var(--bottom-nav-h) + var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}

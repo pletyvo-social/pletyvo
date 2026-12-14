@@ -6,7 +6,7 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 ## Structure
 
 - `src/app/` — app shell: header, side menu (desktop), bottom menu (below 900px).
-- `src/pages/` — feed, profile with wall, group (with persona switch), groups, settings.
+- `src/pages/` — feed, profile with wall, photos and albums, group (with persona switch), groups, settings.
 - `src/components/` — shared UI: `Card`, `Button`, `Avatar`, `PostCard`, `Composer`, …
 - `src/mocks/data.ts` — mock data until the backend exists.
 - `src/theme/` — colour themes.

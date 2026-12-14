@@ -104,6 +104,7 @@ const paths = {
   chevronRight: <path d="M9 5l7 7-7 7" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  pencil: <path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16zM14 6l4 4" />,
   userPlus: (
     <>
       <circle cx="10" cy="8" r="4" />

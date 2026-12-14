@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
 import { RequireSession } from './app/RequireSession'
+import { AlbumPage } from './pages/AlbumPage'
 import { CreateGroupPage } from './pages/CreateGroupPage'
 import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
@@ -16,6 +17,8 @@ import { MyProfileProvider } from './lib/MyProfileProvider'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { PhotosPage } from './pages/PhotosPage'
+import { PostPhotosPage } from './pages/PostPhotosPage'
 import { PostPage } from './pages/PostPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -49,7 +52,12 @@ export default function App() {
             <Route path="feed" element={<FeedPage />} />
             <Route path="me" element={<ProfilePage key="me" />} />
             <Route path="me/edit" element={<EditProfilePage />} />
+            <Route path="me/photos" element={<PhotosPage key="me" />} />
+            <Route path="me/photos/posts" element={<PostPhotosPage key="me" />} />
             <Route path="u/:username" element={<KeyedProfile />} />
+            <Route path="u/:username/photos" element={<KeyedPhotos />} />
+            <Route path="u/:username/photos/posts" element={<KeyedPostPhotos />} />
+            <Route path="albums/:id" element={<KeyedAlbum />} />
             <Route path="p/:id" element={<KeyedPost />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route path="g/new" element={<CreateGroupPage />} />
@@ -75,6 +83,21 @@ export default function App() {
 function KeyedProfile() {
   const { username } = useParams()
   return <ProfilePage key={username} />
+}
+
+function KeyedPhotos() {
+  const { username } = useParams()
+  return <PhotosPage key={username} />
+}
+
+function KeyedPostPhotos() {
+  const { username } = useParams()
+  return <PostPhotosPage key={username} />
+}
+
+function KeyedAlbum() {
+  const { id } = useParams()
+  return <AlbumPage key={id} />
 }
 
 function KeyedGroup() {

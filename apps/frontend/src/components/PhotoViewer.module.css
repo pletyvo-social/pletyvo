@@ -383,6 +383,11 @@
   overflow: hidden;
 }
 
+/* An album's captions: the most a caption shows folded, for each picture. */
+.caption[data-reserve] .captionText {
+  min-height: calc(3 * 1.4em);
+}
+
 /* Read in full: as tall as it needs, and it scrolls past a third of the screen. */
 .captionText[data-expanded],
 .alt[data-expanded] {
@@ -413,6 +418,7 @@
 }
 
 @media (max-width: 599px) {
+
   .bar {
     min-height: 68px;
     padding: var(--space-3);

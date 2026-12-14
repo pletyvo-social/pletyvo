@@ -25,6 +25,8 @@ export type Photo = {
   width?: number;
   height?: number;
   altText?: string | null;
+  /** This picture's own words (an album photo's caption), in place of `about.caption`. */
+  caption?: string | null;
 };
 
 /** Whose pictures they are, shown above them (and under them on a phone). */
@@ -92,6 +94,10 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   const index = viewing?.index ?? 0;
   const photo = viewing?.photos[index];
   const about = viewing?.about;
+  const caption = photo?.caption || about?.caption;
+  // Pictures with words of their own (an album's): the room for them stays
+  // the same from one to the next, so the picture doesn't jump.
+  const ownCaptions = viewing?.photos.some((item) => item.caption) ?? false;
   const hasPrevious = index > 0;
   const hasNext = index < count - 1;
   const show = (next: number) => {
@@ -343,17 +349,24 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                 {t("photo.swipeHint")}
               </p>
             )}
-            {(about || photo.altText) && (
-              <div className={styles.caption}>
+            {(about || photo.altText || caption) && (
+              <div
+                className={styles.caption}
+                data-reserve={ownCaptions || undefined}
+              >
                 {about && (
                   <Author about={about} className={styles.captionAuthor} />
                 )}
-                {about?.caption && (
+                {caption ? (
                   <LongText
-                    key={about.caption}
-                    text={about.caption}
+                    key={caption}
+                    text={caption}
                     className={styles.captionText}
                   />
+                ) : (
+                  ownCaptions && (
+                    <p className={styles.captionText} aria-hidden="true" />
+                  )
                 )}
                 {photo.altText && (
                   <LongText
