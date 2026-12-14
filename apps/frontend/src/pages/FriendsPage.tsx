@@ -314,7 +314,7 @@ export function FriendsPage() {
                 onClick={() => choose(value)}
               >
                 {t(`friends.tabs.${value}`)}
-                {/* Its place is kept while the counts load, so the tabs don't shift. */}
+                {/* Its place is kept while the counts load, so the tabs don't shift (not on a phone). */}
                 <span className={styles.count} data-empty={count ? undefined : true} aria-hidden={count ? undefined : true}>
                   {count || ''}
                 </span>
@@ -457,7 +457,7 @@ export function FriendsPage() {
         </Card>
       </main>
 
-      <aside className={page.aside}>
+      <aside className={page.aside} data-waiting={people.list.status === 'loading' || undefined}>
         <AddressCard handle={mine.handle} />
         {tab === 'friends' ? (
           summary && summary.servers.length > 0 && <ServersCard summary={summary} />

@@ -28,3 +28,13 @@ export function useFormatRelative() {
   const locale = i18n.resolvedLanguage ?? 'en'
   return (iso: string) => formatRelative(iso, locale)
 }
+
+/** "3 December", with the year when it isn't this one: "14 August 2025". */
+export function formatDay(iso: string, locale: string, now = new Date()) {
+  const date = new Date(iso)
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  }).format(date)
+}

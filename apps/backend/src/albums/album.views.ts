@@ -39,6 +39,11 @@ export const albumViewSchema = albumSummarySchema
       displayName: z.string().nullable(),
     }),
     isOwner: z.boolean().describe('Whether the viewer may change it.'),
+    coverChosen: z
+      .boolean()
+      .describe(
+        'Whether its owner chose the cover; false while its newest photo stands in.',
+      ),
     photos: z.array(albumPhotoSchema).describe('All of them, oldest first.'),
   })
   .meta({ id: 'Album' });
@@ -55,6 +60,32 @@ export const albumListSchema = z
       })
       .describe(
         'Pictures in the person’s own posts on their wall that the viewer may see.',
+      ),
+    recent: z
+      .array(
+        z
+          .object({
+            image: imageSchema,
+            albumId: z
+              .uuid()
+              .nullable()
+              .describe('The album it is in; null for a post’s picture.'),
+            postId: z
+              .uuid()
+              .nullable()
+              .describe('The post it is in; null for an album’s photo.'),
+            caption: z
+              .string()
+              .nullable()
+              .describe('Its caption in the album; null for a post’s picture.'),
+            at: z
+              .date()
+              .describe('When it was added to its album, or its post written.'),
+          })
+          .meta({ id: 'RecentPhoto' }),
+      )
+      .describe(
+        'The newest few photos, from the albums and those posts together: the newest first.',
       ),
     canCreate: z
       .boolean()

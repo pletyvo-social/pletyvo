@@ -57,7 +57,8 @@ export type ProfileView = {
     avatar: Image | null
     cover: Image | null
   }
-  counts: { posts: number; groups: number; friends: number }
+  /** `photos`: in their albums, plus the pictures of their own posts the viewer may read. */
+  counts: { posts: number; groups: number; friends: number; photos: number }
   isOwner: boolean
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship

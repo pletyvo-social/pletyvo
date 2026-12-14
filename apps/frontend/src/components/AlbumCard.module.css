@@ -1,0 +1,106 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* On the photos page: a card of its own, as in the design. */
+.card[data-mosaic] {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.card:hover .title {
+  text-decoration: underline;
+}
+
+/* A fixed 4:3 box: the pictures fill it, so the card's height never waits for them. */
+.pictures {
+  display: grid;
+  place-items: center;
+  grid-template: 1fr / 1fr;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.card[data-mosaic] .pictures {
+  border-radius: 0;
+  background: var(--color-active);
+}
+
+.pictures[data-count='3'] {
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.pictures[data-count='3'] .picture:first-child {
+  grid-row: span 2;
+}
+
+.empty {
+  color: var(--color-text-muted);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card[data-mosaic] .text {
+  padding: var(--space-3) 14px;
+}
+
+.title,
+.detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title {
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.card[data-mosaic] .title {
+  font-size: 16px;
+}
+
+.detail {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+}
+
+.card[data-mosaic] .detail {
+  font-size: 14px;
+}
+
+.shimmer {
+  width: 60%;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
+}
+
+.shimmer + .shimmer {
+  width: 40%;
+}

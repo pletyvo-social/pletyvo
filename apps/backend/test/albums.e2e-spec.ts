@@ -80,6 +80,8 @@ describe('Albums (e2e)', () => {
     expect(ids(album.photos)).toEqual([a, b, c]);
     expect(album).toMatchObject({ photoCount: 3, isOwner: false });
     expect(album.cover.id).toBe(c);
+    // The newest stands in until the owner chooses one.
+    expect(album.coverChosen).toBe(false);
     expect(album.previews.map((image: { id: string }) => image.id)).toEqual([
       c,
       b,
@@ -94,6 +96,7 @@ describe('Albums (e2e)', () => {
         .expect(200)
     ).body;
     expect(album.cover.id).toBe(a);
+    expect(album.coverChosen).toBe(true);
     expect(album.title).toBe('Трамваї Львова');
 
     album = (
@@ -458,5 +461,80 @@ describe('Albums (e2e)', () => {
     expect(
       list.body.fromPosts.previews.map((image: { id: string }) => image.id),
     ).toEqual([p1, p2]);
+  });
+
+  it('lists the newest photos of the albums and the posts together', async () => {
+    const me = await registerUser(t);
+    const stranger = await registerUser(t);
+    const [p1, p2, p3, a1, a2] = [
+      await upload(me),
+      await upload(me),
+      await upload(me),
+      await upload(me),
+      await upload(me),
+    ];
+    const post = async (mediaIds: string[], visibility: string) =>
+      (
+        await http()
+          .post('/api/v1/walls/me/posts')
+          .set(me.auth)
+          .send({ content: 'photos', mediaIds, visibility })
+          .expect(201)
+      ).body.id as string;
+    const older = await post([p1, p2], 'public');
+    const newer = await post([p3], 'followers');
+    const { id } = await newAlbum(me);
+    await http()
+      .post(`/api/v1/albums/${id}/photos`)
+      .set(me.auth)
+      .send({ mediaIds: [a1, a2] })
+      .expect(200);
+    await http()
+      .patch(`/api/v1/albums/${id}/photos/${a2}`)
+      .set(me.auth)
+      .send({ caption: 'Підзамче' })
+      .expect(200);
+    // Hours apart, taking turns: the older post, a1, the newer post, a2.
+    const db = t.app.get(DataSource);
+    const hoursAgo = (
+      table: string,
+      key: string,
+      value: string,
+      hours: number,
+    ) =>
+      db.query(
+        `UPDATE "${table}" SET "${table === 'posts' ? 'created_at' : 'added_at'}" = now() - make_interval(hours => $2) WHERE "${key}" = $1`,
+        [value, hours],
+      );
+    await hoursAgo('posts', 'id', older, 4);
+    await hoursAgo('album_photos', 'media_id', a1, 3);
+    await hoursAgo('posts', 'id', newer, 2);
+    await hoursAgo('album_photos', 'media_id', a2, 1);
+
+    const recent = async (viewer?: Person) => {
+      const request = http().get(
+        `/api/v1/profiles/${me.account.username}/albums`,
+      );
+      if (viewer) request.set(viewer.auth);
+      return (await request.expect(200)).body.recent as {
+        image: { id: string };
+        albumId: string | null;
+        postId: string | null;
+      }[];
+    };
+    const mine = await recent(me);
+    expect(ids(mine)).toEqual([a2, p3, a1, p1, p2]);
+    expect(mine[0]).toMatchObject({
+      albumId: id,
+      postId: null,
+      caption: 'Підзамче',
+    });
+    expect(mine[1]).toMatchObject({
+      albumId: null,
+      postId: newer,
+      caption: null,
+    });
+    // A post for friends only stays out of a stranger's view.
+    expect(ids(await recent(stranger))).toEqual([a2, a1, p1, p2]);
   });
 });

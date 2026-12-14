@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
+import { AlbumCard, AlbumCardPlaceholder } from "../components/AlbumCard";
 import { Avatar } from "../components/Avatar";
 import { buttonClassName } from "../components/buttonClassName";
 import { Card, CardTitle } from "../components/Card";
@@ -10,6 +12,7 @@ import { PhotoButton } from "../components/PhotoButton";
 import type { PhotoAbout } from "../components/PhotoViewer";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
+import { albumPath, type AlbumList, photosPath } from "../lib/albums";
 import { ApiError, errorText } from "../lib/api";
 import { friendsCountAfter } from "../lib/friends";
 import {
@@ -18,7 +21,7 @@ import {
   useMyProfile,
   type ProfileSection,
 } from "../lib/myProfile";
-import { publishPost } from "../lib/posts";
+import { type Post, publishPost } from "../lib/posts";
 import { usePosts } from "../lib/usePosts";
 import { useResource } from "../lib/useResource";
 import {
@@ -38,11 +41,25 @@ export function ProfilePage() {
   const { profile: mine } = useMyProfile();
   const profile = useResource<ProfileView>(`/profiles/${wall}`);
   const posts = usePosts(`/walls/${wall}/posts`);
-  const recount = (by: number) =>
+  // Bumped when the person's own photos in posts change, to read the albums again.
+  const [photosVersion, setPhotosVersion] = useState(0);
+  /**
+   * Counts a post in or out; its pictures count among the person's photos
+   * when it is their own, on their own wall.
+   */
+  const recount = (post: Post, by: 1 | -1) => {
+    const photos =
+      post.author.id === post.wall.id ? post.media.length * by : 0;
     profile.update((p) => ({
       ...p,
-      counts: { ...p.counts, posts: p.counts.posts + by },
+      counts: {
+        ...p.counts,
+        posts: p.counts.posts + by,
+        photos: p.counts.photos + photos,
+      },
     }));
+    if (photos !== 0) setPhotosVersion((v) => v + 1);
+  };
 
   const { loaded } = profile;
   if (
@@ -70,6 +87,7 @@ export function ProfilePage() {
 
   const view = loaded.data;
   const isMe = view.isOwner;
+  const photos = photosPath(isMe ? undefined : view.username);
   const name = actorName(view);
   const { accent, coverPattern, avatar, cover } = view.appearance;
   const about: PhotoAbout = {
@@ -209,6 +227,10 @@ export function ProfilePage() {
             <b className={styles.statValue}>{view.counts.groups}</b>{" "}
             {t("profile.groups", { count: view.counts.groups })}
           </div>
+          <Link to={photos} className={styles.statLink}>
+            <b className={styles.statValue}>{view.counts.photos}</b>{" "}
+            {t("profile.photos", { count: view.counts.photos })}
+          </Link>
           {view.location && (
             <div>{t("profile.city", { city: view.location })}</div>
           )}
@@ -240,6 +262,15 @@ export function ProfilePage() {
 
       <ProfileBlocks blocks={blocksAbove} />
 
+      {view.counts.photos > 0 && (
+        <ProfilePhotos
+          who={wall}
+          to={photos}
+          count={view.counts.photos}
+          version={photosVersion}
+        />
+      )}
+
       <Card>
         <CardTitle count={t("profile.wallCount", { count: view.counts.posts })}>
           {t("profile.wall")}
@@ -255,8 +286,9 @@ export function ProfilePage() {
             place={isMe ? "ownWall" : "otherWall"}
             hint={isMe ? undefined : t("composer.hint.otherWall")}
             onSubmit={async (draft) => {
-              posts.add(await publishPost(username ?? "me", draft));
-              recount(1);
+              const post = await publishPost(username ?? "me", draft);
+              posts.add(post);
+              recount(post, 1);
             }}
           />
         ) : (
@@ -270,13 +302,107 @@ export function ProfilePage() {
         stream={posts}
         empty={t("post.empty")}
         wallHandle={view.handle}
-        onDeleted={() => recount(-1)}
+        onDeleted={(post) => recount(post, -1)}
       />
 
       <ProfileBlocks blocks={blocksBelow} />
     </main>
   );
 }
+
+/**
+ * The first few albums, and «from posts» when there's room. Shown only when
+ * there are photos, and in their shape while they load, so the wall under
+ * it stays put.
+ */
+function ProfilePhotos({
+  who,
+  to,
+  count,
+  version,
+}: {
+  who: string;
+  to: string;
+  count: number;
+  /** Changes when the person's photos in posts do: the albums are read again. */
+  version: number;
+}) {
+  const { t } = useTranslation();
+  const list = useResource<AlbumList>(`/profiles/${who}/albums`);
+  const { refresh } = list;
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    void refresh();
+  }, [version, refresh]);
+  const { loaded } = list;
+  const tiles =
+    loaded.status === "ready"
+      ? [
+          // An empty album has nothing to show here; the photos page lists it.
+          ...loaded.data.items
+            .filter((album) => album.photoCount > 0)
+            .map((album) => ({
+            key: album.id,
+            to: albumPath(album.id),
+            title: album.title,
+            count: album.photoCount,
+            previews: album.previews,
+            })),
+          ...(loaded.data.fromPosts.photoCount > 0
+            ? [
+                {
+                  key: "posts",
+                  to: `${to}/posts`,
+                  title: t("albums.fromPosts.title"),
+                  count: loaded.data.fromPosts.photoCount,
+                  previews: loaded.data.fromPosts.previews,
+                },
+              ]
+            : []),
+        ].slice(0, PROFILE_ALBUMS)
+      : null;
+  return (
+    <Card aria-labelledby="profile-photos">
+      <div className={styles.photosHead}>
+        <h2 id="profile-photos" className={styles.photosTitle}>
+          {t("albums.title")}
+        </h2>
+        <Link to={to} className={styles.photosAll}>
+          {t("albums.all", { count })}
+        </Link>
+      </div>
+      {loaded.status === "failed" ? (
+        <p className={page.mutedText}>
+          {errorText(loaded.error)}{" "}
+          <button type="button" className={styles.retry} onClick={list.retry}>
+            {t("app.retry")}
+          </button>
+        </p>
+      ) : (
+        <div className={styles.photoAlbums}>
+          {tiles
+            ? tiles.map((tile) => (
+                <AlbumCard
+                  key={tile.key}
+                  to={tile.to}
+                  title={tile.title}
+                  detail={t("albums.photos", { count: tile.count })}
+                  previews={tile.previews}
+                />
+              ))
+            : Array.from({ length: PROFILE_ALBUMS }, (_, n) => (
+                <AlbumCardPlaceholder key={n} />
+              ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Albums on the profile: one row. */
+const PROFILE_ALBUMS = 3;
 
 /** The music and quote blocks, in the given order, in one card; nothing when there are none. */
 function ProfileBlocks({

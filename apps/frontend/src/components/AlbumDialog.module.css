@@ -1,0 +1,85 @@
+.dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: min(520px, calc(100vw - 32px));
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-text) 22%, transparent);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--color-text) 35%, transparent);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.counter {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  /* Room for "500 / 500": the label beside it doesn't move as it counts. */
+  min-width: 9ch;
+  text-align: end;
+}
+
+.counter[data-over] {
+  color: var(--color-like);
+  font-weight: 600;
+}
+
+.note {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* Holds its line even when empty, so an error doesn't move the buttons. */
+.error {
+  min-height: 1.4em;
+  margin-top: calc(-1 * var(--space-2));
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-like);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* «Delete album»: apart from the others, in the colour of a destructive action. */
+.delete {
+  margin-inline-end: auto;
+  color: var(--color-like);
+}
+
+@media (max-width: 599px) {
+  .box {
+    padding: var(--space-5);
+  }
+
+  .buttons {
+    flex-direction: column-reverse;
+  }
+
+  .buttons > * {
+    width: 100%;
+  }
+
+  .delete {
+    margin-inline-end: 0;
+  }
+}

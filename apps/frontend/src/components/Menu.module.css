@@ -26,6 +26,9 @@
   right: 0;
   z-index: 10;
   min-width: 200px;
+  /* As wide as its longest item, not the narrow button it hangs from. */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
   list-style: none;
   margin: 0;
   padding: var(--space-1);

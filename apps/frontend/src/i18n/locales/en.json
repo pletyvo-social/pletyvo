@@ -504,6 +504,78 @@
     "thumbnails": "All photos",
     "swipeHint": "Swipe sideways. Pull down to close."
   },
+  "albums": {
+    "title": "Photos",
+    "summary": "{{photos}} {{albums}}",
+    "photos_one": "{{count}} photo",
+    "photos_other": "{{count}} photos",
+    "inAlbums_one": "in {{count}} album",
+    "inAlbums_other": "in {{count}} albums",
+    "all_one": "See the photo",
+    "all_other": "All {{count}} photos",
+    "new": "New album",
+    "listLabel": "Albums",
+    "emptyMine": "Nothing here yet. Make an album to keep photos together.",
+    "empty": "No albums yet.",
+    "updated": "updated {{date}}",
+    "recent": "Recent",
+    "openPhoto": "Open photo {{n}} of {{count}}",
+    "photosLabel": "Photos",
+    "more": "Show more",
+    "notFound": "There’s no such album, or its owner has hidden their profile.",
+    "backToPhotos": "{{name}} · photos",
+    "addPhotos": "Add photos",
+    "edit": "Edit",
+    "emptyAlbumMine": "No photos here yet. Add the first ones — several at once, if you like.",
+    "emptyAlbum": "This album has no photos yet.",
+    "uploading": "Uploading…",
+    "uploadFailed": "Couldn’t upload",
+    "retryUpload": "Retry",
+    "dropUpload": "Remove “{{name}}”",
+    "errors": {
+      "full": "An album holds up to {{count}} photos: the rest weren’t added."
+    },
+    "fromPosts": {
+      "title": "From posts",
+      "gathered": "updates on its own",
+      "aboutMine": "Pictures from your posts on your wall. This album fills itself, so it can’t be changed.",
+      "about": "Pictures from this person’s posts on their wall.",
+      "empty": "No photos here yet."
+    },
+    "photo": {
+      "menu": "Photo {{n}} actions",
+      "makeCover": "Make it the cover",
+      "cover": "Cover",
+      "addCaption": "Add a caption",
+      "editCaption": "Edit the caption",
+      "remove": "Remove from the album",
+      "removeTitle": "Remove the photo from the album?",
+      "removeBody": "It will be gone for good: there’s no other copy.",
+      "removeConfirm": "Remove"
+    },
+    "caption": {
+      "addTitle": "Add a caption",
+      "editTitle": "Edit the caption",
+      "label": "Caption",
+      "hint": "Shown under the photo when it’s opened.",
+      "save": "Save"
+    },
+    "dialog": {
+      "newTitle": "New album",
+      "editTitle": "Edit the album",
+      "name": "Name",
+      "description": "Description (optional)",
+      "audience": "The album is seen by the same people as your profile.",
+      "create": "Create",
+      "save": "Save",
+      "delete": "Delete album",
+      "deleteTitle": "Delete the album “{{title}}”?",
+      "deleteBody_zero": "It’s empty.",
+      "deleteBody_one": "Its {{count}} photo will be gone for good too.",
+      "deleteBody_other": "Its {{count}} photos will be gone for good too.",
+      "deleteConfirm": "Delete"
+    }
+  },
   "friends": {
     "title": "Friends",
     "tabsLabel": "Show",

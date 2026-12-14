@@ -34,6 +34,8 @@ import { postPhotos } from './post-photos.js';
 
 /** Photos shown for an album or «from posts» in a list. */
 const PREVIEWS = 3;
+/** The newest photos shown above the albums: two rows of six. */
+const RECENT = 12;
 
 const albumNotFound = () =>
   new AppException(
@@ -91,29 +93,72 @@ export class AlbumsService {
       order: { updatedAt: 'DESC', id: 'DESC' },
     });
     const fromPosts = postPhotos(this.db, owner.id, viewer?.actorId ?? null);
-    const [summaries, postCount, postPreviewRows] = await Promise.all([
+    const [summaries, postCount, postRows, albumRows] = await Promise.all([
       this.summaries(albums),
       fromPosts.clone().getCount(),
       fromPosts
         .clone()
         .select('pm.mediaId', 'media_id')
+        .addSelect('pm.postId', 'post_id')
+        .addSelect('post.createdAt', 'at')
         .orderBy('post.id', 'DESC')
         .addOrderBy('pm.position', 'ASC')
-        .limit(PREVIEWS)
-        .getRawMany<{ media_id: string }>(),
+        .limit(RECENT)
+        .getRawMany<{ media_id: string; post_id: string; at: Date }>(),
+      this.db.query<
+        {
+          media_id: string;
+          album_id: string;
+          caption: string | null;
+          at: Date;
+        }[]
+      >(
+        `SELECT "photo"."media_id", "photo"."album_id", "photo"."caption", "photo"."added_at" AS "at"
+           FROM "album_photos" "photo"
+           JOIN "photo_albums" "album" ON "album"."id" = "photo"."album_id"
+          WHERE "album"."owner_actor_id" = $1
+          ORDER BY "photo"."added_at" DESC, "photo"."media_id" DESC
+          LIMIT $2`,
+        [owner.id, RECENT],
+      ),
     ]);
-    const postImages = await this.media.images(
-      postPreviewRows.map((row) => row.media_id),
-    );
+    const postPreviewRows = postRows.slice(0, PREVIEWS);
+    // Newest first; a post's pictures keep their order (the sort is stable).
+    const recentRows = [
+      ...albumRows.map((row) => ({
+        mediaId: row.media_id,
+        albumId: row.album_id,
+        postId: null,
+        caption: row.caption,
+        at: new Date(row.at),
+      })),
+      ...postRows.map((row) => ({
+        mediaId: row.media_id,
+        albumId: null,
+        postId: row.post_id,
+        caption: null,
+        at: new Date(row.at),
+      })),
+    ]
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .slice(0, RECENT);
+    const images = await this.media.images([
+      ...postPreviewRows.map((row) => row.media_id),
+      ...recentRows.map((row) => row.mediaId),
+    ]);
     return {
       items: summaries,
       fromPosts: {
         photoCount: postCount,
         previews: present(
           postPreviewRows.map((row) => row.media_id),
-          postImages,
+          images,
         ),
       },
+      recent: recentRows.flatMap(({ mediaId, ...row }) => {
+        const image = images.get(mediaId);
+        return image ? [{ image, ...row }] : [];
+      }),
       canCreate: viewer?.actorId === owner.id,
     };
   }
@@ -515,6 +560,7 @@ export class AlbumsService {
         displayName: owner.displayName,
       },
       isOwner: viewer?.actorId === owner.id,
+      coverChosen: album.coverMediaId !== null,
       photos: photos.flatMap((photo) => {
         const image = images.get(photo.mediaId);
         return image

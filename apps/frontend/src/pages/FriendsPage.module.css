@@ -353,13 +353,15 @@
     background: var(--color-surface-muted);
   }
 
+  /* The name and its count, together, sit in the middle of the tab. */
   .tab {
-    flex: 1;
     justify-content: center;
+    gap: 4px;
+    flex: 1;
     min-width: 0;
     min-height: 40px;
     margin: 0;
-    padding: 0 6px;
+    padding: 0 2px;
     border: 0;
     border-radius: var(--radius-pill);
     font-size: 13px;
@@ -371,8 +373,20 @@
   }
 
   .count {
-    min-width: 20px;
-    padding: 0 5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+
+  /*
+   * No room is kept for a count here: the tabs share the width equally, so a
+   * count that comes moves only its own name, and an empty one would push
+   * the name off the middle.
+   */
+  .count[data-empty] {
+    display: none;
   }
 
   .filters {

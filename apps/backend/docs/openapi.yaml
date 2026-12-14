@@ -5369,12 +5369,18 @@ components:
             - previews
           additionalProperties: false
           description: Pictures in the person’s own posts on their wall that the viewer may see.
+        recent:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecentPhoto"
+          description: "The newest few photos, from the albums and those posts together: the newest first."
         canCreate:
           type: boolean
           description: Whether the viewer may add an album here.
       required:
         - items
         - fromPosts
+        - recent
         - canCreate
       additionalProperties: false
     AlbumSummary:
@@ -5416,6 +5422,36 @@ components:
         - photoCount
         - createdAt
         - updatedAt
+      additionalProperties: false
+    RecentPhoto:
+      type: object
+      properties:
+        image:
+          $ref: "#/components/schemas/Image"
+        albumId:
+          nullable: true
+          description: The album it is in; null for a post’s picture.
+          type: string
+          format: uuid
+        postId:
+          nullable: true
+          description: The post it is in; null for an album’s photo.
+          type: string
+          format: uuid
+        caption:
+          nullable: true
+          description: Its caption in the album; null for a post’s picture.
+          type: string
+        at:
+          description: When it was added to its album, or its post written.
+          type: string
+          format: date-time
+      required:
+        - image
+        - albumId
+        - postId
+        - caption
+        - at
       additionalProperties: false
     PostPhotoPage:
       type: object
@@ -5499,6 +5535,9 @@ components:
         isOwner:
           type: boolean
           description: Whether the viewer may change it.
+        coverChosen:
+          type: boolean
+          description: Whether its owner chose the cover; false while its newest photo stands in.
         photos:
           type: array
           items:
@@ -5515,6 +5554,7 @@ components:
         - updatedAt
         - owner
         - isOwner
+        - coverChosen
         - photos
       additionalProperties: false
     AlbumPhoto:

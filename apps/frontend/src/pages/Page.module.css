@@ -42,6 +42,14 @@
   .withAside {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /*
+   * Under the page's list here: it shows once the list is in, where it will
+   * stay, rather than jump down when the list comes.
+   */
+  .aside[data-waiting] {
+    display: none;
+  }
 }
 
 @media (max-width: 599px) {
