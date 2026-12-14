@@ -313,8 +313,8 @@ export function FriendsPage() {
                 onKeyDown={onTabKey}
                 onClick={() => choose(value)}
               >
-                <span className={styles.tabLabel}>{t(`friends.tabs.${value}`)}</span>
-                {/* Its place is kept while the counts load, so the tabs don't shift. */}
+                {t(`friends.tabs.${value}`)}
+                {/* Its place is kept while the counts load, so the tabs don't shift (not on a phone). */}
                 <span className={styles.count} data-empty={count ? undefined : true} aria-hidden={count ? undefined : true}>
                   {count || ''}
                 </span>

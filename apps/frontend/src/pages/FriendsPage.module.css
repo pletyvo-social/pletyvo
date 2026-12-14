@@ -353,16 +353,10 @@
     background: var(--color-surface-muted);
   }
 
-  /*
-   * The name sits in the middle of its tab and the count hangs to its right,
-   * so the name stays centred with a count, without one, and while it loads.
-   * In a tab too narrow for that, the count keeps its room and the name moves
-   * left only as far as it must.
-   */
+  /* The name and its count, together, sit in the middle of the tab. */
   .tab {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
-    column-gap: 3px;
+    justify-content: center;
+    gap: 4px;
     flex: 1;
     min-width: 0;
     min-height: 40px;
@@ -378,18 +372,21 @@
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   }
 
-  .tabLabel {
-    grid-column: 2;
-  }
-
   .count {
-    grid-column: 3;
-    justify-self: start;
     min-width: 18px;
     height: 18px;
     padding: 0 4px;
     font-size: 11px;
     line-height: 18px;
+  }
+
+  /*
+   * No room is kept for a count here: the tabs share the width equally, so a
+   * count that comes moves only its own name, and an empty one would push
+   * the name off the middle.
+   */
+  .count[data-empty] {
+    display: none;
   }
 
   .filters {
