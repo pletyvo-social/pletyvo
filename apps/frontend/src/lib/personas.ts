@@ -111,14 +111,19 @@ export function asOf(identity: Identity): string | undefined {
 
 const storageKey = (slug: string) => `pletyvo.postAs.${slug}`
 
-/** The identity last written as in this group, on this device; the user when it's gone. */
-export function rememberedIdentity(slug: string, identities: Identity[]): Identity {
-  let key: string | null = null
+/** The key of the identity last written as in this group, on this device; null for none. */
+export function rememberedKey(slug: string): string | null {
   try {
-    key = localStorage.getItem(storageKey(slug))
+    return localStorage.getItem(storageKey(slug))
   } catch {
     // Storage may be off; the user it is.
+    return null
   }
+}
+
+/** The identity last written as in this group, on this device; the user when it's gone. */
+export function rememberedIdentity(slug: string, identities: Identity[]): Identity {
+  const key = rememberedKey(slug)
   return identities.find((identity) => identity.key === key) ?? identities[0]
 }
 

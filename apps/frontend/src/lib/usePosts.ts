@@ -21,6 +21,8 @@ export type PostStream = Omit<State, 'key' | 'cursor'> & {
   /** A new post, on top (on a group's wall, below its pinned one). */
   add: (post: Post) => void
   remove: (post: Post) => void
+  /** A post was pinned or unpinned; `post` is as it is now. */
+  pinChanged: (post: Post) => void
 }
 
 /**
@@ -33,6 +35,20 @@ export function withNewPost(posts: Post[], post: Post, pinnedFirst = false): Pos
   const pinned = posts.findIndex((shown) => !shown.pinned)
   const at = pinned === -1 ? posts.length : pinned
   return [...posts.slice(0, at), post, ...posts.slice(at)]
+}
+
+/**
+ * The posts after `post` was pinned or unpinned: it as it is now, and, once
+ * pinned, no other post of its wall is (a group has one pin).
+ */
+export function withPinChange(posts: Post[], post: Post): Post[] {
+  return posts.map((shown) =>
+    shown.id === post.id
+      ? { ...shown, pinned: post.pinned }
+      : post.pinned && shown.pinned && shown.wall.id === post.wall.id
+        ? { ...shown, pinned: false }
+        : shown,
+  )
 }
 
 /**
@@ -86,5 +102,6 @@ export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: 
     loadMore,
     add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post, pinnedFirst) })),
     remove: (post) => change((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== post.id) })),
+    pinChanged: (post) => change((s) => ({ ...s, posts: withPinChange(s.posts, post) })),
   }
 }

@@ -51,8 +51,9 @@ export function PostCard({
   const look = avatarOf(author)
   const [pinError, setPinError] = useState(false)
   // As the last pin or unpin from here left it, until the post comes again.
-  const [pinnedHere, setPinnedHere] = useState<boolean | null>(null)
-  const pinned = pinnedHere ?? post.pinned
+  const [pinnedHere, setPinnedHere] = useState<{ of: Post; pinned: boolean } | null>(null)
+  // A newer copy of the post (its list changed, or was read again) says it itself.
+  const pinned = pinnedHere?.of === post ? pinnedHere.pinned : post.pinned
   const html = useMemo(() => cleanPostHtml(post.content), [post.content])
   const like = useLike(post.id, post.likes)
   const [confirming, setConfirming] = useState(false)
@@ -94,7 +95,7 @@ export function PostCard({
     setPinError(false)
     try {
       const now = await setPinned(post.id, next)
-      setPinnedHere(now.pinned)
+      setPinnedHere({ of: post, pinned: now.pinned })
       onPinChange?.(now)
     } catch {
       setPinError(true)

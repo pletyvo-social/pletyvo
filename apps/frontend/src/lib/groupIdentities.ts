@@ -1,6 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useMyProfile } from './myProfile'
-import { identitiesOf, type Identity, myPersonas, type Persona, rememberedIdentity, rememberIdentity } from './personas'
+import {
+  identitiesOf,
+  type Identity,
+  myPersonas,
+  type Persona,
+  rememberedIdentity,
+  rememberedKey,
+  rememberIdentity,
+} from './personas'
 import type { GroupView } from './views'
 
 /** Whom the user may write as in one group, and whom they chose. */
@@ -11,13 +19,27 @@ export type GroupIdentities = {
 }
 
 /**
+ * The same, as the group's page loads it. `waiting`: the identity
+ * remembered for the group isn't known yet (its personas are loading), or
+ * couldn't be read (`failed`; `retry` asks again): nothing is written until
+ * it is, lest it go out in the user's own name.
+ */
+export type LoadedGroupIdentities = GroupIdentities & {
+  waiting: boolean
+  failed: boolean
+  retry: () => void
+}
+
+/**
  * The user, their personas there and, for a moderator, the group: for an
  * active member of `group` (none loaded yet: the user alone). The choice is
  * remembered per group, on this device.
  */
-export function useGroupIdentities(slug: string, group: GroupView | null): GroupIdentities {
+export function useGroupIdentities(slug: string, group: GroupView | null): LoadedGroupIdentities {
   const { profile } = useMyProfile()
-  const [personas, setPersonas] = useState<Persona[]>([])
+  const [attempt, setAttempt] = useState(0)
+  const request = `${slug}#${attempt}`
+  const [loaded, setLoaded] = useState<{ request: string; personas: Persona[] | null } | null>(null)
   const [key, setKey] = useState<string | null>(null)
   const active = group?.membership?.status === 'active'
 
@@ -25,14 +47,16 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Group
     if (!active) return
     let live = true
     myPersonas(slug).then(
-      (found) => live && setPersonas(found),
-      // Without them, the user writes as themselves.
-      () => live && setPersonas([]),
+      (personas) => live && setLoaded({ request, personas }),
+      () => live && setLoaded({ request, personas: null }),
     )
     return () => {
       live = false
     }
-  }, [slug, active])
+  }, [slug, active, request])
+
+  const answer = loaded?.request === request ? loaded : null
+  const personas = useMemo(() => answer?.personas ?? [], [answer])
 
   const identities = useMemo(() => {
     const me: Identity['actor'] = {
@@ -57,7 +81,18 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Group
     },
     [slug],
   )
-  return { identities, chosen, choose }
+  // Remembered, and not among those known without the personas (the user, the group).
+  const remembered = key ?? rememberedKey(slug)
+  const unknown = !!remembered && !identities.some((identity) => identity.key === remembered)
+  const unread = !!active && !answer?.personas
+  return {
+    identities,
+    chosen,
+    choose,
+    waiting: unread && unknown,
+    failed: answer !== null && answer.personas === null,
+    retry: () => setAttempt((n) => n + 1),
+  }
 }
 
 /**

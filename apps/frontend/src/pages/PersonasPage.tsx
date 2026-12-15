@@ -191,12 +191,15 @@ export function PersonasPage() {
   async function remove(persona: Persona) {
     setConfirming(null)
     setError('')
+    setBusy(true)
     try {
       await deletePersona(persona.actor.username!, withPosts)
       setMine((list) => (list ?? []).filter((p) => p.actor.id !== persona.actor.id))
       if (editing?.actor.id === persona.actor.id) startNew()
     } catch (failure) {
       setError(errorText(failure))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -224,7 +227,10 @@ export function PersonasPage() {
           <div className={styles.columns}>
             <Card className={styles.formCard}>
               <CardTitle>{editing ? t('persona.editTitle') : t('persona.newTitle', { group: g.name })}</CardTitle>
-              {closed ? (
+              {mine === null ? (
+                // The form waits for the list: what it adds must not be overwritten by a late answer.
+                !loadError && <LoadState failed={false} onRetry={() => {}} />
+              ) : closed ? (
                 <p className={styles.notice} role="status">
                   {t('persona.off')}
                 </p>
@@ -335,7 +341,7 @@ export function PersonasPage() {
 
                   <div className={styles.buttons}>
                     {editing && (
-                      <Button variant="secondary" onClick={startNew}>
+                      <Button variant="secondary" disabled={busy} onClick={startNew}>
                         {t('persona.cancel')}
                       </Button>
                     )}
@@ -426,12 +432,13 @@ export function PersonasPage() {
                           {t(persona.ownerVisibleTo === 'members' ? 'persona.visibleToAll' : 'persona.visibleToMods')}
                         </span>
                       </div>
-                      <Button variant="secondary" size="sm" onClick={() => startEditing(persona)}>
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => startEditing(persona)}>
                         {t('persona.edit')}
                       </Button>
                       <Button
                         variant="secondary"
                         size="sm"
+                        disabled={busy}
                         onClick={() => {
                           setWithPosts(false)
                           setConfirming(persona)
@@ -446,7 +453,7 @@ export function PersonasPage() {
             )}
             <div className={styles.addRow}>
               {editing && !(live.length >= PERSONA_LIMITS.perGroup) && g.personasAllowed && (
-                <Button variant="secondary" size="sm" onClick={startNew}>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={startNew}>
                   + {t('persona.add')}
                 </Button>
               )}

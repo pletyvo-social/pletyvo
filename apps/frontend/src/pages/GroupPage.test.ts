@@ -404,6 +404,33 @@ describe('GroupPage: whom to write as', () => {
     expect(radios()[0].getAttribute('aria-checked')).toBe('true')
   })
 
+  it('waits for the remembered profile rather than posting as the user meanwhile', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    rememberIdentity('kino', 'persona-1')
+    const base = vi.mocked(api).getMockImplementation()!
+    let fail!: (reason: Error) => void
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') return new Promise((_, reject) => (fail = reject))
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    expect(container.querySelector('textarea')).toBeNull()
+    await act(async () => fail(new Error('offline')))
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(button('Спробувати ще раз')).toBeDefined()
+  })
+
+  it('posts as the user when their profiles can’t be read and none was remembered', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') throw new Error('offline')
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    expect(container.querySelector('textarea')).not.toBeNull()
+  })
+
   it('moves the choice with the arrow keys, one tab stop for all', async () => {
     view = groupView('open', { role: 'owner', status: 'active' })
     await render('/g/kino')

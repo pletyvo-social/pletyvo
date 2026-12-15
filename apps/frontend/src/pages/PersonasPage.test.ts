@@ -178,6 +178,30 @@ describe('PersonasPage', () => {
     expect(vi.mocked(api)).toHaveBeenCalledWith('/personas/p_000000000001?withPosts=true', { method: 'DELETE' })
   })
 
+  it('shows no form until the list is in, and holds the list’s buttons while saving', async () => {
+    mine = [persona(1, 'Торвальд'), persona(2, 'Елвіра')]
+    const base = vi.mocked(api).getMockImplementation()!
+    let list!: (value: unknown) => void
+    let saved!: (value: unknown) => void
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') return new Promise((resolve) => (list = resolve))
+      if (init?.method === 'PATCH') return new Promise((resolve) => (saved = resolve))
+      return base(path, init as never)
+    })
+    await render()
+    expect(container.querySelector('form')).toBeNull()
+    await act(async () => list({ items: mine }))
+    const edits = () => [...container.querySelectorAll<HTMLButtonElement>('li button')]
+    act(() => edits()[0].click())
+    type(container.querySelector<HTMLInputElement>('[name="name"]')!, 'Торвальд Мудрий')
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(edits().every((b) => b.disabled)).toBe(true)
+    await act(async () => saved({ ...mine[0], actor: { ...mine[0].actor, displayName: 'Торвальд Мудрий' } }))
+    expect(edits().every((b) => !b.disabled)).toBe(true)
+  })
+
   it('says when the group turned personas off', async () => {
     allowed = false
     await render()

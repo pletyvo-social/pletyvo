@@ -362,5 +362,8 @@ describe('PostCard pinning', () => {
     await act(async () => item.click())
     expect(setPinned).toHaveBeenCalledWith('p1', true)
     expect(host.textContent).toContain('Pinned')
+    // The list's newer word wins: another post of the group was pinned since.
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: { ...shown, pinned: false } }))))
+    expect(host.textContent).not.toContain('Pinned')
   })
 })
