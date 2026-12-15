@@ -62,6 +62,11 @@ export function sessionGeneration(): number {
   return generation
 }
 
+/** The account this tab is for (see `account`); null until it has a token. */
+export function sessionAccount(): string | null {
+  return account
+}
+
 /**
  * A token from the refresh cookie: kept when it's this tab's account, or
  * when none is known yet (a reload, a new tab), which makes it this tab's.

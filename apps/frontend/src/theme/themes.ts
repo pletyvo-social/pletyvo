@@ -35,6 +35,8 @@ export const themeTokens = [
   'field-border',
   /** Shadows, the dim behind dialogs and over photos. */
   'shadow',
+  /** Text on that dim over a photo. */
+  'on-shadow',
 ] as const
 
 export type ThemeToken = (typeof themeTokens)[number]
@@ -83,6 +85,7 @@ export const zatyshok: Theme = {
     selected: '#D9C9B3',
     'field-border': '#E2D9CC',
     shadow: '#4A3F35',
+    'on-shadow': '#FAF7F2',
   },
 }
 
@@ -113,6 +116,7 @@ export const zharyna: Theme = {
     selected: '#6B4A2E',
     'field-border': '#5A4F44',
     shadow: '#000000',
+    'on-shadow': '#EDE3D6',
   },
 }
 
@@ -131,7 +135,7 @@ const BROWSER_SCHEME: Record<ThemeType, string> = {
   universal: 'light dark',
 }
 
-export const STORAGE_KEY = 'pletyvo.theme'
+const STORAGE_KEY = 'pletyvo.theme'
 /**
  * What index.html paints before the app loads: the shown scheme's colours,
  * so a dark scheme doesn't flash light on every start.

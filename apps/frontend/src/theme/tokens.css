@@ -26,6 +26,7 @@
   --color-selected: #d9c9b3;
   --color-field-border: #e2d9cc;
   --color-shadow: #4a3f35;
+  --color-on-shadow: #faf7f2;
 
   --font-ui: 'Inter Variable', Inter, system-ui, sans-serif;
   --font-logo: Comfortaa, var(--font-ui);
