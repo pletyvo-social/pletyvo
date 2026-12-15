@@ -4,45 +4,20 @@ import { Card, CardTitle } from '../components/Card'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { NotificationSettingsCard } from '../components/NotificationSettingsCard'
 import { requestInstall, useAvailableInstall } from '../lib/installPrompt'
-import { useTheme } from '../theme/ThemeProvider'
-import { themes } from '../theme/themes'
+import { usePickColorScheme } from '../theme/accountColorScheme'
+import { themes, themeTypes } from '../theme/themes'
 import page from './Page.module.css'
 import styles from './SettingsPage.module.css'
 
 export function SettingsPage() {
   const { t } = useTranslation()
-  const { theme, setTheme } = useTheme()
   return (
     <main className={page.stack}>
       <h1 className={styles.title}>{t('settings.title')}</h1>
       <Card>
         <LanguageSelect showLabel />
       </Card>
-      <Card>
-        <CardTitle>{t('settings.theme')}</CardTitle>
-        <fieldset className={styles.themes}>
-          <legend className="visually-hidden">{t('settings.theme')}</legend>
-          {themes.map((th) => (
-            <label key={th.id} className={styles.theme}>
-              <input
-                type="radio"
-                name="theme"
-                value={th.id}
-                className="visually-hidden"
-                checked={th.id === theme.id}
-                onChange={() => setTheme(th)}
-              />
-              <span className={styles.swatches} aria-hidden="true">
-                {(['header', 'header-control', 'active', 'bg', 'surface', 'text'] as const).map((k) => (
-                  <span key={k} style={{ background: th.colors[k] }} />
-                ))}
-              </span>
-              {t(`theme.${th.nameKey}` as 'theme.zatyshok')}
-            </label>
-          ))}
-        </fieldset>
-        <p className={page.mutedText}>{t('settings.themeHint')}</p>
-      </Card>
+      <ColorSchemeCard />
       <NotificationSettingsCard />
       <InstallCard />
       <Card>
@@ -52,6 +27,52 @@ export function SettingsPage() {
         <p className={page.mutedText}>{t('settings.moveProfileText')}</p>
       </Card>
     </main>
+  )
+}
+
+/** The colour scheme, by type; kept on the account, so every device shows the same. */
+function ColorSchemeCard() {
+  const { t } = useTranslation()
+  const { theme, pick, error } = usePickColorScheme()
+  return (
+    <Card>
+      <CardTitle>{t('settings.colorScheme')}</CardTitle>
+      {themeTypes.map((type) => {
+        const ofType = themes.filter((th) => th.type === type)
+        if (ofType.length === 0) return null
+        return (
+          <fieldset key={type} className={styles.themeGroup}>
+            <legend className={styles.themeType}>{t(`settings.colorSchemeTypes.${type}`)}</legend>
+            <div className={styles.themes}>
+              {ofType.map((th) => (
+                <label key={th.id} className={styles.theme}>
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={th.id}
+                    className="visually-hidden"
+                    checked={th.id === theme.id}
+                    onChange={() => pick(th)}
+                  />
+                  <span className={styles.swatches} aria-hidden="true">
+                    {(['header', 'bg', 'surface', 'link', 'text'] as const).map((k) => (
+                      <span key={k} style={{ background: th.colors[k] }} />
+                    ))}
+                  </span>
+                  {t(`theme.${th.nameKey}` as 'theme.zatyshok')}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )
+      })}
+      {error && (
+        <p className={styles.error} role="alert">
+          {t('settings.colorSchemeNotSaved')} {error}
+        </p>
+      )}
+      <p className={page.mutedText}>{t('settings.colorSchemeHint')}</p>
+    </Card>
   )
 }
 

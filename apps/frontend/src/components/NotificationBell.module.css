@@ -54,7 +54,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-text) 18%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-shadow) 18%, transparent);
   color: var(--color-text);
   font-size: 14px;
   overflow: hidden;

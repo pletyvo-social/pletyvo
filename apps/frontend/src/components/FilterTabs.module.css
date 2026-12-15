@@ -20,8 +20,8 @@
 }
 
 .pill[aria-pressed='true'] {
-  background: var(--color-header);
-  border-color: var(--color-header);
+  background: var(--color-selected);
+  border-color: var(--color-selected);
 }
 
 @media (max-width: 899px) {

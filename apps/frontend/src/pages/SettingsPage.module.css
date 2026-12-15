@@ -3,11 +3,22 @@
   font-weight: 700;
 }
 
-.themes {
+.themeGroup {
   border: 0;
   margin: 0;
   padding: 0;
   min-width: 0;
+}
+
+.themeType {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.themes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
@@ -48,7 +59,15 @@
   height: 28px;
   border-radius: 50%;
   border: 2px solid var(--color-surface);
+  /* A swatch the colour of the card still shows. */
+  box-shadow: 0 0 0 1px var(--color-border);
   margin-right: -6px;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-like);
 }
 
 .installButton {

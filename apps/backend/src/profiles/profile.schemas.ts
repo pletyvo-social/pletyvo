@@ -4,6 +4,7 @@ import { optionalPlainText, plainText } from '../common/plain-text.js';
 import { strictObject, updateObject } from '../common/strict-object.js';
 import { LOCALES } from '../i18n/locales.js';
 import { attachMediaSchema } from '../media/media.schemas.js';
+import { COLOR_SCHEMES } from '../users/color-schemes.js';
 import {
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
@@ -78,6 +79,7 @@ export const updateSettingsSchema = updateObject({
   profileVisibility: z.enum(PROFILE_VISIBILITIES).optional(),
   wallPolicy: z.enum(WALL_POLICIES).optional(),
   locale: z.enum(LOCALES).optional(),
+  colorScheme: z.enum(COLOR_SCHEMES).optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 

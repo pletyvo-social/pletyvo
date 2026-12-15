@@ -1,6 +1,11 @@
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useState } from 'react'
 import { applyTheme, loadTheme, saveTheme, type Theme } from './themes'
 
+/**
+ * The scheme shown, and kept on this device for its next start. The
+ * account's choice, and other tabs' picks, reach it through
+ * accountColorScheme.ts, signed in.
+ */
 type ThemeContextValue = { theme: Theme; setTheme: (theme: Theme) => void }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
@@ -10,10 +15,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => applyTheme(theme), [theme])
 
-  function setTheme(next: Theme) {
+  const setTheme = useCallback((next: Theme) => {
     saveTheme(next)
     setThemeState(next)
-  }
+  }, [])
 
   return <ThemeContext value={{ theme, setTheme }}>{children}</ThemeContext>
 }

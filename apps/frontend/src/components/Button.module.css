@@ -16,12 +16,12 @@
 
 .primary {
   border: 0;
-  background: var(--color-header);
-  color: var(--color-text);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--color-header-control);
+  background: var(--color-primary-hover);
 }
 
 .secondary {
@@ -59,4 +59,9 @@ a.button,
 a.button:hover {
   color: var(--color-text);
   text-decoration: none;
+}
+
+a.primary,
+a.primary:hover {
+  color: var(--color-on-primary);
 }

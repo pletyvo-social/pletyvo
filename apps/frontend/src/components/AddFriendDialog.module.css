@@ -9,11 +9,11 @@
   color: var(--color-text);
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 2 * var(--space-6));
-  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-text) 22%, transparent);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-shadow) 22%, transparent);
 }
 
 .dialog::backdrop {
-  background: color-mix(in srgb, var(--color-text) 35%, transparent);
+  background: color-mix(in srgb, var(--color-shadow) 35%, transparent);
 }
 
 .box {

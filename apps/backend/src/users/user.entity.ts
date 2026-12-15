@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import type { Locale } from '../i18n/locales.js';
+import type { ColorScheme } from './color-schemes.js';
 
 /**
  * A local account: how a person signs in. Its public side is its actor
@@ -19,6 +20,10 @@ import type { Locale } from '../i18n/locales.js';
 @Entity('users')
 @Check('users_email_check', `"email" = lower("email")`)
 @Check('users_locale_check', `"locale" IN ('en', 'uk')`)
+@Check(
+  'users_color_scheme_check',
+  `"color_scheme" IN ('zatyshok', 'zharyna')`,
+)
 @Unique('users_email_key', ['email'])
 @Unique('users_actor_id_key', ['actorId'])
 export class User {
@@ -48,6 +53,10 @@ export class User {
 
   @Column('text')
   locale: Locale;
+
+  /** The web app's colour scheme (`COLOR_SCHEMES`), the same on every device. */
+  @Column('text', { name: 'color_scheme', default: 'zatyshok' })
+  colorScheme: ColorScheme;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

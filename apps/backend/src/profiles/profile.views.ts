@@ -3,6 +3,7 @@ import { ACTOR_TYPES } from '../actors/actor-type.js';
 import { FRIENDSHIPS } from '../follows/follows.service.js';
 import { LOCALES } from '../i18n/locales.js';
 import { imageSchema } from '../media/media.views.js';
+import { COLOR_SCHEMES } from '../users/color-schemes.js';
 import {
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
@@ -153,6 +154,9 @@ export const profileSettingsViewSchema = z
         'Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither).',
       ),
     locale: z.enum(LOCALES).describe("The account's language."),
+    colorScheme: z
+      .enum(COLOR_SCHEMES)
+      .describe("The web app's colour scheme, the same on every device."),
   })
   .meta({ id: 'ProfileSettings' });
 export type ProfileSettingsView = z.infer<typeof profileSettingsViewSchema>;

@@ -722,8 +722,14 @@
   "settings": {
     "title": "Settings",
     "language": "Language",
-    "theme": "Palette",
-    "themeHint": "Later you'll be able to build your own palette here.",
+    "colorScheme": "Colour scheme",
+    "colorSchemeHint": "Saved to your account: every device you sign in on shows the same one.",
+    "colorSchemeNotSaved": "The colour scheme wasn't saved.",
+    "colorSchemeTypes": {
+      "light": "Light",
+      "dark": "Dark",
+      "universal": "Universal: for light and dark"
+    },
     "install": {
       "title": "App",
       "android": "Add to home screen",
@@ -765,7 +771,8 @@
     }
   },
   "theme": {
-    "zatyshok": "Zatyshok (Cosy)"
+    "zatyshok": "Zatyshok (Cosy)",
+    "zharyna": "Zharyna (Ember)"
   },
   "placeholder": {
     "soon": "This section is still in the works."

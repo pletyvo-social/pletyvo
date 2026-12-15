@@ -6,6 +6,18 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#D9C9B3" />
+    <script>
+      // The colour scheme shown here last (src/theme/themes.ts saves it), before the app loads.
+      try {
+        var paint = JSON.parse(localStorage.getItem('pletyvo.theme.paint'))
+        if (paint) {
+          var root = document.documentElement.style
+          for (var token in paint.colors) root.setProperty('--color-' + token, paint.colors[token])
+          root.colorScheme = paint.scheme
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', paint.colors.header)
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="A cosy, federated social network. No ads, no algorithms." />
     <!-- Installable web app (manifest is injected at build time) -->
     <meta name="mobile-web-app-capable" content="yes" />

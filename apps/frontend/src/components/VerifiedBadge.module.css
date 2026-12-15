@@ -64,7 +64,7 @@
   line-height: 1.4;
   white-space: normal;
   text-align: left;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 20%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-shadow) 20%, transparent);
   pointer-events: none;
   visibility: hidden;
   opacity: 0;

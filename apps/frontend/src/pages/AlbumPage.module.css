@@ -19,7 +19,7 @@
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   color: var(--color-text);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 25%, transparent);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-shadow) 25%, transparent);
 }
 
 .menuButton:hover,
@@ -146,7 +146,7 @@
   color: var(--color-surface);
   font-size: 14px;
   line-height: 1.45;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 30%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-shadow) 30%, transparent);
   pointer-events: auto;
 }
 
