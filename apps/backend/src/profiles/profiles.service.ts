@@ -11,7 +11,6 @@ import { ActivityLog } from '../common/activity-log.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
 import { updateIfAny } from '../common/update-if-any.js';
-import type { Locale } from '../i18n/locales.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
@@ -209,14 +208,14 @@ export class ProfilesService {
   }
 
   settings(user: User): Promise<ProfileSettingsView> {
-    return this.settingsOf(user.actorId, user.locale);
+    return this.settingsOf(user.actorId, user);
   }
 
   async updateSettings(
     user: User,
     input: UpdateSettingsInput,
   ): Promise<ProfileSettingsView> {
-    const { profileVisibility, wallPolicy, locale } = input;
+    const { profileVisibility, wallPolicy, locale, colorScheme } = input;
     await this.db.transaction(async (manager) => {
       await updateIfAny(
         manager,
@@ -224,24 +223,34 @@ export class ProfilesService {
         { actorId: user.actorId },
         { profileVisibility, wallPolicy },
       );
-      await updateIfAny(manager, User, { id: user.id }, { locale });
+      await updateIfAny(
+        manager,
+        User,
+        { id: user.id },
+        { locale, colorScheme },
+      );
     });
     this.activity.record('profile.settings_updated', {
       userId: user.id,
       actorId: user.actorId,
     });
-    return this.settingsOf(user.actorId, locale ?? user.locale);
+    return this.settingsOf(user.actorId, {
+      locale: locale ?? user.locale,
+      colorScheme: colorScheme ?? user.colorScheme,
+    });
   }
 
+  /** The account's own preferences come from `users`, the rest from `profile_settings`. */
   private async settingsOf(
     actorId: string,
-    locale: Locale,
+    account: Pick<User, 'locale' | 'colorScheme'>,
   ): Promise<ProfileSettingsView> {
     const row = await this.settingsRows.findOneByOrFail({ actorId });
     return {
       profileVisibility: row.profileVisibility,
       wallPolicy: row.wallPolicy,
-      locale,
+      locale: account.locale,
+      colorScheme: account.colorScheme,
     };
   }
 

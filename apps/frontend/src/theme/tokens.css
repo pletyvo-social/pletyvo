@@ -1,6 +1,7 @@
 /*
  * Design tokens. Colours default to the «Затишок» palette so the page is
- * styled before JS runs; `applyTheme()` overrides them at runtime.
+ * styled before JS runs (unless index.html paints the last scheme shown);
+ * `applyTheme()` overrides them at runtime.
  * Components must use these variables, never raw hex values.
  */
 :root {
@@ -19,6 +20,12 @@
   --color-link-hover: #654630;
   --color-like: #8a5a3c;
   --color-focus: #7e5a3a;
+  --color-primary: #d9c9b3;
+  --color-primary-hover: #cdb592;
+  --color-on-primary: #4a3f35;
+  --color-selected: #d9c9b3;
+  --color-field-border: #e2d9cc;
+  --color-shadow: #4a3f35;
 
   --font-ui: 'Inter Variable', Inter, system-ui, sans-serif;
   --font-logo: Comfortaa, var(--font-ui);

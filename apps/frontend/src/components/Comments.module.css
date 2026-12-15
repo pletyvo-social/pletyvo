@@ -210,12 +210,12 @@
   height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-header);
-  color: var(--color-text);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .send:hover {
-  background: var(--color-header-control);
+  background: var(--color-primary-hover);
 }
 
 .send[aria-disabled='true'],

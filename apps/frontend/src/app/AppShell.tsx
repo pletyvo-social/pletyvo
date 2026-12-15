@@ -21,6 +21,7 @@ import { disablePush, syncPush } from '../lib/push'
 import { settleWithin } from '../lib/settleWithin'
 import { avatarColorOf, serverOf } from '../lib/views'
 import { unreadMessages } from '../mocks/data'
+import { useAccountColorScheme } from '../theme/accountColorScheme'
 import styles from './AppShell.module.css'
 
 /** Group pages (/g/…) belong to the "Groups" section. */
@@ -37,6 +38,7 @@ export function AppShell() {
   const [signOutError, setSignOutError] = useState('')
   const requests = useFriendSummary()?.incoming ?? 0
   useLiveNotifications()
+  useAccountColorScheme()
   const { count: unreadNotifications } = useNotifications()
 
   // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).

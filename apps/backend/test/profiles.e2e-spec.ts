@@ -360,6 +360,7 @@ describe('Profiles (e2e)', () => {
       profileVisibility: 'everyone',
       wallPolicy: 'owner_only',
       locale: 'uk',
+      colorScheme: 'zatyshok',
     });
     const updated = await http()
       .patch('/api/v1/profiles/me/settings')
@@ -370,6 +371,7 @@ describe('Profiles (e2e)', () => {
       profileVisibility: 'everyone',
       wallPolicy: 'signed_in',
       locale: 'en',
+      colorScheme: 'zatyshok',
     });
     expect((await settings()).body).toEqual(updated.body);
     expect(
@@ -381,6 +383,44 @@ describe('Profiles (e2e)', () => {
       .set(auth)
       .send({ wallPolicy: 'everyone' })
       .expect(400);
+  });
+
+  it('keeps the colour scheme on the account, for every sign-in', async () => {
+    const { account, auth } = await registerUser(t);
+    const changed = await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(auth)
+      .send({ colorScheme: 'zharyna' })
+      .expect(200);
+    expect(changed.body).toMatchObject({
+      colorScheme: 'zharyna',
+      wallPolicy: 'owner_only',
+      locale: 'uk',
+    });
+
+    // Another device: a sign-in of its own.
+    const signIn = await http()
+      .post('/api/v1/auth/login')
+      .set('Origin', t.origin)
+      .send({ email: account.email, password: account.password })
+      .expect(200);
+    const other = await http()
+      .get('/api/v1/profiles/me/settings')
+      .set('Authorization', `Bearer ${signIn.body.accessToken as string}`)
+      .expect(200);
+    expect(other.body.colorScheme).toBe('zharyna');
+
+    for (const colorScheme of ['dark', '', null]) {
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(auth)
+        .send({ colorScheme })
+        .expect(400);
+    }
+    expect(
+      (await http().get('/api/v1/profiles/me/settings').set(auth).expect(200))
+        .body.colorScheme,
+    ).toBe('zharyna');
   });
 
   it('logs profile changes with ids only', async () => {

@@ -6,11 +6,11 @@
   background: var(--color-surface);
   color: var(--color-text);
   width: min(520px, calc(100vw - 32px));
-  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-text) 22%, transparent);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-shadow) 22%, transparent);
 }
 
 .dialog::backdrop {
-  background: color-mix(in srgb, var(--color-text) 35%, transparent);
+  background: color-mix(in srgb, var(--color-shadow) 35%, transparent);
 }
 
 .box {

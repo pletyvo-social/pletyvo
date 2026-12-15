@@ -629,6 +629,11 @@ paths:
                   enum:
                     - en
                     - uk
+                colorScheme:
+                  type: string
+                  enum:
+                    - zatyshok
+                    - zharyna
               additionalProperties: false
               minProperties: 1
       responses:
@@ -5398,10 +5403,17 @@ components:
             - en
             - uk
           description: The account's language.
+        colorScheme:
+          type: string
+          enum:
+            - zatyshok
+            - zharyna
+          description: The web app's colour scheme, the same on every device.
       required:
         - profileVisibility
         - wallPolicy
         - locale
+        - colorScheme
       additionalProperties: false
     ProfileFederation:
       type: object
