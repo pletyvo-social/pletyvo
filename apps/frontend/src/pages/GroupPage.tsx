@@ -38,7 +38,7 @@ export function GroupPage() {
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
   const members = useResource<Page<MemberView>>(`/groups/${path}/members?limit=50`)
-  const posts = usePosts(`/walls/${path}/posts`)
+  const posts = usePosts(`/walls/${path}/posts`, { pinnedFirst: true })
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
   const [leaving, setLeaving] = useState(false)

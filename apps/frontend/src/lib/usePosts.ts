@@ -18,24 +18,29 @@ type State = {
 export type PostStream = Omit<State, 'key' | 'cursor'> & {
   retry: () => void
   loadMore: () => void
-  /** A new post, on top: below the pinned one, unless pinned itself. */
+  /** A new post, on top (on a group's wall, below its pinned one). */
   add: (post: Post) => void
   remove: (post: Post) => void
 }
 
 /**
- * The posts with a new one on top: below those pinned there (a group's
- * wall leads with its pinned post), unless it is pinned itself.
+ * The posts with a new one on top. On a group's wall (`pinnedFirst`), below
+ * the pinned post it leads with, unless the new one is pinned itself;
+ * elsewhere (the feed) a group post pinned in its group is a post like any.
  */
-export function withNewPost(posts: Post[], post: Post): Post[] {
-  if (post.pinned) return [post, ...posts]
+export function withNewPost(posts: Post[], post: Post, pinnedFirst = false): Post[] {
+  if (!pinnedFirst || post.pinned) return [post, ...posts]
   const pinned = posts.findIndex((shown) => !shown.pinned)
   const at = pinned === -1 ? posts.length : pinned
   return [...posts.slice(0, at), post, ...posts.slice(at)]
 }
 
-/** A wall's or the feed's posts, newest first, a page at a time: `/feed`, `/walls/me/posts`. */
-export function usePosts(path: string): PostStream {
+/**
+ * A wall's or the feed's posts, newest first, a page at a time: `/feed`,
+ * `/walls/me/posts`. `pinnedFirst`: a group's wall, which leads with its
+ * pinned post.
+ */
+export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: boolean } = {}): PostStream {
   const [attempt, setAttempt] = useState(0)
   const key = `${path}#${attempt}`
   const [state, setState] = useState<State | null>(null)
@@ -79,7 +84,7 @@ export function usePosts(path: string): PostStream {
     ...shown,
     retry: () => setAttempt((n) => n + 1),
     loadMore,
-    add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post) })),
+    add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post, pinnedFirst) })),
     remove: (post) => change((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== post.id) })),
   }
 }

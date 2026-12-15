@@ -9,8 +9,12 @@ describe('withNewPost', () => {
     expect(withNewPost([post('b'), post('a')], post('c')).map((p) => p.id)).toEqual(['c', 'b', 'a'])
   })
 
-  it('keeps the pinned post above a new one', () => {
-    expect(withNewPost([post('p', true), post('b')], post('c')).map((p) => p.id)).toEqual(['p', 'c', 'b'])
+  it('keeps the pinned post above a new one, on a group’s wall', () => {
+    expect(withNewPost([post('p', true), post('b')], post('c'), true).map((p) => p.id)).toEqual(['p', 'c', 'b'])
+  })
+
+  it('puts a new post above a group post pinned in its group, in the feed', () => {
+    expect(withNewPost([post('p', true), post('b')], post('c')).map((p) => p.id)).toEqual(['c', 'p', 'b'])
   })
 
   it('puts a new pinned post on top', () => {
