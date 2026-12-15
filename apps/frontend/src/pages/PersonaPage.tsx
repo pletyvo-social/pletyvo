@@ -36,7 +36,7 @@ export function PersonaPage() {
     )
   }
   const p = loaded.data
-  const shown = p.deleted ? t('persona.deleted') : actorName(p.actor)
+  const shown = p.actor.displayName ? actorName(p.actor) : t('persona.deleted')
   const look = avatarOf(p.actor)
   const since = new Date(p.createdAt).toLocaleDateString(i18n.resolvedLanguage, { month: 'long', year: 'numeric' })
 
@@ -47,7 +47,7 @@ export function PersonaPage() {
         <Avatar
           initial={initialOf(shown)}
           color={look.color}
-          src={p.deleted ? undefined : p.actor.avatar?.url}
+          src={p.actor.avatar?.url}
           size={88}
           ring
           dashed
@@ -60,11 +60,8 @@ export function PersonaPage() {
         <p className={styles.meta}>
           {t('persona.inGroup')} <Link to={`/g/${p.group.slug}`}>{p.group.name}</Link> · {t('persona.since', { date: since })}
         </p>
-        {p.deleted ? (
-          <p className={styles.meta}>{t('persona.deletedCard')}</p>
-        ) : (
-          <p className={styles.bio}>{p.bio ?? t('persona.noBio')}</p>
-        )}
+        {p.deleted && <p className={styles.meta}>{t('persona.deletedCard')}</p>}
+        {(p.bio || !p.deleted) && <p className={styles.bio}>{p.bio ?? t('persona.noBio')}</p>}
         <div className={styles.owner}>
           {p.writtenBy ? (
             <>

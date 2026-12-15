@@ -18,9 +18,20 @@ type State = {
 export type PostStream = Omit<State, 'key' | 'cursor'> & {
   retry: () => void
   loadMore: () => void
-  /** A new post, on top. */
+  /** A new post, on top: below the pinned one, unless pinned itself. */
   add: (post: Post) => void
   remove: (post: Post) => void
+}
+
+/**
+ * The posts with a new one on top: below those pinned there (a group's
+ * wall leads with its pinned post), unless it is pinned itself.
+ */
+export function withNewPost(posts: Post[], post: Post): Post[] {
+  if (post.pinned) return [post, ...posts]
+  const pinned = posts.findIndex((shown) => !shown.pinned)
+  const at = pinned === -1 ? posts.length : pinned
+  return [...posts.slice(0, at), post, ...posts.slice(at)]
 }
 
 /** A wall's or the feed's posts, newest first, a page at a time: `/feed`, `/walls/me/posts`. */
@@ -68,7 +79,7 @@ export function usePosts(path: string): PostStream {
     ...shown,
     retry: () => setAttempt((n) => n + 1),
     loadMore,
-    add: (post) => change((s) => ({ ...s, posts: [post, ...s.posts] })),
+    add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post) })),
     remove: (post) => change((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== post.id) })),
   }
 }

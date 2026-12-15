@@ -63,6 +63,7 @@ export function PersonasPage() {
   const [saved, setSaved] = useState('')
   const [viewAs, setViewAs] = useState<'member' | 'moderator'>('member')
   const [confirming, setConfirming] = useState<Persona | null>(null)
+  const [withPosts, setWithPosts] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const formId = useId()
 
@@ -191,7 +192,7 @@ export function PersonasPage() {
     setConfirming(null)
     setError('')
     try {
-      await deletePersona(persona.actor.username!)
+      await deletePersona(persona.actor.username!, withPosts)
       setMine((list) => (list ?? []).filter((p) => p.actor.id !== persona.actor.id))
       if (editing?.actor.id === persona.actor.id) startNew()
     } catch (failure) {
@@ -428,7 +429,14 @@ export function PersonasPage() {
                       <Button variant="secondary" size="sm" onClick={() => startEditing(persona)}>
                         {t('persona.edit')}
                       </Button>
-                      <Button variant="secondary" size="sm" onClick={() => setConfirming(persona)}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setWithPosts(false)
+                          setConfirming(persona)
+                        }}
+                      >
                         {t('persona.delete')}
                       </Button>
                     </li>
@@ -453,7 +461,14 @@ export function PersonasPage() {
             onConfirm={() => confirming && void remove(confirming)}
             onCancel={() => setConfirming(null)}
           >
-            <p>{t('persona.deleteBody')}</p>
+            <p>{withPosts ? t('persona.deleteBodyWithPosts') : t('persona.deleteBody')}</p>
+            <label className={styles.choice}>
+              <input type="checkbox" checked={withPosts} onChange={(e) => setWithPosts(e.target.checked)} />
+              <span>
+                <span className={styles.choiceLabel}>{t('persona.deleteWithPosts')}</span>
+                <span className={styles.hint}>{t('persona.deleteWithPostsHint')}</span>
+              </span>
+            </label>
           </ConfirmDialog>
         </>
       )}

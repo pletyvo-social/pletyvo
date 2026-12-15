@@ -152,15 +152,30 @@ describe('PersonasPage', () => {
     expect(text()).toContain('найбільше')
   })
 
-  it('asks before deleting one, then deletes it', async () => {
+  const confirmDelete = async () => {
+    const confirm = [...container.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === 'Видалити') as HTMLButtonElement
+    await act(async () => confirm.click())
+  }
+
+  it('asks before deleting one, then deletes it, keeping what it wrote', async () => {
     mine = [persona(1, 'Торвальд')]
     await render()
     act(() => button('Видалити')!.click())
     expect(text()).toContain('Видалити профіль «Торвальд»?')
     expect(vi.mocked(api).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-    const confirm = [...container.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === 'Видалити') as HTMLButtonElement
-    await act(async () => confirm.click())
+    await confirmDelete()
     expect(vi.mocked(api)).toHaveBeenCalledWith('/personas/p_000000000001', { method: 'DELETE' })
+  })
+
+  it('deletes what it wrote too, when asked', async () => {
+    mine = [persona(1, 'Торвальд')]
+    await render()
+    act(() => button('Видалити')!.click())
+    const box = [...container.querySelectorAll<HTMLInputElement>('dialog input[type="checkbox"]')][0]
+    expect(box.closest('label')?.textContent).toContain('Видалити й усі його дописи та коментарі')
+    act(() => box.click())
+    await confirmDelete()
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/personas/p_000000000001?withPosts=true', { method: 'DELETE' })
   })
 
   it('says when the group turned personas off', async () => {

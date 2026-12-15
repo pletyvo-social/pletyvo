@@ -50,8 +50,12 @@ export function updatePersona(name: string, change: Partial<PersonaDraft>): Prom
   return api<Persona>(`/personas/${encodeURIComponent(name)}`, { method: 'PATCH', body: change })
 }
 
-export function deletePersona(name: string): Promise<void> {
-  return api<void>(`/personas/${encodeURIComponent(name)}`, { method: 'DELETE' })
+/**
+ * Deletes it for good: nobody writes as it again. What it wrote stays
+ * under its name, or, `withPosts`, goes too, with its name and avatar.
+ */
+export function deletePersona(name: string, withPosts = false): Promise<void> {
+  return api<void>(`/personas/${encodeURIComponent(name)}${withPosts ? '?withPosts=true' : ''}`, { method: 'DELETE' })
 }
 
 export function getPersona(name: string): Promise<Persona> {

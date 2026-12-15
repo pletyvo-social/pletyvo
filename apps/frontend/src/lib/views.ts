@@ -204,9 +204,13 @@ export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handl
 // Not `header`: an avatar in the header would vanish into it.
 const AVATAR_COLORS: AvatarColor[] = ['active', 'neutral', 'badge', 'header-control']
 
-/** A persona its owner deleted: shown as "Deleted profile", with no picture or link. */
-export function isDeletedPersona(actor: Pick<ActorSummary, 'persona'>): boolean {
-  return actor.persona?.deleted === true
+/**
+ * A persona deleted with what it wrote: no name is left, so it shows as
+ * "Deleted profile", with no picture or link. One deleted without keeps its
+ * name with what it wrote.
+ */
+export function isDeletedPersona(actor: Pick<ActorSummary, 'persona' | 'displayName'>): boolean {
+  return actor.persona?.deleted === true && !actor.displayName
 }
 
 /** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour. */

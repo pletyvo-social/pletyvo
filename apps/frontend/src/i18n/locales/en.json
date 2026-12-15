@@ -1006,7 +1006,7 @@
     "limit": "Up to {{count}} profiles per group.",
     "limitReached": "You have {{count}} profiles in this group, the most there can be. Delete one to make another.",
     "deleteTitle": "Delete profile “{{name}}”?",
-    "deleteBody": "Its posts and comments stay, signed “Deleted profile” with no avatar. This can’t be undone.",
+    "deleteBody": "Nobody can post as it any more, and it leaves your list. What it wrote stays, under its name and avatar. This can’t be undone.",
     "visibleToAll": "visible to all",
     "visibleToMods": "visible to moderators",
     "inGroup": "Group profile in",
@@ -1015,8 +1015,11 @@
     "mainHidden": "Main profile hidden.",
     "playedBy": "Played by",
     "notFound": "This group profile doesn’t exist.",
-    "deletedCard": "This group profile was deleted.",
+    "deletedCard": "Its owner deleted this group profile: nobody posts as it any more.",
     "notMember": "Join the group to make a profile in it.",
-    "manage": "Group profiles"
+    "manage": "Group profiles",
+    "deleteBodyWithPosts": "Its posts and comments are deleted too, and its name and avatar with them. This can’t be undone.",
+    "deleteWithPosts": "Delete all its posts and comments too",
+    "deleteWithPostsHint": "Otherwise they stay in the group as they are."
   }
 }

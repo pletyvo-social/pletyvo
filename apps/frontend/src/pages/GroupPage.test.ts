@@ -404,6 +404,22 @@ describe('GroupPage: whom to write as', () => {
     expect(radios()[0].getAttribute('aria-checked')).toBe('true')
   })
 
+  it('moves the choice with the arrow keys, one tab stop for all', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1, -1])
+    radios()[0].focus()
+    act(() => radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+    expect(document.activeElement).toBe(radio('Торвальд'))
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0, -1])
+    act(() => radios()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    act(() => radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true'])
+    act(() => radios()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+    expect(radios()[0].getAttribute('aria-checked')).toBe('true')
+  })
+
   it('offers pinning only when writing as the group', async () => {
     view = groupView('open', { role: 'owner', status: 'active' })
     await render('/g/kino')

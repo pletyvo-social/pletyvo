@@ -314,6 +314,17 @@ describe('PostCard authors', () => {
     expect(text()).toContain('Pinned')
   })
 
+  it('keeps the name of a persona deleted without what it wrote', () => {
+    render({
+      ...post,
+      author: { ...torvald, persona: { accent: 'oak', deleted: true } },
+      wall: group,
+      writtenBy: null,
+    })
+    expect(text()).toContain('Torvald')
+    expect(text()).not.toContain('Deleted profile')
+  })
+
   it('signs a deleted persona’s post as a deleted profile', () => {
     render({
       ...post,
