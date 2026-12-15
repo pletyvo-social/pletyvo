@@ -874,7 +874,8 @@
       "otherWall": "The post will appear on this wall. You or the wall’s owner can delete it.",
       "group": "You or the group’s moderators can delete the post.",
       "persona": "The post comes from {{name}}, your group profile. The group’s moderators see it’s you.",
-      "asGroup": "The post comes from the group, with its name and avatar. Members don’t see which moderator wrote it; moderators do. Any moderator can edit or delete it."
+      "asGroup": "The post comes from the group, with its name and avatar. Members don’t see which moderator wrote it; moderators do. Any moderator can edit or delete it.",
+      "personaMembers": "The post comes from {{name}}, your group profile. Group members see it’s you."
     },
     "errors": {
       "tooMany": "A post can have at most {{count}} photos.",

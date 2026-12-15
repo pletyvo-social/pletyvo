@@ -262,7 +262,9 @@ export function GroupPage() {
               }
               hint={
                 ids.chosen.kind === 'persona'
-                  ? t('composer.hint.persona', { name: actorName(ids.chosen.actor) })
+                  ? t(ids.chosen.ownerVisibleTo === 'members' ? 'composer.hint.personaMembers' : 'composer.hint.persona', {
+                      name: actorName(ids.chosen.actor),
+                    })
                   : ids.chosen.kind === 'group'
                     ? t('composer.hint.asGroup')
                     : t('composer.hint.group')

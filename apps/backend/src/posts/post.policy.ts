@@ -59,7 +59,8 @@ export class PostPolicy {
     if (OPEN_VISIBILITIES.includes(post.visibility)) return true;
     return (
       viewer !== null &&
-      (isAuthorOrWallOwner(viewer, post) ||
+      (viewer.actorId === post.authorActorId ||
+        viewer.actorId === post.wallActorId ||
         role !== null ||
         (friend && post.authorActorId === post.wallActorId))
     );
@@ -87,14 +88,13 @@ export class PostPolicy {
 
   /**
    * Only who wrote it changes it: its author, or the person behind the
-   * persona or group it was written as. What the group wrote, its
-   * moderators and up change too (`role` in the group whose wall it's on).
+   * persona it was written as. What the group wrote, its moderators and up
+   * change (`role` in the group whose wall it's on): who wrote it too, but
+   * only while a moderator.
    */
   edit(user: User, post: PostRecord, role: GroupRole | null): boolean {
-    return (
-      isWriter(user, post) ||
-      (post.authorActorId === post.wallActorId && atLeast(role, 'moderator'))
-    );
+    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
+    return isWriter(user, post);
   }
 
   /**
@@ -120,8 +120,14 @@ export class PostPolicy {
    * and up. The same for a comment: it sits on its post's wall.
    */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
+    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }
+}
+
+/** Written by a moderator as the group whose wall it's on. */
+function writtenAsGroup(post: PostRecord): boolean {
+  return !!post.postedByActorId && post.authorActorId === post.wallActorId;
 }
 
 /** The author, or the person who wrote it as a persona or as the group. */

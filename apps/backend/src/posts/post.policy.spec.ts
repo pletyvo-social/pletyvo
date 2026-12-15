@@ -67,11 +67,24 @@ describe('PostPolicy', () => {
     postedByActorId: 'author',
   };
 
-  it('lets who wrote it as a persona or as the group edit and delete it', () => {
+  it('lets who wrote it as a persona edit and delete it', () => {
     expect(policy.edit(author, asPersona, 'member')).toBe(true);
     expect(policy.delete(author, asPersona, null)).toBe(true);
-    expect(policy.edit(author, asGroup, null)).toBe(true);
     expect(policy.edit(stranger, asPersona, 'member')).toBe(false);
+  });
+
+  it('lets who wrote as the group change it only while a moderator', () => {
+    expect(policy.edit(author, asGroup, 'moderator')).toBe(true);
+    expect(policy.edit(author, asGroup, 'member')).toBe(false);
+    expect(policy.edit(author, asGroup, null)).toBe(false);
+    expect(policy.delete(author, asGroup, 'member')).toBe(false);
+    expect(policy.delete(author, asGroup, null)).toBe(false);
+  });
+
+  it('shows a members-only post to who wrote it as a persona only while a member, as view’s SQL twin does', () => {
+    const closed = { ...asPersona, visibility: 'followers' as const };
+    expect(policy.view(author, closed, null)).toBe(false);
+    expect(policy.view(author, closed, 'member')).toBe(true);
   });
 
   it('lets any moderator edit what was written as the group, not as a persona', () => {

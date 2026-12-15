@@ -64,13 +64,22 @@ export type Identity = {
   /** `me`, else the actor id that goes as `as`. */
   key: string
   actor: Pick<ActorSummary, 'id' | 'type' | 'username' | 'handle' | 'displayName' | 'avatar' | 'persona'>
+  /** For a persona: who learns it's the user. */
+  ownerVisibleTo?: OwnerVisibleTo | null
 }
 
 /** The user, their personas (in the order made), then the group, for its moderators. */
 export function identitiesOf(me: Identity['actor'], personas: Persona[], group: GroupView): Identity[] {
   return [
     { kind: 'me', key: 'me', actor: me },
-    ...personas.map((persona): Identity => ({ kind: 'persona', key: persona.actor.id, actor: persona.actor })),
+    ...personas.map(
+      (persona): Identity => ({
+        kind: 'persona',
+        key: persona.actor.id,
+        actor: persona.actor,
+        ownerVisibleTo: persona.ownerVisibleTo,
+      }),
+    ),
     ...(group.permissions.moderate
       ? [
           {

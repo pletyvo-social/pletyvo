@@ -50,6 +50,9 @@ export function PostCard({
   const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
   const look = avatarOf(author)
   const [pinError, setPinError] = useState(false)
+  // As the last pin or unpin from here left it, until the post comes again.
+  const [pinnedHere, setPinnedHere] = useState<boolean | null>(null)
+  const pinned = pinnedHere ?? post.pinned
   const html = useMemo(() => cleanPostHtml(post.content), [post.content])
   const like = useLike(post.id, post.likes)
   const [confirming, setConfirming] = useState(false)
@@ -87,10 +90,12 @@ export function PostCard({
         ? t(place === 'group' ? 'post.audience.groupOnly' : 'post.audience.wallOnly')
         : undefined
 
-  async function pin(pinned: boolean) {
+  async function pin(next: boolean) {
     setPinError(false)
     try {
-      onPinChange?.(await setPinned(post.id, pinned))
+      const now = await setPinned(post.id, next)
+      setPinnedHere(now.pinned)
+      onPinChange?.(now)
     } catch {
       setPinError(true)
     }
@@ -99,7 +104,7 @@ export function PostCard({
   const menu: MenuItem[] = [
     ...(post.permissions.pin
       ? [
-          post.pinned
+          pinned
             ? { id: 'unpin', label: t('post.unpin'), icon: 'pin' as const, onSelect: () => void pin(false) }
             : { id: 'pin', label: t('post.pin'), icon: 'pin' as const, onSelect: () => void pin(true) },
         ]
@@ -151,11 +156,11 @@ export function PostCard({
   return (
     <Card
       as="article"
-      className={[styles.post, post.pinned && styles.pinned].filter(Boolean).join(' ')}
+      className={[styles.post, pinned && styles.pinned].filter(Boolean).join(' ')}
       data-post-id={post.id}
       tabIndex={-1}
     >
-      {post.pinned && (
+      {pinned && (
         <p className={styles.pinnedLabel}>
           <Icon name="pin" size={14} />
           {t('post.pinned')}

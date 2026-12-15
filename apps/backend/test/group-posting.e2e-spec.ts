@@ -249,6 +249,35 @@ describe('Posting as a persona or as the group (e2e)', () => {
     expect(refused.body.errorCode).toBe('CANNOT_POST_AS');
   });
 
+  it('takes the group’s voice from a moderator who loses the role', async () => {
+    const owner = await registerUser(t);
+    const oksana = await registerUser(t);
+    const { slug, groupId } = await groupOf(owner, oksana);
+    await makeModerator(owner, slug, oksana);
+    const announced = (
+      await post(oksana, slug, { as: groupId, pinned: true }).expect(201)
+    ).body as PostBody;
+    await http()
+      .patch(`/api/v1/groups/${slug}/members/${oksana.account.username}`)
+      .set(owner.auth)
+      .send({ role: 'member' })
+      .expect(200);
+
+    expect((await read(announced.id, oksana)).permissions).toMatchObject({
+      edit: false,
+      delete: false,
+    });
+    await http()
+      .patch(`/api/v1/posts/${announced.id}`)
+      .set(oksana.auth)
+      .send({ content: 'Групу закрито' })
+      .expect(403);
+    await http()
+      .delete(`/api/v1/posts/${announced.id}`)
+      .set(oksana.auth)
+      .expect(403);
+  });
+
   it('checks whom one writes as, every time', async () => {
     const owner = await registerUser(t);
     const sergii = await registerUser(t);

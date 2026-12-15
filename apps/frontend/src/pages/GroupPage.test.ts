@@ -349,6 +349,18 @@ describe('GroupPage: whom to write as', () => {
     expect(radio('Торвальд').getAttribute('aria-checked')).toBe('true')
   })
 
+  it('says who sees it’s the user, as the persona says', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    Object.assign(torvald, { ownerVisibleTo: 'members' })
+    try {
+      await render('/g/kino')
+      act(() => radio('Торвальд').click())
+      expect(text()).toContain('Учасники групи бачать, що це ви')
+    } finally {
+      Object.assign(torvald, { ownerVisibleTo: undefined })
+    }
+  })
+
   it('offers pinning only when writing as the group', async () => {
     view = groupView('open', { role: 'owner', status: 'active' })
     await render('/g/kino')

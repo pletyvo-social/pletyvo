@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { setLiked, sharePost, type Post } from '../lib/posts'
+import { setLiked, setPinned, sharePost, type Post } from '../lib/posts'
 import { PostCard } from './PostCard'
 
 declare global {
@@ -14,6 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('../lib/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/posts')>()),
   setLiked: vi.fn(),
+  setPinned: vi.fn(),
   sharePost: vi.fn(),
 }))
 
@@ -322,5 +323,33 @@ describe('PostCard authors', () => {
     })
     expect(text()).toContain('Deleted profile')
     expect(text()).not.toContain('p_abc123def456')
+  })
+})
+
+describe('PostCard pinning', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('shows the pin at once where no list reloads, as in the feed', async () => {
+    const group = { ...olena, id: 'g1', type: 'group' as const, username: 'dungeons', handle: '@dungeons@example.org' }
+    const shown: Post = { ...post, author: group, wall: group, permissions: { ...post.permissions, pin: true } }
+    vi.mocked(setPinned).mockResolvedValue({ ...shown, pinned: true })
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: shown }))))
+    expect(host.textContent).not.toContain('Pinned')
+    act(() => host.querySelector<HTMLButtonElement>('header button[aria-haspopup]')!.click())
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('Pin to the top'))!
+    await act(async () => item.click())
+    expect(setPinned).toHaveBeenCalledWith('p1', true)
+    expect(host.textContent).toContain('Pinned')
   })
 })
