@@ -74,7 +74,7 @@ export function answerPrivately(): void {
  * client API, media) goes straight to Nest.
  */
 const FEDERATION_PATH =
-  /^\/(?:\.well-known\/(?:webfinger|nodeinfo)$|nodeinfo\/|users\/|groups\/|posts\/|inbox$)/;
+  /^\/(?:\.well-known\/(?:webfinger|nodeinfo)$|nodeinfo\/|users\/|groups\/|personas\/|posts\/|inbox$)/;
 
 /**
  * What an inbox reads of a POST: activities are a few KiB. Fedify reads the

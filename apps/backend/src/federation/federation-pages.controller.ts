@@ -108,6 +108,27 @@ export class FederationPagesController {
   }
 
   @ApiRoute({
+    summary: 'A persona’s address, in a browser',
+    description: `Redirects to the persona's page in the web app. ${AS_ACTIVITYPUB}`,
+    access: 'public',
+    response: {
+      status: HttpStatus.FOUND,
+      description: 'To `{FRONTEND_ORIGIN}/persona/{name}`.',
+      headers: location,
+    },
+    errors: notFound,
+  })
+  @Get('personas/:name')
+  @Redirect()
+  @Header('Vary', 'Accept')
+  persona(
+    @Req() req: Request,
+    @Param('name', { schema: nameParam }) name: string,
+  ) {
+    return page(req, `${this.frontend}/persona/${name}`);
+  }
+
+  @ApiRoute({
     summary: 'A post’s address, in a browser',
     description: `Redirects to the post in the web app. ${AS_ACTIVITYPUB}`,
     access: 'public',

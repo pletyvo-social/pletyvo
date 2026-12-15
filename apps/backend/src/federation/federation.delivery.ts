@@ -157,9 +157,13 @@ export class FederationDelivery {
       post.visibility === 'public'
         ? await this.follows.remoteFollowers([author.actor.id])
         : await this.follows.remoteFriends(author.actor.id);
-    const groupFollowers = group
-      ? await this.follows.remoteFollowers([group.actor.id])
-      : [];
+    // What the group wrote goes from the group itself, to its followers:
+    // once, and with no Announce of its own post.
+    const asGroup = group?.actor.id === author.actor.id;
+    const groupFollowers =
+      group && !asGroup
+        ? await this.follows.remoteFollowers([group.actor.id])
+        : [];
 
     const [note] = await this.posts.notes(ctx, [post], { signal });
     if (change === 'deleted') {
@@ -189,7 +193,7 @@ export class FederationDelivery {
       authorFollowers,
       this.posts.create(post, note),
     );
-    if (group) {
+    if (group && !asGroup) {
       await this.send(
         handOff,
         post,

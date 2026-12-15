@@ -1003,6 +1003,206 @@ describe('Federation (e2e)', () => {
       expect(announce.object).toMatchObject({ id: url, type: 'Note' });
     });
 
+    describe('personas and the group as authors', () => {
+      /** A group of `owner`'s with `member` in it, and a persona of the member's there. */
+      const personaInGroup = async (owner: Person_, member: Person_) => {
+        const slug = await createGroup(owner);
+        await t
+          .http()
+          .post(`/api/v1/groups/${slug}/join`)
+          .set(member.auth)
+          .expect(200);
+        const persona = (
+          await t
+            .http()
+            .post(`/api/v1/groups/${slug}/personas`)
+            .set(member.auth)
+            .send({
+              name: 'Торвальд',
+              bio: 'Клірик',
+              ownerVisibleTo: 'members',
+            })
+            .expect(201)
+        ).body as { actor: { id: string; username: string } };
+        return {
+          slug,
+          persona: persona.actor,
+          uri: `${base}/personas/${persona.actor.username}`,
+        };
+      };
+      const writeAs = async (
+        by: Person_,
+        slug: string,
+        as: string,
+        content: string,
+      ) =>
+        (
+          await t
+            .http()
+            .post(`/api/v1/walls/${slug}/posts`)
+            .set(by.auth)
+            .send({ content, as })
+            .expect(201)
+        ).body as {
+          id: string;
+          url: string;
+          author: { id: string };
+          wall: { id: string };
+        };
+      const followGroup = async (slug: string) => {
+        const actor = `${base}/groups/${slug}`;
+        expect(await deliver('/inbox', follow(actor))).toBe(202);
+        await remote.waitFor((a) => a.type === 'Accept' && a.actor === actor);
+        return actor;
+      };
+
+      it('serves a persona as a Person that names nobody behind it, found by WebFinger', async () => {
+        const owner = await registerUser(t);
+        const sergii = await registerUser(t);
+        const { persona, uri } = await personaInGroup(owner, sergii);
+
+        const res = await get(`/personas/${persona.username}`).expect(200);
+        expect(res.body).toMatchObject({
+          id: uri,
+          type: 'Person',
+          preferredUsername: persona.username,
+          name: 'Торвальд',
+        });
+        const text = JSON.stringify(res.body);
+        expect(text).not.toContain(sergii.account.username);
+        expect(text).not.toContain('/users/');
+
+        const finger = await t
+          .http()
+          .get('/.well-known/webfinger')
+          .query({ resource: `acct:${persona.username}@${domain}` })
+          .expect(200);
+        const self = (
+          finger.body.links as { rel: string; href: string }[]
+        ).find((link) => link.rel === 'self');
+        expect(self?.href).toBe(uri);
+
+        await get(`/personas/${persona.username}`, 'text/html')
+          .expect(302)
+          .expect('Location', `${t.origin}/persona/${persona.username}`);
+      });
+
+      it('has the group announce a persona’s post, in the persona’s name', async () => {
+        const owner = await registerUser(t);
+        const sergii = await registerUser(t);
+        const { slug, persona, uri } = await personaInGroup(owner, sergii);
+        const groupActor = await followGroup(slug);
+
+        const { url } = await writeAs(
+          sergii,
+          slug,
+          persona.id,
+          'Скриня сама відчинилась',
+        );
+        const announce = await remote.waitFor(
+          (a) =>
+            a.type === 'Announce' &&
+            a.actor === groupActor &&
+            (a.object as { id?: string })?.id === url,
+        );
+        expect(announce.object).toMatchObject({ id: url, attributedTo: uri });
+        expect(JSON.stringify(announce)).not.toContain(sergii.account.username);
+
+        const note = (await get(pathOf(url)).expect(200)).body as Record<
+          string,
+          unknown
+        >;
+        expect(note.attributedTo).toBe(uri);
+        expect(JSON.stringify(note)).not.toContain(sergii.account.username);
+      });
+
+      it('sends what the group writes once, as a Create of the group', async () => {
+        const owner = await registerUser(t);
+        const slug = await createGroup(owner);
+        const groupActor = await followGroup(slug);
+        const groupId = (
+          await t
+            .http()
+            .post(`/api/v1/walls/${slug}/posts`)
+            .set(owner.auth)
+            .send({ content: 'Перший' })
+            .expect(201)
+        ).body.wall.id as string;
+
+        const { url } = await writeAs(owner, slug, groupId, 'Сесія в неділю');
+        const create = await remote.waitFor(
+          (a) =>
+            a.type === 'Create' &&
+            a.actor === groupActor &&
+            (a.object as { id?: string })?.id === url,
+        );
+        expect(create.object).toMatchObject({ attributedTo: groupActor });
+        // Something posted later is announced; by then, this would have been too.
+        const later = await post(owner, slug, 'Потім');
+        await remote.waitFor(
+          (a) =>
+            a.type === 'Announce' &&
+            (a.object as { id?: string })?.id === later.url,
+        );
+        expect(
+          remote.received.filter(
+            (a) =>
+              a.type === 'Announce' &&
+              (a.object as { id?: string })?.id === url,
+          ),
+        ).toEqual([]);
+      });
+
+      it('turns down a follow of a persona', async () => {
+        const owner = await registerUser(t);
+        const sergii = await registerUser(t);
+        const { uri } = await personaInGroup(owner, sergii);
+        const follows = vi.spyOn(t.app.get(InboxHandlers), 'follow');
+        expect(await deliver('/inbox', follow(uri))).toBe(202);
+        await handled(follows, 1);
+        await remote.waitFor((a) => a.type === 'Reject' && a.actor === uri);
+        follows.mockRestore();
+      });
+
+      it('still sends the deletion of a deleted persona’s post', async () => {
+        const owner = await registerUser(t);
+        const sergii = await registerUser(t);
+        const { slug, persona, uri } = await personaInGroup(owner, sergii);
+        const groupActor = await followGroup(slug);
+        const { id, url } = await writeAs(
+          sergii,
+          slug,
+          persona.id,
+          'Прощавайте',
+        );
+        await remote.waitFor(
+          (a) =>
+            a.type === 'Announce' &&
+            a.actor === groupActor &&
+            (a.object as { id?: string })?.id === url,
+        );
+
+        await t
+          .http()
+          .delete(`/api/v1/personas/${persona.username}`)
+          .set(sergii.auth)
+          .expect(204);
+        // Its keys alone stay, as a hidden person's, to check its deletions.
+        const left = await get(`/personas/${persona.username}`).expect(200);
+        expect(left.body.name).toBeUndefined();
+        expect(left.body.preferredUsername).toBeUndefined();
+        await t
+          .http()
+          .delete(`/api/v1/posts/${id}`)
+          .set(sergii.auth)
+          .expect(204);
+        const deletion = await remote.waitFor(
+          (a) => a.type === 'Delete' && a.actor === uri,
+        );
+        expect(deletion.object).toMatchObject({ id: url });
+      });
+    });
+
     it('drops a follow of a hidden person without an answer', async () => {
       const person = await registerUser(t);
       await hideProfile(person);

@@ -1,3 +1,4 @@
+import { Persona } from '../personas/persona.entity.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -56,6 +57,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       Post,
       PostLike,
       PostMedia,
+      Persona,
       ProfileAppearance,
       UndoneLike,
       User,

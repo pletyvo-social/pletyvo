@@ -47,11 +47,15 @@ export const postIdSchema = z.uuid();
 /** A followers collection another server names for one of its people. */
 const followersUrlSchema = z.url({ protocol: /^https?$/ });
 
-// profile_visibility as ProfilePolicy.view reads it for no viewer. The
-// actor the column `openAnyway` names counts as open whatever theirs says.
+// profile_visibility as ProfilePolicy.view reads it for no viewer; a group,
+// and a persona while it lives, are open as any group is. The actor the
+// column `openAnyway` names counts as open whatever theirs says.
 const openProfile = (column: string, as: string, openAnyway?: string) => {
-  const open = `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
-    WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')`;
+  const open = `(EXISTS (SELECT 1 FROM "profile_settings" "${as}"
+      WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')
+    OR EXISTS (SELECT 1 FROM "groups" "${as}_g" WHERE "${as}_g"."actor_id" = ${column})
+    OR EXISTS (SELECT 1 FROM "personas" "${as}_p"
+      WHERE "${as}_p"."actor_id" = ${column} AND "${as}_p"."deleted_at" IS NULL))`;
   return openAnyway ? `(${column} = ${openAnyway} OR ${open})` : open;
 };
 
