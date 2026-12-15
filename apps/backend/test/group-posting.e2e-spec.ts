@@ -334,6 +334,142 @@ describe('Posting as a persona or as the group (e2e)', () => {
       .expect(204);
   });
 
+  describe('pinning', () => {
+    const wall = async (
+      slug: string,
+      person?: Person,
+      query: Record<string, unknown> = {},
+    ) => {
+      const req = http().get(`/api/v1/walls/${slug}/posts`).query(query);
+      const res = await (person ? req.set(person.auth) : req).expect(200);
+      return res.body as { items: PostBody[]; nextCursor: string | null };
+    };
+    const ids = (page: { items: PostBody[] }) => page.items.map((p) => p.id);
+    const pin = (person: Person, id: string) =>
+      http().put(`/api/v1/posts/${id}/pin`).set(person.auth);
+    const unpin = (person: Person, id: string) =>
+      http().delete(`/api/v1/posts/${id}/pin`).set(person.auth);
+
+    it('leads the wall with a group post pinned when it was made', async () => {
+      const owner = await registerUser(t);
+      const natalia = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner, natalia);
+      const a = (
+        await post(owner, slug, { as: groupId, pinned: true }).expect(201)
+      ).body as PostBody;
+      expect(a.pinned).toBe(true);
+      expect(a.permissions.pin).toBe(true);
+      const b = (await post(natalia, slug).expect(201)).body as PostBody;
+      expect(b.pinned).toBe(false);
+      expect(b.permissions.pin).toBe(false);
+
+      const page = await wall(slug, natalia);
+      expect(ids(page).slice(0, 2)).toEqual([a.id, b.id]);
+      expect(page.items[0].pinned).toBe(true);
+      expect(page.items[0].permissions.pin).toBe(false);
+    });
+
+    it('pins one post at a time', async () => {
+      const owner = await registerUser(t);
+      const natalia = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner, natalia);
+      const a = (
+        await post(owner, slug, { as: groupId, pinned: true }).expect(201)
+      ).body as PostBody;
+      const b = (await post(natalia, slug).expect(201)).body as PostBody;
+      const c = (await post(owner, slug, { as: groupId }).expect(201))
+        .body as PostBody;
+      const pinned = (await pin(owner, c.id).expect(200)).body as PostBody;
+      expect(pinned.pinned).toBe(true);
+      const page = await wall(slug);
+      expect(ids(page).slice(0, 3)).toEqual([c.id, b.id, a.id]);
+      expect(page.items[2].pinned).toBe(false);
+    });
+
+    it('shows the pinned post once, first on the first page', async () => {
+      const owner = await registerUser(t);
+      const natalia = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner, natalia);
+      const a = (
+        await post(owner, slug, { as: groupId, pinned: true }).expect(201)
+      ).body as PostBody;
+      const b = (await post(natalia, slug).expect(201)).body as PostBody;
+      const c = (await post(natalia, slug).expect(201)).body as PostBody;
+      const d = (await post(natalia, slug).expect(201)).body as PostBody;
+
+      const first = await wall(slug, natalia, { limit: 2 });
+      expect(ids(first)).toEqual([a.id, d.id, c.id]);
+      const second = await wall(slug, natalia, {
+        limit: 2,
+        cursor: first.nextCursor,
+      });
+      expect(ids(second)[0]).toBe(b.id);
+      expect(ids(second)).not.toContain(a.id);
+      expect(second.items).toHaveLength(2); // b, and the welcome post
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it('ends the pin when unpinned or deleted', async () => {
+      const owner = await registerUser(t);
+      const natalia = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner, natalia);
+      const a = (await post(owner, slug, { as: groupId }).expect(201))
+        .body as PostBody;
+      const b = (await post(natalia, slug).expect(201)).body as PostBody;
+      await pin(owner, a.id).expect(200);
+      expect(ids(await wall(slug))[0]).toBe(a.id);
+
+      const unpinned = (await unpin(owner, a.id).expect(200)).body as PostBody;
+      expect(unpinned.pinned).toBe(false);
+      expect(ids(await wall(slug)).slice(0, 2)).toEqual([b.id, a.id]);
+      await unpin(owner, a.id).expect(200);
+
+      await pin(owner, a.id).expect(200);
+      await http().delete(`/api/v1/posts/${a.id}`).set(owner.auth).expect(204);
+      const page = await wall(slug);
+      expect(ids(page)[0]).toBe(b.id);
+      expect(ids(page)).not.toContain(a.id);
+    });
+
+    it('lets only moderators pin, and only what the group wrote', async () => {
+      const owner = await registerUser(t);
+      const natalia = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner, natalia);
+      const a = (await post(owner, slug, { as: groupId }).expect(201))
+        .body as PostBody;
+      const hers = (await post(natalia, slug).expect(201)).body as PostBody;
+
+      expect((await pin(natalia, a.id).expect(403)).body.errorCode).toBe(
+        'NOT_PINNABLE',
+      );
+      expect((await pin(owner, hers.id).expect(403)).body.errorCode).toBe(
+        'NOT_PINNABLE',
+      );
+      const refused = await post(owner, slug, { pinned: true }).expect(400);
+      expect(refused.body.errorCode).toBe('NOT_PINNABLE');
+      const said = (
+        await comment(owner, a.id, { as: groupId }).expect(201)
+      ).body as PostBody;
+      await pin(owner, said.id).expect(403);
+    });
+
+    it('keeps a members-only pin from those who may not read it', async () => {
+      const owner = await registerUser(t);
+      const outsider = await registerUser(t);
+      const { slug, groupId } = await groupOf(owner);
+      const secret = (
+        await post(owner, slug, {
+          as: groupId,
+          pinned: true,
+          visibility: 'followers',
+        }).expect(201)
+      ).body as PostBody;
+      expect(ids(await wall(slug, owner))[0]).toBe(secret.id);
+      expect(ids(await wall(slug, outsider))).not.toContain(secret.id);
+      expect(ids(await wall(slug))).not.toContain(secret.id);
+    });
+  });
+
   it('lets the person delete their persona’s comment after leaving', async () => {
     const owner = await registerUser(t);
     const sergii = await registerUser(t);

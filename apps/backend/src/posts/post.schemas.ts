@@ -36,6 +36,12 @@ export const createPostSchema = strictObject({
       '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
     ),
   as: asSchema,
+  pinned: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.",
+    ),
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 

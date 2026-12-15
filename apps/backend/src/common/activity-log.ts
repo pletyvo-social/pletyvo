@@ -20,6 +20,9 @@ export type ActivityEvent =
   | 'post.liked'
   | 'post.unliked'
   | 'post.shared'
+  // A moderator pinned a post written as the group to its wall, or unpinned it.
+  | 'post.pinned'
+  | 'post.unpinned'
   | 'comment.created'
   | 'comment.edited'
   | 'comment.deleted'

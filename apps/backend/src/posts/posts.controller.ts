@@ -53,6 +53,15 @@ const POST_NOT_FOUND = {
 import { PostsService } from './posts.service.js';
 
 /** People's and groups' walls: `:wall` is a name or handle (`olena`, `@kyiv_cats@domain`), or `me`. */
+const CANNOT_POST_AS = {
+  CANNOT_POST_AS:
+    "`as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.",
+};
+const NOT_PINNABLE = {
+  NOT_PINNABLE:
+    "Only a post written as the group is pinned, by the group's moderators and up.",
+};
+
 @Controller('walls')
 export class WallsController {
   constructor(private readonly posts: PostsService) {}
@@ -88,12 +97,14 @@ export class WallsController {
       [HttpStatus.BAD_REQUEST]: {
         INVALID_MEDIA:
           'One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.',
+        NOT_PINNABLE: '`pinned` without `as` being the group.',
       },
       [HttpStatus.FORBIDDEN]: {
         WALL_CLOSED:
           "The wall's owner doesn't let the user post there, or the group lets only its admins post.",
         NOT_A_MEMBER:
           "The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).",
+        ...CANNOT_POST_AS,
       },
       ...WALL_NOT_FOUND,
     },
@@ -163,6 +174,7 @@ export class PostsController {
       [HttpStatus.FORBIDDEN]: {
         NOT_A_MEMBER:
           "The post is on a group's wall and the user isn't an active member.",
+        ...CANNOT_POST_AS,
       },
       [HttpStatus.NOT_FOUND]: {
         POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments take none.`,
@@ -209,6 +221,44 @@ export class PostsController {
     @CurrentUser() user: User,
   ): Promise<LikesView> {
     return this.posts.unlike(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Pin a post to the top of its group',
+    description:
+      "A post written as the group, by its moderators and up. It leads the first page of the group's wall, and replaces the one pinned before.",
+    response: { description: 'The post, pinned.', schema: postViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: NOT_PINNABLE,
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Put(':id/pin')
+  pin(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<PostView> {
+    return this.posts.pin(user, id, true);
+  }
+
+  @ApiRoute({
+    summary: 'Unpin a post',
+    description:
+      'The same people as pin it. A post not pinned stays so, and is answered as it is.',
+    response: { description: 'The post, not pinned.', schema: postViewSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: NOT_PINNABLE,
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Delete(':id/pin')
+  unpin(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<PostView> {
+    return this.posts.pin(user, id, false);
   }
 
   @ApiRoute({

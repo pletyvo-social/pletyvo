@@ -41,7 +41,8 @@
     "notFound": "This post doesn't exist.",
     "wallClosed": "You can't post on this wall.",
     "wallNotFound": "This wall doesn't exist.",
-    "notShareable": "This post can't be shared: only public posts can."
+    "notShareable": "This post can't be shared: only public posts can.",
+    "notPinnable": "Only a post written as the group can be pinned, and only by its moderators."
   },
   "groups": {
     "notFound": "This group doesn't exist.",

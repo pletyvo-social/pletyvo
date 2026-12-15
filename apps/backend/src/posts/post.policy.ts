@@ -98,6 +98,24 @@ export class PostPolicy {
   }
 
   /**
+   * Pinning a post to the top of its group's wall, or unpinning it: one
+   * written as the group, not a comment, by the group's moderators and up.
+   */
+  pin(
+    _user: User,
+    post: PostRecord,
+    wallType: 'person' | 'group',
+    role: GroupRole | null,
+  ): boolean {
+    return (
+      wallType === 'group' &&
+      !post.replyToPostId &&
+      post.authorActorId === post.wallActorId &&
+      atLeast(role, 'moderator')
+    );
+  }
+
+  /**
    * Who wrote it, the owner of the wall it's on, or the group's moderators
    * and up. The same for a comment: it sits on its post's wall.
    */

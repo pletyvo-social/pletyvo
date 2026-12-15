@@ -18,6 +18,8 @@ import { AppException } from '../common/app.exception.js';
 import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
 import { likeChange, postChange } from '../federation/federation-outbox.js';
+import { lockGroup } from '../groups/group-lock.js';
+import { Group } from '../groups/group.entity.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
@@ -105,6 +107,7 @@ export class PostsService {
     private readonly postMedia: Repository<PostMedia>,
     @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
+    @InjectRepository(Group) private readonly groupRows: Repository<Group>,
     private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
@@ -141,6 +144,14 @@ export class PostsService {
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
       const author = await this.postAs.resolve(manager, user, wall, input.as);
+      // Only what the group writes is pinned.
+      if (input.pinned && author.authorActorId !== wall.actor.id) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'NOT_PINNABLE',
+          'errors.posts.notPinnable',
+        );
+      }
       await this.media.claim(
         manager,
         user.actorId,
@@ -176,6 +187,14 @@ export class PostsService {
           })),
         );
       }
+      if (input.pinned) {
+        await lockGroup(manager, wall.actor.id);
+        await manager.update(
+          Group,
+          { actorId: wall.actor.id },
+          { pinnedPostId: id },
+        );
+      }
       await this.outbox.add(
         manager,
         postChange({ id, replyToPostId: null }, 'created'),
@@ -188,11 +207,23 @@ export class PostsService {
       ...asActor(author),
       postId: id,
     });
+    if (input.pinned) {
+      this.activity.record('post.pinned', {
+        userId: user.id,
+        actorId: user.actorId,
+        groupId: wall.actor.id,
+        postId: id,
+      });
+    }
     this.emit(POST_EVENTS.created, id);
     return this.viewOne(await this.posts.findOneByOrFail({ id }), user);
   }
 
-  /** A wall, newest first, as the viewer may see it. */
+  /**
+   * A wall, newest first, as the viewer may see it. A group's leads its
+   * first page with its pinned post, when the viewer may read it, and
+   * leaves it out of the rest.
+   */
   async wall(
     wallName: string,
     viewer: User | null,
@@ -202,7 +233,79 @@ export class PostsService {
     const query = this.posts
       .createQueryBuilder('post')
       .where('post.wallActorId = :wall', { wall: actor.id });
-    return this.page(whereTopLevel(query, 'post'), viewer, page);
+    const pinnedId =
+      actor.type === 'group'
+        ? ((await this.groups.findSettings(actor.id))?.pinnedPostId ?? null)
+        : null;
+    if (pinnedId) query.andWhere('post.id <> :pinned', { pinned: pinnedId });
+    const rest = await this.page(whereTopLevel(query, 'post'), viewer, page);
+    if (!pinnedId || page.cursor) return rest;
+    const pinned = await whereVisible(
+      this.posts.createQueryBuilder('post').where('post.id = :id', {
+        id: pinnedId,
+      }),
+      'post',
+      viewer?.actorId ?? null,
+    ).getOne();
+    if (!pinned) return rest;
+    return {
+      ...rest,
+      items: [await this.viewOne(pinned, viewer), ...rest.items],
+    };
+  }
+
+  /**
+   * Pins a post written as the group to the top of its wall, in place of
+   * the one pinned before, or unpins it: the group's moderators and up.
+   */
+  async pin(user: User, id: string, pinned: boolean): Promise<PostView> {
+    const { post, wall } = await this.visible(id, user);
+    if (
+      !(await this.authorization.can(
+        PostPolicy,
+        'pin',
+        user,
+        post,
+        wall.actor.type === 'group' ? 'group' : 'person',
+        wall.role,
+      ))
+    ) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'NOT_PINNABLE',
+        'errors.posts.notPinnable',
+      );
+    }
+    const changed = await this.db.transaction(async (manager) => {
+      await lockGroup(manager, post.wallActorId);
+      if (pinned) {
+        // Deleted since it was read: there's nothing to pin.
+        if (!(await lockLivePostOrComment(manager, post))) throw postNotFound();
+        const { affected } = await manager
+          .createQueryBuilder()
+          .update(Group)
+          .set({ pinnedPostId: post.id })
+          .where('actorId = :group', { group: post.wallActorId })
+          .andWhere('pinnedPostId IS DISTINCT FROM :post', { post: post.id })
+          .execute();
+        return !!affected;
+      }
+      const { affected } = await manager.update(
+        Group,
+        { actorId: post.wallActorId, pinnedPostId: post.id },
+        { pinnedPostId: null },
+      );
+      return !!affected;
+    });
+    if (changed) {
+      this.activity.record(pinned ? 'post.pinned' : 'post.unpinned', {
+        userId: user.id,
+        actorId: user.actorId,
+        groupId: post.wallActorId,
+        postId: post.id,
+      });
+    }
+    return this.viewOne(post, user);
   }
 
   /**
@@ -740,6 +843,7 @@ export class PostsService {
         ),
         this.personas.findMany(posts.map((post) => post.authorActorId)),
       ]);
+    const pinned = await this.pinnedOf(posts);
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const mediaOf = (postId: string) =>
       attached
@@ -781,6 +885,7 @@ export class PostsService {
             : null,
           createdAt: post.createdAt,
           editedAt: post.editedAt,
+          pinned: pinned.has(post.id),
           likes: likes.get(post.id) ?? NO_LIKES,
           comments: comments.get(post.id) ?? 0,
           permissions: viewer
@@ -815,8 +920,24 @@ export class PostsService {
                         viewer,
                         original,
                       )))),
+                pin: await this.authorization.can(
+                  PostPolicy,
+                  'pin',
+                  viewer,
+                  post,
+                  actors.get(post.wallActorId)!.type === 'group'
+                    ? 'group'
+                    : 'person',
+                  roles.get(post.wallActorId) ?? null,
+                ),
               }
-            : { edit: false, delete: false, comment: false, share: false },
+            : {
+                edit: false,
+                delete: false,
+                comment: false,
+                share: false,
+                pin: false,
+              },
         };
       }),
     );
@@ -849,6 +970,17 @@ export class PostsService {
         .filter((original) => walls.has(original.wallActorId))
         .map((original) => [original.id, original]),
     );
+  }
+
+  /** Of these posts, those pinned to the top of their group's wall. */
+  private async pinnedOf(posts: Post[]): Promise<Set<string>> {
+    const groups = await this.groupRows.find({
+      select: { actorId: true, pinnedPostId: true },
+      where: {
+        actorId: In([...new Set(posts.map((post) => post.wallActorId))]),
+      },
+    });
+    return new Set(groups.flatMap((group) => group.pinnedPostId ?? []));
   }
 
   /** How many like each of the posts or comments, and whether the viewer does. */

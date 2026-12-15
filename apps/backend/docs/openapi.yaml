@@ -3466,6 +3466,10 @@ paths:
                   description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
                   type: string
                   format: uuid
+                pinned:
+                  default: false
+                  description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
+                  type: boolean
               required:
                 - content
               additionalProperties: false
@@ -3481,6 +3485,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
+            - `NOT_PINNABLE`: `pinned` without `as` being the group.
           content:
             application/json:
               schema:
@@ -3495,6 +3500,7 @@ paths:
           description: |-
             - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
             - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
           content:
             application/json:
               schema:
@@ -3813,7 +3819,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member."
+          description: |-
+            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member.
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
           content:
             application/json:
               schema:
@@ -3915,6 +3923,113 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/pin:
+    put:
+      summary: Pin a post to the top of its group
+      description: A post written as the group, by its moderators and up. It leads the first page of the group's wall, and replaces the one pinned before.
+      operationId: postsPin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Unpin a post
+      description: The same people as pin it. A post not pinned stays so, and is answered as it is.
+      operationId: postsUnpin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, not pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
           content:
             application/json:
               schema:
@@ -6142,6 +6257,9 @@ components:
           nullable: true
           type: string
           format: date-time
+        pinned:
+          type: boolean
+          description: Pinned to the top of its group's wall, which it leads.
         likes:
           $ref: "#/components/schemas/Likes"
         comments:
@@ -6160,11 +6278,15 @@ components:
             share:
               type: boolean
               description: "Whether the viewer may share it on their own wall: a public post, not a comment."
+            pin:
+              type: boolean
+              description: "Whether the viewer may pin or unpin it: a post written as the group, to the group's moderators and up."
           required:
             - edit
             - delete
             - comment
             - share
+            - pin
           additionalProperties: false
       required:
         - id
@@ -6179,6 +6301,7 @@ components:
         - share
         - createdAt
         - editedAt
+        - pinned
         - likes
         - comments
         - permissions
