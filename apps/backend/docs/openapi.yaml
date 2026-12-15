@@ -1248,6 +1248,9 @@ paths:
                 membersWriteAsGroup:
                   description: Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.
                   type: boolean
+                membersHidden:
+                  description: Whether only moderators and up see who is in the group. Everyone else sees how many there are.
+                  type: boolean
                 accent:
                   type: string
                   enum:
@@ -1462,7 +1465,7 @@ paths:
         - name: status
           required: false
           in: query
-          description: "active: the members, for anyone signed in. pending, invited, banned: for moderators and up."
+          description: "active: the members, for anyone signed in, or for moderators and up when the group hides them (`membersHidden`). pending, invited, banned: for moderators and up."
           schema:
             default: active
             type: string
@@ -1507,7 +1510,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: Another status than active, and the user isn't a moderator."
+          description: |-
+            - `FORBIDDEN`: Another status than active, and the user isn't a moderator.
+            - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -5461,6 +5466,9 @@ components:
         membersWriteAsGroup:
           type: boolean
           description: Whether members who aren't moderators may write as the group too.
+        membersHidden:
+          type: boolean
+          description: Whether only moderators and up see who is in the group.
         appearance:
           type: object
           properties:
@@ -5523,11 +5531,15 @@ components:
             moderate:
               type: boolean
               description: Approve requests, invite, ban, delete posts (moderators and up).
+            seeMembers:
+              type: boolean
+              description: "List its members (`GET /api/v1/groups/{slug}/members`): anyone signed in, or moderators and up when `membersHidden`."
           required:
             - edit
             - post
             - writeAsGroup
             - moderate
+            - seeMembers
           additionalProperties: false
           description: What the viewer may do.
         createdAt:
@@ -5546,6 +5558,7 @@ components:
         - postPolicy
         - personasAllowed
         - membersWriteAsGroup
+        - membersHidden
         - appearance
         - counts
         - membership

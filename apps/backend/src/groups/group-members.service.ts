@@ -184,10 +184,27 @@ export class GroupMembersService {
     viewer: User,
     { status, cursor, limit }: MembersQuery,
   ): Promise<MemberPage> {
-    const { actor } = await this.groups.find(name);
+    const { actor, group } = await this.groups.find(name);
     if (status !== 'active') {
       const role = await this.groups.roleOf(actor.id, viewer.actorId);
       await this.authorization.authorize(GroupPolicy, 'moderate', viewer, role);
+    } else if (group.membersHidden) {
+      const role = await this.groups.roleOf(actor.id, viewer.actorId);
+      if (
+        !(await this.authorization.can(
+          GroupPolicy,
+          'seeMembers',
+          viewer,
+          role,
+          group,
+        ))
+      ) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'MEMBERS_HIDDEN',
+          'errors.groups.membersHidden',
+        );
+      }
     }
     const builder = this.members
       .createQueryBuilder('m')

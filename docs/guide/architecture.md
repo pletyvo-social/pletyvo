@@ -61,7 +61,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
 | `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions | `/auth/*` |
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*` |
-| `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, bans, the pinned post, with `GroupPolicy` | `/groups/*` |
+| `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, kicks and bans, a member list only moderators see (`members_hidden`), the pinned post, with `GroupPolicy` | `/groups/*` |
 | `PersonasModule` | `src/personas` | `personas`: profiles people make for one group each, with `PersonaPolicy`; `PostAs`, who a post is written as | `/groups/{slug}/personas*`, `/personas/*` |
 | `PostsModule` | `src/posts` | `posts`, `post_media`: walls, posts, the feed, with `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
 | `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP, local or S3 storage, cleanup of unused files | `/media`, and files at `/media/*` |

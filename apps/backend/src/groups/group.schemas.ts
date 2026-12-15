@@ -92,6 +92,12 @@ export const updateGroupSchema = updateObject({
     .describe(
       "Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.",
     ),
+  membersHidden: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether only moderators and up see who is in the group. Everyone else sees how many there are.',
+    ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(
@@ -163,7 +169,7 @@ export const membersQuerySchema = z.object({
     .enum(MEMBER_STATUSES)
     .default('active')
     .describe(
-      'active: the members, for anyone signed in. pending, invited, banned: for moderators and up.',
+      'active: the members, for anyone signed in, or for moderators and up when the group hides them (`membersHidden`). pending, invited, banned: for moderators and up.',
     ),
   cursor: cursorSchema,
   limit: limitSchema,

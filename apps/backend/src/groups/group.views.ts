@@ -74,6 +74,9 @@ export const groupViewSchema = z
       .describe(
         "Whether members who aren't moderators may write as the group too.",
       ),
+    membersHidden: z
+      .boolean()
+      .describe('Whether only moderators and up see who is in the group.'),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),
@@ -98,6 +101,11 @@ export const groupViewSchema = z
           .boolean()
           .describe(
             'Approve requests, invite, ban, delete posts (moderators and up).',
+          ),
+        seeMembers: z
+          .boolean()
+          .describe(
+            'List its members (`GET /api/v1/groups/{slug}/members`): anyone signed in, or moderators and up when `membersHidden`.',
           ),
       })
       .describe('What the viewer may do.'),

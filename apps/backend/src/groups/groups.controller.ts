@@ -240,6 +240,8 @@ export class GroupMembersController {
       [HttpStatus.FORBIDDEN]: {
         FORBIDDEN:
           "Another status than active, and the user isn't a moderator.",
+        MEMBERS_HIDDEN:
+          "The group hides its members, and the user isn't a moderator.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
     },

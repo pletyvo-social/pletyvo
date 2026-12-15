@@ -90,3 +90,18 @@ describe('canWriteAsGroup', () => {
     expect(canWriteAsGroup(null, true)).toBe(false);
   });
 });
+
+describe('GroupPolicy.seeMembers', () => {
+  const policy = new GroupPolicy();
+  const user = { actorId: 'me' } as User;
+  it('shows members to anyone, or to moderators and up when hidden', () => {
+    expect(policy.seeMembers(user, null, { membersHidden: false })).toBe(true);
+    expect(policy.seeMembers(user, null, { membersHidden: true })).toBe(false);
+    expect(policy.seeMembers(user, 'member', { membersHidden: true })).toBe(
+      false,
+    );
+    expect(policy.seeMembers(user, 'moderator', { membersHidden: true })).toBe(
+      true,
+    );
+  });
+});

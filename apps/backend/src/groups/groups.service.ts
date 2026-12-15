@@ -241,6 +241,7 @@ export class GroupsService {
       postPolicy: group.postPolicy,
       personasAllowed: group.personasAllowed,
       membersWriteAsGroup: group.membersWriteAsGroup,
+      membersHidden: group.membersHidden,
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
@@ -265,8 +266,21 @@ export class GroupsService {
               viewer,
               role,
             ),
+            seeMembers: await this.authorization.can(
+              GroupPolicy,
+              'seeMembers',
+              viewer,
+              role,
+              group,
+            ),
           }
-        : { edit: false, post: false, writeAsGroup: false, moderate: false },
+        : {
+            edit: false,
+            post: false,
+            writeAsGroup: false,
+            moderate: false,
+            seeMembers: false,
+          },
       createdAt: actor.createdAt,
     };
   }
@@ -280,7 +294,7 @@ export class GroupsService {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
     const { topics, joinPolicy, postPolicy, rules } = input;
-    const { personasAllowed, membersWriteAsGroup } = input;
+    const { personasAllowed, membersWriteAsGroup, membersHidden } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
@@ -314,6 +328,7 @@ export class GroupsService {
           rules,
           personasAllowed,
           membersWriteAsGroup,
+          membersHidden,
         },
       );
       await updateIfAny(
