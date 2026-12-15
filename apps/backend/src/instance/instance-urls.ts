@@ -5,10 +5,11 @@ import type { Env } from '../config/env.schema.js';
 import { LOCAL_NAME_PATTERN } from './local-name.js';
 import { z } from 'zod';
 
-/** The path segment of each actor type: `/users/{name}`, `/groups/{name}`. */
+/** The path segment of each actor type: `/users/{name}`, `/groups/{name}`, `/personas/{name}`. */
 export const ACTOR_SEGMENTS = {
   person: 'users',
   group: 'groups',
+  persona: 'personas',
 } as const satisfies Record<ActorType, string>;
 
 /**

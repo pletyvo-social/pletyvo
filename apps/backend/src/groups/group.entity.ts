@@ -10,6 +10,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { Post } from '../posts/post.entity.js';
 import type { GroupPostPolicy, JoinPolicy } from './group-options.js';
 
 /**
@@ -27,6 +28,7 @@ import type { GroupPostPolicy, JoinPolicy } from './group-options.js';
 @Check('groups_topics_check', `cardinality("topics") <= 5`)
 // GIN on topics, for the search's `topics @> ARRAY[...]`.
 @Index('groups_topics_idx', { synchronize: false })
+@Index('groups_pinned_post_id_idx', ['pinnedPostId'])
 export class Group {
   @PrimaryColumn('uuid', {
     name: 'actor_id',
@@ -54,6 +56,27 @@ export class Group {
   /** What members agree to keep to: plain text with line breaks, or none. */
   @Column('text', { nullable: true })
   rules: string | null;
+
+  /**
+   * Whether members may make personas here. Off, no new ones are made;
+   * those there are stay, and still write.
+   */
+  @Column('boolean', { name: 'personas_allowed', default: true })
+  personasAllowed: boolean;
+
+  /**
+   * The post at the top of the wall: one made as the group. A deleted
+   * post's row stays, so the pin is read with the post live only.
+   */
+  @Column('uuid', { name: 'pinned_post_id', nullable: true })
+  pinnedPostId: string | null;
+
+  @ManyToOne(() => Post, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'pinned_post_id',
+    foreignKeyConstraintName: 'groups_pinned_post_id_fkey',
+  })
+  pinnedPost?: Post;
 
   /** Who made it; null once their account is gone. Owners are in group_members. */
   @Column('uuid', { name: 'created_by_actor_id', nullable: true })

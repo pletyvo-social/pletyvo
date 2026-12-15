@@ -21,7 +21,7 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'profile', 'register', 'search', 'settings', 'signin', 'signout', 'signup',
   'static', 'status', 'user', 'users', 'webfinger', 'well_known', 'www',
   'followers', 'following', 'actor', 'actors', 'oauth', 'privacy', 'rules',
-  'terms', 'edit', 'all', 'everyone',
+  'terms', 'edit', 'all', 'everyone', 'persona', 'personas',
   'mine', // GET /api/v1/groups/mine, beside /groups/:slug
   // roles and the server itself
   'administrator', 'root', 'system', 'mod', 'moderator', 'moderators',

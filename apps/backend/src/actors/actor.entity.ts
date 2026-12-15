@@ -11,15 +11,16 @@ import {
 import type { ActorType } from './actor-type.js';
 
 /**
- * An ActivityPub actor: a local person or group, or one from another server.
- * Posts, walls and memberships point at actors, not at user accounts, so a
- * remote actor (or later a persona inside a group) fits in without changes.
+ * An ActivityPub actor: a local person, group or persona, or one from
+ * another server. Posts, walls and memberships point at actors, not at user
+ * accounts, so a remote actor or a persona inside a group fits in without
+ * changes.
  *
  * Local actors have `domain` null and a lower-case `username`; their
  * addresses come from `InstanceUrls`. Remote actors are identified by `uri`.
  */
 @Entity('actors')
-@Check('actors_type_check', `"type" IN ('person', 'group')`)
+@Check('actors_type_check', `"type" IN ('person', 'group', 'persona')`)
 @Check('actors_domain_check', `"domain" = lower("domain")`)
 @Check(
   'actors_local_username_check',
