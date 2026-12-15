@@ -23,7 +23,7 @@ import { Group } from '../groups/group.entity.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
-import type { Persona } from '../personas/persona.entity.js';
+import { Persona } from '../personas/persona.entity.js';
 import { PersonasService } from '../personas/personas.service.js';
 import { type PostAuthor, PostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
@@ -281,6 +281,28 @@ export class PostsService {
     }
     const changed = await this.db.transaction(async (manager) => {
       await lockGroup(manager, post.wallActorId);
+      // The role as it is now: a demotion that came first holds.
+      const role = await this.groups.roleOf(
+        post.wallActorId,
+        user.actorId,
+        manager,
+      );
+      if (
+        !(await this.authorization.can(
+          PostPolicy,
+          'pin',
+          user,
+          post,
+          'group',
+          role,
+        ))
+      ) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'NOT_PINNABLE',
+          'errors.posts.notPinnable',
+        );
+      }
       if (pinned) {
         // Deleted since it was read: there's nothing to pin.
         if (!(await lockLivePostOrComment(manager, post))) throw postNotFound();
@@ -625,6 +647,7 @@ export class PostsService {
     // what the edit wrote is the answer, whatever happens to the row next.
     // A comment changes only while its post is live too.
     const { affected, raw } = await this.db.transaction(async (manager) => {
+      await this.reauthorize(manager, 'edit', user, post);
       if (post.replyToPostId) {
         await lockLivePost(manager, post.replyToPostId);
       }
@@ -662,6 +685,7 @@ export class PostsService {
     );
     // Of concurrent deletions, one empties the row; the others find nothing.
     const deleted = await this.db.transaction(async (manager) => {
+      await this.reauthorize(manager, 'delete', user, post);
       if (!(await deletePost(manager, post))) return false;
       await this.outbox.add(manager, postChange(post, 'deleted'));
       return true;
@@ -1115,6 +1139,34 @@ export class PostsService {
         role,
       ),
     };
+  }
+
+  /**
+   * For what was written as a persona or as the group: asks PostPolicy
+   * again within the transaction that changes it, under the group's lock
+   * (taken before any post's), with the user's role and the persona as they
+   * are now. So a demotion, a ban or the persona's deletion that came
+   * first holds. What people write as themselves is as it was checked.
+   */
+  private async reauthorize(
+    manager: EntityManager,
+    ability: 'edit' | 'delete',
+    user: User,
+    post: Post,
+  ): Promise<void> {
+    if (!post.postedByActorId) return;
+    await lockGroup(manager, post.wallActorId);
+    const [role, persona] = await Promise.all([
+      this.groups.roleOf(post.wallActorId, user.actorId, manager),
+      manager.findOneBy(Persona, { actorId: post.authorActorId }),
+    ]);
+    await this.authorization.authorize(
+      PostPolicy,
+      ability,
+      user,
+      policyRecord(post, !!persona?.deletedAt),
+      role,
+    );
   }
 
   /** The post as PostPolicy weighs it: with whether its persona was deleted. */

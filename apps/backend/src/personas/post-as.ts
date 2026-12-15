@@ -2,7 +2,10 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { type EntityManager, IsNull } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
+import { lockGroup } from '../groups/group-lock.js';
+import { GroupMember } from '../groups/group-member.entity.js';
 import { atLeast, type GroupRole } from '../groups/group-options.js';
+import { activeRole } from '../groups/groups.service.js';
 import type { User } from '../users/user.entity.js';
 import { Persona } from './persona.entity.js';
 
@@ -26,6 +29,13 @@ export const cannotPostAs = () =>
     'errors.personas.cannotPostAs',
   );
 
+const notAMember = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'NOT_A_MEMBER',
+    'errors.groups.notAMember',
+  );
+
 /**
  * Decides whom a person writes as on a wall (`as` of a new post or
  * comment): themselves, by default; on a group's wall, the group itself
@@ -35,8 +45,11 @@ export const cannotPostAs = () =>
 @Injectable()
 export class PostAs {
   /**
-   * Within the transaction that writes: a persona is read under a share
-   * lock, so it isn't deleted until what it writes is in.
+   * Within the transaction that writes. Writing as a persona or as the
+   * group takes the group's lock first (as every change of membership
+   * does) and reads the writer's role under it, so a ban, a departure or a
+   * demotion that came first holds; then the persona, under a share lock,
+   * so it isn't deleted until what it writes is in.
    */
   async resolve(
     manager: EntityManager,
@@ -48,8 +61,16 @@ export class PostAs {
       return { authorActorId: user.actorId, postedByActorId: null };
     }
     if (wall.actor.type !== 'group') throw cannotPostAs();
+    await lockGroup(manager, wall.actor.id);
+    const role = activeRole(
+      await manager.findOneBy(GroupMember, {
+        groupActorId: wall.actor.id,
+        memberActorId: user.actorId,
+      }),
+    );
+    if (!role) throw notAMember();
     if (as === wall.actor.id) {
-      if (!atLeast(wall.role, 'moderator')) throw cannotPostAs();
+      if (!atLeast(role, 'moderator')) throw cannotPostAs();
       return { authorActorId: as, postedByActorId: user.actorId };
     }
     const persona = await manager.findOne(Persona, {

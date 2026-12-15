@@ -196,7 +196,7 @@ export class PersonasService {
     const { accent, avatarMediaId } = input;
     await this.db.transaction(async (manager) => {
       // Deleted meanwhile, it stays deleted: nothing is written back.
-      await this.lockLive(manager, persona.actorId);
+      await this.lockManaged(manager, user, persona);
       if (avatarMediaId)
         await this.media.claim(
           manager,
@@ -245,7 +245,7 @@ export class PersonasService {
   ): Promise<void> {
     const persona = await this.managed(user, name);
     const deleted = await this.db.transaction(async (manager) => {
-      await this.lockLive(manager, persona.actorId);
+      await this.lockManaged(manager, user, persona);
       await manager.update(
         Persona,
         { actorId: persona.actorId },
@@ -406,6 +406,27 @@ export class PersonasService {
       throw personaNotFound();
     }
     return persona;
+  }
+
+  /**
+   * Holds the persona as live, and its owner as an active member of its
+   * group, until the transaction ends: the group's lock first (as every
+   * change of membership takes it, and every write as a persona), then the
+   * persona's. A ban, a departure or a deletion that came first is a 404.
+   */
+  private async lockManaged(
+    manager: EntityManager,
+    user: User,
+    persona: Persona,
+  ): Promise<void> {
+    await lockGroup(manager, persona.groupActorId);
+    const role = await this.groups.roleOf(
+      persona.groupActorId,
+      user.actorId,
+      manager,
+    );
+    if (!role) throw personaNotFound();
+    await this.lockLive(manager, persona.actorId);
   }
 
   private async lockLive(

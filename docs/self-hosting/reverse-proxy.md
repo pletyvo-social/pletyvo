@@ -21,7 +21,7 @@ The reverse proxy terminates HTTPS and sends each request either to the backend 
 | `/api/*` | The API the web app uses |
 | `/media/*` | Uploaded pictures, when they aren't served from a bucket |
 | `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*` | How other servers find people and learn about the instance |
-| `/users/*`, `/groups/*`, `/posts/*`, `/inbox` | ActivityPub: profiles, groups, posts and inboxes |
+| `/users/*`, `/groups/*`, `/personas/*`, `/posts/*`, `/inbox` | ActivityPub: profiles, groups, group profiles (personas), posts and inboxes |
 
 Everything else goes to the web app. When a browser opens `/users/olena`, the backend redirects it to the web app's page for her (`/u/olena`). Other servers asking for ActivityPub get her profile as JSON instead.
 
@@ -38,7 +38,7 @@ Caddy gets and renews TLS certificates on its own, and it keeps `Host` by defaul
 
 ```caddy
 social.example.org {
-	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /posts/* /inbox
+	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /personas/* /posts/* /inbox
 	handle @backend {
 		reverse_proxy 127.0.0.1:3000
 	}
@@ -61,7 +61,7 @@ server {
     server_name social.example.org;
     # ssl_certificate and ssl_certificate_key here
 
-    location ~ ^/(api|media|nodeinfo|users|groups|posts)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
+    location ~ ^/(api|media|nodeinfo|users|groups|personas|posts)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
