@@ -587,6 +587,125 @@ describe('Groups (e2e)', () => {
     ).toBe('member');
   });
 
+  it('hides who is in the group from all but its moderators when asked', async () => {
+    const owner = await registerUser(t);
+    const moderator = await registerUser(t);
+    const member = await registerUser(t);
+    const stranger = await registerUser(t);
+    const { slug } = await createGroup(owner);
+    await join(moderator, slug).expect(200);
+    await join(member, slug).expect(200);
+    await changeMember(owner, slug, moderator, { role: 'moderator' }).expect(
+      200,
+    );
+    const view = async (person: Person) =>
+      (await http().get(`/api/v1/groups/${slug}`).set(person.auth).expect(200))
+        .body as {
+        membersHidden: boolean;
+        counts: { members: number };
+        permissions: { seeMembers: boolean };
+      };
+
+    expect(await view(member)).toMatchObject({
+      membersHidden: false,
+      permissions: { seeMembers: true },
+    });
+    await members(stranger, slug).expect(200);
+    // Only admins and owners change it.
+    await http()
+      .patch(`/api/v1/groups/${slug}`)
+      .set(moderator.auth)
+      .send({ membersHidden: true })
+      .expect(403);
+    await http()
+      .patch(`/api/v1/groups/${slug}`)
+      .set(owner.auth)
+      .send({ membersHidden: true })
+      .expect(200);
+
+    // Members and strangers see how many, not who: staff included.
+    for (const person of [member, stranger]) {
+      const hidden = await members(person, slug).expect(403);
+      expect(hidden.body.errorCode).toBe('MEMBERS_HIDDEN');
+      expect(await view(person)).toMatchObject({
+        membersHidden: true,
+        counts: { members: 3 },
+        permissions: { seeMembers: false },
+      });
+    }
+    // Nor through a change that changes nothing, or a removal refused: the
+    // answer is the same whether the person is in the group or not.
+    for (const target of [moderator, stranger]) {
+      const patched = await changeMember(member, slug, target, {
+        status: 'active',
+      }).expect(403);
+      expect(patched.body.errorCode).toBe('MEMBERS_HIDDEN');
+      const removed = await http()
+        .delete(`/api/v1/groups/${slug}/members/${target.account.username}`)
+        .set(member.auth)
+        .expect(403);
+      expect(removed.body.errorCode).toBe('MEMBERS_HIDDEN');
+    }
+    // One's own membership stays one's own: stepping down still works.
+    await changeMember(moderator, slug, moderator, { role: 'member' }).expect(
+      200,
+    );
+    await changeMember(owner, slug, moderator, { role: 'moderator' }).expect(
+      200,
+    );
+    expect((await view(moderator)).permissions.seeMembers).toBe(true);
+    expect(names(await members(moderator, slug).expect(200))).toHaveLength(3);
+    expect(names(await members(owner, slug).expect(200))).toHaveLength(3);
+
+    await http()
+      .patch(`/api/v1/groups/${slug}`)
+      .set(owner.auth)
+      .send({ membersHidden: false })
+      .expect(200);
+    await members(member, slug).expect(200);
+  });
+
+  it('removes only the row the moderator saw', async () => {
+    const owner = await registerUser(t);
+    const member = await registerUser(t);
+    const { slug } = await createGroup(owner);
+    await join(member, slug).expect(200);
+    const remove = (expect: string) =>
+      http()
+        .delete(`/api/v1/groups/${slug}/members/${member.account.username}`)
+        .query({ expect })
+        .set(owner.auth);
+    // Banned meanwhile: a kick confirmed after doesn't lift the ban.
+    await changeMember(owner, slug, member, { status: 'banned' }).expect(200);
+    const kicked = await remove('active').expect(409);
+    expect(kicked.body.errorCode).toBe('MEMBERSHIP_CHANGED');
+    expect(names(await members(owner, slug, 'banned').expect(200))).toEqual([
+      member.account.username,
+    ]);
+    // The ban lifted and the person back: a late unban doesn't kick them.
+    await remove('banned').expect(204);
+    await join(member, slug).expect(200);
+    await remove('banned').expect(409);
+    expect(names(await members(owner, slug).expect(200))).toContain(
+      member.account.username,
+    );
+  });
+
+  it('kicks a member, who may join again', async () => {
+    const owner = await registerUser(t);
+    const member = await registerUser(t);
+    const { slug } = await createGroup(owner);
+    await join(member, slug).expect(200);
+    await http()
+      .delete(`/api/v1/groups/${slug}/members/${member.account.username}`)
+      .set(owner.auth)
+      .expect(204);
+    expect(names(await members(owner, slug).expect(200))).not.toContain(
+      member.account.username,
+    );
+    await join(member, slug).expect(200);
+  });
+
   it('keeps an owner: the last one can neither leave nor step down', async () => {
     const owner = await registerUser(t);
     const heir = await registerUser(t);

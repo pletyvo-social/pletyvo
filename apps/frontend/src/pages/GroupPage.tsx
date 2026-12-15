@@ -66,6 +66,8 @@ export function GroupPage() {
 
   const view = loaded.data
   const status = view.membership?.status
+  // Hidden from the viewer: only the count shows (signed out, the list isn't read either way).
+  const membersHidden = view.membersHidden && !view.permissions.seeMembers
   const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
   const moderators = memberList.filter((m) => m.role !== 'member').map((m) => m.actor)
 
@@ -165,13 +167,14 @@ export function GroupPage() {
                     </>
                   }
                   items={[
-                    ...(view.permissions.edit
+                    ...(view.permissions.edit || view.permissions.moderate
                       ? [
                           {
                             id: 'settings',
                             label: t('groupSettings.title'),
                             icon: 'settings' as const,
-                            onSelect: () => void navigate(`/g/${slug}/settings`),
+                            // A moderator below admin has the Members tab alone.
+                            onSelect: () => void navigate(`/g/${slug}/settings${view.permissions.edit ? '' : '/members'}`),
                           },
                         ]
                       : []),
@@ -256,7 +259,8 @@ export function GroupPage() {
                     )
                   }
                   tools={
-                    ids.chosen.kind === 'group' && (
+                    ids.chosen.kind === 'group' &&
+                    view.permissions.moderate && (
                       <label className={styles.pin}>
                         <input type="checkbox" checked={pinning} onChange={(e) => setPinning(e.target.checked)} />
                         {t('composer.pinToTop')}
@@ -269,12 +273,12 @@ export function GroupPage() {
                           name: actorName(ids.chosen.actor),
                         })
                       : ids.chosen.kind === 'group'
-                        ? t('composer.hint.asGroup')
+                        ? t(view.permissions.moderate ? 'composer.hint.asGroup' : 'composer.hint.asGroupMember')
                         : t('composer.hint.group')
                   }
                   submitLabel={ids.chosen.kind === 'group' ? t('composer.publishAsGroup') : undefined}
                   onSubmit={async (draft) => {
-                    const pinned = ids.chosen.kind === 'group' && pinning
+                    const pinned = ids.chosen.kind === 'group' && view.permissions.moderate && pinning
                     const made = await publishPost(slug, draft, { as: asOf(ids.chosen), pinned })
                     recount(1)
                     setPinning(false)
@@ -321,6 +325,10 @@ export function GroupPage() {
       <aside className={page.aside}>
         <Card>
           <CardTitle count={view.counts.members}>{t('group.membersTitle')}</CardTitle>
+          {membersHidden ? (
+            <p className={page.mutedText}>{t('group.membersHidden')}</p>
+          ) : (
+            <>
           <ul className={styles.members}>
             {memberList.slice(0, MEMBERS_SHOWN).map((m) => (
               <li key={m.actor.id}>
@@ -338,6 +346,8 @@ export function GroupPage() {
           <Link to={`/g/${slug}/members`} className={styles.small}>
             {t('group.allMembers')}
           </Link>
+            </>
+          )}
         </Card>
         <Card>
           <CardTitle>{t('group.about')}</CardTitle>

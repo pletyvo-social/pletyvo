@@ -86,6 +86,18 @@ export const updateGroupSchema = updateObject({
     .describe(
       'Whether members may make personas here. Turned off, those there are stay, and still write.',
     ),
+  membersWriteAsGroup: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.",
+    ),
+  membersHidden: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether only moderators and up see who is in the group. Everyone else sees how many there are.',
+    ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(
@@ -157,12 +169,23 @@ export const membersQuerySchema = z.object({
     .enum(MEMBER_STATUSES)
     .default('active')
     .describe(
-      'active: the members, for anyone signed in. pending, invited, banned: for moderators and up.',
+      'active: the members, for anyone signed in, or for moderators and up when the group hides them (`membersHidden`). pending, invited, banned: for moderators and up.',
     ),
   cursor: cursorSchema,
   limit: limitSchema,
 });
 export type MembersQuery = z.infer<typeof membersQuerySchema>;
+
+/** `DELETE /groups/:slug/members/:member?expect=`. */
+export const removeMemberQuerySchema = z.object({
+  expect: z
+    .enum(MEMBER_STATUSES)
+    .optional()
+    .describe(
+      'The status the moderator saw: active to kick, pending to refuse a request, invited to take back an invitation, banned to lift a ban. If the row has another status now (banned meanwhile, or the ban lifted and the person back), nothing is removed and the answer is 409 MEMBERSHIP_CHANGED. Leave out to remove whatever there is.',
+    ),
+});
+export type RemoveMemberQuery = z.infer<typeof removeMemberQuerySchema>;
 
 /** `POST /groups/:slug/leave?expect=`. */
 export const leaveQuerySchema = z.object({

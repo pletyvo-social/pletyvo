@@ -7,6 +7,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { ClockModule } from '../common/clock.js';
 import { Follow } from '../follows/follow.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
+import { Group } from '../groups/group.entity.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
@@ -43,6 +44,7 @@ import { WebPushModule } from './web-push.module.js';
       PostLike,
       Follow,
       GroupMember,
+      Group,
       Persona,
       PushSubscription,
     ]),

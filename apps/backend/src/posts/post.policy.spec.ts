@@ -60,7 +60,11 @@ describe('PostPolicy', () => {
   });
 
   // What a persona of the person's, or the group, wrote for them.
-  const asPersona = { ...post, authorActorId: 'persona', postedByActorId: 'author' };
+  const asPersona = {
+    ...post,
+    authorActorId: 'persona',
+    postedByActorId: 'author',
+  };
   const asGroup = {
     ...post,
     authorActorId: 'wall',
@@ -86,6 +90,23 @@ describe('PostPolicy', () => {
     expect(policy.edit(author, asGroup, null)).toBe(false);
     expect(policy.delete(author, asGroup, 'member')).toBe(false);
     expect(policy.delete(author, asGroup, null)).toBe(false);
+  });
+
+  it('lets a member who wrote as the group change it while the group lets members write as it', () => {
+    const open = { ...asGroup, membersWriteAsGroup: true };
+    expect(policy.edit(author, open, 'member')).toBe(true);
+    expect(policy.delete(author, open, 'member')).toBe(true);
+    expect(policy.edit(author, open, null)).toBe(false);
+    expect(policy.delete(author, open, null)).toBe(false);
+    // Other members don't change what the group wrote, whoever wrote it.
+    expect(policy.edit(stranger, open, 'member')).toBe(false);
+    expect(policy.delete(stranger, open, 'member')).toBe(false);
+  });
+
+  it('pins only for moderators, whoever may write as the group', () => {
+    const open = { ...asGroup, membersWriteAsGroup: true };
+    expect(policy.pin(author, open, 'group', 'member')).toBe(false);
+    expect(policy.pin(author, open, 'group', 'moderator')).toBe(true);
   });
 
   it('shows a members-only post to who wrote it as a persona only while a member, as view’s SQL twin does', () => {

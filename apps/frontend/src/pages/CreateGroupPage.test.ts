@@ -274,6 +274,8 @@ describe('GroupForm in settings', () => {
     joinPolicy: 'open',
     postPolicy: 'members',
     personasAllowed: true,
+    membersWriteAsGroup: false,
+    membersHidden: false,
     appearance: { accent: 'oak', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 3, posts: 1 },
   } as unknown as GroupView

@@ -146,16 +146,44 @@ export class PostsService {
       const author = await this.postAs.resolve(manager, user, wall, input.as, {
         post: true,
       });
-      // Only what the group writes is pinned.
-      if (
-        input.pinned &&
-        (wall.actor.type !== 'group' || author.authorActorId !== wall.actor.id)
-      ) {
-        throw new AppException(
-          HttpStatus.BAD_REQUEST,
-          'NOT_PINNABLE',
-          'errors.posts.notPinnable',
+      // Only what the group writes is pinned, and only by its moderators
+      // and up (a member writing as the group doesn't pin).
+      if (input.pinned) {
+        if (
+          wall.actor.type !== 'group' ||
+          author.authorActorId !== wall.actor.id
+        ) {
+          throw new AppException(
+            HttpStatus.BAD_REQUEST,
+            'NOT_PINNABLE',
+            'errors.posts.notPinnable',
+          );
+        }
+        const role = await this.groups.roleOf(
+          wall.actor.id,
+          user.actorId,
+          manager,
         );
+        if (
+          !(await this.authorization.can(
+            PostPolicy,
+            'pin',
+            user,
+            {
+              ...author,
+              wallActorId: wall.actor.id,
+              visibility: input.visibility,
+            },
+            'group',
+            role,
+          ))
+        ) {
+          throw new AppException(
+            HttpStatus.FORBIDDEN,
+            'NOT_PINNABLE',
+            'errors.posts.notPinnable',
+          );
+        }
       }
       await this.media.claim(
         manager,
@@ -847,7 +875,7 @@ export class PostsService {
     if (posts.length === 0) return [];
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];
-    const [actors, attached, roles, comments, likes, personas, pinned] =
+    const [actors, attached, roles, comments, likes, personas, groups] =
       await Promise.all([
         this.profiles.summaries(
           [...posts, ...originals].flatMap((post) => [
@@ -872,7 +900,7 @@ export class PostsService {
           viewer,
         ),
         this.personas.findMany(posts.map((post) => post.authorActorId)),
-        this.pinnedOf(posts),
+        this.groupsOf(posts),
       ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const mediaOf = (postId: string) =>
@@ -915,12 +943,18 @@ export class PostsService {
             : null,
           createdAt: post.createdAt,
           editedAt: post.editedAt,
-          pinned: pinned.has(post.id),
+          pinned: groups.get(post.wallActorId)?.pinnedPostId === post.id,
           likes: likes.get(post.id) ?? NO_LIKES,
           comments: comments.get(post.id) ?? 0,
           permissions: viewer
             ? {
-                ...(await this.permissions(viewer, post, roles, personas)),
+                ...(await this.permissions(
+                  viewer,
+                  post,
+                  roles,
+                  personas,
+                  groups,
+                )),
                 comment:
                   !post.replyToPostId &&
                   (await this.authorization.can(
@@ -1002,15 +1036,18 @@ export class PostsService {
     );
   }
 
-  /** Of these posts, those pinned to the top of their group's wall. */
-  private async pinnedOf(posts: Post[]): Promise<Set<string>> {
+  /**
+   * The settings of the groups these posts are on, by group: which post is
+   * pinned there, and whether its members write as it.
+   */
+  private async groupsOf(posts: Post[]): Promise<Map<string, GroupSettings>> {
     const groups = await this.groupRows.find({
-      select: { actorId: true, pinnedPostId: true },
+      select: { actorId: true, pinnedPostId: true, membersWriteAsGroup: true },
       where: {
         actorId: In([...new Set(posts.map((post) => post.wallActorId))]),
       },
     });
-    return new Set(groups.flatMap((group) => group.pinnedPostId ?? []));
+    return new Map(groups.map((group) => [group.actorId, group]));
   }
 
   /** How many like each of the posts or comments, and whether the viewer does. */
@@ -1043,7 +1080,7 @@ export class PostsService {
     viewer: User | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, roles, likes, personas] = await Promise.all([
+    const [actors, roles, likes, personas, groups] = await Promise.all([
       this.profiles.summaries(
         comments.flatMap((comment) => [
           comment.authorActorId,
@@ -1059,6 +1096,9 @@ export class PostsService {
         viewer,
       ),
       this.personas.findMany(comments.map((comment) => comment.authorActorId)),
+      comments.some(writtenAsGroup)
+        ? this.groupsOf(comments)
+        : new Map<string, GroupSettings>(),
     ]);
     return Promise.all(
       comments.map(async (comment) => ({
@@ -1078,7 +1118,7 @@ export class PostsService {
         editedAt: comment.editedAt,
         likes: likes.get(comment.id) ?? NO_LIKES,
         permissions: viewer
-          ? await this.permissions(viewer, comment, roles, personas)
+          ? await this.permissions(viewer, comment, roles, personas, groups)
           : { edit: false, delete: false },
       })),
     );
@@ -1111,19 +1151,21 @@ export class PostsService {
   }
 
   /**
-   * What the viewer may do with a post or comment; `roles` by group wall,
-   * `personas` by actor id (the page's authors).
+   * What the viewer may do with a post or comment; `roles` and `groups` by
+   * group wall, `personas` by actor id (the page's authors).
    */
   private async permissions(
     viewer: User,
     post: Post,
     roles: Map<string, GroupRole>,
     personas: Map<string, Persona>,
+    groups: Map<string, GroupSettings>,
   ): Promise<{ edit: boolean; delete: boolean }> {
     const role = roles.get(post.wallActorId) ?? null;
     const record = policyRecord(
       post,
       !!personas.get(post.authorActorId)?.deletedAt,
+      !!groups.get(post.wallActorId)?.membersWriteAsGroup,
     );
     return {
       edit: await this.authorization.can(
@@ -1146,9 +1188,10 @@ export class PostsService {
   /**
    * For what was written as a persona or as the group: asks PostPolicy
    * again within the transaction that changes it, under the group's lock
-   * (taken before any post's), with the user's role and the persona as they
-   * are now. So a demotion, a ban or the persona's deletion that came
-   * first holds. What people write as themselves is as it was checked.
+   * (taken before any post's), with the user's role, the persona and the
+   * group's settings as they are now. So a demotion, a ban, the persona's
+   * deletion or the group no longer letting members write as it, that came
+   * first, holds. What people write as themselves is as it was checked.
    */
   private async reauthorize(
     manager: EntityManager,
@@ -1157,7 +1200,7 @@ export class PostsService {
     post: Post,
   ): Promise<void> {
     if (!post.postedByActorId) return;
-    await lockGroup(manager, post.wallActorId);
+    const group = await lockGroup(manager, post.wallActorId);
     const [role, persona] = await Promise.all([
       this.groups.roleOf(post.wallActorId, user.actorId, manager),
       manager.findOneBy(Persona, { actorId: post.authorActorId }),
@@ -1166,17 +1209,25 @@ export class PostsService {
       PostPolicy,
       ability,
       user,
-      policyRecord(post, !!persona?.deletedAt),
+      policyRecord(post, !!persona?.deletedAt, !!group?.membersWriteAsGroup),
       role,
     );
   }
 
-  /** The post as PostPolicy weighs it: with whether its persona was deleted. */
+  /**
+   * The post as PostPolicy weighs it: with whether its persona was deleted,
+   * or, written as the group, whether the group lets members write as it.
+   */
   private async asRecord(post: Post): Promise<PostRecord> {
-    const persona = post.postedByActorId
-      ? await this.personas.find(post.authorActorId)
-      : null;
-    return policyRecord(post, !!persona?.deletedAt);
+    const [persona, group] = await Promise.all([
+      post.postedByActorId ? this.personas.find(post.authorActorId) : null,
+      writtenAsGroup(post) ? this.groups.findSettings(post.wallActorId) : null,
+    ]);
+    return policyRecord(
+      post,
+      !!persona?.deletedAt,
+      !!group?.membersWriteAsGroup,
+    );
   }
 
   /** Live comments under each post, by post id. */
@@ -1193,8 +1244,26 @@ export class PostsService {
   }
 }
 
-/** What PostPolicy reads of a post, and whether its persona was deleted. */
-function policyRecord(post: Post, personaDeleted: boolean): PostRecord {
+/** What of a group the views of the posts on its wall read. */
+type GroupSettings = Pick<
+  Group,
+  'actorId' | 'pinnedPostId' | 'membersWriteAsGroup'
+>;
+
+/** Written by someone as the group whose wall it's on. */
+function writtenAsGroup(post: Post): boolean {
+  return !!post.postedByActorId && post.authorActorId === post.wallActorId;
+}
+
+/**
+ * What PostPolicy reads of a post, whether its persona was deleted, and
+ * whether its group lets members write as it.
+ */
+function policyRecord(
+  post: Post,
+  personaDeleted: boolean,
+  membersWriteAsGroup: boolean,
+): PostRecord {
   return {
     authorActorId: post.authorActorId,
     wallActorId: post.wallActorId,
@@ -1202,6 +1271,7 @@ function policyRecord(post: Post, personaDeleted: boolean): PostRecord {
     replyToPostId: post.replyToPostId,
     postedByActorId: post.postedByActorId,
     personaDeleted,
+    membersWriteAsGroup,
   };
 }
 

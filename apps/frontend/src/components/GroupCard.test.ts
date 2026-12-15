@@ -87,7 +87,7 @@ const view = (fields: Record<string, unknown> = {}, members = 3) => ({
   postPolicy: 'members',
   appearance: { accent: 'sand', coverPattern: 'weave', avatar: { smallUrl: 'a-small' }, cover: null },
   counts: { members, posts: 0 },
-  permissions: { edit: false, post: true, moderate: false },
+  permissions: { edit: false, post: true, writeAsGroup: false, moderate: false },
   createdAt: '2026-12-01T10:00:00.000Z',
   ...fields,
 })

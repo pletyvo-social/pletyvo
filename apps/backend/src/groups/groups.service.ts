@@ -24,7 +24,11 @@ import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GroupMember } from './group-member.entity.js';
-import { canPostInGroup, type GroupRole } from './group-options.js';
+import {
+  canPostInGroup,
+  canWriteAsGroup,
+  type GroupRole,
+} from './group-options.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
 import {
@@ -236,6 +240,8 @@ export class GroupsService {
       joinPolicy: group.joinPolicy,
       postPolicy: group.postPolicy,
       personasAllowed: group.personasAllowed,
+      membersWriteAsGroup: group.membersWriteAsGroup,
+      membersHidden: group.membersHidden,
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
@@ -253,14 +259,28 @@ export class GroupsService {
               role,
             ),
             post: canPostInGroup(role, group.postPolicy),
+            writeAsGroup: canWriteAsGroup(role, group.membersWriteAsGroup),
             moderate: await this.authorization.can(
               GroupPolicy,
               'moderate',
               viewer,
               role,
             ),
+            seeMembers: await this.authorization.can(
+              GroupPolicy,
+              'seeMembers',
+              viewer,
+              role,
+              group,
+            ),
           }
-        : { edit: false, post: false, moderate: false },
+        : {
+            edit: false,
+            post: false,
+            writeAsGroup: false,
+            moderate: false,
+            seeMembers: false,
+          },
       createdAt: actor.createdAt,
     };
   }
@@ -273,7 +293,8 @@ export class GroupsService {
   ): Promise<GroupView> {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
-    const { topics, joinPolicy, postPolicy, rules, personasAllowed } = input;
+    const { topics, joinPolicy, postPolicy, rules } = input;
+    const { personasAllowed, membersWriteAsGroup, membersHidden } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
@@ -300,7 +321,15 @@ export class GroupsService {
         manager,
         Group,
         { actorId: actor.id },
-        { topics, joinPolicy, postPolicy, rules, personasAllowed },
+        {
+          topics,
+          joinPolicy,
+          postPolicy,
+          rules,
+          personasAllowed,
+          membersWriteAsGroup,
+          membersHidden,
+        },
       );
       await updateIfAny(
         manager,

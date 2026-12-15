@@ -66,7 +66,7 @@ export function PostAsPicker({ identities, value, onChange, newPersonaHref }: Pr
               <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} size={28} />
               <span className={styles.name}>{name}</span>
               {identity.kind === 'persona' && <span className={styles.tag}>{t('post.chipPersona')}</span>}
-              {identity.kind === 'group' && <span className={styles.tag}>{t('composer.tagGroup')}</span>}
+              {identity.kind === 'group' && identity.moderatorsOnly && <span className={styles.tag}>{t('composer.tagGroup')}</span>}
             </button>
           )
         })}

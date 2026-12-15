@@ -1,5 +1,9 @@
 import type { User } from '../users/user.entity.js';
-import { canPostInGroup, type GroupRole } from './group-options.js';
+import {
+  canPostInGroup,
+  canWriteAsGroup,
+  type GroupRole,
+} from './group-options.js';
 import { GroupPolicy } from './group.policy.js';
 
 const me = { actorId: 'me' } as User;
@@ -74,5 +78,30 @@ describe('canPostInGroup', () => {
     expect(canPostInGroup('moderator', 'admins')).toBe(false);
     expect(canPostInGroup('admin', 'admins')).toBe(true);
     expect(canPostInGroup('owner', 'admins')).toBe(true);
+  });
+});
+
+describe('canWriteAsGroup', () => {
+  it('lets moderators and up write as the group, and members when it lets them', () => {
+    expect(canWriteAsGroup('member', false)).toBe(false);
+    expect(canWriteAsGroup('moderator', false)).toBe(true);
+    expect(canWriteAsGroup('owner', false)).toBe(true);
+    expect(canWriteAsGroup('member', true)).toBe(true);
+    expect(canWriteAsGroup(null, true)).toBe(false);
+  });
+});
+
+describe('GroupPolicy.seeMembers', () => {
+  const policy = new GroupPolicy();
+  const user = { actorId: 'me' } as User;
+  it('shows members to anyone, or to moderators and up when hidden', () => {
+    expect(policy.seeMembers(user, null, { membersHidden: false })).toBe(true);
+    expect(policy.seeMembers(user, null, { membersHidden: true })).toBe(false);
+    expect(policy.seeMembers(user, 'member', { membersHidden: true })).toBe(
+      false,
+    );
+    expect(policy.seeMembers(user, 'moderator', { membersHidden: true })).toBe(
+      true,
+    );
   });
 });

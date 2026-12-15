@@ -1250,6 +1250,12 @@ paths:
                 personasAllowed:
                   description: Whether members may make personas here. Turned off, those there are stay, and still write.
                   type: boolean
+                membersWriteAsGroup:
+                  description: Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.
+                  type: boolean
+                membersHidden:
+                  description: Whether only moderators and up see who is in the group. Everyone else sees how many there are.
+                  type: boolean
                 accent:
                   type: string
                   enum:
@@ -1464,7 +1470,7 @@ paths:
         - name: status
           required: false
           in: query
-          description: "active: the members, for anyone signed in. pending, invited, banned: for moderators and up."
+          description: "active: the members, for anyone signed in, or for moderators and up when the group hides them (`membersHidden`). pending, invited, banned: for moderators and up."
           schema:
             default: active
             type: string
@@ -1509,7 +1515,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: Another status than active, and the user isn't a moderator."
+          description: |-
+            - `FORBIDDEN`: Another status than active, and the user isn't a moderator.
+            - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -1682,7 +1690,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user's role doesn't allow this change."
+          description: |-
+            - `FORBIDDEN`: The user's role doesn't allow this change.
+            - `MEMBERS_HIDDEN`: The group hides its members, the member isn't the user, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -1740,6 +1750,17 @@ paths:
             type: string
             minLength: 1
             maxLength: 320
+        - name: expect
+          required: false
+          in: query
+          description: "The status the moderator saw: active to kick, pending to refuse a request, invited to take back an invitation, banned to lift a ban. If the row has another status now (banned meanwhile, or the ban lifted and the person back), nothing is removed and the answer is 409 MEMBERSHIP_CHANGED. Leave out to remove whatever there is."
+          schema:
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
+              - banned
       responses:
         "204":
           description: Removed.
@@ -1756,7 +1777,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user's role doesn't allow it."
+          description: |-
+            - `FORBIDDEN`: The user's role doesn't allow it.
+            - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -1765,6 +1788,12 @@ paths:
           description: |-
             - `GROUP_NOT_FOUND`: No local group by that name.
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `MEMBERSHIP_CHANGED`: The row is no longer in the status in `expect` (banned meanwhile, or the ban lifted and the person back)."
           content:
             application/json:
               schema:
@@ -5467,6 +5496,12 @@ components:
         personasAllowed:
           type: boolean
           description: Whether members may make personas (profiles of theirs for this group).
+        membersWriteAsGroup:
+          type: boolean
+          description: Whether members who aren't moderators may write as the group too.
+        membersHidden:
+          type: boolean
+          description: Whether only moderators and up see who is in the group.
         appearance:
           type: object
           properties:
@@ -5523,13 +5558,21 @@ components:
             post:
               type: boolean
               description: Post on its wall.
+            writeAsGroup:
+              type: boolean
+              description: "Write as the group (`as` = its id): moderators and up, or any member when `membersWriteAsGroup`."
             moderate:
               type: boolean
               description: Approve requests, invite, ban, delete posts (moderators and up).
+            seeMembers:
+              type: boolean
+              description: "List its members (`GET /api/v1/groups/{slug}/members`): anyone signed in, or moderators and up when `membersHidden`."
           required:
             - edit
             - post
+            - writeAsGroup
             - moderate
+            - seeMembers
           additionalProperties: false
           description: What the viewer may do.
         createdAt:
@@ -5547,6 +5590,8 @@ components:
         - joinPolicy
         - postPolicy
         - personasAllowed
+        - membersWriteAsGroup
+        - membersHidden
         - appearance
         - counts
         - membership

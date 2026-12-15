@@ -9,7 +9,7 @@ import { FeedPage } from './pages/FeedPage'
 import { FriendsPage } from './pages/FriendsPage'
 import { GroupMembersPage } from './pages/GroupMembersPage'
 import { GroupPage } from './pages/GroupPage'
-import { GroupSettingsPage } from './pages/GroupSettingsPage'
+import { GroupSettingsPage, type SettingsTab } from './pages/GroupSettingsPage'
 import { GroupsPage } from './pages/GroupsPage'
 import { LoginPage } from './pages/LoginPage'
 import { UpdateNotice } from './components/UpdateNotice'
@@ -66,6 +66,7 @@ export default function App() {
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
             <Route path="g/:slug/settings" element={<KeyedGroupSettings />} />
+            <Route path="g/:slug/settings/members" element={<KeyedGroupSettings tab="members" />} />
             <Route path="g/:slug/personas" element={<KeyedPersonas />} />
             <Route path="persona/:name" element={<KeyedPersona />} />
             <Route path="friends" element={<FriendsPage />} />
@@ -124,9 +125,9 @@ function KeyedGroupMembers() {
   return <GroupMembersPage key={slug} />
 }
 
-function KeyedGroupSettings() {
+function KeyedGroupSettings({ tab }: { tab?: SettingsTab }) {
   const { slug } = useParams()
-  return <GroupSettingsPage key={slug} />
+  return <GroupSettingsPage key={slug} tab={tab} />
 }
 
 function KeyedPost() {

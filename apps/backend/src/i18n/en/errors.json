@@ -48,6 +48,8 @@
     "notFound": "This group doesn't exist.",
     "memberNotFound": "This person isn't in the group's lists.",
     "notAMember": "You aren't a member of this group.",
+    "membersHidden": "Only the group's moderators see who is in it.",
+    "memberChanged": "This person's place in the group has changed since you saw it. Refresh the list.",
     "lastOwner": "The group needs an owner. Make someone else an owner first.",
     "banned": "You've been banned from this group.",
     "inviteOnly": "This group is by invitation only.",

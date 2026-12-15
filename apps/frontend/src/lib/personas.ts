@@ -70,9 +70,14 @@ export type Identity = {
   actor: Pick<ActorSummary, 'id' | 'type' | 'username' | 'handle' | 'displayName' | 'avatar' | 'persona'>
   /** For a persona: who learns it's the user. */
   ownerVisibleTo?: OwnerVisibleTo | null
+  /** For the group: only its moderators write as it (it doesn't let members). */
+  moderatorsOnly?: boolean
 }
 
-/** The user, their personas (in the order made), then the group, for its moderators. */
+/**
+ * The user, their personas (in the order made), then the group, for its
+ * moderators, and for its members when it lets them write as it.
+ */
 export function identitiesOf(me: Identity['actor'], personas: Persona[], group: GroupView): Identity[] {
   return [
     { kind: 'me', key: 'me', actor: me },
@@ -84,11 +89,12 @@ export function identitiesOf(me: Identity['actor'], personas: Persona[], group: 
         ownerVisibleTo: persona.ownerVisibleTo,
       }),
     ),
-    ...(group.permissions.moderate
+    ...(group.permissions.writeAsGroup
       ? [
           {
             kind: 'group' as const,
             key: group.id,
+            moderatorsOnly: !group.membersWriteAsGroup,
             actor: {
               id: group.id,
               type: 'group' as const,

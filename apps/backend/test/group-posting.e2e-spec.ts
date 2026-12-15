@@ -210,9 +210,10 @@ describe('Posting as a persona or as the group (e2e)', () => {
     await makeModerator(owner, slug, oksana);
 
     const announced = (
-      await post(oksana, slug, { as: groupId, content: 'Сесія в неділю' }).expect(
-        201,
-      )
+      await post(oksana, slug, {
+        as: groupId,
+        content: 'Сесія в неділю',
+      }).expect(201)
     ).body as PostBody;
     expect(announced.author.id).toBe(groupId);
     expect(announced.writtenBy).toEqual({
@@ -276,6 +277,107 @@ describe('Posting as a persona or as the group (e2e)', () => {
       .delete(`/api/v1/posts/${announced.id}`)
       .set(oksana.auth)
       .expect(403);
+  });
+
+  it('lets members write as the group when the group lets them', async () => {
+    const owner = await registerUser(t);
+    const sergii = await registerUser(t);
+    const natalia = await registerUser(t);
+    const { slug, groupId, idOf } = await groupOf(owner, sergii, natalia);
+    const settings = (patch: Record<string, unknown>, who = owner) =>
+      http().patch(`/api/v1/groups/${slug}`).set(who.auth).send(patch);
+    const groupFor = async (person: Person) =>
+      (await http().get(`/api/v1/groups/${slug}`).set(person.auth).expect(200))
+        .body as {
+        membersWriteAsGroup: boolean;
+        permissions: { writeAsGroup: boolean };
+      };
+
+    // Off unless turned on, and only admins turn it on.
+    expect(await groupFor(sergii)).toMatchObject({
+      membersWriteAsGroup: false,
+      permissions: { writeAsGroup: false },
+    });
+    expect((await groupFor(owner)).permissions.writeAsGroup).toBe(true);
+    const off = await post(sergii, slug, { as: groupId }).expect(403);
+    expect(off.body.errorCode).toBe('CANNOT_POST_AS');
+    await settings({ membersWriteAsGroup: true }, sergii).expect(403);
+    expect(
+      (await settings({ membersWriteAsGroup: true }).expect(200)).body,
+    ).toMatchObject({ membersWriteAsGroup: true });
+    expect((await groupFor(sergii)).permissions.writeAsGroup).toBe(true);
+
+    // The group's name to members; who wrote it to the writer and moderators.
+    const written = (
+      await post(sergii, slug, {
+        as: groupId,
+        content: 'Хто бачив кубики?',
+      }).expect(201)
+    ).body as PostBody;
+    expect(written.author.id).toBe(groupId);
+    expect(written.writtenBy).toEqual({
+      actor: expect.objectContaining({ id: idOf(sergii) }),
+      visibleTo: 'moderators',
+    });
+    expect(written.permissions).toMatchObject({
+      edit: true,
+      delete: true,
+      pin: false,
+    });
+    expect((await read(written.id, natalia)).writtenBy).toBeNull();
+    expect((await read(written.id)).writtenBy).toBeNull();
+    expect((await read(written.id, owner)).writtenBy?.actor.id).toBe(
+      idOf(sergii),
+    );
+    expect((await read(written.id, natalia)).permissions).toMatchObject({
+      edit: false,
+      delete: false,
+    });
+    const remark = await comment(sergii, written.id, { as: groupId }).expect(
+      201,
+    );
+    expect(remark.body.author.id).toBe(groupId);
+
+    // Pinning stays the moderators'.
+    const pinned = await post(sergii, slug, { as: groupId, pinned: true });
+    expect(pinned.status).toBe(403);
+    expect(pinned.body.errorCode).toBe('NOT_PINNABLE');
+    await http()
+      .put(`/api/v1/posts/${written.id}/pin`)
+      .set(sergii.auth)
+      .expect(403);
+
+    await http()
+      .patch(`/api/v1/posts/${written.id}`)
+      .set(sergii.auth)
+      .send({ content: 'Кубики знайшлися' })
+      .expect(200);
+
+    // Turned off: no more writing, editing or deleting as the group.
+    await settings({ membersWriteAsGroup: false }).expect(200);
+    await post(sergii, slug, { as: groupId }).expect(403);
+    await comment(sergii, written.id, { as: groupId }).expect(403);
+    expect((await read(written.id, sergii)).permissions).toMatchObject({
+      edit: false,
+      delete: false,
+    });
+    await http()
+      .patch(`/api/v1/posts/${written.id}`)
+      .set(sergii.auth)
+      .send({ content: 'Ні' })
+      .expect(403);
+    await http()
+      .delete(`/api/v1/posts/${remark.body.id}`)
+      .set(sergii.auth)
+      .expect(403);
+    // What they wrote stays the group's, for its moderators to manage.
+    expect((await read(written.id, owner)).writtenBy?.actor.id).toBe(
+      idOf(sergii),
+    );
+    await http()
+      .delete(`/api/v1/posts/${written.id}`)
+      .set(owner.auth)
+      .expect(204);
   });
 
   it('checks whom one writes as, every time', async () => {
@@ -481,9 +583,8 @@ describe('Posting as a persona or as the group (e2e)', () => {
       // On one's own wall there's no group to pin to.
       const own = await post(owner, 'me', { pinned: true }).expect(400);
       expect(own.body.errorCode).toBe('NOT_PINNABLE');
-      const said = (
-        await comment(owner, a.id, { as: groupId }).expect(201)
-      ).body as PostBody;
+      const said = (await comment(owner, a.id, { as: groupId }).expect(201))
+        .body as PostBody;
       await pin(owner, said.id).expect(403);
     });
 

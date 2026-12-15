@@ -1,8 +1,9 @@
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
+import { leaving } from '../components/leaving'
 import { Card, CardTitle } from '../components/Card'
 import cover from '../components/CoverPattern.module.css'
 import { Icon, type IconName } from '../components/Icon'
@@ -51,16 +52,6 @@ type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
 
-/** Props for a link that leaves the form: while it saves, leaving would not stop the save, so the link does nothing. */
-function leaving(busy: boolean) {
-  return {
-    'aria-disabled': busy || undefined,
-    tabIndex: busy ? -1 : undefined,
-    onClick: (e: MouseEvent) => {
-      if (busy) e.preventDefault()
-    },
-  }
-}
 
 /** `/g/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {
@@ -71,7 +62,11 @@ export function CreateGroupPage() {
  * A group's form: empty for a new group, or the group's settings, where the
  * slug stays as it is and the pictures can change.
  */
-export function GroupForm({ group }: { group?: GroupView }) {
+/**
+ * A new group's form, or `group`'s settings with the settings' `tabs` under
+ * the title: given whether the form is saving, when no link may leave it.
+ */
+export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: boolean) => ReactNode }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { profile } = useMyProfile()
@@ -95,6 +90,8 @@ export function GroupForm({ group }: { group?: GroupView }) {
   const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>(group?.joinPolicy ?? 'open')
   const [postPolicy, setPostPolicy] = useState<PostPolicy>(group?.postPolicy ?? 'members')
   const [personasAllowed, setPersonasAllowed] = useState(group?.personasAllowed ?? true)
+  const [membersWriteAsGroup, setMembersWriteAsGroup] = useState(group?.membersWriteAsGroup ?? false)
+  const [membersHidden, setMembersHidden] = useState(group?.membersHidden ?? false)
   const [accent, setAccent] = useState<Accent>(group?.appearance.accent ?? 'oak')
   const [coverPattern, setCoverPattern] = useState<CoverPattern>(group?.appearance.coverPattern ?? 'weave')
   const [pictures, setPictures] = useState<Record<Picture, PictureState>>({
@@ -300,6 +297,8 @@ export function GroupForm({ group }: { group?: GroupView }) {
     if (joinPolicy !== was.joinPolicy) change.joinPolicy = joinPolicy
     if (postPolicy !== was.postPolicy) change.postPolicy = postPolicy
     if (personasAllowed !== was.personasAllowed) change.personasAllowed = personasAllowed
+    if (membersWriteAsGroup !== was.membersWriteAsGroup) change.membersWriteAsGroup = membersWriteAsGroup
+    if (membersHidden !== was.membersHidden) change.membersHidden = membersHidden
     if (accent !== was.appearance.accent) change.accent = accent
     if (coverPattern !== was.appearance.coverPattern) change.coverPattern = coverPattern
     const [avatarId, coverId] = await Promise.all([
@@ -351,6 +350,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
           </Link>
           <h1 className={styles.title}>{group ? t('groupSettings.title') : t('groupCreate.title')}</h1>
         </div>
+        {tabs?.(busy)}
 
         <Card as="form" className={styles.form} onSubmit={(e: FormEvent) => void submit(e)} noValidate aria-busy={busy || undefined}>
           {/* Nothing to change while the form is on its way: later edits would be lost. */}
@@ -533,6 +533,32 @@ export function GroupForm({ group }: { group?: GroupView }) {
                   <span>
                     <span className={styles.choiceLabel}>{t('groupSettings.personasAllow')}</span>
                     <span className={styles.choiceHint}>{t('groupSettings.personasAllowHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
+
+            {group && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.legend}>{t('groupSettings.asGroup')}</legend>
+                <label className={styles.choice}>
+                  <input type="checkbox" checked={membersWriteAsGroup} onChange={(e) => setMembersWriteAsGroup(e.target.checked)} />
+                  <span>
+                    <span className={styles.choiceLabel}>{t('groupSettings.membersWriteAsGroup')}</span>
+                    <span className={styles.choiceHint}>{t('groupSettings.membersWriteAsGroupHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
+
+            {group && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.legend}>{t('groupSettings.membersList')}</legend>
+                <label className={styles.choice}>
+                  <input type="checkbox" checked={membersHidden} onChange={(e) => setMembersHidden(e.target.checked)} />
+                  <span>
+                    <span className={styles.choiceLabel}>{t('groupSettings.membersHidden')}</span>
+                    <span className={styles.choiceHint}>{t('groupSettings.membersHiddenHint')}</span>
                   </span>
                 </label>
               </fieldset>

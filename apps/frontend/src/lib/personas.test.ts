@@ -14,7 +14,7 @@ const actor = (id: string, type: ActorSummary['type'] = 'person'): ActorSummary 
   persona: type === 'persona' ? { accent: 'sand', deleted: false } : null,
 })
 const persona = (id: string) => ({ actor: actor(id, 'persona') }) as Persona
-const group = (moderate: boolean) =>
+const group = (writeAsGroup: boolean, membersWriteAsGroup = false) =>
   ({
     id: 'dungeons',
     slug: 'dungeons',
@@ -22,7 +22,8 @@ const group = (moderate: boolean) =>
     url: 'https://example.org/groups/dungeons',
     name: 'Saturday Dungeons',
     appearance: { avatar: null },
-    permissions: { edit: false, post: true, moderate },
+    membersWriteAsGroup,
+    permissions: { edit: false, post: true, writeAsGroup, moderate: writeAsGroup && !membersWriteAsGroup },
   }) as unknown as GroupView
 
 describe('identitiesOf', () => {
@@ -38,6 +39,11 @@ describe('identitiesOf', () => {
 
   it('leaves the group out for a member', () => {
     expect(identitiesOf(actor('me'), [], group(false)).map((i) => i.kind)).toEqual(['me'])
+  })
+
+  it('marks the group as moderators’ only unless it lets members write as it', () => {
+    expect(identitiesOf(actor('me'), [], group(true)).at(-1)).toMatchObject({ kind: 'group', moderatorsOnly: true })
+    expect(identitiesOf(actor('me'), [], group(true, true)).at(-1)).toMatchObject({ kind: 'group', moderatorsOnly: false })
   })
 })
 

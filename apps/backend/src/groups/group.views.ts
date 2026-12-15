@@ -66,7 +66,17 @@ export const groupViewSchema = z
     postPolicy: z.enum(GROUP_POST_POLICIES),
     personasAllowed: z
       .boolean()
-      .describe('Whether members may make personas (profiles of theirs for this group).'),
+      .describe(
+        'Whether members may make personas (profiles of theirs for this group).',
+      ),
+    membersWriteAsGroup: z
+      .boolean()
+      .describe(
+        "Whether members who aren't moderators may write as the group too.",
+      ),
+    membersHidden: z
+      .boolean()
+      .describe('Whether only moderators and up see who is in the group.'),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),
@@ -82,10 +92,20 @@ export const groupViewSchema = z
       .object({
         edit: z.boolean().describe('Change the group (admins and owners).'),
         post: z.boolean().describe('Post on its wall.'),
+        writeAsGroup: z
+          .boolean()
+          .describe(
+            'Write as the group (`as` = its id): moderators and up, or any member when `membersWriteAsGroup`.',
+          ),
         moderate: z
           .boolean()
           .describe(
             'Approve requests, invite, ban, delete posts (moderators and up).',
+          ),
+        seeMembers: z
+          .boolean()
+          .describe(
+            'List its members (`GET /api/v1/groups/{slug}/members`): anyone signed in, or moderators and up when `membersHidden`.',
           ),
       })
       .describe('What the viewer may do.'),

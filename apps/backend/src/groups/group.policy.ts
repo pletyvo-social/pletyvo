@@ -33,6 +33,18 @@ export class GroupPolicy {
     return atLeast(role, 'moderator');
   }
 
+  /**
+   * Seeing who is in the group: anyone signed in, or, when the group hides
+   * its members, its moderators and up alone.
+   */
+  seeMembers(
+    _user: User,
+    role: GroupRole | null,
+    group: { membersHidden: boolean },
+  ): boolean {
+    return !group.membersHidden || atLeast(role, 'moderator');
+  }
+
   /** Banning someone: a moderator or higher, above the target's rank. */
   ban(user: User, role: GroupRole | null, target: Target): boolean {
     return (

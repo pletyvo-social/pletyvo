@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import type { GroupView, MemberView, Membership } from '../lib/views'
 import { updateGroup } from '../lib/groups'
@@ -47,10 +47,12 @@ function groupView(
     joinPolicy,
     postPolicy: 'members',
     personasAllowed: true,
+    membersWriteAsGroup: false,
+    membersHidden: false,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,
-    permissions: { edit: admin, post: member, moderate: admin },
+    permissions: { edit: admin, post: member, writeAsGroup: admin, moderate: admin, seeMembers: true },
     createdAt: '2026-12-01T10:00:00.000Z',
     ...fields,
   }
@@ -97,6 +99,10 @@ async function render(entry: string) {
             createElement(Route, { path: 'g/:slug', element: createElement(GroupPage) }),
             createElement(Route, { path: 'g/:slug/members', element: createElement(GroupMembersPage) }),
             createElement(Route, { path: 'g/:slug/settings', element: createElement(GroupSettingsPage) }),
+            createElement(Route, {
+              path: 'g/:slug/settings/members',
+              element: createElement(GroupSettingsPage, { tab: 'members' }),
+            }),
           ),
         ),
       ),
@@ -459,6 +465,31 @@ describe('GroupPage: whom to write as', () => {
     await publish('Сесія в неділю')
     expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino', pinned: true })
   })
+
+  it('lets a member post as the group when the group lets them, without pinning', async () => {
+    view = groupView(
+      'open',
+      { role: 'member', status: 'active' },
+      {
+        membersWriteAsGroup: true,
+        permissions: { edit: false, post: true, writeAsGroup: true, moderate: false, seeMembers: true },
+      },
+    )
+    await render('/g/kino')
+    expect(radio('Кіноклуб').textContent).not.toContain('для модераторів')
+    act(() => radio('Кіноклуб').click())
+    expect(pinBox()).toBeUndefined()
+    expect(text()).toContain('Інші учасники не бачать, що це ви, модератори бачать.')
+    await publish('Хто бачив кубики?')
+    expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino' })
+    expect(sent.at(-1)?.body).not.toMatchObject({ pinned: true })
+  })
+
+  it('leaves the group out for a member when the group doesn’t let them', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.textContent)).not.toContainEqual(expect.stringContaining('Кіноклуб'))
+  })
 })
 
 describe('GroupSettingsPage: personas', () => {
@@ -475,5 +506,214 @@ describe('GroupSettingsPage: personas', () => {
       container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(updateGroup).toHaveBeenCalledWith('kino', { personasAllowed: false })
+  })
+
+  it('lets members post as the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const allow = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Дозволити учасникам писати від імені групи'),
+    )!
+    expect(allow.checked).toBe(false)
+    act(() => allow.click())
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(updateGroup).toHaveBeenCalledWith('kino', { membersWriteAsGroup: true })
+  })
+
+  it('hides the member list', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const hide = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Приховати список учасників'),
+    )!
+    expect(hide.checked).toBe(false)
+    act(() => hide.click())
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(updateGroup).toHaveBeenCalledWith('kino', { membersHidden: true })
+  })
+})
+
+describe('hidden members', () => {
+  const hidden = (role: Membership['role']) =>
+    groupView(
+      'open',
+      { role, status: 'active' },
+      {
+        membersHidden: true,
+        permissions: {
+          edit: false,
+          post: true,
+          writeAsGroup: false,
+          moderate: role !== 'member',
+          seeMembers: role !== 'member',
+        },
+      },
+    )
+
+  it('shows a member the count and a note, not who is in the group', async () => {
+    view = hidden('member')
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (path.startsWith('/groups/kino/members')) throw new ApiError(403, 'MEMBERS_HIDDEN', 'hidden')
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    expect(text()).toContain('Хто в групі, бачать лише її модератори.')
+    expect(text()).not.toContain('Усі учасники')
+    act(() => root.unmount())
+    container.remove()
+    await render('/g/kino/members')
+    expect(text()).toContain('Хто в групі, бачать лише її модератори.')
+    expect(button('Спробувати ще раз')).toBeUndefined()
+  })
+
+  it('shows moderators the list as before', async () => {
+    view = hidden('moderator')
+    await render('/g/kino')
+    expect(text()).not.toContain('Хто в групі, бачать лише її модератори.')
+    expect(text()).toContain('Усі учасники')
+  })
+})
+
+describe('GroupSettingsPage: members tab', () => {
+  const moderator = () =>
+    groupView(
+      'open',
+      { role: 'moderator', status: 'active' },
+      { permissions: { edit: false, post: true, writeAsGroup: true, moderate: true, seeMembers: true } },
+    )
+  const sentTo: string[] = []
+
+  beforeEach(() => {
+    sentTo.length = 0
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino') return view
+      if (init?.method === 'DELETE') {
+        sentTo.push(`DELETE ${path}`)
+        return undefined
+      }
+      if (init?.method === 'PATCH') {
+        sentTo.push(`PATCH ${path} ${JSON.stringify(init.body)}`)
+        return { ...member(2), status: 'banned' }
+      }
+      if (path.startsWith('/groups/kino/members?status=banned')) {
+        return { items: [{ ...member(4), status: 'banned' }], nextCursor: null }
+      }
+      if (path.startsWith('/groups/kino/members?status=active')) {
+        return { items: [member(1, 'owner'), member(2), member(3)], nextCursor: null }
+      }
+      throw new Error(`unexpected ${path}`)
+    })
+  })
+
+  const rowOf = (name: string) => [...container.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!
+  const buttonIn = (el: Element, label: string) =>
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined
+  const dialog = () => container.querySelector('dialog[open]')!
+
+  it('takes a moderator to the members tab alone', async () => {
+    view = moderator()
+    await render('/g/kino/settings')
+    expect([...container.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(['Учасники'])
+    expect(container.querySelector('nav a')!.getAttribute('aria-current')).toBe('page')
+    expect(container.querySelector('form')).toBeNull()
+  })
+
+  it('gives admins both tabs', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino/settings')
+    expect([...container.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(['Група', 'Учасники'])
+    expect(container.querySelector('form')).not.toBeNull()
+  })
+
+  it('kicks, bans and unbans only those below the moderator, each after asking', async () => {
+    view = moderator()
+    await render('/g/kino/settings/members')
+    expect(buttonIn(rowOf('Людина 1'), 'Вилучити')).toBeUndefined()
+
+    act(() => buttonIn(rowOf('Людина 3'), 'Вилучити')!.click())
+    expect(dialog().textContent).toContain('Вилучити Людина 3 з групи?')
+    await act(async () => buttonIn(dialog(), 'Вилучити')!.click())
+    expect(sentTo).toEqual(['DELETE /groups/kino/members/person3?expect=active'])
+    expect(text()).not.toContain('Людина 3')
+
+    act(() => buttonIn(rowOf('Людина 2'), 'Заблокувати')!.click())
+    await act(async () => buttonIn(dialog(), 'Заблокувати')!.click())
+    expect(sentTo.at(-1)).toBe('PATCH /groups/kino/members/person2 {"status":"banned"}')
+    // Now among the bans, to be lifted.
+    expect(buttonIn(rowOf('Людина 2'), 'Розблокувати')).toBeDefined()
+
+    act(() => buttonIn(rowOf('Людина 4'), 'Розблокувати')!.click())
+    await act(async () => buttonIn(dialog(), 'Розблокувати')!.click())
+    expect(sentTo.at(-1)).toBe('DELETE /groups/kino/members/person4?expect=banned')
+    expect(text()).not.toContain('Людина 4')
+  })
+
+  it('reads the lists afresh when someone else changed the membership first', async () => {
+    view = moderator()
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === 'DELETE') throw new ApiError(409, 'MEMBERSHIP_CHANGED', 'Змінилося')
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    const reads = () => calls().filter((c) => c.startsWith('GET /groups/kino/members')).length
+    const before = reads()
+    act(() => buttonIn(rowOf('Людина 3'), 'Вилучити')!.click())
+    await act(async () => buttonIn(dialog(), 'Вилучити')!.click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Змінилося')
+    expect(reads()).toBe(before + 2)
+    expect(text()).toContain('Людина 3')
+  })
+
+  it('shows a kicked member who came back, on a later page', async () => {
+    view = moderator()
+    const back = { ...member(3), joinedAt: '2026-12-15T12:00:00.000Z' }
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path.startsWith('/groups/kino/members?status=active')) {
+        return path.includes('cursor=')
+          ? { items: [back], nextCursor: null }
+          : { items: [member(1, 'owner'), member(3)], nextCursor: 'next' }
+      }
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    act(() => buttonIn(rowOf('Людина 3'), 'Вилучити')!.click())
+    await act(async () => buttonIn(dialog(), 'Вилучити')!.click())
+    expect(text()).not.toContain('Людина 3')
+    await act(async () => button('Показати ще')!.click())
+    expect(text()).toContain('Людина 3')
+  })
+
+  it('keeps the Members tab from leaving the form while it saves', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    let finish!: (value: GroupView) => void
+    vi.mocked(updateGroup).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    await render('/g/kino/settings')
+    const name = container.querySelector<HTMLInputElement>('input[name="name"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Кіноклуб на Подолі')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    const membersTab = [...container.querySelectorAll('nav a')].find((a) => a.textContent === 'Учасники')!
+    expect(membersTab.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => finish(view))
   })
 })

@@ -135,9 +135,17 @@ export type GroupView = GroupBase & {
   postPolicy: 'members' | 'admins'
   /** Whether members may make personas (group profiles) here. */
   personasAllowed: boolean
+  /** Whether members who aren't moderators may write as the group too. */
+  membersWriteAsGroup: boolean
+  /** Whether only moderators and up see who is in the group. */
+  membersHidden: boolean
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
-  permissions: { edit: boolean; post: boolean; moderate: boolean }
+  /**
+   * `writeAsGroup`: moderators and up, or any member when `membersWriteAsGroup`.
+   * `seeMembers`: anyone signed in, or moderators and up when `membersHidden`.
+   */
+  permissions: { edit: boolean; post: boolean; writeAsGroup: boolean; moderate: boolean; seeMembers: boolean }
   createdAt: string
 }
 
