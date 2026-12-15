@@ -5409,6 +5409,10 @@ components:
     Group:
       type: object
       properties:
+        id:
+          type: string
+          format: uuid
+          description: "The group's actor id: `as` of a post written as the group."
         slug:
           type: string
         handle:
@@ -5514,6 +5518,7 @@ components:
           type: string
           format: date-time
       required:
+        - id
         - slug
         - handle
         - url

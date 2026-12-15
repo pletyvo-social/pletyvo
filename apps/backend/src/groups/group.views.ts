@@ -49,6 +49,9 @@ export type GroupSummary = z.infer<typeof groupSummarySchema>;
 /** A group's page, for one viewer. */
 export const groupViewSchema = z
   .object({
+    id: z
+      .uuid()
+      .describe("The group's actor id: `as` of a post written as the group."),
     slug: z.string(),
     handle: z.string().describe('`@slug@domain`.'),
     url: z.string().describe("The group's federated address."),

@@ -42,6 +42,7 @@ const olena: FriendView = {
     verified: false,
     url: 'https://pletyvo.test/users/olena',
     avatar: null,
+    persona: null,
   },
   friendship: 'incoming',
   since: '2026-12-01T10:00:00.000Z',

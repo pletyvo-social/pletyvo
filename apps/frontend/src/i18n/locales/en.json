@@ -267,7 +267,16 @@
     "empty": "No posts here yet.",
     "older": "Show older posts",
     "olderFailed": "Couldn't load older posts. Try again",
-    "inGroup": "in the group"
+    "inGroup": "in the group",
+    "chipPersona": "group profile",
+    "chipGroup": "posted as the group",
+    "playedBy": "played by",
+    "author": "Author:",
+    "modsOnly": "only moderators see this",
+    "pinned": "Pinned",
+    "pin": "Pin to the top of the group",
+    "unpin": "Unpin",
+    "pinFailed": "Couldn't pin the post. Try again."
   },
   "comments": {
     "title": "Comments",
@@ -937,5 +946,8 @@
     "textPlaceholder": "Add a few words, or share it as it is",
     "submit": "Share",
     "notShareable": "This post can't be shared: it isn't public, or it's no longer available."
+  },
+  "persona": {
+    "deleted": "Deleted profile"
   }
 }

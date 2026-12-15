@@ -32,6 +32,7 @@ const olena = {
   verified: false,
   url: 'https://example.org/@olena',
   avatar: null,
+  persona: null,
 }
 
 const post: Post = {
@@ -47,7 +48,9 @@ const post: Post = {
   comments: 0,
   likes: { count: 2, liked: false },
   share: null,
-  permissions: { edit: false, delete: false, comment: true, share: true },
+  writtenBy: null,
+  pinned: false,
+  permissions: { edit: false, delete: false, comment: true, share: true, pin: false },
 }
 
 describe('PostCard like', () => {
@@ -240,5 +243,84 @@ describe('PostCard deletion', () => {
     expect(asked({ ...mine, visibility: 'wall_only' })).not.toContain(federated)
     const wall = { ...olena, id: 'u2', handle: '@ivan@example.org' }
     expect(asked({ ...mine, wall, visibility: 'followers' })).not.toContain(federated)
+  })
+})
+
+describe('PostCard authors', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  const group = {
+    ...olena,
+    id: 'g1',
+    type: 'group' as const,
+    username: 'dungeons',
+    handle: '@dungeons@example.org',
+    displayName: 'Saturday Dungeons',
+  }
+  const torvald = {
+    ...olena,
+    id: 'p1',
+    type: 'persona' as const,
+    username: 'p_abc123def456',
+    handle: '@p_abc123def456@example.org',
+    displayName: 'Torvald',
+    persona: { accent: 'oak' as const, deleted: false },
+  }
+  const sergii = { ...olena, id: 'u2', username: 'sergii', handle: '@sergii@example.org', displayName: 'Serhii' }
+
+  function render(shown: Post) {
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: shown, wallHandle: group.handle }))))
+    return host
+  }
+  const text = () => host.textContent ?? ''
+
+  it('marks a persona’s post, and names nobody behind it when the viewer may not know', () => {
+    render({ ...post, author: torvald, wall: group, writtenBy: null })
+    expect(text()).toContain('Torvald')
+    expect(text()).toContain('group profile')
+    expect(text()).not.toContain('Serhii')
+    expect(host.querySelector('[data-persona]')).not.toBeNull()
+  })
+
+  it('says who plays a persona when its members may know', () => {
+    render({ ...post, author: torvald, wall: group, writtenBy: { actor: sergii, visibleTo: 'members' } })
+    expect(text()).toContain('played by')
+    expect(text()).toContain('Serhii')
+    expect(text()).not.toContain('only moderators see this')
+  })
+
+  it('shows a moderator who wrote what the group wrote, as theirs alone to see', () => {
+    render({ ...post, author: group, wall: group, writtenBy: { actor: sergii, visibleTo: 'moderators' } })
+    expect(text()).toContain('posted as the group')
+    expect(text()).toContain('Author:')
+    expect(text()).toContain('Serhii')
+    expect(text()).toContain('only moderators see this')
+  })
+
+  it('says a pinned post is pinned', () => {
+    render({ ...post, author: group, wall: group, pinned: true })
+    expect(text()).toContain('Pinned')
+  })
+
+  it('signs a deleted persona’s post as a deleted profile', () => {
+    render({
+      ...post,
+      author: { ...torvald, displayName: null, persona: { accent: 'sand', deleted: true } },
+      wall: group,
+      writtenBy: null,
+    })
+    expect(text()).toContain('Deleted profile')
+    expect(text()).not.toContain('p_abc123def456')
   })
 })

@@ -41,6 +41,7 @@ const me = {
   verified: false,
   url: 'https://example.org/@me',
   avatar: null,
+  persona: null,
 }
 
 const post: Post = {
@@ -56,7 +57,9 @@ const post: Post = {
   comments: 0,
   likes: { count: 0, liked: false },
   share: null,
-  permissions: { edit: false, delete: true, comment: true, share: true },
+  writtenBy: null,
+  pinned: false,
+  permissions: { edit: false, delete: true, comment: true, share: true, pin: false },
 }
 
 describe('PostPage', () => {

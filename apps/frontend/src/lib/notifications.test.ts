@@ -12,6 +12,7 @@ const actor = (username: string, displayName: string | null, type: 'person' | 'g
   verified: false,
   url: `https://pletyvo.example/${type === 'group' ? 'g' : 'u'}/${username}`,
   avatar: null,
+  persona: null,
 })
 
 const olena = actor('olena', 'Олена Коваль')

@@ -65,6 +65,7 @@ const actor = (username: string, server = 'pletyvo.test', displayName: string | 
   verified: false,
   url: `https://${server}/users/${username}`,
   avatar: null,
+  persona: null,
 })
 
 const person = (summary: ActorSummary, extra: Partial<PersonResult> = {}): PersonResult => ({
@@ -147,6 +148,7 @@ describe('SearchPage', () => {
           description: null,
           joinPolicy: 'open',
           avatar: null,
+          persona: null,
           counts: { members: 24 },
           membership: null,
         },

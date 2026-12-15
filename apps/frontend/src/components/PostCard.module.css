@@ -343,3 +343,24 @@
   color: var(--color-text-muted);
   font-size: 14px;
 }
+
+/* A post pinned to the top of its group's wall: framed, and labelled above. */
+.pinned {
+  border-color: var(--color-header-control);
+}
+
+.pinnedLabel {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-link);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pinError {
+  margin: 0;
+  color: var(--color-danger, var(--color-text));
+  font-size: 13px;
+}

@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { Likes } from './posts'
-import type { ActorSummary, Page } from './views'
+import type { ActorSummary, Page, WrittenBy } from './views'
 
 /*
  * Comments as the backend has them (apps/backend/src/posts: post.views.ts,
@@ -16,6 +16,8 @@ export type Comment = {
   /** The post it is under. */
   postId: string
   author: ActorSummary
+  /** Who wrote it as a persona or as the group, when the viewer may know. */
+  writtenBy: WrittenBy | null
   /** Safe HTML the server made from the text, like a post's `content`. */
   content: string
   createdAt: string
@@ -30,8 +32,9 @@ export function fetchComments(postId: string, limit: number, cursor?: string | n
   return api<Page<Comment>>(`/posts/${postId}/comments?${query}`)
 }
 
-export function postComment(postId: string, content: string): Promise<Comment> {
-  return api<Comment>(`/posts/${postId}/comments`, { method: 'POST', body: { content } })
+/** A comment on the post; `as`, on a group's post: a persona's or the group's actor id. */
+export function postComment(postId: string, content: string, as?: string): Promise<Comment> {
+  return api<Comment>(`/posts/${postId}/comments`, { method: 'POST', body: { content, ...(as && { as }) } })
 }
 
 /** A comment is deleted like a post. */

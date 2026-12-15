@@ -225,6 +225,7 @@ export class GroupsService {
       appearance.coverMediaId,
     ]);
     return {
+      id: actor.id,
       slug,
       handle: this.urls.handle(slug),
       url: actor.uri,

@@ -8,8 +8,8 @@ import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf } from '../lib/views'
-import { ActorLink } from './ActorLink'
+import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf } from '../lib/views'
+import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -179,31 +179,27 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const author = comment.author
-  const name = actorName(author)
-  const server = serverOf(author.handle)
+  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const server = author.type === 'person' ? serverOf(author.handle) : undefined
+  const look = avatarOf(author)
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
   const like = useLike(comment.id, comment.likes)
   return (
     <li className={styles.item}>
-      <Avatar
-        initial={initialOf(name)}
-        color={avatarColorOf(author.handle ?? author.id)}
-        src={author.avatar?.smallUrl}
-        size={32}
-        shape={author.type === 'group' ? 'square' : 'round'}
-      />
+      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={32} shape={look.shape} dashed={look.dashed} />
       <div className={styles.body}>
         <div className={styles.bubble}>
           <div className={styles.byline}>
-            <ActorLink actor={author} className={styles.author}>
-              {name}
-            </ActorLink>
+            <AuthorName actor={author} className={styles.author} />
+            <AuthorChip actor={author} />
             {server && <span className={styles.server}>{server}</span>}
           </div>
           {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
           <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
         </div>
+        <ModeratorsLine author={author} writtenBy={comment.writtenBy} />
         <div className={styles.meta}>
+          <PlayedBy writtenBy={comment.writtenBy} />
           <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
           {comment.permissions.delete && (
             <>

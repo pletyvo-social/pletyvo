@@ -70,10 +70,12 @@ describe('Posting as a persona or as the group (e2e)', () => {
       .set(owner.auth)
       .send({ content: 'Ласкаво просимо' })
       .expect(201);
+    // The group's page names the actor posts made as the group have.
+    expect(group.body.id).toBe((posts.body as PostBody).wall.id);
     return {
       slug,
       url: group.body.url as string,
-      groupId: (posts.body as PostBody).wall.id,
+      groupId: group.body.id as string,
       idOf: (person: Person) => ids.get(person.account.username)!,
     };
   };

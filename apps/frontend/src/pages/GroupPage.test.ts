@@ -35,6 +35,8 @@ function groupView(
   const member = membership?.status === 'active'
   const admin = member && (membership.role === 'admin' || membership.role === 'owner')
   return {
+    id: 'g-kino',
+    url: 'https://pletyvo.net.ua/groups/kino',
     slug: 'kino',
     handle: '@kino@pletyvo.net.ua',
     name: 'Кіноклуб',
@@ -43,6 +45,7 @@ function groupView(
     topics: [],
     joinPolicy,
     postPolicy: 'members',
+    personasAllowed: true,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,
@@ -63,6 +66,7 @@ function member(n: number, role: MemberView['role'] = 'member'): MemberView {
       verified: false,
       url: `https://pletyvo.net.ua/u/person${n}`,
       avatar: null,
+      persona: null,
     },
     role,
     status: 'active',
