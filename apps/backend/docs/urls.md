@@ -19,8 +19,10 @@ is `INSTANCE_DOMAIN` (`example.org`).
 | Person's handle | `@{username}@{domain}` (WebFinger `acct:{username}@{domain}`) |
 | Group (ActivityPub id) | `{base}/groups/{slug}` |
 | Group's handle | `@{slug}@{domain}` (WebFinger `acct:{slug}@{domain}`) |
+| Persona (ActivityPub id) | `{base}/personas/{name}`, `name` made up here (`p_` and 12 letters and digits) |
+| Persona's handle | `@{name}@{domain}` (WebFinger `acct:{name}@{domain}`) |
 | Post | `{base}/posts/{id}`, `id` is the post's UUIDv7 |
-| Actor's inbox | `{base}/users/{username}/inbox`, `{base}/groups/{slug}/inbox` |
+| Actor's inbox | `{base}/users/{username}/inbox`, `{base}/groups/{slug}/inbox`, `{base}/personas/{name}/inbox` |
 | Actor's outbox | `{base}/users/{username}/outbox`, `{base}/groups/{slug}/outbox` |
 | Actor's followers | `{base}/users/{username}/followers`, `{base}/groups/{slug}/followers` |
 | Actor's following | `{base}/users/{username}/following`, `{base}/groups/{slug}/following` |
@@ -32,8 +34,8 @@ is `INSTANCE_DOMAIN` (`example.org`).
 These paths are served at the root, outside the client API's `/api/v1`, by
 Fedify (`src/federation/`), whose middleware `configureApp()` mounts ahead of
 Nest's. For Fedify, a local actor's identifier is its path below `{base}`
-(`users/{username}`, `groups/{slug}`), so people and groups share its one
-actor route, `/{+identifier}`.
+(`users/{username}`, `groups/{slug}`, `personas/{name}`), so people, groups
+and personas share its one actor route, `/{+identifier}`.
 
 A post's address doesn't depend on its author or wall, so it stays the same
 wherever the post is shown.
@@ -60,15 +62,18 @@ ActivityPub clients ask for `application/activity+json` or
 `application/ld+json`. Anything else (a browser) is redirected (302) to the
 web app, which may change: `{base}/users/{username}` to
 `{FRONTEND_ORIGIN}/u/{username}`, `{base}/groups/{slug}` to
-`{FRONTEND_ORIGIN}/g/{slug}`, `{base}/posts/{id}` to `{FRONTEND_ORIGIN}/p/{id}`.
+`{FRONTEND_ORIGIN}/g/{slug}`, `{base}/personas/{name}` to
+`{FRONTEND_ORIGIN}/persona/{name}`, `{base}/posts/{id}` to `{FRONTEND_ORIGIN}/p/{id}`.
 Actors and posts give their own address as `url`, so links from other
 servers follow wherever the web app moves.
 
 ## Names
 
-Usernames and group slugs share one namespace, because a WebFinger lookup
-(`acct:name@domain`) doesn't say whether it is looking for a person or a group.
-A name taken by a person can't be a group's slug, and the other way round.
+Usernames, group slugs and persona names share one namespace, because a
+WebFinger lookup (`acct:name@domain`) doesn't say whether it is looking for a
+person, a group or a persona. A name taken by a person can't be a group's
+slug, and the other way round. Persona names are made up by the server, never
+from their owner's name, so they tell nothing of who plays them.
 
 - Pattern: `^[a-z0-9_]{3,30}$`. Input is trimmed and lower-cased first, so
   `Ivan_K` becomes `ivan_k`.

@@ -21,6 +21,7 @@ import { DatabaseOutboxModule } from './database/outbox.module.js';
 import { FederationModule } from './federation/federation.module.js';
 import { FriendsModule } from './friends/friends.module.js';
 import { GroupsModule } from './groups/groups.module.js';
+import { PersonasModule } from './personas/personas.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
@@ -63,6 +64,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     ProfilesModule,
     GroupsModule,
+    PersonasModule,
     FriendsModule,
     AlbumsModule,
     PostsModule,

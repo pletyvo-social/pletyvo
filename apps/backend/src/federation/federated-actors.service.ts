@@ -1,3 +1,4 @@
+import { Persona } from '../personas/persona.entity.js';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -79,6 +80,7 @@ export class FederatedActors {
     @InjectRepository(ActorKey) private readonly keys: Repository<ActorKey>,
     @InjectRepository(ProfileAppearance)
     private readonly appearances: Repository<ProfileAppearance>,
+    @InjectRepository(Persona) private readonly personas: Repository<Persona>,
   ) {}
 
   /** The actor a Fedify identifier names, if other servers may see it. */
@@ -155,8 +157,8 @@ export class FederatedActors {
       icon: image(appearance?.avatarMediaId),
       image: image(appearance?.coverMediaId),
       // A Follow of a person is a friend request, which they answer; a group
-      // takes every follower.
-      manuallyApprovesFollowers: actor.type === 'person',
+      // takes every follower; a persona none (InboxHandlers turns it down).
+      manuallyApprovesFollowers: actor.type !== 'group',
     };
     return actor.type === 'group' ? new Group(values) : new Person(values);
   }
@@ -208,10 +210,14 @@ export class FederatedActors {
     { withHidden = false }: FindOptions = {},
   ): Promise<FederatedActor | null> {
     if (actor.domain !== null || !actor.username) return null;
-    // A person's profile as an anonymous visitor may see it (ProfilePolicy).
+    // A person's profile as an anonymous visitor may see it (ProfilePolicy);
+    // a persona as long as its row is there, deleted or not: what it wrote
+    // stays under its name (or went with it, and its name too).
     const hidden =
-      actor.type === 'person' &&
-      !(await this.profiles.settingsIfVisible(actor.id, null));
+      actor.type === 'person'
+        ? !(await this.profiles.settingsIfVisible(actor.id, null))
+        : actor.type === 'persona' &&
+          !(await this.personas.existsBy({ actorId: actor.id }));
     if (hidden && !withHidden) return null;
     const ref = { type: actor.type, name: actor.username };
     return { actor, ref, identifier: actorIdentifier(ref), hidden };

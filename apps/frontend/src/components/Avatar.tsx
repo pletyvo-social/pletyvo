@@ -13,22 +13,25 @@ type Props = {
   size?: number
   shape?: 'round' | 'square'
   ring?: boolean
+  /** A persona's: a dashed ring, so nobody takes it for a person's own avatar. */
+  dashed?: boolean
   className?: string
 }
 
 /** Picture avatar, or a letter on a theme colour when there is no picture. */
-export function Avatar({ initial, color, src, size = 44, shape = 'round', ring = false, className }: Props) {
+export function Avatar({ initial, color, src, size = 44, shape = 'round', ring = false, dashed = false, className }: Props) {
   const style = {
     '--avatar-size': `${size}px`,
     '--avatar-bg': `var(--color-${color})`,
   } as CSSProperties
   return (
     <span
-      className={[styles.avatar, shape === 'square' && styles.square, ring && styles.ring, className]
+      className={[styles.avatar, shape === 'square' && styles.square, ring && styles.ring, dashed && styles.dashed, className]
         .filter(Boolean)
         .join(' ')}
       style={style}
       aria-hidden="true"
+      data-persona={dashed || undefined}
     >
       {src ? <img src={src} alt="" className={styles.image} /> : initial}
     </span>

@@ -40,6 +40,8 @@ type Props = {
   onSubmit: (draft: PostDraft) => Promise<void>
   /** Where the post goes; decides the wording of the audience choices. */
   place: PostPlace
+  /** Above the text, e.g. whom the post goes out as. */
+  top?: ReactNode
   /** Extra controls next to the picture button. */
   tools?: ReactNode
   /** A line under the composer, e.g. who may delete the post. */
@@ -51,7 +53,7 @@ type Props = {
 /** The counter shows once this much of the limit is used. */
 const COUNTER_FROM = 0.9
 
-export function Composer({ label, placeholder, onSubmit, place, tools, hint, submitLabel, rows = 2 }: Props) {
+export function Composer({ label, placeholder, onSubmit, place, top, tools, hint, submitLabel, rows = 2 }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const fileId = useId()
@@ -152,6 +154,7 @@ export function Composer({ label, placeholder, onSubmit, place, tools, hint, sub
       // Pictures and a chosen audience live only here: a hidden tab keeps them (lib/appUpdate.ts).
       data-unsent={images.length > 0 || visibility !== 'public' || undefined}
     >
+      {top}
       <label htmlFor={id} className="visually-hidden">
         {label}
       </label>

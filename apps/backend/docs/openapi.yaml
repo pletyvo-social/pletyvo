@@ -1242,6 +1242,9 @@ paths:
                     - members
                     - admins
                   description: "Who posts on the wall: every member, or admins and owners."
+                personasAllowed:
+                  description: Whether members may make personas here. Turned off, those there are stay, and still write.
+                  type: boolean
                 accent:
                   type: string
                   enum:
@@ -1812,6 +1815,368 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/personas/mine:
+    get:
+      summary: The user's personas in a group
+      description: 'Their live personas there, for the "post as" choice. Active members only: who left the group has theirs back when they return.'
+      operationId: personasMine
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: Their personas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonaList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The user isn't an active member of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/personas:
+    post:
+      summary: Make a persona in a group
+      description: A profile of the user's that lives in this group only, with its own name, avatar and bio, to write there as. Active members, while the group allows personas, up to 3 each.
+      operationId: personasCreate
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatarMediaId:
+                  default: null
+                  nullable: true
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
+                  type: string
+                  format: uuid
+                accent:
+                  default: sand
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  default: moderators
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"played by\"); `moderators`, the group's moderators alone. Moderators always do."
+              required:
+                - name
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The user isn't an active member of the group.
+            - `PERSONAS_OFF`: The group's admins turned personas off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `PERSONA_LIMIT`: The user has 3 live personas in the group already."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/personas/{name}:
+    get:
+      summary: A persona
+      description: "Its card, for anyone. Who plays it (`writtenBy`) only for who may know: its owner, the group's moderators, and its members when the owner allows. A deleted one says so (`deleted`); it keeps its name, bio and avatar, unless what it wrote was deleted with it."
+      operationId: personasView
+      tags:
+        - Personas
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change a persona
+      description: Its owner, while a member of its group. Only the fields sent change.
+      operationId: personasUpdate
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatarMediaId:
+                  nullable: true
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
+                  type: string
+                  format: uuid
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"played by\"); `moderators`, the group's moderators alone. Moderators always do."
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The persona now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a persona
+      description: "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it."
+      operationId: personasRemove
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: withPosts
+          required: false
+          in: query
+          description: "true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name."
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/friends:
     get:
       summary: The signed-in user's friends
@@ -2334,6 +2699,48 @@ paths:
       responses:
         "302":
           description: To `{FRONTEND_ORIGIN}/g/{slug}`.
+          headers:
+            Location:
+              description: The page in the web app.
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: Asked for ActivityPub, and there is none here that other servers may see."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /personas/{name}:
+    get:
+      summary: A persona’s address, in a browser
+      description: Redirects to the persona's page in the web app. Asked for `application/activity+json` or `application/ld+json`, the same address answers with the ActivityPub document instead (federation, not part of this API; docs/urls.md).
+      operationId: federationPagesPersona
+      tags:
+        - FederationPages
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: A username or group slug, as in the address (lower case).
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+      responses:
+        "302":
+          description: To `{FRONTEND_ORIGIN}/persona/{name}`.
           headers:
             Location:
               description: The page in the web app.
@@ -3103,6 +3510,14 @@ paths:
                   items:
                     type: string
                     format: uuid
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
+                pinned:
+                  default: false
+                  description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
+                  type: boolean
               required:
                 - content
               additionalProperties: false
@@ -3118,6 +3533,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
+            - `NOT_PINNABLE`: `pinned` without `as` being the group.
           content:
             application/json:
               schema:
@@ -3132,6 +3548,7 @@ paths:
           description: |-
             - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
             - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
           content:
             application/json:
               schema:
@@ -3421,6 +3838,10 @@ paths:
                   maxLength: 2000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
               required:
                 - content
               additionalProperties: false
@@ -3446,7 +3867,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member."
+          description: |-
+            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member.
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
           content:
             application/json:
               schema:
@@ -3548,6 +3971,113 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/pin:
+    put:
+      summary: Pin a post to the top of its group
+      description: A post written as the group, by its moderators and up. It leads the first page of the group's wall, and replaces the one pinned before.
+      operationId: postsPin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Unpin a post
+      description: The same people as pin it. A post not pinned stays so, and is answered as it is.
+      operationId: postsUnpin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, not pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
           content:
             application/json:
               schema:
@@ -4885,6 +5415,10 @@ components:
     Group:
       type: object
       properties:
+        id:
+          type: string
+          format: uuid
+          description: "The group's actor id: `as` of a post written as the group."
         slug:
           type: string
         handle:
@@ -4918,6 +5452,9 @@ components:
           enum:
             - members
             - admins
+        personasAllowed:
+          type: boolean
+          description: Whether members may make personas (profiles of theirs for this group).
         appearance:
           type: object
           properties:
@@ -4987,6 +5524,7 @@ components:
           type: string
           format: date-time
       required:
+        - id
         - slug
         - handle
         - url
@@ -4996,6 +5534,7 @@ components:
         - topics
         - joinPolicy
         - postPolicy
+        - personasAllowed
         - appearance
         - counts
         - membership
@@ -5174,6 +5713,7 @@ components:
           enum:
             - person
             - group
+            - persona
         username:
           nullable: true
           type: string
@@ -5194,6 +5734,26 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/Image"
+        persona:
+          nullable: true
+          description: For a persona (type `persona`), someone's profile in one group; null for anyone else.
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+              description: The colour of its letter avatar, when it has no picture.
+            deleted:
+              type: boolean
+              description: 'Deleted by its owner: nobody writes as it any more. It keeps its name and avatar, unless what it wrote was deleted with it ("Deleted profile").'
+          required:
+            - accent
+            - deleted
+          additionalProperties: false
       required:
         - id
         - type
@@ -5203,6 +5763,7 @@ components:
         - verified
         - url
         - avatar
+        - persona
       additionalProperties: false
     GroupTopicList:
       type: object
@@ -5226,6 +5787,104 @@ components:
       required:
         - topic
         - groups
+      additionalProperties: false
+    PersonaList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Persona"
+          description: The oldest first.
+      required:
+        - items
+      additionalProperties: false
+    Persona:
+      type: object
+      properties:
+        actor:
+          description: Its name (`displayName`), address and avatar, as its posts show them.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        bio:
+          nullable: true
+          description: Plain text with line breaks.
+          type: string
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+        group:
+          type: object
+          properties:
+            slug:
+              type: string
+            handle:
+              type: string
+              description: "`@slug@domain`."
+            name:
+              type: string
+          required:
+            - slug
+            - handle
+            - name
+          additionalProperties: false
+          description: The one group it lives in.
+        createdAt:
+          type: string
+          format: date-time
+        deleted:
+          type: boolean
+          description: "Deleted by its owner: nobody writes as it any more. Its name, bio and avatar stay with what it wrote, or went with it."
+        writtenBy:
+          nullable: true
+          description: Who plays it, when the viewer may know.
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
+        ownerVisibleTo:
+          nullable: true
+          description: The owner's choice; null for anyone else.
+          type: string
+          enum:
+            - members
+            - moderators
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+              description: "Change or delete it: its owner, while a member of the group."
+          required:
+            - edit
+          additionalProperties: false
+      required:
+        - actor
+        - bio
+        - accent
+        - group
+        - createdAt
+        - deleted
+        - writtenBy
+        - ownerVisibleTo
+        - permissions
+      additionalProperties: false
+    WrittenBy:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        visibleTo:
+          type: string
+          enum:
+            - members
+            - moderators
+          description: "Who else knows: the group's members, or its moderators alone (shown to them as such)."
+      required:
+        - actor
+        - visibleTo
       additionalProperties: false
     FriendPage:
       type: object
@@ -5600,7 +6259,14 @@ components:
           type: string
           description: The post's federated address.
         author:
-          $ref: "#/components/schemas/ActorSummary"
+          description: "In whose name it is: a person, a persona, or the group whose wall it is on."
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: "Who wrote it as a persona or as the group, when the viewer may know: a persona's owner to the group's moderators (and its members, when the owner allows); the writer of what the group wrote to its moderators. Null otherwise."
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
         wall:
           description: Whose wall it is on; the author, on their own.
           allOf:
@@ -5644,6 +6310,9 @@ components:
           nullable: true
           type: string
           format: date-time
+        pinned:
+          type: boolean
+          description: Pinned to the top of its group's wall, which it leads.
         likes:
           $ref: "#/components/schemas/Likes"
         comments:
@@ -5662,16 +6331,21 @@ components:
             share:
               type: boolean
               description: "Whether the viewer may share it on their own wall: a public post, not a comment."
+            pin:
+              type: boolean
+              description: "Whether the viewer may pin or unpin it: a post written as the group, to the group's moderators and up."
           required:
             - edit
             - delete
             - comment
             - share
+            - pin
           additionalProperties: false
       required:
         - id
         - url
         - author
+        - writtenBy
         - wall
         - content
         - text
@@ -5680,6 +6354,7 @@ components:
         - share
         - createdAt
         - editedAt
+        - pinned
         - likes
         - comments
         - permissions
@@ -5762,6 +6437,11 @@ components:
           description: The post it is under.
         author:
           $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: As a post's `writtenBy`.
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
         content:
           type: string
           description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
@@ -5793,6 +6473,7 @@ components:
         - id
         - postId
         - author
+        - writtenBy
         - content
         - text
         - createdAt

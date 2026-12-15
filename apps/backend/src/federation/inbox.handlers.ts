@@ -99,6 +99,11 @@ export class InboxHandlers {
     if (!input || input.domain === this.urls.domain)
       return this.ignore(follow, 'its actor is unusable');
 
+    if (target.actor.type === 'persona') {
+      // A persona writes in its group; who wants its posts follows that.
+      await this.turnDown(follow, follower, target);
+      return this.ignore(follow, 'a persona takes no followers');
+    }
     if (target.actor.type === 'person') {
       if (input.type !== 'person')
         return this.ignore(follow, 'only a person befriends a person');

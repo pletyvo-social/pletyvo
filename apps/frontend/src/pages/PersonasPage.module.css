@@ -1,0 +1,281 @@
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.back {
+  font-size: 13px;
+}
+
+.title {
+  margin: 0;
+  font-size: 24px;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4, 16px);
+  align-items: flex-start;
+}
+
+.formCard {
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.avatarRow {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.avatarTools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.label {
+  font-weight: 600;
+  padding: 0;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.swatch {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.swatch[aria-pressed='true'] {
+  border: 3px solid var(--color-link);
+}
+
+.swatch:focus-visible,
+.viewAs button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border: 2px solid var(--color-link);
+  background: var(--color-surface-muted);
+}
+
+.choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.choiceLabel {
+  font-weight: 600;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.saved {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--color-active);
+  font-size: 13px;
+}
+
+.preview {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 500px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.previewHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.previewTitle {
+  margin: 0;
+  font-size: 16px;
+}
+
+.viewAs {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--color-active);
+  font-size: 12px;
+}
+
+.viewAs > span {
+  padding: 0 6px 0 8px;
+  color: var(--color-text-muted);
+}
+
+.viewAs button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viewAs button[aria-pressed='true'] {
+  background: var(--color-surface);
+}
+
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sampleHead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.sampleName {
+  font-weight: 600;
+}
+
+.sampleText {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowName {
+  font-weight: 600;
+}
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+}
+
+@media (max-width: 600px) {
+  .viewAs {
+    margin-left: 0;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+}
+
+/* Cards go edge to edge on phones; what sits outside them keeps off the edges. */
+@media (max-width: 599px) {
+  .intro,
+  .previewHead {
+    padding: 0 var(--space-4);
+  }
+}

@@ -1,7 +1,7 @@
 import type { DraftImage, PostDraft } from '../components/Composer'
 import { api, ApiError } from './api'
 import { uploadImage } from './media'
-import type { ActorSummary, Image } from './views'
+import type { ActorSummary, Image, WrittenBy } from './views'
 
 /*
  * Posts as the backend has them (apps/backend/src/posts: post-options.ts,
@@ -36,7 +36,10 @@ export type SharedPost = {
 export type Post = {
   id: string
   url: string
+  /** In whose name: a person, a persona, or the group whose wall it is on. */
   author: ActorSummary
+  /** Who wrote it as a persona or as the group, when the viewer may know. */
+  writtenBy: WrittenBy | null
   /** Whose wall it is on; the author, on their own. */
   wall: ActorSummary
   /**
@@ -49,6 +52,8 @@ export type Post = {
   media: Image[]
   createdAt: string
   editedAt: string | null
+  /** Pinned to the top of its group's wall. */
+  pinned: boolean
   /** How many comments it has. */
   comments: number
   likes: Likes
@@ -57,8 +62,9 @@ export type Post = {
   /**
    * `comment`: anyone signed in on a person's wall, active members on a group's.
    * `share`: a public post, which may go on the viewer's own wall.
+   * `pin`: a post written as the group, for its moderators.
    */
-  permissions: { edit: boolean; delete: boolean; comment: boolean; share: boolean }
+  permissions: { edit: boolean; delete: boolean; comment: boolean; share: boolean; pin: boolean }
 }
 
 /** Where a post goes or lives: the author's own wall, someone else's, or a group. */
@@ -75,7 +81,8 @@ export type DeleteRight = 'author' | 'wallOwner' | 'moderator' | null
 /** The author, the owner of the wall it's on, or the group's moderators and up. */
 export function deleteRight(post: Post, myHandle: string): DeleteRight {
   if (!post.permissions.delete) return null
-  if (post.author.handle === myHandle) return 'author'
+  // What they wrote as a persona of theirs, or as the group, is theirs too.
+  if (post.author.handle === myHandle || post.writtenBy?.actor.handle === myHandle) return 'author'
   return post.wall.type === 'person' ? 'wallOwner' : 'moderator'
 }
 
@@ -95,13 +102,21 @@ async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
   return id
 }
 
+/** On a group's wall: whom to write as (a persona's or the group's actor id), and pinning (as the group). */
+export type PostAs = { as?: string; pinned?: boolean }
+
 /** Uploads the draft's pictures, then posts it on `wall`: a username, a group's slug or `me`. */
-export async function publishPost(wall: string, draft: PostDraft): Promise<Post> {
+export async function publishPost(wall: string, draft: PostDraft, { as, pinned }: PostAs = {}): Promise<Post> {
   const mediaIds = await Promise.all(draft.images.map(uploadOnce))
   return api<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
     method: 'POST',
-    body: { content: draft.text, visibility: draft.visibility, mediaIds },
+    body: { content: draft.text, visibility: draft.visibility, mediaIds, ...(as && { as }), ...(pinned && { pinned }) },
   })
+}
+
+/** Pins a post written as the group to the top of its wall, or unpins it; the answer is the post now. */
+export function setPinned(id: string, pinned: boolean): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' })
 }
 
 /** One post by id; 404 `POST_NOT_FOUND` when it is gone or the viewer may not see it. */

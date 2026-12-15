@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { imageSchema } from '../media/media.views.js';
-import { actorSummarySchema } from '../profiles/profile.views.js';
+import {
+  actorSummarySchema,
+  writtenBySchema,
+} from '../profiles/profile.views.js';
 import { POST_VISIBILITIES } from './post-options.js';
 
 /** How many like a post or comment, and whether the viewer does. */
@@ -32,7 +35,14 @@ export const postViewSchema = z
   .object({
     id: z.uuid(),
     url: z.string().describe("The post's federated address."),
-    author: actorSummarySchema,
+    author: actorSummarySchema.describe(
+      'In whose name it is: a person, a persona, or the group whose wall it is on.',
+    ),
+    writtenBy: writtenBySchema
+      .nullable()
+      .describe(
+        "Who wrote it as a persona or as the group, when the viewer may know: a persona's owner to the group's moderators (and its members, when the owner allows); the writer of what the group wrote to its moderators. Null otherwise.",
+      ),
     wall: actorSummarySchema.describe(
       'Whose wall it is on; the author, on their own.',
     ),
@@ -58,6 +68,9 @@ export const postViewSchema = z
       .describe('The post this one shares; null when it shares none.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
+    pinned: z
+      .boolean()
+      .describe("Pinned to the top of its group's wall, which it leads."),
     likes: likesViewSchema,
     comments: z
       .number()
@@ -77,6 +90,11 @@ export const postViewSchema = z
         .boolean()
         .describe(
           'Whether the viewer may share it on their own wall: a public post, not a comment.',
+        ),
+      pin: z
+        .boolean()
+        .describe(
+          "Whether the viewer may pin or unpin it: a post written as the group, to the group's moderators and up.",
         ),
     }),
   })
@@ -102,6 +120,9 @@ export const commentViewSchema = z
     id: z.uuid(),
     postId: z.uuid().describe('The post it is under.'),
     author: actorSummarySchema,
+    writtenBy: writtenBySchema
+      .nullable()
+      .describe("As a post's `writtenBy`."),
     content: z
       .string()
       .describe(

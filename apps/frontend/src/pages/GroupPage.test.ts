@@ -8,6 +8,7 @@ import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import type { GroupView, MemberView, Membership } from '../lib/views'
 import { updateGroup } from '../lib/groups'
 import { uploadImage } from '../lib/media'
+import { rememberIdentity } from '../lib/personas'
 import { GroupMembersPage } from './GroupMembersPage'
 import { GroupPage } from './GroupPage'
 import { GroupSettingsPage } from './GroupSettingsPage'
@@ -25,7 +26,7 @@ vi.mock('../lib/media', () => ({ uploadImage: vi.fn() }))
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const store = { profile: { username: 'olena', handle: '@olena@pletyvo.net.ua' }, save: vi.fn() } as unknown as MyProfileStore
+const store = { profile: { username: 'olena', handle: '@olena@pletyvo.net.ua', displayName: '' }, save: vi.fn() } as unknown as MyProfileStore
 
 function groupView(
   joinPolicy: GroupView['joinPolicy'],
@@ -35,6 +36,8 @@ function groupView(
   const member = membership?.status === 'active'
   const admin = member && (membership.role === 'admin' || membership.role === 'owner')
   return {
+    id: 'g-kino',
+    url: 'https://pletyvo.net.ua/groups/kino',
     slug: 'kino',
     handle: '@kino@pletyvo.net.ua',
     name: 'Кіноклуб',
@@ -43,6 +46,7 @@ function groupView(
     topics: [],
     joinPolicy,
     postPolicy: 'members',
+    personasAllowed: true,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,
@@ -63,6 +67,7 @@ function member(n: number, role: MemberView['role'] = 'member'): MemberView {
       verified: false,
       url: `https://pletyvo.net.ua/u/person${n}`,
       avatar: null,
+      persona: null,
     },
     role,
     status: 'active',
@@ -254,5 +259,221 @@ describe('GroupSettingsPage', () => {
     await submit()
     expect(uploadImage).toHaveBeenCalledWith('avatar', file)
     expect(updateGroup).toHaveBeenCalledWith('kino', { avatarMediaId: 'media-1', coverMediaId: null })
+  })
+})
+
+describe('GroupPage: whom to write as', () => {
+  const torvald = {
+    actor: {
+      id: 'persona-1',
+      type: 'persona',
+      username: 'p_abc123def456',
+      handle: '@p_abc123def456@pletyvo.net.ua',
+      displayName: 'Торвальд',
+      verified: false,
+      url: 'https://pletyvo.net.ua/personas/p_abc123def456',
+      avatar: null,
+      persona: { accent: 'oak', deleted: false },
+    },
+  }
+  let sent: { path: string; body: Record<string, unknown> }[]
+
+  beforeEach(() => {
+    localStorage.clear()
+    sent = []
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') return { items: [torvald] }
+      if (init?.method === 'POST' && path === '/walls/kino/posts') {
+        sent.push({ path, body: init.body as Record<string, unknown> })
+        return {
+          id: `post-${sent.length}`,
+          url: `https://pletyvo.net.ua/posts/post-${sent.length}`,
+          author: torvald.actor,
+          writtenBy: null,
+          wall: { ...torvald.actor, id: 'g-kino', type: 'group', persona: null },
+          content: '<p>…</p>',
+          visibility: 'public',
+          media: [],
+          createdAt: '2026-12-15T10:00:00.000Z',
+          editedAt: null,
+          pinned: false,
+          comments: 0,
+          likes: { count: 0, liked: false },
+          share: null,
+          permissions: { edit: true, delete: true, comment: true, share: true, pin: false },
+        }
+      }
+      return base(path, init as never)
+    })
+  })
+
+  const radios = () => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+  const radio = (name: string) => radios().find((r) => r.textContent?.includes(name))!
+  const pinBox = () => [...container.querySelectorAll('label')].find((l) => l.textContent?.includes('Закріпити вгорі групи'))
+  async function publish(words: string) {
+    const field = container.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, words)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  }
+
+  it('lists the user and their personas, and the group for a moderator', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(radio('Торвальд')).toBeDefined()
+    expect(radio('Кіноклуб')).toBeDefined()
+  })
+
+  it('leaves the group out for a member', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    expect(radios()).toHaveLength(2)
+  })
+
+  it('posts as the persona chosen, and remembers it for the group', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    act(() => radio('Торвальд').click())
+    await publish('Скриня сама відчинилась')
+    expect(sent.at(-1)?.body).toMatchObject({ content: 'Скриня сама відчинилась', as: 'persona-1' })
+    expect(sent.at(-1)?.body.pinned).toBeUndefined()
+
+    act(() => root.unmount())
+    container.remove()
+    await render('/g/kino')
+    expect(radio('Торвальд').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('says who sees it’s the user, as the persona says', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    Object.assign(torvald, { ownerVisibleTo: 'members' })
+    try {
+      await render('/g/kino')
+      act(() => radio('Торвальд').click())
+      expect(text()).toContain('Учасники групи бачать, що це ви')
+    } finally {
+      Object.assign(torvald, { ownerVisibleTo: undefined })
+    }
+  })
+
+  it('comments as the identity chosen for the group, and remembers a change made there', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    rememberIdentity('kino', 'persona-1')
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path.startsWith('/walls/kino/posts') && !init?.method) {
+        return {
+          items: [
+            {
+              id: 'post-1',
+              url: 'https://pletyvo.net.ua/posts/post-1',
+              author: { ...torvald.actor, id: 'u-9', type: 'person', persona: null },
+              writtenBy: null,
+              wall: { ...torvald.actor, id: 'g-kino', type: 'group', persona: null },
+              content: '<p>…</p>',
+              visibility: 'public',
+              media: [],
+              createdAt: '2026-12-15T10:00:00.000Z',
+              editedAt: null,
+              pinned: false,
+              comments: 0,
+              likes: { count: 0, liked: false },
+              share: null,
+              permissions: { edit: false, delete: false, comment: true, share: true, pin: false },
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (path.startsWith('/posts/post-1/comments')) return { items: [], nextCursor: null }
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    const open = [...container.querySelectorAll<HTMLButtonElement>('article button')].find((b) => /Коментар/.test(b.textContent ?? ''))!
+    await act(async () => open.click())
+    const switcher = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Коментувати як"]')!
+    expect(switcher().getAttribute('aria-label')).toBe('Коментувати як: Торвальд')
+    act(() => switcher().click())
+    expect(localStorage.getItem('pletyvo.postAs.kino')).toBe('me')
+    expect(radios()[0].getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('waits for the remembered profile rather than posting as the user meanwhile', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    rememberIdentity('kino', 'persona-1')
+    const base = vi.mocked(api).getMockImplementation()!
+    let fail!: (reason: Error) => void
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') return new Promise((_, reject) => (fail = reject))
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    expect(container.querySelector('textarea')).toBeNull()
+    // The wall itself is read meanwhile.
+    expect(text()).toContain('Тут ще немає дописів.')
+    await act(async () => fail(new Error('offline')))
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(button('Спробувати ще раз')).toBeDefined()
+    expect(text()).toContain('Тут ще немає дописів.')
+  })
+
+  it('posts as the user when their profiles can’t be read and none was remembered', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') throw new Error('offline')
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    expect(container.querySelector('textarea')).not.toBeNull()
+  })
+
+  it('moves the choice with the arrow keys, one tab stop for all', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1, -1])
+    radios()[0].focus()
+    act(() => radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+    expect(document.activeElement).toBe(radio('Торвальд'))
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0, -1])
+    act(() => radios()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    act(() => radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true'])
+    act(() => radios()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+    expect(radios()[0].getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('offers pinning only when writing as the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(pinBox()).toBeUndefined()
+    act(() => radio('Кіноклуб').click())
+    act(() => pinBox()!.click())
+    await publish('Сесія в неділю')
+    expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino', pinned: true })
+  })
+})
+
+describe('GroupSettingsPage: personas', () => {
+  it('turns personas off for the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const allow = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Дозволити профілі в групі'),
+    )!
+    expect(allow.checked).toBe(true)
+    act(() => allow.click())
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(updateGroup).toHaveBeenCalledWith('kino', { personasAllowed: false })
   })
 })

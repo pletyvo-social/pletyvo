@@ -1,5 +1,5 @@
 import type { AvatarColor } from '../components/Avatar'
-import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink, ProfileSection } from './myProfile'
+import { ACCENT_TOKEN, type Accent, type BirthDateVisibility, type CoverPattern, type ProfileLink, type ProfileSection } from './myProfile'
 
 /*
  * Response bodies of the backend's API (apps/backend/src/**\/*.views.ts),
@@ -17,10 +17,11 @@ export type Image = {
   altText: string | null
 }
 
-/** `ActorSummary`: a person or a group, on posts and in lists. */
+/** `ActorSummary`: a person, a group or a persona, on posts and in lists. */
 export type ActorSummary = {
   id: string
-  type: 'person' | 'group'
+  /** `persona`: someone's profile in one group (a dashed ring, a "group profile" label). */
+  type: 'person' | 'group' | 'persona'
   username: string | null
   /** `@username@domain`. */
   handle: string | null
@@ -30,7 +31,15 @@ export type ActorSummary = {
   /** The federated address. */
   url: string
   avatar: Image | null
+  /** For a persona: the colour of its letter avatar, and whether its owner deleted it. */
+  persona: { accent: Accent; deleted: boolean } | null
 }
+
+/**
+ * `WrittenBy`: the person behind what a persona or the group wrote, for a
+ * viewer who may know; `moderators` when only the group's moderators do.
+ */
+export type WrittenBy = { actor: ActorSummary; visibleTo: 'members' | 'moderators' }
 
 /** `Profile`: a person's page, as the viewer may see it. */
 export type ProfileView = {
@@ -119,8 +128,13 @@ export type GroupSummary = GroupBase & { avatar: Image | null; accent: Accent; c
 
 /** `Group`: a group's page, for the viewer. */
 export type GroupView = GroupBase & {
+  /** Its actor id: `as` of a post written as the group. */
+  id: string
+  url: string
   rules: string | null
   postPolicy: 'members' | 'admins'
+  /** Whether members may make personas (group profiles) here. */
+  personasAllowed: boolean
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
   permissions: { edit: boolean; post: boolean; moderate: boolean }
@@ -180,14 +194,34 @@ export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' |
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
 }
 
-/** Where an actor's page is: a group's, the user's own (`/me`), or another person's. */
+/** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
   if (actor.type === 'group') return `/g/${actor.username}`
+  if (actor.type === 'persona') return `/persona/${actor.username}`
   return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
 }
 
 // Not `header`: an avatar in the header would vanish into it.
 const AVATAR_COLORS: AvatarColor[] = ['active', 'neutral', 'badge', 'header-control']
+
+/**
+ * A persona deleted with what it wrote: no name is left, so it shows as
+ * "Deleted profile", with no picture or link. One deleted without keeps its
+ * name with what it wrote.
+ */
+export function isDeletedPersona(actor: Pick<ActorSummary, 'persona' | 'displayName'>): boolean {
+  return actor.persona?.deleted === true && !actor.displayName
+}
+
+/** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour. */
+export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona'>) {
+  return {
+    color: actor.persona ? ACCENT_TOKEN[actor.persona.accent] : avatarColorOf(actor.handle ?? actor.id),
+    src: actor.avatar?.smallUrl,
+    shape: actor.type === 'group' ? ('square' as const) : ('round' as const),
+    dashed: actor.type === 'persona',
+  }
+}
 
 /** A letter avatar's colour: the same for the same handle everywhere. */
 export function avatarColorOf(key: string): AvatarColor {

@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml, postPlainText } from '../lib/postHtml'
-import { deleteRight, placeOf, type Post, type SharedPost } from '../lib/posts'
+import { deleteRight, placeOf, setPinned, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf, type Image } from '../lib/views'
+import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf, type Image } from '../lib/views'
 import { ActorLink } from './ActorLink'
+import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { Avatar } from './Avatar'
 import { Card } from './Card'
 import { Comments } from './Comments'
@@ -29,14 +30,30 @@ type Props = {
   onDelete?: (post: Post) => void
   /** Starts with the comments open, e.g. on the post's own page. */
   commentsOpenAtStart?: boolean
+  /** Called once the post was pinned or unpinned, with the post as it is now: the wall's order changed. */
+  onPinChange?: (post: Post) => void
 }
 
-export function PostCard({ post, wallHandle, showServer = false, showHandle = true, onDelete, commentsOpenAtStart = false }: Props) {
+export function PostCard({
+  post,
+  wallHandle,
+  showServer = false,
+  showHandle = true,
+  onDelete,
+  commentsOpenAtStart = false,
+  onPinChange,
+}: Props) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
   const author = post.author
-  const name = actorName(author)
+  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const look = avatarOf(author)
+  const [pinError, setPinError] = useState(false)
+  // As the last pin or unpin from here left it, until the post comes again.
+  const [pinnedHere, setPinnedHere] = useState<{ of: Post; pinned: boolean } | null>(null)
+  // A newer copy of the post (its list changed, or was read again) says it itself.
+  const pinned = pinnedHere?.of === post ? pinnedHere.pinned : post.pinned
   const html = useMemo(() => cleanPostHtml(post.content), [post.content])
   const like = useLike(post.id, post.likes)
   const [confirming, setConfirming] = useState(false)
@@ -74,9 +91,27 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         ? t(place === 'group' ? 'post.audience.groupOnly' : 'post.audience.wallOnly')
         : undefined
 
-  const menu: MenuItem[] = right
-    ? [{ id: 'delete', label: t('post.delete.action'), icon: 'trash', onSelect: () => setConfirming(true) }]
-    : []
+  async function pin(next: boolean) {
+    setPinError(false)
+    try {
+      const now = await setPinned(post.id, next)
+      setPinnedHere({ of: post, pinned: now.pinned })
+      onPinChange?.(now)
+    } catch {
+      setPinError(true)
+    }
+  }
+
+  const menu: MenuItem[] = [
+    ...(post.permissions.pin
+      ? [
+          pinned
+            ? { id: 'unpin', label: t('post.unpin'), icon: 'pin' as const, onSelect: () => void pin(false) }
+            : { id: 'pin', label: t('post.pin'), icon: 'pin' as const, onSelect: () => void pin(true) },
+        ]
+      : []),
+    ...(right ? [{ id: 'delete', label: t('post.delete.action'), icon: 'trash' as const, onSelect: () => setConfirming(true) }] : []),
+  ]
 
   const server = serverOf(author.handle)
 
@@ -120,19 +155,24 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
   const shareMenu = post.permissions.share ? [wallItem, copyItem] : [copyItem]
 
   return (
-    <Card as="article" className={styles.post} data-post-id={post.id} tabIndex={-1}>
+    <Card
+      as="article"
+      className={[styles.post, pinned && styles.pinned].filter(Boolean).join(' ')}
+      data-post-id={post.id}
+      tabIndex={-1}
+    >
+      {pinned && (
+        <p className={styles.pinnedLabel}>
+          <Icon name="pin" size={14} />
+          {t('post.pinned')}
+        </p>
+      )}
       <header className={styles.head}>
-        <Avatar
-          initial={initialOf(name)}
-          color={avatarColorOf(author.handle ?? author.id)}
-          src={author.avatar?.smallUrl}
-          shape={author.type === 'group' ? 'square' : 'round'}
-        />
+        <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} />
         <div className={styles.meta}>
           <div className={styles.byline}>
-            <ActorLink actor={author} className={styles.author}>
-              {name}
-            </ActorLink>
+            <AuthorName actor={author} className={styles.author} />
+            <AuthorChip actor={author} />
             {author.verified && <VerifiedBadge server={serverOf(author.handle)} />}
             {note && <span className={styles.note}> {note}</span>}
             {post.share && <span className={styles.note}> {t('share.note')}</span>}
@@ -151,7 +191,8 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
             )}
           </div>
           <div className={styles.sub}>
-            {showHandle && author.handle && <>{author.handle} · </>}
+            <PlayedBy writtenBy={post.writtenBy} />
+            {showHandle && author.handle && author.type === 'person' && <>{author.handle} · </>}
             <time dateTime={post.createdAt}>{formatTime(post.createdAt)}</time>
             {audience && (
               <>
@@ -167,6 +208,12 @@ export function PostCard({ post, wallHandle, showServer = false, showHandle = tr
         {showServer && server && <span className={styles.server}>{server}</span>}
         {menu.length > 0 && <Menu items={menu} label={t('post.menu')} />}
       </header>
+      <ModeratorsLine author={author} writtenBy={post.writtenBy} />
+      {pinError && (
+        <p role="alert" className={styles.pinError}>
+          {t('post.pinFailed')}
+        </p>
+      )}
 
       {/* The server's HTML from escaped plain text, cleaned again: <p>, <br> and http(s) links only. */}
       {/* A share may come without words of its own. */}

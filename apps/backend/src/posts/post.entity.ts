@@ -31,6 +31,11 @@ import type { PostVisibility } from './post-options.js';
   'posts_reply_or_share_check',
   `"reply_to_post_id" IS NULL OR "shared_post_id" IS NULL`,
 )
+@Check(
+  'posts_posted_by_check',
+  `"posted_by_actor_id" IS NULL OR "posted_by_actor_id" <> "author_actor_id"`,
+)
+@Index('posts_posted_by_actor_id_idx', ['postedByActorId'])
 export class Post {
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
@@ -49,6 +54,22 @@ export class Post {
     foreignKeyConstraintName: 'posts_author_actor_id_fkey',
   })
   author?: Actor;
+
+  /**
+   * The person who wrote it when its author isn't them: a persona of
+   * theirs, or the group they moderate. Never shown to whoever may not
+   * know it (`writtenBy`), nor sent to other servers. Null for what people
+   * write as themselves, and once that person's account is gone.
+   */
+  @Column('uuid', { name: 'posted_by_actor_id', nullable: true })
+  postedByActorId: string | null;
+
+  @ManyToOne(() => Actor, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'posted_by_actor_id',
+    foreignKeyConstraintName: 'posts_posted_by_actor_id_fkey',
+  })
+  postedBy?: Actor;
 
   /** Whose wall: a person, or a group. */
   @Column('uuid', { name: 'wall_actor_id' })

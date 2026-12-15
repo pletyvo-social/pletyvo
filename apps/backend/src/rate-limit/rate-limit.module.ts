@@ -27,6 +27,15 @@ export const GROUP_CREATE_THROTTLE = {
 };
 
 /**
+ * Making a persona makes its key pairs too:
+ * `@Throttle(PERSONA_CREATE_THROTTLE)`, 10 an hour per user, refused ones
+ * counted.
+ */
+export const PERSONA_CREATE_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 10 },
+};
+
+/**
  * Uploading a picture decodes and re-encodes it, which costs CPU:
  * `@Throttle(MEDIA_UPLOAD_THROTTLE)`, 30 a minute per user.
  */

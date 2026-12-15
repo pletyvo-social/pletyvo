@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { IdentityProvider } from '../components/IdentityProvider'
+import { useGroupIdentities } from '../lib/groupIdentities'
+import { PostAsPicker } from '../components/PostAsPicker'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
@@ -17,6 +20,7 @@ import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
 import { ACCENT_TOKEN, initialOf } from '../lib/myProfile'
+import { asOf } from '../lib/personas'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
@@ -34,10 +38,12 @@ export function GroupPage() {
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
   const members = useResource<Page<MemberView>>(`/groups/${path}/members?limit=50`)
-  const posts = usePosts(`/walls/${path}/posts`)
+  const posts = usePosts(`/walls/${path}/posts`, { pinnedFirst: true })
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const [pinning, setPinning] = useState(false)
+  const ids = useGroupIdentities(slug, group.loaded.status === 'ready' ? group.loaded.data : null)
   const recount = (by: number) => group.update((g) => ({ ...g, counts: { ...g.counts, posts: g.counts.posts + by } }))
 
   const { loaded } = group
@@ -169,6 +175,16 @@ export function GroupPage() {
                           },
                         ]
                       : []),
+                    ...(status === 'active'
+                      ? [
+                          {
+                            id: 'personas',
+                            label: t('persona.manage'),
+                            icon: 'friends' as const,
+                            onSelect: () => void navigate(`/g/${slug}/personas`),
+                          },
+                        ]
+                      : []),
                     status === 'active'
                       ? { id: 'leave', label: t('group.leave'), icon: 'signOut', onSelect: () => setLeaving(true) }
                       : { id: 'cancel', label: t('group.cancelRequest'), icon: 'close', onSelect: () => void leave('pending') },
@@ -214,42 +230,92 @@ export function GroupPage() {
           )}
         </Card>
 
-        <Card>
-          {view.permissions.post ? (
-            <Composer
-              label={t('group.newPost')}
-              placeholder={t('group.placeholderMain')}
-              place="group"
-              hint={t('composer.hint.group')}
-              onSubmit={async (draft) => {
-                posts.add(await publishPost(slug, draft))
-                recount(1)
-              }}
-            />
-          ) : status !== 'active' && view.joinPolicy !== 'open' ? (
-            <div className={styles.closed}>
-              <Icon name="lock" size={22} />
-              <div>
-                <p className={styles.closedTitle}>{t('group.closedTitle')}</p>
+            <Card>
+              {ids.waiting ? (
+                // Whom the user writes as here isn't known yet: nothing to write in until it is.
+                <LoadState failed={ids.failed} onRetry={ids.retry} />
+              ) : view.permissions.post ? (
+                <Composer
+                  label={t('group.newPost')}
+                  placeholder={
+                    ids.chosen.kind === 'persona'
+                      ? t('composer.placeholderPersona', { name: actorName(ids.chosen.actor) })
+                      : ids.chosen.kind === 'group'
+                        ? t('composer.placeholderGroup')
+                        : t('group.placeholderMain')
+                  }
+                  place="group"
+                  top={
+                    (ids.identities.length > 1 || view.personasAllowed) && (
+                      <PostAsPicker
+                        identities={ids.identities}
+                        value={ids.chosen}
+                        onChange={ids.choose}
+                        newPersonaHref={view.personasAllowed ? `/g/${slug}/personas` : undefined}
+                      />
+                    )
+                  }
+                  tools={
+                    ids.chosen.kind === 'group' && (
+                      <label className={styles.pin}>
+                        <input type="checkbox" checked={pinning} onChange={(e) => setPinning(e.target.checked)} />
+                        {t('composer.pinToTop')}
+                      </label>
+                    )
+                  }
+                  hint={
+                    ids.chosen.kind === 'persona'
+                      ? t(ids.chosen.ownerVisibleTo === 'members' ? 'composer.hint.personaMembers' : 'composer.hint.persona', {
+                          name: actorName(ids.chosen.actor),
+                        })
+                      : ids.chosen.kind === 'group'
+                        ? t('composer.hint.asGroup')
+                        : t('composer.hint.group')
+                  }
+                  submitLabel={ids.chosen.kind === 'group' ? t('composer.publishAsGroup') : undefined}
+                  onSubmit={async (draft) => {
+                    const pinned = ids.chosen.kind === 'group' && pinning
+                    const made = await publishPost(slug, draft, { as: asOf(ids.chosen), pinned })
+                    recount(1)
+                    setPinning(false)
+                    // A pinned one leads the wall: read it again in its new order.
+                    if (pinned) posts.retry()
+                    else posts.add(made)
+                  }}
+                />
+              ) : status !== 'active' && view.joinPolicy !== 'open' ? (
+                <div className={styles.closed}>
+                  <Icon name="lock" size={22} />
+                  <div>
+                    <p className={styles.closedTitle}>{t('group.closedTitle')}</p>
+                    <p className={page.mutedText}>
+                      {t(`group.state.${status ?? view.joinPolicy}`)} {t('group.closedPosts')}
+                    </p>
+                  </div>
+                </div>
+              ) : (
                 <p className={page.mutedText}>
-                  {t(`group.state.${status ?? view.joinPolicy}`)} {t('group.closedPosts')}
+                  {status === 'active' ? t('group.adminsPost') : t(`group.state.${status ?? 'open'}`)}
                 </p>
-              </div>
-            </div>
-          ) : (
-            <p className={page.mutedText}>
-              {status === 'active' ? t('group.adminsPost') : t(`group.state.${status ?? 'open'}`)}
-            </p>
-          )}
-        </Card>
+              )}
+            </Card>
 
-        <PostStream
-          stream={posts}
-          empty={t('post.empty')}
-          wallHandle={view.handle}
-          showHandle={false}
-          onDeleted={() => recount(-1)}
-        />
+            <IdentityProvider
+              wallId={view.id}
+              identities={ids.identities}
+              chosen={ids.chosen}
+              choose={ids.choose}
+              waiting={ids.waiting}
+            >
+              <PostStream
+                stream={posts}
+                empty={t('post.empty')}
+                wallHandle={view.handle}
+                showHandle={false}
+                onDeleted={() => recount(-1)}
+                onPinChange={() => posts.retry()}
+              />
+            </IdentityProvider>
       </main>
 
       <aside className={page.aside}>

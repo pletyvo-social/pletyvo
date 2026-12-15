@@ -47,11 +47,15 @@ export const postIdSchema = z.uuid();
 /** A followers collection another server names for one of its people. */
 const followersUrlSchema = z.url({ protocol: /^https?$/ });
 
-// profile_visibility as ProfilePolicy.view reads it for no viewer. The
-// actor the column `openAnyway` names counts as open whatever theirs says.
+// profile_visibility as ProfilePolicy.view reads it for no viewer; a group,
+// and a persona (deleted too: what it wrote and kept stays), are open as any
+// group is. The actor the column `openAnyway` names counts as open whatever
+// theirs says.
 const openProfile = (column: string, as: string, openAnyway?: string) => {
-  const open = `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
-    WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')`;
+  const open = `(EXISTS (SELECT 1 FROM "profile_settings" "${as}"
+      WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')
+    OR EXISTS (SELECT 1 FROM "groups" "${as}_g" WHERE "${as}_g"."actor_id" = ${column})
+    OR EXISTS (SELECT 1 FROM "personas" "${as}_p" WHERE "${as}_p"."actor_id" = ${column}))`;
   return openAnyway ? `(${column} = ${openAnyway} OR ${open})` : open;
 };
 
@@ -405,7 +409,8 @@ export class FederatedPosts {
 
   /**
    * A page of an actor's outbox, newest first: a person's Creates of what
-   * they wrote, anywhere; a group's Announces of what is on its wall. The
+   * they wrote, anywhere; a group's Announces of what is on its wall, and
+   * Creates of what it wrote itself (as FederationDelivery sends them). The
    * cursor is the last post id of the page before (`''`: the first page).
    */
   async outbox(
@@ -424,7 +429,7 @@ export class FederatedPosts {
     const notes = await this.notes(ctx, page);
     return {
       items: page.map((post, i) =>
-        owner.actor.type === 'group'
+        owner.actor.type === 'group' && post.authorActorId !== owner.actor.id
           ? this.announce(ctx, owner, post, notes[i])
           : this.create(post, notes[i]),
       ),
@@ -543,9 +548,12 @@ export class FederatedPosts {
         ? parents.get(post.replyToPostId)!
         : null;
       const parentAuthor = parent && uriOf(parent.authorActorId);
-      // On someone else's wall or a group's, the wall is the audience.
+      // On someone else's wall or a group's, the wall is the audience; the
+      // group's too for what it wrote itself.
+      const wallActor = actors.find((a) => a.id === post.wallActorId);
       const wall =
-        parent || post.wallActorId === post.authorActorId
+        parent ||
+        (post.wallActorId === post.authorActorId && wallActor?.type !== 'group')
           ? null
           : uriOf(post.wallActorId);
       // Whom it is for is whom its post is for: the post itself, or the

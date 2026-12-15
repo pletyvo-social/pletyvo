@@ -18,11 +18,17 @@ import { AppException } from '../common/app.exception.js';
 import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
 import { likeChange, postChange } from '../federation/federation-outbox.js';
+import { lockGroup } from '../groups/group-lock.js';
+import { Group } from '../groups/group.entity.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
+import { Persona } from '../personas/persona.entity.js';
+import { PersonasService } from '../personas/personas.service.js';
+import { type PostAuthor, PostAs } from '../personas/post-as.js';
+import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
-import type { GroupRole } from '../groups/group-options.js';
+import { atLeast, type GroupRole } from '../groups/group-options.js';
 import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
@@ -42,7 +48,7 @@ import {
   whereVisible,
 } from './post-visibility.js';
 import { Post } from './post.entity.js';
-import { PostPolicy } from './post.policy.js';
+import { PostPolicy, type PostRecord } from './post.policy.js';
 import { type LikeEvent, POST_EVENTS, type PostEvent } from './post.events.js';
 import type {
   CommentPage,
@@ -101,10 +107,13 @@ export class PostsService {
     private readonly postMedia: Repository<PostMedia>,
     @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
+    @InjectRepository(Group) private readonly groupRows: Repository<Group>,
     private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
     private readonly profiles: ProfilesService,
+    private readonly personas: PersonasService,
+    private readonly postAs: PostAs,
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
@@ -133,7 +142,21 @@ export class PostsService {
         : wallClosed();
     }
     const id = newId();
-    await this.db.transaction(async (manager) => {
+    const author = await this.db.transaction(async (manager) => {
+      const author = await this.postAs.resolve(manager, user, wall, input.as, {
+        post: true,
+      });
+      // Only what the group writes is pinned.
+      if (
+        input.pinned &&
+        (wall.actor.type !== 'group' || author.authorActorId !== wall.actor.id)
+      ) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'NOT_PINNABLE',
+          'errors.posts.notPinnable',
+        );
+      }
       await this.media.claim(
         manager,
         user.actorId,
@@ -153,7 +176,7 @@ export class PostsService {
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
-        authorActorId: user.actorId,
+        ...author,
         wallActorId: wall.actor.id,
         contentSource: input.content,
         contentHtml: renderPlainText(input.content),
@@ -169,21 +192,43 @@ export class PostsService {
           })),
         );
       }
+      if (input.pinned) {
+        await lockGroup(manager, wall.actor.id);
+        await manager.update(
+          Group,
+          { actorId: wall.actor.id },
+          { pinnedPostId: id },
+        );
+      }
       await this.outbox.add(
         manager,
         postChange({ id, replyToPostId: null }, 'created'),
       );
+      return author;
     });
     this.activity.record('post.created', {
       userId: user.id,
       actorId: user.actorId,
+      ...asActor(author),
       postId: id,
     });
+    if (input.pinned) {
+      this.activity.record('post.pinned', {
+        userId: user.id,
+        actorId: user.actorId,
+        groupId: wall.actor.id,
+        postId: id,
+      });
+    }
     this.emit(POST_EVENTS.created, id);
     return this.viewOne(await this.posts.findOneByOrFail({ id }), user);
   }
 
-  /** A wall, newest first, as the viewer may see it. */
+  /**
+   * A wall, newest first, as the viewer may see it. A group's leads its
+   * first page with its pinned post, when the viewer may read it, and
+   * leaves it out of the rest.
+   */
   async wall(
     wallName: string,
     viewer: User | null,
@@ -193,7 +238,101 @@ export class PostsService {
     const query = this.posts
       .createQueryBuilder('post')
       .where('post.wallActorId = :wall', { wall: actor.id });
-    return this.page(whereTopLevel(query, 'post'), viewer, page);
+    const pinnedId =
+      actor.type === 'group'
+        ? ((await this.groups.findSettings(actor.id))?.pinnedPostId ?? null)
+        : null;
+    if (pinnedId) query.andWhere('post.id <> :pinned', { pinned: pinnedId });
+    const rest = await this.page(whereTopLevel(query, 'post'), viewer, page);
+    if (!pinnedId || page.cursor) return rest;
+    const pinned = await whereVisible(
+      this.posts.createQueryBuilder('post').where('post.id = :id', {
+        id: pinnedId,
+      }),
+      'post',
+      viewer?.actorId ?? null,
+    ).getOne();
+    if (!pinned) return rest;
+    return {
+      ...rest,
+      items: [await this.viewOne(pinned, viewer), ...rest.items],
+    };
+  }
+
+  /**
+   * Pins a post written as the group to the top of its wall, in place of
+   * the one pinned before, or unpins it: the group's moderators and up.
+   */
+  async pin(user: User, id: string, pinned: boolean): Promise<PostView> {
+    const { post, wall } = await this.visible(id, user);
+    if (
+      !(await this.authorization.can(
+        PostPolicy,
+        'pin',
+        user,
+        post,
+        wall.actor.type === 'group' ? 'group' : 'person',
+        wall.role,
+      ))
+    ) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'NOT_PINNABLE',
+        'errors.posts.notPinnable',
+      );
+    }
+    const changed = await this.db.transaction(async (manager) => {
+      await lockGroup(manager, post.wallActorId);
+      // The role as it is now: a demotion that came first holds.
+      const role = await this.groups.roleOf(
+        post.wallActorId,
+        user.actorId,
+        manager,
+      );
+      if (
+        !(await this.authorization.can(
+          PostPolicy,
+          'pin',
+          user,
+          post,
+          'group',
+          role,
+        ))
+      ) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'NOT_PINNABLE',
+          'errors.posts.notPinnable',
+        );
+      }
+      if (pinned) {
+        // Deleted since it was read: there's nothing to pin.
+        if (!(await lockLivePostOrComment(manager, post))) throw postNotFound();
+        const { affected } = await manager
+          .createQueryBuilder()
+          .update(Group)
+          .set({ pinnedPostId: post.id })
+          .where('actorId = :group', { group: post.wallActorId })
+          .andWhere('pinnedPostId IS DISTINCT FROM :post', { post: post.id })
+          .execute();
+        return !!affected;
+      }
+      const { affected } = await manager.update(
+        Group,
+        { actorId: post.wallActorId, pinnedPostId: post.id },
+        { pinnedPostId: null },
+      );
+      return !!affected;
+    });
+    if (changed) {
+      this.activity.record(pinned ? 'post.pinned' : 'post.unpinned', {
+        userId: user.id,
+        actorId: user.actorId,
+        groupId: post.wallActorId,
+        postId: post.id,
+      });
+    }
+    return this.viewOne(post, user);
   }
 
   /**
@@ -254,12 +393,14 @@ export class PostsService {
       throw notAMember();
     }
     const id = newId();
-    await this.db.transaction(async (manager) => {
+    const author = await this.db.transaction(async (manager) => {
+      // The persona first, as its deletion takes it first, then the post.
+      const author = await this.postAs.resolve(manager, user, wall, input.as);
       await lockLivePost(manager, post.id);
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
-        authorActorId: user.actorId,
+        ...author,
         wallActorId: post.wallActorId,
         contentSource: input.content,
         contentHtml: renderPlainText(input.content),
@@ -270,10 +411,12 @@ export class PostsService {
         manager,
         postChange({ id, replyToPostId: post.id }, 'created'),
       );
+      return author;
     });
     this.activity.record('comment.created', {
       userId: user.id,
       actorId: user.actorId,
+      ...asActor(author),
       postId: post.id,
       commentId: id,
     });
@@ -471,8 +614,14 @@ export class PostsService {
     id: string,
     input: UpdatePostInput,
   ): Promise<PostView> {
-    const { post } = await this.visible(id, user);
-    await this.authorization.authorize(PostPolicy, 'edit', user, post);
+    const { post, wall } = await this.visible(id, user);
+    await this.authorization.authorize(
+      PostPolicy,
+      'edit',
+      user,
+      await this.asRecord(post),
+      wall.role,
+    );
     const content = input.content ?? '';
     // A share may be left without words, as it may be shared; a post or a
     // comment has nothing to show without them.
@@ -500,6 +649,7 @@ export class PostsService {
     // what the edit wrote is the answer, whatever happens to the row next.
     // A comment changes only while its post is live too.
     const { affected, raw } = await this.db.transaction(async (manager) => {
+      await this.reauthorize(manager, 'edit', user, post);
       if (post.replyToPostId) {
         await lockLivePost(manager, post.replyToPostId);
       }
@@ -532,11 +682,12 @@ export class PostsService {
       PostPolicy,
       'delete',
       user,
-      post,
+      await this.asRecord(post),
       wall.role,
     );
     // Of concurrent deletions, one empties the row; the others find nothing.
     const deleted = await this.db.transaction(async (manager) => {
+      await this.reauthorize(manager, 'delete', user, post);
       if (!(await deletePost(manager, post))) return false;
       await this.outbox.add(manager, postChange(post, 'deleted'));
       return true;
@@ -645,7 +796,9 @@ export class PostsService {
     const own =
       ownComment &&
       post.replyToPostId !== null &&
-      post.authorActorId === viewer?.actorId;
+      viewer !== null &&
+      (post.authorActorId === viewer.actorId ||
+        post.postedByActorId === viewer.actorId);
     const wall = await this.walls.byActorId(parent.wallActorId, viewer);
     if (
       !wall ||
@@ -694,27 +847,33 @@ export class PostsService {
     if (posts.length === 0) return [];
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];
-    const [actors, attached, roles, comments, likes] = await Promise.all([
-      this.profiles.summaries(
-        [...posts, ...originals].flatMap((post) => [
-          post.authorActorId,
-          post.wallActorId,
-        ]),
-      ),
-      this.postMedia.find({
-        where: { postId: In([...posts, ...originals].map((post) => post.id)) },
-        order: { position: 'ASC' },
-      }),
-      this.groups.rolesOf(
-        viewer?.actorId ?? null,
-        posts.map((post) => post.wallActorId),
-      ),
-      this.commentCounts(posts.map((post) => post.id)),
-      this.likesOfMany(
-        posts.map((post) => post.id),
-        viewer,
-      ),
-    ]);
+    const [actors, attached, roles, comments, likes, personas, pinned] =
+      await Promise.all([
+        this.profiles.summaries(
+          [...posts, ...originals].flatMap((post) => [
+            post.authorActorId,
+            post.wallActorId,
+            ...(post.postedByActorId ? [post.postedByActorId] : []),
+          ]),
+        ),
+        this.postMedia.find({
+          where: {
+            postId: In([...posts, ...originals].map((post) => post.id)),
+          },
+          order: { position: 'ASC' },
+        }),
+        this.groups.rolesOf(
+          viewer?.actorId ?? null,
+          posts.map((post) => post.wallActorId),
+        ),
+        this.commentCounts(posts.map((post) => post.id)),
+        this.likesOfMany(
+          posts.map((post) => post.id),
+          viewer,
+        ),
+        this.personas.findMany(posts.map((post) => post.authorActorId)),
+        this.pinnedOf(posts),
+      ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const mediaOf = (postId: string) =>
       attached
@@ -739,6 +898,13 @@ export class PostsService {
           id: post.id,
           url: post.uri,
           author: actors.get(post.authorActorId)!,
+          writtenBy: await this.writtenBy(
+            viewer,
+            post,
+            actors,
+            personas,
+            roles,
+          ),
           wall: actors.get(post.wallActorId)!,
           content: post.contentHtml,
           text: post.contentSource,
@@ -749,11 +915,12 @@ export class PostsService {
             : null,
           createdAt: post.createdAt,
           editedAt: post.editedAt,
+          pinned: pinned.has(post.id),
           likes: likes.get(post.id) ?? NO_LIKES,
           comments: comments.get(post.id) ?? 0,
           permissions: viewer
             ? {
-                ...(await this.permissions(viewer, post, roles)),
+                ...(await this.permissions(viewer, post, roles, personas)),
                 comment:
                   !post.replyToPostId &&
                   (await this.authorization.can(
@@ -783,8 +950,24 @@ export class PostsService {
                         viewer,
                         original,
                       )))),
+                pin: await this.authorization.can(
+                  PostPolicy,
+                  'pin',
+                  viewer,
+                  post,
+                  actors.get(post.wallActorId)!.type === 'group'
+                    ? 'group'
+                    : 'person',
+                  roles.get(post.wallActorId) ?? null,
+                ),
               }
-            : { edit: false, delete: false, comment: false, share: false },
+            : {
+                edit: false,
+                delete: false,
+                comment: false,
+                share: false,
+                pin: false,
+              },
         };
       }),
     );
@@ -819,6 +1002,17 @@ export class PostsService {
     );
   }
 
+  /** Of these posts, those pinned to the top of their group's wall. */
+  private async pinnedOf(posts: Post[]): Promise<Set<string>> {
+    const groups = await this.groupRows.find({
+      select: { actorId: true, pinnedPostId: true },
+      where: {
+        actorId: In([...new Set(posts.map((post) => post.wallActorId))]),
+      },
+    });
+    return new Set(groups.flatMap((group) => group.pinnedPostId ?? []));
+  }
+
   /** How many like each of the posts or comments, and whether the viewer does. */
   private async likesOfMany(
     ids: readonly string[],
@@ -849,8 +1043,13 @@ export class PostsService {
     viewer: User | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, roles, likes] = await Promise.all([
-      this.profiles.summaries(comments.map((comment) => comment.authorActorId)),
+    const [actors, roles, likes, personas] = await Promise.all([
+      this.profiles.summaries(
+        comments.flatMap((comment) => [
+          comment.authorActorId,
+          ...(comment.postedByActorId ? [comment.postedByActorId] : []),
+        ]),
+      ),
       this.groups.rolesOf(
         viewer?.actorId ?? null,
         comments.map((comment) => comment.wallActorId),
@@ -859,40 +1058,125 @@ export class PostsService {
         comments.map((comment) => comment.id),
         viewer,
       ),
+      this.personas.findMany(comments.map((comment) => comment.authorActorId)),
     ]);
     return Promise.all(
       comments.map(async (comment) => ({
         id: comment.id,
         postId: comment.replyToPostId!,
         author: actors.get(comment.authorActorId)!,
+        writtenBy: await this.writtenBy(
+          viewer,
+          comment,
+          actors,
+          personas,
+          roles,
+        ),
         content: comment.contentHtml,
         text: comment.contentSource,
         createdAt: comment.createdAt,
         editedAt: comment.editedAt,
         likes: likes.get(comment.id) ?? NO_LIKES,
         permissions: viewer
-          ? await this.permissions(viewer, comment, roles)
+          ? await this.permissions(viewer, comment, roles, personas)
           : { edit: false, delete: false },
       })),
     );
   }
 
-  /** What the viewer may do with a post or comment; `roles` by group wall. */
+  /**
+   * Who wrote a post or comment as a persona or as the group, if the viewer
+   * may know (`roles`: the viewer's, by group wall): a persona's owner as
+   * PersonaPolicy says; the writer of what the group wrote, to its
+   * moderators and up, and to themselves.
+   */
+  private async writtenBy(
+    viewer: User | null,
+    post: Post,
+    actors: Map<string, ActorSummary>,
+    personas: Map<string, Persona>,
+    roles: Map<string, GroupRole>,
+  ): Promise<WrittenBy | null> {
+    if (!post.postedByActorId) return null;
+    const writer = actors.get(post.postedByActorId);
+    const role = roles.get(post.wallActorId) ?? null;
+    const persona = personas.get(post.authorActorId);
+    if (persona) {
+      return this.personas.writtenBy(viewer, persona, role, writer);
+    }
+    const knows =
+      viewer !== null &&
+      (viewer.actorId === post.postedByActorId || atLeast(role, 'moderator'));
+    return writer && knows ? { actor: writer, visibleTo: 'moderators' } : null;
+  }
+
+  /**
+   * What the viewer may do with a post or comment; `roles` by group wall,
+   * `personas` by actor id (the page's authors).
+   */
   private async permissions(
     viewer: User,
     post: Post,
     roles: Map<string, GroupRole>,
+    personas: Map<string, Persona>,
   ): Promise<{ edit: boolean; delete: boolean }> {
+    const role = roles.get(post.wallActorId) ?? null;
+    const record = policyRecord(
+      post,
+      !!personas.get(post.authorActorId)?.deletedAt,
+    );
     return {
-      edit: await this.authorization.can(PostPolicy, 'edit', viewer, post),
+      edit: await this.authorization.can(
+        PostPolicy,
+        'edit',
+        viewer,
+        record,
+        role,
+      ),
       delete: await this.authorization.can(
         PostPolicy,
         'delete',
         viewer,
-        post,
-        roles.get(post.wallActorId) ?? null,
+        record,
+        role,
       ),
     };
+  }
+
+  /**
+   * For what was written as a persona or as the group: asks PostPolicy
+   * again within the transaction that changes it, under the group's lock
+   * (taken before any post's), with the user's role and the persona as they
+   * are now. So a demotion, a ban or the persona's deletion that came
+   * first holds. What people write as themselves is as it was checked.
+   */
+  private async reauthorize(
+    manager: EntityManager,
+    ability: 'edit' | 'delete',
+    user: User,
+    post: Post,
+  ): Promise<void> {
+    if (!post.postedByActorId) return;
+    await lockGroup(manager, post.wallActorId);
+    const [role, persona] = await Promise.all([
+      this.groups.roleOf(post.wallActorId, user.actorId, manager),
+      manager.findOneBy(Persona, { actorId: post.authorActorId }),
+    ]);
+    await this.authorization.authorize(
+      PostPolicy,
+      ability,
+      user,
+      policyRecord(post, !!persona?.deletedAt),
+      role,
+    );
+  }
+
+  /** The post as PostPolicy weighs it: with whether its persona was deleted. */
+  private async asRecord(post: Post): Promise<PostRecord> {
+    const persona = post.postedByActorId
+      ? await this.personas.find(post.authorActorId)
+      : null;
+    return policyRecord(post, !!persona?.deletedAt);
   }
 
   /** Live comments under each post, by post id. */
@@ -907,6 +1191,25 @@ export class PostsService {
       .getRawMany<{ postId: string; count: number }>();
     return new Map(rows.map((row) => [row.postId, row.count]));
   }
+}
+
+/** What PostPolicy reads of a post, and whether its persona was deleted. */
+function policyRecord(post: Post, personaDeleted: boolean): PostRecord {
+  return {
+    authorActorId: post.authorActorId,
+    wallActorId: post.wallActorId,
+    visibility: post.visibility,
+    replyToPostId: post.replyToPostId,
+    postedByActorId: post.postedByActorId,
+    personaDeleted,
+  };
+}
+
+/** `asActorId` for the activity log, when the user wrote as someone else. */
+function asActor({ authorActorId, postedByActorId }: PostAuthor): {
+  asActorId?: string;
+} {
+  return postedByActorId ? { asActorId: authorActorId } : {};
 }
 
 /**

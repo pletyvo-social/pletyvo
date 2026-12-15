@@ -266,7 +266,11 @@ export class FederationDelivery {
     ]);
   }
 
-  /** The group whose wall the post is on, if it is one's. */
+  /**
+   * The group whose wall the post is on, if it is one's and isn't its
+   * author: what the group wrote itself goes once, as its own Create to its
+   * followers, with no Announce of it.
+   */
   private async groupOf(post: Post): Promise<FederatedActor | null> {
     if (post.wallActorId === post.authorActorId) return null;
     const wall = await this.actors.findById(post.wallActorId);

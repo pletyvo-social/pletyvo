@@ -44,6 +44,8 @@ export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules
   rules?: string | null
   avatarMediaId?: string | null
   coverMediaId?: string | null
+  /** Whether members may make personas (group profiles) there. */
+  personasAllowed?: boolean
 }
 
 export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {

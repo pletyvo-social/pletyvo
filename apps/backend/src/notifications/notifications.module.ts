@@ -1,3 +1,4 @@
+import { Persona } from '../personas/persona.entity.js';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,6 +43,7 @@ import { WebPushModule } from './web-push.module.js';
       PostLike,
       Follow,
       GroupMember,
+      Persona,
       PushSubscription,
     ]),
     BullModule.registerQueue({

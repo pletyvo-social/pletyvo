@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { setLiked, sharePost, type Post } from '../lib/posts'
+import { setLiked, setPinned, sharePost, type Post } from '../lib/posts'
 import { PostCard } from './PostCard'
 
 declare global {
@@ -14,6 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('../lib/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/posts')>()),
   setLiked: vi.fn(),
+  setPinned: vi.fn(),
   sharePost: vi.fn(),
 }))
 
@@ -32,6 +33,7 @@ const olena = {
   verified: false,
   url: 'https://example.org/@olena',
   avatar: null,
+  persona: null,
 }
 
 const post: Post = {
@@ -47,7 +49,9 @@ const post: Post = {
   comments: 0,
   likes: { count: 2, liked: false },
   share: null,
-  permissions: { edit: false, delete: false, comment: true, share: true },
+  writtenBy: null,
+  pinned: false,
+  permissions: { edit: false, delete: false, comment: true, share: true, pin: false },
 }
 
 describe('PostCard like', () => {
@@ -240,5 +244,126 @@ describe('PostCard deletion', () => {
     expect(asked({ ...mine, visibility: 'wall_only' })).not.toContain(federated)
     const wall = { ...olena, id: 'u2', handle: '@ivan@example.org' }
     expect(asked({ ...mine, wall, visibility: 'followers' })).not.toContain(federated)
+  })
+})
+
+describe('PostCard authors', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  const group = {
+    ...olena,
+    id: 'g1',
+    type: 'group' as const,
+    username: 'dungeons',
+    handle: '@dungeons@example.org',
+    displayName: 'Saturday Dungeons',
+  }
+  const torvald = {
+    ...olena,
+    id: 'p1',
+    type: 'persona' as const,
+    username: 'p_abc123def456',
+    handle: '@p_abc123def456@example.org',
+    displayName: 'Torvald',
+    persona: { accent: 'oak' as const, deleted: false },
+  }
+  const sergii = { ...olena, id: 'u2', username: 'sergii', handle: '@sergii@example.org', displayName: 'Serhii' }
+
+  function render(shown: Post) {
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: shown, wallHandle: group.handle }))))
+    return host
+  }
+  const text = () => host.textContent ?? ''
+
+  it('marks a persona’s post, and names nobody behind it when the viewer may not know', () => {
+    render({ ...post, author: torvald, wall: group, writtenBy: null })
+    expect(text()).toContain('Torvald')
+    expect(text()).toContain('group profile')
+    expect(text()).not.toContain('Serhii')
+    expect(host.querySelector('[data-persona]')).not.toBeNull()
+  })
+
+  it('says who plays a persona when its members may know', () => {
+    render({ ...post, author: torvald, wall: group, writtenBy: { actor: sergii, visibleTo: 'members' } })
+    expect(text()).toContain('played by')
+    expect(text()).toContain('Serhii')
+    expect(text()).not.toContain('only moderators see this')
+  })
+
+  it('shows a moderator who wrote what the group wrote, as theirs alone to see', () => {
+    render({ ...post, author: group, wall: group, writtenBy: { actor: sergii, visibleTo: 'moderators' } })
+    expect(text()).toContain('posted as the group')
+    expect(text()).toContain('Author:')
+    expect(text()).toContain('Serhii')
+    expect(text()).toContain('only moderators see this')
+  })
+
+  it('says a pinned post is pinned', () => {
+    render({ ...post, author: group, wall: group, pinned: true })
+    expect(text()).toContain('Pinned')
+  })
+
+  it('keeps the name of a persona deleted without what it wrote', () => {
+    render({
+      ...post,
+      author: { ...torvald, persona: { accent: 'oak', deleted: true } },
+      wall: group,
+      writtenBy: null,
+    })
+    expect(text()).toContain('Torvald')
+    expect(text()).not.toContain('Deleted profile')
+  })
+
+  it('signs a deleted persona’s post as a deleted profile', () => {
+    render({
+      ...post,
+      author: { ...torvald, displayName: null, persona: { accent: 'sand', deleted: true } },
+      wall: group,
+      writtenBy: null,
+    })
+    expect(text()).toContain('Deleted profile')
+    expect(text()).not.toContain('p_abc123def456')
+  })
+})
+
+describe('PostCard pinning', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('shows the pin at once where no list reloads, as in the feed', async () => {
+    const group = { ...olena, id: 'g1', type: 'group' as const, username: 'dungeons', handle: '@dungeons@example.org' }
+    const shown: Post = { ...post, author: group, wall: group, permissions: { ...post.permissions, pin: true } }
+    vi.mocked(setPinned).mockResolvedValue({ ...shown, pinned: true })
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: shown }))))
+    expect(host.textContent).not.toContain('Pinned')
+    act(() => host.querySelector<HTMLButtonElement>('header button[aria-haspopup]')!.click())
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('Pin to the top'))!
+    await act(async () => item.click())
+    expect(setPinned).toHaveBeenCalledWith('p1', true)
+    expect(host.textContent).toContain('Pinned')
+    // The list's newer word wins: another post of the group was pinned since.
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: { ...shown, pinned: false } }))))
+    expect(host.textContent).not.toContain('Pinned')
   })
 })

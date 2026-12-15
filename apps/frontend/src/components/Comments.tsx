@@ -2,14 +2,16 @@ import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, 
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
+import { asOf, type Identity } from '../lib/personas'
 import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf } from '../lib/views'
-import { ActorLink } from './ActorLink'
+import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf } from '../lib/views'
+import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
+import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -50,6 +52,7 @@ type State = {
  */
 export function Comments({ post, id, count, onCountChange, autoFocus = false, hidden = false }: Props) {
   const { t } = useTranslation()
+  const waiting = useCommentsWaiting(post.wall.id)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
   const [deleting, setDeleting] = useState<Comment | null>(null)
@@ -142,9 +145,10 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
         </>
       )}
 
-      {post.permissions.comment ? (
+      {waiting ? null : post.permissions.comment ? (
         <CommentForm
           postId={post.id}
+          wallId={post.wall.id}
           autoFocus={autoFocus}
           onPosted={(comment) => {
             setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
@@ -179,31 +183,27 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const author = comment.author
-  const name = actorName(author)
-  const server = serverOf(author.handle)
+  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const server = author.type === 'person' ? serverOf(author.handle) : undefined
+  const look = avatarOf(author)
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
   const like = useLike(comment.id, comment.likes)
   return (
     <li className={styles.item}>
-      <Avatar
-        initial={initialOf(name)}
-        color={avatarColorOf(author.handle ?? author.id)}
-        src={author.avatar?.smallUrl}
-        size={32}
-        shape={author.type === 'group' ? 'square' : 'round'}
-      />
+      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={32} shape={look.shape} dashed={look.dashed} />
       <div className={styles.body}>
         <div className={styles.bubble}>
           <div className={styles.byline}>
-            <ActorLink actor={author} className={styles.author}>
-              {name}
-            </ActorLink>
+            <AuthorName actor={author} className={styles.author} />
+            <AuthorChip actor={author} />
             {server && <span className={styles.server}>{server}</span>}
           </div>
           {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
           <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
         </div>
+        <ModeratorsLine author={author} writtenBy={comment.writtenBy} />
         <div className={styles.meta}>
+          <PlayedBy writtenBy={comment.writtenBy} />
           <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
           {comment.permissions.delete && (
             <>
@@ -241,20 +241,45 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   )
 }
 
+/** The avatar of whom the comment goes out as: a button that moves to the next one. */
+function AsSwitch({ identity, onNext }: { identity: Identity; onNext: () => void }) {
+  const { t } = useTranslation()
+  const name = actorName(identity.actor)
+  const look = avatarOf(identity.actor)
+  const label = t('comments.commentAs', { name })
+  return (
+    <button type="button" className={styles.asSwitch} aria-label={label} title={label} onClick={onNext}>
+      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={28} shape={look.shape} dashed={look.dashed} />
+      <Icon name="chevronDown" size={12} />
+    </button>
+  )
+}
+
 /** Mac keyboards send with ⌘, others with Ctrl. */
 const isApple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 function CommentForm({
   postId,
+  wallId,
   autoFocus,
   onPosted,
 }: {
   postId: string
+  wallId: string
   autoFocus: boolean
   onPosted: (comment: Comment) => void
 }) {
   const { t } = useTranslation()
   const { profile: mine } = useMyProfile()
+  // On a group's page: the user, their personas there, the group for a moderator.
+  // The group's one remembered choice, shared with its post box.
+  const ids = useCommentIdentities(wallId)
+  const as = ids?.chosen
+  function next() {
+    if (!ids) return
+    const at = ids.identities.findIndex((identity) => identity.key === ids.chosen.key)
+    ids.choose(ids.identities[(at + 1) % ids.identities.length].key)
+  }
   const fieldId = useId()
   const hintId = useId()
   const errorId = useId()
@@ -285,7 +310,7 @@ function CommentForm({
     setBusy(true)
     setError('')
     try {
-      onPosted(await postComment(postId, text))
+      onPosted(await postComment(postId, text, as && asOf(as)))
       setText('')
     } catch (err) {
       setError(t('comments.sendFailed', { reason: errorText(err) }))
@@ -307,7 +332,11 @@ function CommentForm({
 
   return (
     <form className={styles.form} onSubmit={(e) => void send(e)} aria-busy={busy}>
-      <Avatar initial={initialOf(name)} color={avatarColorOf(mine.handle)} src={mine.avatarUrl} size={32} />
+      {as ? (
+        <AsSwitch identity={as} onNext={next} />
+      ) : (
+        <Avatar initial={initialOf(name)} color={avatarColorOf(mine.handle)} src={mine.avatarUrl} size={32} />
+      )}
       <div className={styles.formBody}>
         <label htmlFor={fieldId} className="visually-hidden">
           {t('comments.label')}

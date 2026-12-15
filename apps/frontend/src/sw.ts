@@ -22,7 +22,7 @@ registerRoute(
     // What the reverse proxy sends to the backend (docs/self-hosting/reverse-proxy.md)
     // must always hit the network: the API, pictures opened in a new tab, and
     // ActivityPub ids someone opens in the browser.
-    denylist: [/^\/(api|media|nodeinfo|users|groups|posts)\//, /^\/\.well-known\//, /^\/inbox/],
+    denylist: [/^\/(api|media|nodeinfo|users|groups|personas|posts)\//, /^\/\.well-known\//, /^\/inbox/],
   }),
 )
 

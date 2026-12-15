@@ -273,6 +273,7 @@ describe('GroupForm in settings', () => {
     topics: ['кіно'],
     joinPolicy: 'open',
     postPolicy: 'members',
+    personasAllowed: true,
     appearance: { accent: 'oak', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 3, posts: 1 },
   } as unknown as GroupView

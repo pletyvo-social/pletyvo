@@ -27,9 +27,41 @@ export const actorSummarySchema = z
       ),
     url: z.string().describe("The actor's federated address."),
     avatar: imageSchema.nullable(),
+    persona: z
+      .object({
+        accent: z
+          .enum(ACCENTS)
+          .describe('The colour of its letter avatar, when it has no picture.'),
+        deleted: z
+          .boolean()
+          .describe(
+            'Deleted by its owner: nobody writes as it any more. It keeps its name and avatar, unless what it wrote was deleted with it ("Deleted profile").',
+          ),
+      })
+      .nullable()
+      .describe(
+        "For a persona (type `persona`), someone's profile in one group; null for anyone else.",
+      ),
   })
   .meta({ id: 'ActorSummary' });
 export type ActorSummary = z.infer<typeof actorSummarySchema>;
+
+/**
+ * The person behind what a persona or the group wrote, for a viewer who may
+ * know: `members`, every member of the group may; `moderators`, its
+ * moderators alone (and the person themselves).
+ */
+export const writtenBySchema = z
+  .object({
+    actor: actorSummarySchema,
+    visibleTo: z
+      .enum(['members', 'moderators'])
+      .describe(
+        "Who else knows: the group's members, or its moderators alone (shown to them as such).",
+      ),
+  })
+  .meta({ id: 'WrittenBy' });
+export type WrittenBy = z.infer<typeof writtenBySchema>;
 
 /** A person's profile as one viewer may see it. */
 export const profileViewSchema = z

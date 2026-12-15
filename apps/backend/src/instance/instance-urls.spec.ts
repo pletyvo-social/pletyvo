@@ -32,6 +32,15 @@ describe('InstanceUrls', () => {
     expect(prod.sharedInbox()).toBe('https://pletyvo.example/inbox');
   });
 
+  it('builds a persona’s address under personas', () => {
+    expect(prod.actor('persona', 'p_abc123def456')).toBe(
+      'https://pletyvo.example/personas/p_abc123def456',
+    );
+    expect(prod.inbox('persona', 'p_abc123def456')).toBe(
+      'https://pletyvo.example/personas/p_abc123def456/inbox',
+    );
+  });
+
   it('builds post addresses from the id alone', () => {
     const id = '019b0a8e-5f3c-7d2a-9b1e-4c6d8e0f1a2b';
     expect(prod.post(id)).toBe(`https://pletyvo.example/posts/${id}`);

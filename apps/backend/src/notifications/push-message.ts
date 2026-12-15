@@ -24,9 +24,10 @@ export function actorName(actor: ActorSummary): string {
   return actor.displayName?.trim() || actor.username || actor.handle || '?';
 }
 
-/** The web app's page of an actor: a group's, the person's own (`/me`), or another's. */
+/** The web app's page of an actor: a group's, a persona's, the person's own (`/me`), or another's. */
 export function actorPath(actor: ActorSummary, ownActorId: string): string {
   if (actor.type === 'group') return `/g/${actor.username}`;
+  if (actor.type === 'persona') return `/persona/${actor.username}`;
   return actor.id === ownActorId ? '/me' : `/u/${actor.username}`;
 }
 

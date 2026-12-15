@@ -42,6 +42,7 @@ export function PostStream({ stream, empty, filter, onDeleted, ...list }: Props)
           stream.remove(post)
           onDeleted?.(post)
         }}
+        onPinChange={stream.pinChanged}
         {...list}
       />
       {stream.more !== 'done' && (

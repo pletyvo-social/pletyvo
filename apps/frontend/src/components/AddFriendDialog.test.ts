@@ -29,6 +29,7 @@ const olena: FriendLookup = {
     verified: false,
     url: 'https://example.org/@olena',
     avatar: null,
+    persona: null,
   },
   friendship: 'none',
   since: null,

@@ -20,6 +20,7 @@ const olena: ActorSummary = {
   verified: false,
   url: 'https://example.org/u/olena',
   avatar: null,
+  persona: null,
 }
 
 const like = (over: Partial<NotificationView>): NotificationView => ({

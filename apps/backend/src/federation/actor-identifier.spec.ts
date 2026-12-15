@@ -21,6 +21,16 @@ describe('actor identifiers', () => {
     });
   });
 
+  it('names personas by their path too', () => {
+    expect(actorIdentifier({ type: 'persona', name: 'p_abc123def456' })).toBe(
+      'personas/p_abc123def456',
+    );
+    expect(parseActorIdentifier('personas/p_abc123def456')).toEqual({
+      type: 'persona',
+      name: 'p_abc123def456',
+    });
+  });
+
   it('names no actor for any other path', () => {
     for (const path of [
       'users/Olena',

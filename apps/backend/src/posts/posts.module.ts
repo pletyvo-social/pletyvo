@@ -7,6 +7,7 @@ import { Group } from '../groups/group.entity.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
+import { PersonasModule } from '../personas/personas.module.js';
 import { ProfileSettings } from '../profiles/profile-settings.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { PostLike } from './post-like.entity.js';
@@ -38,6 +39,7 @@ import { WallsService } from './walls.service.js';
     GroupsModule,
     InstanceModule,
     MediaModule,
+    PersonasModule,
   ],
   controllers: [WallsController, PostsController, FeedController],
   providers: [PostsService, WallsService, PostPolicy],

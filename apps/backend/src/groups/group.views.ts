@@ -49,6 +49,9 @@ export type GroupSummary = z.infer<typeof groupSummarySchema>;
 /** A group's page, for one viewer. */
 export const groupViewSchema = z
   .object({
+    id: z
+      .uuid()
+      .describe("The group's actor id: `as` of a post written as the group."),
     slug: z.string(),
     handle: z.string().describe('`@slug@domain`.'),
     url: z.string().describe("The group's federated address."),
@@ -61,6 +64,9 @@ export const groupViewSchema = z
     topics: z.array(z.string()),
     joinPolicy: z.enum(JOIN_POLICIES),
     postPolicy: z.enum(GROUP_POST_POLICIES),
+    personasAllowed: z
+      .boolean()
+      .describe('Whether members may make personas (profiles of theirs for this group).'),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),

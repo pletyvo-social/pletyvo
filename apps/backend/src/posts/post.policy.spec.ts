@@ -45,8 +45,8 @@ describe('PostPolicy', () => {
   };
 
   it('lets the author edit, and the author or the wall owner delete', () => {
-    expect(policy.edit(author, post)).toBe(true);
-    expect(policy.edit(owner, post)).toBe(false);
+    expect(policy.edit(author, post, null)).toBe(true);
+    expect(policy.edit(owner, post, null)).toBe(false);
     expect(policy.delete(author, post, null)).toBe(true);
     expect(policy.delete(owner, post, null)).toBe(true);
     expect(policy.delete(stranger, post, null)).toBe(false);
@@ -56,7 +56,49 @@ describe('PostPolicy', () => {
     expect(policy.delete(stranger, post, 'moderator')).toBe(true);
     expect(policy.delete(stranger, post, 'owner')).toBe(true);
     expect(policy.delete(stranger, post, 'member')).toBe(false);
-    expect(policy.edit(stranger, post)).toBe(false);
+    expect(policy.edit(stranger, post, 'moderator')).toBe(false);
+  });
+
+  // What a persona of the person's, or the group, wrote for them.
+  const asPersona = { ...post, authorActorId: 'persona', postedByActorId: 'author' };
+  const asGroup = {
+    ...post,
+    authorActorId: 'wall',
+    postedByActorId: 'author',
+  };
+
+  it('lets who wrote it as a persona edit and delete it', () => {
+    expect(policy.edit(author, asPersona, 'member')).toBe(true);
+    expect(policy.delete(author, asPersona, null)).toBe(true);
+    expect(policy.edit(stranger, asPersona, 'member')).toBe(false);
+  });
+
+  it('takes a deleted persona’s posts from who wrote them', () => {
+    const gone = { ...asPersona, personaDeleted: true };
+    expect(policy.edit(author, gone, 'member')).toBe(false);
+    expect(policy.delete(author, gone, 'member')).toBe(false);
+    expect(policy.delete(stranger, gone, 'moderator')).toBe(true);
+  });
+
+  it('lets who wrote as the group change it only while a moderator', () => {
+    expect(policy.edit(author, asGroup, 'moderator')).toBe(true);
+    expect(policy.edit(author, asGroup, 'member')).toBe(false);
+    expect(policy.edit(author, asGroup, null)).toBe(false);
+    expect(policy.delete(author, asGroup, 'member')).toBe(false);
+    expect(policy.delete(author, asGroup, null)).toBe(false);
+  });
+
+  it('shows a members-only post to who wrote it as a persona only while a member, as view’s SQL twin does', () => {
+    const closed = { ...asPersona, visibility: 'followers' as const };
+    expect(policy.view(author, closed, null)).toBe(false);
+    expect(policy.view(author, closed, 'member')).toBe(true);
+  });
+
+  it('lets any moderator edit what was written as the group, not as a persona', () => {
+    expect(policy.edit(stranger, asGroup, 'moderator')).toBe(true);
+    expect(policy.edit(stranger, asGroup, 'member')).toBe(false);
+    expect(policy.edit(stranger, asPersona, 'moderator')).toBe(false);
+    expect(policy.delete(stranger, asPersona, 'moderator')).toBe(true);
   });
 
   it('shows followers-only posts to their author, the wall owner and group members', () => {

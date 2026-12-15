@@ -9,11 +9,15 @@ import { canPostOnWall, type WallPolicy } from '../profiles/profile-options.js';
 import type { User } from '../users/user.entity.js';
 import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
 
-interface PostRecord {
+export interface PostRecord {
   authorActorId: string;
   wallActorId: string;
   visibility: PostVisibility;
   replyToPostId?: string | null;
+  /** Who wrote it, when its author is a persona of theirs or the group. */
+  postedByActorId?: string | null;
+  /** Its author is a persona its owner deleted: what it wrote is theirs no more. */
+  personaDeleted?: boolean;
 }
 
 /**
@@ -57,7 +61,8 @@ export class PostPolicy {
     if (OPEN_VISIBILITIES.includes(post.visibility)) return true;
     return (
       viewer !== null &&
-      (isAuthorOrWallOwner(viewer, post) ||
+      (viewer.actorId === post.authorActorId ||
+        viewer.actorId === post.wallActorId ||
         role !== null ||
         (friend && post.authorActorId === post.wallActorId))
     );
@@ -83,22 +88,63 @@ export class PostPolicy {
     return post.visibility === 'public' && !post.replyToPostId;
   }
 
-  /** Only the author changes what they wrote. */
-  edit(user: User, post: PostRecord): boolean {
-    return user.actorId === post.authorActorId;
+  /**
+   * Only who wrote it changes it: its author, or the person behind the
+   * persona it was written as. What the group wrote, its moderators and up
+   * change (`role` in the group whose wall it's on): who wrote it too, but
+   * only while a moderator.
+   */
+  edit(user: User, post: PostRecord, role: GroupRole | null): boolean {
+    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
+    return isWriter(user, post);
   }
 
   /**
-   * The author, the owner of the wall it's on, or the group's moderators and
-   * up. The same for a comment: it sits on its post's wall.
+   * Pinning a post to the top of its group's wall, or unpinning it: one
+   * written as the group, not a comment, by the group's moderators and up.
+   */
+  pin(
+    _user: User,
+    post: PostRecord,
+    wallType: 'person' | 'group',
+    role: GroupRole | null,
+  ): boolean {
+    return (
+      wallType === 'group' &&
+      !post.replyToPostId &&
+      post.authorActorId === post.wallActorId &&
+      atLeast(role, 'moderator')
+    );
+  }
+
+  /**
+   * Who wrote it, the owner of the wall it's on, or the group's moderators
+   * and up. The same for a comment: it sits on its post's wall.
    */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
+    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }
 }
 
-function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+/** Written by a moderator as the group whose wall it's on. */
+function writtenAsGroup(post: PostRecord): boolean {
+  return !!post.postedByActorId && post.authorActorId === post.wallActorId;
+}
+
+/**
+ * The author, or the person who wrote it as a persona or as the group; for
+ * a persona they deleted, nobody.
+ */
+function isWriter(user: User, post: PostRecord): boolean {
   return (
-    user.actorId === post.authorActorId || user.actorId === post.wallActorId
+    user.actorId === post.authorActorId ||
+    (!!post.postedByActorId &&
+      !post.personaDeleted &&
+      user.actorId === post.postedByActorId)
   );
+}
+
+function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+  return isWriter(user, post) || user.actorId === post.wallActorId;
 }

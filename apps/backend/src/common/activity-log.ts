@@ -20,6 +20,9 @@ export type ActivityEvent =
   | 'post.liked'
   | 'post.unliked'
   | 'post.shared'
+  // A moderator pinned a post written as the group to its wall, or unpinned it.
+  | 'post.pinned'
+  | 'post.unpinned'
   | 'comment.created'
   | 'comment.edited'
   | 'comment.deleted'
@@ -35,6 +38,11 @@ export type ActivityEvent =
   | 'group.member_role_changed'
   | 'group.member_banned'
   | 'group.member_removed'
+  // A member made, changed or deleted a persona in a group (`targetActorId`
+  // the persona's).
+  | 'persona.created'
+  | 'persona.updated'
+  | 'persona.deleted'
   | 'friend.requested'
   | 'friend.accepted'
   | 'friend.request_declined'
@@ -95,6 +103,8 @@ export interface ActivityIds {
   groupId?: string;
   /** Whom an action was done to: the member banned, invited, ... */
   targetActorId?: string;
+  /** Whom a post or comment was written as, when not the user: a persona or the group. */
+  asActorId?: string;
   postId?: string;
   /** A comment; `postId` is then the post it is under. */
   commentId?: string;
@@ -133,6 +143,7 @@ const ACTIVITY_ID_KEYS = [
   'actorId',
   'groupId',
   'targetActorId',
+  'asActorId',
   'postId',
   'commentId',
   'mediaId',

@@ -57,11 +57,12 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | Module | Folder | Owns | Routes (`/api/v1`) |
 | --- | --- | --- | --- |
 | `InstanceModule` | `src/instance` | `InstanceUrls`: the only place that builds canonical addresses; the rules for local names | none |
-| `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people and groups, local and remote, and their key pairs | none |
+| `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people, groups and personas, local and remote, and their key pairs | none |
 | `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
 | `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions | `/auth/*` |
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*` |
-| `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, bans, with `GroupPolicy` | `/groups/*` |
+| `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, bans, the pinned post, with `GroupPolicy` | `/groups/*` |
+| `PersonasModule` | `src/personas` | `personas`: profiles people make for one group each, with `PersonaPolicy`; `PostAs`, who a post is written as | `/groups/{slug}/personas*`, `/personas/*` |
 | `PostsModule` | `src/posts` | `posts`, `post_media`: walls, posts, the feed, with `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
 | `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP, local or S3 storage, cleanup of unused files | `/media`, and files at `/media/*` |
 | `FollowsModule` | `src/follows` | `follows`: who follows whom, local or remote | none yet |
@@ -133,9 +134,17 @@ Every change here that another server must be told of (a post, comment, like or 
 
 Notifications and other listeners in the app's process still take the events (`@nestjs/event-emitter`), emitted after the commit.
 
+## Personas and posting as the group
+
+A persona is someone's profile in one group, with its own name, avatar and bio: a local actor of type `persona`, with its own keys and address (`/personas/{name}`), so what it writes goes to other servers in its name alone. Its `personas` row says whose it is, which group it writes in, and whether that group's members may know it's them (`owner_visible_to`); the group's moderators always may.
+
+A post or comment has one author: a person, a persona or, for its moderators, the group itself. `PostAs` decides it from the request's `as`, in the transaction that writes. When the author isn't the person who wrote it, `posts.posted_by_actor_id` keeps who did. It never leaves the server: the API shows it as `writtenBy` only to who may know (`PersonaPolicy.seeOwner`, or a group's moderators for what the group wrote), and notifications for what is done to such a post go to that person. A persona has no wall, profile or friends, and needs its owner's active membership to write: a ban covers it, leaving hides it until they're back. Deleting one ends it for its owner (nobody writes as it again) and keeps what it wrote under its name, or, with `withPosts`, deletes all of that too, its name and avatar with it.
+
+A group's `pinned_post_id` is one post written as the group: its wall leads its first page with it.
+
 ## Where new features go
 
-Later stages add modules in the same shape: likes and comments beside `PostsModule`, friends on top of `FollowsModule`, and personas in groups as actors of their own. When you add one:
+Later stages add modules in the same shape: likes and comments beside `PostsModule`, friends on top of `FollowsModule`. When you add one:
 
 - give it its own folder and module, and import it in `AppModule`;
 - add a migration for its tables, which must pass `migration:run` and `migration:revert`;

@@ -39,7 +39,7 @@
 	# bursts, and ask for deleted objects. Never behind the bouncer, and left
 	# out of CrowdSec's detection (crowdsec/federation-whitelist.yaml reads
 	# the `route` field).
-	@federation path /inbox /users/* /groups/* /posts/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
+	@federation path /inbox /users/* /groups/* /personas/* /posts/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
 	handle @federation {
 		log_append <route federation
 		reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}

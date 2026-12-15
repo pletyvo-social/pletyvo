@@ -1,6 +1,7 @@
 import type { Response } from 'supertest';
 import { DataSource } from 'typeorm';
 import { LikesAndShares1797100000000 } from '../src/database/migrations/1797100000000-likes-and-shares.js';
+import { GroupPersonas1797500000000 } from '../src/database/migrations/1797500000000-group-personas.js';
 import { WallsService } from '../src/posts/walls.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
@@ -632,12 +633,21 @@ describe('Likes and shares (e2e)', () => {
    */
   describe('migration', () => {
     const migration = new LikesAndShares1797100000000();
+    // Later ones that change posts' columns: reverted first, as a revert of
+    // every migration down to this one would, and run again after it.
+    const later = [new GroupPersonas1797500000000()];
 
     const migrate = async (step: 'up' | 'down') => {
       const runner = t.app.get(DataSource).createQueryRunner();
       try {
         await runner.startTransaction();
-        await migration[step](runner);
+        if (step === 'down') {
+          for (const each of [...later].reverse()) await each.down(runner);
+          await migration.down(runner);
+        } else {
+          await migration.up(runner);
+          for (const each of later) await each.up(runner);
+        }
         await runner.commitTransaction();
       } finally {
         await runner.release();
