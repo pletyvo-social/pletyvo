@@ -1,0 +1,52 @@
+.card {
+  overflow: hidden;
+  max-width: 640px;
+}
+
+.band {
+  height: 80px;
+}
+
+.body {
+  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.avatar {
+  margin-top: -44px;
+}
+
+.name {
+  margin: 0;
+  font-size: 22px;
+}
+
+.meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.bio {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.edit {
+  align-self: flex-start;
+  font-size: 14px;
+}

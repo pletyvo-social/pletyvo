@@ -94,6 +94,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
   const [topicDraft, setTopicDraft] = useState('')
   const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>(group?.joinPolicy ?? 'open')
   const [postPolicy, setPostPolicy] = useState<PostPolicy>(group?.postPolicy ?? 'members')
+  const [personasAllowed, setPersonasAllowed] = useState(group?.personasAllowed ?? true)
   const [accent, setAccent] = useState<Accent>(group?.appearance.accent ?? 'oak')
   const [coverPattern, setCoverPattern] = useState<CoverPattern>(group?.appearance.coverPattern ?? 'weave')
   const [pictures, setPictures] = useState<Record<Picture, PictureState>>({
@@ -298,6 +299,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
     if (nextTopics.join('\n') !== was.topics.join('\n')) change.topics = nextTopics
     if (joinPolicy !== was.joinPolicy) change.joinPolicy = joinPolicy
     if (postPolicy !== was.postPolicy) change.postPolicy = postPolicy
+    if (personasAllowed !== was.personasAllowed) change.personasAllowed = personasAllowed
     if (accent !== was.appearance.accent) change.accent = accent
     if (coverPattern !== was.appearance.coverPattern) change.coverPattern = coverPattern
     const [avatarId, coverId] = await Promise.all([
@@ -522,6 +524,19 @@ export function GroupForm({ group }: { group?: GroupView }) {
                 ))}
               </div>
             </fieldset>
+
+            {group && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.legend}>{t('groupSettings.personas')}</legend>
+                <label className={styles.choice}>
+                  <input type="checkbox" checked={personasAllowed} onChange={(e) => setPersonasAllowed(e.target.checked)} />
+                  <span>
+                    <span className={styles.choiceLabel}>{t('groupSettings.personasAllow')}</span>
+                    <span className={styles.choiceHint}>{t('groupSettings.personasAllowHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
 
             <fieldset className={styles.fieldset}>
               <legend className={styles.legend}>{t('groupCreate.coverColor')}</legend>

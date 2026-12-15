@@ -21,6 +21,8 @@ import { PhotosPage } from './pages/PhotosPage'
 import { PostPhotosPage } from './pages/PostPhotosPage'
 import { PostPage } from './pages/PostPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { PersonaPage } from './pages/PersonaPage'
+import { PersonasPage } from './pages/PersonasPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
 import { SearchPage } from './pages/SearchPage'
@@ -64,6 +66,8 @@ export default function App() {
             <Route path="g/:slug" element={<KeyedGroup />} />
             <Route path="g/:slug/members" element={<KeyedGroupMembers />} />
             <Route path="g/:slug/settings" element={<KeyedGroupSettings />} />
+            <Route path="g/:slug/personas" element={<KeyedPersonas />} />
+            <Route path="persona/:name" element={<KeyedPersona />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
@@ -103,6 +107,16 @@ function KeyedAlbum() {
 function KeyedGroup() {
   const { slug } = useParams()
   return <GroupPage key={slug} />
+}
+
+function KeyedPersonas() {
+  const { slug } = useParams()
+  return <PersonasPage key={slug} />
+}
+
+function KeyedPersona() {
+  const { name } = useParams()
+  return <PersonaPage key={name} />
 }
 
 function KeyedGroupMembers() {

@@ -42,7 +42,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
     <td colspan="2"><img src="docs/screenshots/desktop-group.png" alt="Group page with the posting-as persona switch"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><b>Group</b>: post as yourself or as an in-group persona (preview of a planned feature)</td>
+    <td colspan="2" align="center"><b>Group</b>: post as yourself, as an in-group persona, or as the group</td>
   </tr>
 </table>
 
@@ -72,7 +72,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Profile** | Profile page with avatar, cover, bio and stats; profile appearance (cover colour, pattern); privacy setting for who can see the profile |
 | **Wall and posts** | Write on your own or a friend's wall; per-post visibility (everyone / friends / only me); likes and comment counts |
 | **Feed** | Chronological feed from friends and groups, filterable by *All / Friends / Groups* |
-| **Groups** | Create and join groups; group page with description, members, moderators and posts |
+| **Groups** | Create and join groups; group page with description, members, moderators and posts; group profiles (personas) to post as, posting as the group, and a pinned post |
 | **Accounts** | Sign-up and sign-in, sessions with refresh tokens |
 | **Media** | Image uploads for avatars, covers and posts |
 | **Federation (basic)** | WebFinger and NodeInfo; ActivityPub actors for users and groups; follow and receive posts across servers |
@@ -94,7 +94,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - [ ] First public server at pletyvo.net.ua
 
 **Next**
-- [ ] **Personas in groups**: a separate in-group profile (for example a D&D character) with its own name, avatar and bio. You post in the group as that persona and decide whether your main profile is visible.
+- [x] **Personas in groups**: a separate in-group profile (for example a D&D character) with its own name, avatar and bio. You post in the group as that persona and decide whether your main profile is visible.
 - [ ] **Personal palettes**: every user can pick or build their own colour theme
 - [x] Friends (mutual follow), comments, reposts and notifications
 - [ ] Moderation tools, including blocking across servers

@@ -306,7 +306,8 @@
       "body": "No one will see it anymore. This can't be undone.",
       "confirm": "Delete",
       "failed": "Couldn't delete the comment. Try again."
-    }
+    },
+    "commentAs": "Comment as: {{name}}"
   },
   "verified": {
     "label": "Verified user",
@@ -494,7 +495,10 @@
     "coverHint": "A wide image above the group name. Without one, the colour and pattern show.",
     "save": "Save",
     "saving": "Saving…",
-    "notAllowed": "Only the admins and owners of a group can change it."
+    "notAllowed": "Only the admins and owners of a group can change it.",
+    "personas": "Group profiles",
+    "personasAllow": "Allow group profiles",
+    "personasAllowHint": "Members can make separate profiles in the group and post as them. Turning this off doesn’t delete existing ones."
   },
   "photo": {
     "title": "Photo",
@@ -868,7 +872,9 @@
     "left_other": "{{count}} characters left",
     "hint": {
       "otherWall": "The post will appear on this wall. You or the wall’s owner can delete it.",
-      "group": "You or the group’s moderators can delete the post."
+      "group": "You or the group’s moderators can delete the post.",
+      "persona": "The post comes from {{name}}, your group profile. The group’s moderators see it’s you.",
+      "asGroup": "The post comes from the group, with its name and avatar. Members don’t see which moderator wrote it; moderators do. Any moderator can edit or delete it."
     },
     "errors": {
       "tooMany": "A post can have at most {{count}} photos.",
@@ -876,7 +882,14 @@
       "size": "“{{name}}” is too big: up to {{mb}} MB.",
       "broken": "“{{name}}” couldn’t be opened as a picture."
     },
-    "publishing": "Posting…"
+    "publishing": "Posting…",
+    "postAs": "Post as:",
+    "newPersona": "New group profile",
+    "tagGroup": "moderators only",
+    "publishAsGroup": "Post as the group",
+    "placeholderPersona": "What does {{name}} say?",
+    "placeholderGroup": "An announcement from the group…",
+    "pinToTop": "Pin to the top of the group"
   },
   "search": {
     "title": "Search",
@@ -948,6 +961,61 @@
     "notShareable": "This post can't be shared: it isn't public, or it's no longer available."
   },
   "persona": {
-    "deleted": "Deleted profile"
+    "deleted": "Deleted profile",
+    "title": "Group profiles",
+    "back": "Back to {{group}}",
+    "intro": "A group profile lives in one group only, with its own name, avatar and bio. For example, your character in a D&D campaign. You post and comment as it, and decide whether your main profile is visible.",
+    "newTitle": "New group profile in “{{group}}”",
+    "editTitle": "Edit group profile",
+    "off": "The admins turned group profiles off here. Existing ones stay, new ones can’t be created.",
+    "avatar": "Avatar",
+    "upload": "Upload a photo",
+    "removePhoto": "Remove the photo",
+    "orColor": "or a colour:",
+    "color": "Colour {{n}}",
+    "avatarHint": "JPG, PNG or WebP up to 10 MB. Without a photo, the first letter of the name is shown.",
+    "name": "Profile name",
+    "namePlaceholder": "For example, Torvald the dwarf cleric",
+    "nameRequired": "Give the profile a name.",
+    "bio": "About the profile",
+    "bioPlaceholder": "Who they are, where they’re from, what they live for. Everyone in the group can see it.",
+    "counter": "{{count}} of {{max}}",
+    "whoSees": "Who can see it’s you",
+    "all": "All group members",
+    "allHint": "The profile’s name shows “played by {{name}}” with a link to your main profile.",
+    "mods": "Group moderators only",
+    "modsHint": "Members see only the group profile.",
+    "modsAlways": "Group moderators always see who is behind a group profile, so they can handle reports.",
+    "serverNote": "The admins of your server {{server}} can technically see whose account it is, like all your data on the server.",
+    "scope": "The group profile writes here only. Its posts don’t go on your wall, and its comments don’t show on your main profile.",
+    "create": "Create profile",
+    "save": "Save",
+    "cancel": "Cancel",
+    "created": "Profile created. The “Post as” choice in the group now has “{{name}}”.",
+    "updated": "Changes saved.",
+    "preview": "How others see the profile",
+    "viewAs": "View as",
+    "member": "member",
+    "moderator": "moderator",
+    "samplePost": "This is how your posts in the group will look.",
+    "mine": "Your profiles in this group",
+    "edit": "Edit",
+    "delete": "Delete",
+    "add": "Add a profile",
+    "limit": "Up to {{count}} profiles per group.",
+    "limitReached": "You have {{count}} profiles in this group, the most there can be. Delete one to make another.",
+    "deleteTitle": "Delete profile “{{name}}”?",
+    "deleteBody": "Its posts and comments stay, signed “Deleted profile” with no avatar. This can’t be undone.",
+    "visibleToAll": "visible to all",
+    "visibleToMods": "visible to moderators",
+    "inGroup": "Group profile in",
+    "since": "since {{date}}",
+    "noBio": "No bio yet.",
+    "mainHidden": "Main profile hidden.",
+    "playedBy": "Played by",
+    "notFound": "This group profile doesn’t exist.",
+    "deletedCard": "This group profile was deleted.",
+    "notMember": "Join the group to make a profile in it.",
+    "manage": "Group profiles"
   }
 }

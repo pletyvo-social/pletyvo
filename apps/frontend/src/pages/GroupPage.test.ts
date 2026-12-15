@@ -260,3 +260,119 @@ describe('GroupSettingsPage', () => {
     expect(updateGroup).toHaveBeenCalledWith('kino', { avatarMediaId: 'media-1', coverMediaId: null })
   })
 })
+
+describe('GroupPage: whom to write as', () => {
+  const torvald = {
+    actor: {
+      id: 'persona-1',
+      type: 'persona',
+      username: 'p_abc123def456',
+      handle: '@p_abc123def456@pletyvo.net.ua',
+      displayName: 'Торвальд',
+      verified: false,
+      url: 'https://pletyvo.net.ua/personas/p_abc123def456',
+      avatar: null,
+      persona: { accent: 'oak', deleted: false },
+    },
+  }
+  let sent: { path: string; body: Record<string, unknown> }[]
+
+  beforeEach(() => {
+    localStorage.clear()
+    sent = []
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path === '/groups/kino/personas/mine') return { items: [torvald] }
+      if (init?.method === 'POST' && path === '/walls/kino/posts') {
+        sent.push({ path, body: init.body as Record<string, unknown> })
+        return {
+          id: `post-${sent.length}`,
+          url: `https://pletyvo.net.ua/posts/post-${sent.length}`,
+          author: torvald.actor,
+          writtenBy: null,
+          wall: { ...torvald.actor, id: 'g-kino', type: 'group', persona: null },
+          content: '<p>…</p>',
+          visibility: 'public',
+          media: [],
+          createdAt: '2026-12-15T10:00:00.000Z',
+          editedAt: null,
+          pinned: false,
+          comments: 0,
+          likes: { count: 0, liked: false },
+          share: null,
+          permissions: { edit: true, delete: true, comment: true, share: true, pin: false },
+        }
+      }
+      return base(path, init as never)
+    })
+  })
+
+  const radios = () => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+  const radio = (name: string) => radios().find((r) => r.textContent?.includes(name))!
+  const pinBox = () => [...container.querySelectorAll('label')].find((l) => l.textContent?.includes('Закріпити вгорі групи'))
+  async function publish(words: string) {
+    const field = container.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, words)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  }
+
+  it('lists the user and their personas, and the group for a moderator', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+    expect(radio('Торвальд')).toBeDefined()
+    expect(radio('Кіноклуб')).toBeDefined()
+  })
+
+  it('leaves the group out for a member', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    expect(radios()).toHaveLength(2)
+  })
+
+  it('posts as the persona chosen, and remembers it for the group', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    act(() => radio('Торвальд').click())
+    await publish('Скриня сама відчинилась')
+    expect(sent.at(-1)?.body).toMatchObject({ content: 'Скриня сама відчинилась', as: 'persona-1' })
+    expect(sent.at(-1)?.body.pinned).toBeUndefined()
+
+    act(() => root.unmount())
+    container.remove()
+    await render('/g/kino')
+    expect(radio('Торвальд').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('offers pinning only when writing as the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    await render('/g/kino')
+    expect(pinBox()).toBeUndefined()
+    act(() => radio('Кіноклуб').click())
+    act(() => pinBox()!.click())
+    await publish('Сесія в неділю')
+    expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino', pinned: true })
+  })
+})
+
+describe('GroupSettingsPage: personas', () => {
+  it('turns personas off for the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const allow = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Дозволити профілі в групі'),
+    )!
+    expect(allow.checked).toBe(true)
+    act(() => allow.click())
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(updateGroup).toHaveBeenCalledWith('kino', { personasAllowed: false })
+  })
+})
