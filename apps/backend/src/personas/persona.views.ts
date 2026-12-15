@@ -24,7 +24,9 @@ export const personaViewSchema = z
     createdAt: z.date(),
     deleted: z
       .boolean()
-      .describe('Deleted by its owner: nothing of it is left but what it wrote.'),
+      .describe(
+        'Deleted by its owner: nobody writes as it any more. Its name, bio and avatar stay with what it wrote, or went with it.',
+      ),
     writtenBy: writtenBySchema
       .nullable()
       .describe('Who plays it, when the viewer may know.'),

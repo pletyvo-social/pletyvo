@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -16,6 +17,8 @@ import type { User } from '../users/user.entity.js';
 import {
   type CreatePersonaInput,
   createPersonaSchema,
+  type DeletePersonaQuery,
+  deletePersonaQuerySchema,
   personaParamSchema,
   type UpdatePersonaInput,
   updatePersonaSchema,
@@ -139,7 +142,7 @@ export class PersonasController {
   @ApiRoute({
     summary: 'Delete a persona',
     description:
-      'For good: its name, bio and avatar go; what it wrote stays, as a deleted profile\'s. Its owner, while a member of its group.',
+      "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it.",
     response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
     errors: { [HttpStatus.NOT_FOUND]: PERSONA_NOT_FOUND },
   })
@@ -147,8 +150,9 @@ export class PersonasController {
   @Delete('personas/:name')
   remove(
     @Param('name', { schema: personaParamSchema }) name: string,
+    @Query({ schema: deletePersonaQuerySchema }) query: DeletePersonaQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
-    return this.personas.remove(user, name);
+    return this.personas.remove(user, name, query);
   }
 }

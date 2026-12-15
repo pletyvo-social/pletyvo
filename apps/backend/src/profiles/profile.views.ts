@@ -35,7 +35,7 @@ export const actorSummarySchema = z
         deleted: z
           .boolean()
           .describe(
-            'Deleted by its owner: it has no name or avatar any more ("Deleted profile").',
+            'Deleted by its owner: nobody writes as it any more. It keeps its name and avatar, unless what it wrote was deleted with it ("Deleted profile").',
           ),
       })
       .nullable()

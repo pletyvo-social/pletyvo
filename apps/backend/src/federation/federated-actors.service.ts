@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { CryptoKeyPairLike, RequestContext } from '@fedify/fedify';
 import { Endpoints, Group, Image, Person } from '@fedify/vocab';
-import { IsNull, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { ActorKey, type KeyAlgorithm } from '../actors/actor-key.entity.js';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
@@ -211,16 +211,13 @@ export class FederatedActors {
   ): Promise<FederatedActor | null> {
     if (actor.domain !== null || !actor.username) return null;
     // A person's profile as an anonymous visitor may see it (ProfilePolicy);
-    // a persona, while it lives (deleted, only its keys stay, as a hidden
-    // person's do, for the deletions of what it wrote).
+    // a persona as long as its row is there, deleted or not: what it wrote
+    // stays under its name (or went with it, and its name too).
     const hidden =
       actor.type === 'person'
         ? !(await this.profiles.settingsIfVisible(actor.id, null))
         : actor.type === 'persona' &&
-          !(await this.personas.existsBy({
-            actorId: actor.id,
-            deletedAt: IsNull(),
-          }));
+          !(await this.personas.existsBy({ actorId: actor.id }));
     if (hidden && !withHidden) return null;
     const ref = { type: actor.type, name: actor.username };
     return { actor, ref, identifier: actorIdentifier(ref), hidden };

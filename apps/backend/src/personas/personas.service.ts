@@ -1,8 +1,16 @@
 import { randomInt } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, In, IsNull, Repository } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  In,
+  IsNull,
+  Repository,
+} from 'typeorm';
 import { generateActorKeys } from '../actors/actor-keys.js';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
@@ -10,11 +18,15 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import { updateIfAny } from '../common/update-if-any.js';
+import { postChange } from '../federation/federation-outbox.js';
 import { lockGroup } from '../groups/group-lock.js';
 import type { GroupRole } from '../groups/group-options.js';
 import { groupNotFound, GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
+import { deletePost } from '../posts/delete-post.js';
+import { Post } from '../posts/post.entity.js';
+import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import type { WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
@@ -24,6 +36,7 @@ import { Persona } from './persona.entity.js';
 import { PersonaPolicy } from './persona.policy.js';
 import type {
   CreatePersonaInput,
+  DeletePersonaQuery,
   UpdatePersonaInput,
 } from './persona.schemas.js';
 import type { PersonaList, PersonaView } from './persona.views.js';
@@ -78,6 +91,8 @@ export class PersonasService {
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
     private readonly clock: Clock,
+    private readonly outbox: Outbox<EntityManager>,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** The persona whose actor this is, deleted or not. */
@@ -214,18 +229,25 @@ export class PersonasService {
   }
 
   /**
-   * Deletes it for good: its name, bio and avatar go, what it wrote stays,
-   * signed by no one.
+   * Deletes it for good: it is its owner's no more, and nobody writes as it
+   * again. What it wrote stays as it was, under its name and avatar; with
+   * `withPosts`, every post and comment of it goes too (as their deletion
+   * does, other servers told), and its name, bio and avatar with them.
    */
-  async remove(user: User, name: string): Promise<void> {
+  async remove(
+    user: User,
+    name: string,
+    { withPosts }: DeletePersonaQuery = { withPosts: false },
+  ): Promise<void> {
     const persona = await this.managed(user, name);
-    await this.db.transaction(async (manager) => {
+    const deleted = await this.db.transaction(async (manager) => {
       await this.lockLive(manager, persona.actorId);
       await manager.update(
         Persona,
         { actorId: persona.actorId },
         { deletedAt: new Date(this.clock.now()) },
       );
+      if (!withPosts) return [];
       await manager.update(
         Actor,
         { id: persona.actorId },
@@ -236,13 +258,48 @@ export class PersonasService {
         { actorId: persona.actorId },
         { avatarMediaId: null },
       );
+      return this.deleteWritten(manager, persona.actorId);
     });
+    // After the commit: other servers hear of it from the outbox, the
+    // app's listeners (notifications) from the events.
+    this.outbox.notify();
+    for (const post of deleted) {
+      this.events.emit(
+        post.replyToPostId ? POST_EVENTS.commentDeleted : POST_EVENTS.deleted,
+        { postId: post.id } satisfies PostEvent,
+      );
+    }
     this.activity.record('persona.deleted', {
       userId: user.id,
       actorId: user.actorId,
       groupId: persona.groupActorId,
       targetActorId: persona.actorId,
     });
+  }
+
+  /**
+   * Deletes what the persona wrote, posts first (their comments go with
+   * them), then its comments under others' posts; each as `deletePost()`
+   * does, its deletion recorded for other servers. Answers what it deleted.
+   */
+  private async deleteWritten(
+    manager: EntityManager,
+    actorId: string,
+  ): Promise<Pick<Post, 'id' | 'replyToPostId'>[]> {
+    const written = await manager.find(Post, {
+      select: { id: true, replyToPostId: true },
+      where: { authorActorId: actorId, deletedAt: IsNull() },
+      order: { id: 'ASC' },
+    });
+    const posts = written.filter((post) => !post.replyToPostId);
+    const comments = written.filter((post) => post.replyToPostId);
+    const deleted: Pick<Post, 'id' | 'replyToPostId'>[] = [];
+    for (const post of [...posts, ...comments]) {
+      if (!(await deletePost(manager, post))) continue;
+      await this.outbox.add(manager, postChange(post, 'deleted'));
+      deleted.push(post);
+    }
+    return deleted;
   }
 
   /** A persona's card, by name or handle; deleted ones too. */

@@ -53,3 +53,14 @@ export const personaParamSchema = z
   .min(1)
   .max(320)
   .describe("The persona's name, as in its address (`p_…`), or its handle.");
+
+/** `DELETE /personas/:name?withPosts=`. */
+export const deletePersonaQuerySchema = z.object({
+  withPosts: z
+    .stringbool()
+    .default(false)
+    .describe(
+      'true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name.',
+    ),
+});
+export type DeletePersonaQuery = z.infer<typeof deletePersonaQuerySchema>;

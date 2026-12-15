@@ -2129,7 +2129,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a persona
-      description: "For good: its name, bio and avatar go; what it wrote stays, as a deleted profile's. Its owner, while a member of its group."
+      description: "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it."
       operationId: personasRemove
       tags:
         - Personas
@@ -2144,6 +2144,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 320
+        - name: withPosts
+          required: false
+          in: query
+          description: "true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name."
+          schema:
+            type: string
       responses:
         "204":
           description: Deleted.
@@ -5743,7 +5749,7 @@ components:
               description: The colour of its letter avatar, when it has no picture.
             deleted:
               type: boolean
-              description: 'Deleted by its owner: it has no name or avatar any more ("Deleted profile").'
+              description: 'Deleted by its owner: nobody writes as it any more. It keeps its name and avatar, unless what it wrote was deleted with it ("Deleted profile").'
           required:
             - accent
             - deleted
@@ -5832,7 +5838,7 @@ components:
           format: date-time
         deleted:
           type: boolean
-          description: "Deleted by its owner: nothing of it is left but what it wrote."
+          description: "Deleted by its owner: nobody writes as it any more. Its name, bio and avatar stay with what it wrote, or went with it."
         writtenBy:
           nullable: true
           description: Who plays it, when the viewer may know.

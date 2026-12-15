@@ -48,14 +48,14 @@ export const postIdSchema = z.uuid();
 const followersUrlSchema = z.url({ protocol: /^https?$/ });
 
 // profile_visibility as ProfilePolicy.view reads it for no viewer; a group,
-// and a persona while it lives, are open as any group is. The actor the
-// column `openAnyway` names counts as open whatever theirs says.
+// and a persona (deleted too: what it wrote and kept stays), are open as any
+// group is. The actor the column `openAnyway` names counts as open whatever
+// theirs says.
 const openProfile = (column: string, as: string, openAnyway?: string) => {
   const open = `(EXISTS (SELECT 1 FROM "profile_settings" "${as}"
       WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')
     OR EXISTS (SELECT 1 FROM "groups" "${as}_g" WHERE "${as}_g"."actor_id" = ${column})
-    OR EXISTS (SELECT 1 FROM "personas" "${as}_p"
-      WHERE "${as}_p"."actor_id" = ${column} AND "${as}_p"."deleted_at" IS NULL))`;
+    OR EXISTS (SELECT 1 FROM "personas" "${as}_p" WHERE "${as}_p"."actor_id" = ${column}))`;
   return openAnyway ? `(${column} = ${openAnyway} OR ${open})` : open;
 };
 
@@ -409,7 +409,8 @@ export class FederatedPosts {
 
   /**
    * A page of an actor's outbox, newest first: a person's Creates of what
-   * they wrote, anywhere; a group's Announces of what is on its wall. The
+   * they wrote, anywhere; a group's Announces of what is on its wall, and
+   * Creates of what it wrote itself (as FederationDelivery sends them). The
    * cursor is the last post id of the page before (`''`: the first page).
    */
   async outbox(
@@ -428,7 +429,7 @@ export class FederatedPosts {
     const notes = await this.notes(ctx, page);
     return {
       items: page.map((post, i) =>
-        owner.actor.type === 'group'
+        owner.actor.type === 'group' && post.authorActorId !== owner.actor.id
           ? this.announce(ctx, owner, post, notes[i])
           : this.create(post, notes[i]),
       ),

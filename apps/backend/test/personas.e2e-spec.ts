@@ -261,32 +261,99 @@ describe('Personas (e2e)', () => {
     expect((await view(name).expect(200)).body.writtenBy).toBeNull();
   });
 
-  it('a deleted persona keeps no name', async () => {
+  const write = (person: Person, slug: string, as: string, content: string) =>
+    http()
+      .post(`/api/v1/walls/${slug}/posts`)
+      .set(person.auth)
+      .send({ content, as })
+      .expect(201);
+
+  it('a deleted persona keeps its name, and what it wrote shows as before', async () => {
     const sergii = await registerUser(t);
     const { slug } = await groupWith(sergii);
     const persona = (await create(sergii, slug, { bio: 'Хто я' }).expect(201))
       .body as PersonaBody;
+    const written = (
+      await write(sergii, slug, persona.actor.id, 'Скриня сама відчинилась')
+    ).body as { id: string };
     await http()
       .delete(`/api/v1/personas/${persona.actor.username}`)
       .set(sergii.auth)
       .expect(204);
-    const gone = (await view(persona.actor.username, sergii).expect(200))
+
+    const kept = (await view(persona.actor.username, sergii).expect(200))
       .body as PersonaBody;
-    expect(gone.deleted).toBe(true);
-    expect(gone.actor.displayName).toBeNull();
-    expect(gone.actor.avatar).toBeNull();
-    expect(gone.actor.persona).toEqual({ accent: 'sand', deleted: true });
-    expect(gone.bio).toBeNull();
-    expect(gone.permissions.edit).toBe(false);
+    expect(kept.deleted).toBe(true);
+    expect(kept.actor.displayName).toBe('Торвальд');
+    expect(kept.bio).toBe('Хто я');
+    expect(kept.actor.persona).toEqual({ accent: 'sand', deleted: true });
+    expect(kept.permissions.edit).toBe(false);
+    const shown = await http()
+      .get(`/api/v1/posts/${written.id}`)
+      .set(sergii.auth)
+      .expect(200);
+    expect(shown.body.author.displayName).toBe('Торвальд');
+    expect(shown.body.text).toBe('Скриня сама відчинилась');
+
+    // Gone for its owner: not theirs to list, write as, change or delete.
     const mine = await http()
       .get(`/api/v1/groups/${slug}/personas/mine`)
       .set(sergii.auth)
       .expect(200);
     expect(mine.body.items).toEqual([]);
     await http()
+      .post(`/api/v1/walls/${slug}/posts`)
+      .set(sergii.auth)
+      .send({ content: 'Я повернувся', as: persona.actor.id })
+      .expect(403);
+    await http()
       .delete(`/api/v1/personas/${persona.actor.username}`)
       .set(sergii.auth)
       .expect(404);
+  });
+
+  it('a persona deleted with what it wrote takes all of it along', async () => {
+    const sergii = await registerUser(t);
+    const natalia = await registerUser(t);
+    const { slug } = await groupWith(sergii, natalia);
+    const persona = (await create(sergii, slug).expect(201))
+      .body as PersonaBody;
+    const written = (await write(sergii, slug, persona.actor.id, 'Пост'))
+      .body as { id: string };
+    const hers = (
+      await http()
+        .post(`/api/v1/walls/${slug}/posts`)
+        .set(natalia.auth)
+        .send({ content: 'Її пост' })
+        .expect(201)
+    ).body as { id: string };
+    await http()
+      .post(`/api/v1/posts/${hers.id}/comments`)
+      .set(sergii.auth)
+      .send({ content: 'Коментар Торвальда', as: persona.actor.id })
+      .expect(201);
+
+    await http()
+      .delete(`/api/v1/personas/${persona.actor.username}`)
+      .query({ withPosts: true })
+      .set(sergii.auth)
+      .expect(204);
+
+    await http()
+      .get(`/api/v1/posts/${written.id}`)
+      .set(natalia.auth)
+      .expect(404);
+    const comments = await http()
+      .get(`/api/v1/posts/${hers.id}/comments`)
+      .set(natalia.auth)
+      .expect(200);
+    expect(comments.body.items).toEqual([]);
+    const gone = (await view(persona.actor.username, natalia).expect(200))
+      .body as PersonaBody;
+    expect(gone.deleted).toBe(true);
+    expect(gone.actor.displayName).toBeNull();
+    expect(gone.actor.avatar).toBeNull();
+    expect(gone.bio).toBeNull();
   });
 
   it('a persona is no person', async () => {

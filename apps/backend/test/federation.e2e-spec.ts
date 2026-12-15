@@ -1153,6 +1153,21 @@ describe('Federation (e2e)', () => {
         ).toEqual([]);
       });
 
+      it('lists what the group wrote as its own Create in its outbox', async () => {
+        const owner = await registerUser(t);
+        const slug = await createGroup(owner);
+        const groupId = (
+          await t.http().get(`/api/v1/groups/${slug}`).expect(200)
+        ).body.id as string;
+        const { url } = await writeAs(owner, slug, groupId, 'Від групи');
+        const outbox = await get(`/groups/${slug}/outbox?cursor=`).expect(200);
+        expect(outbox.body.orderedItems[0]).toMatchObject({
+          type: 'Create',
+          actor: `${base}/groups/${slug}`,
+          object: { id: url, attributedTo: `${base}/groups/${slug}` },
+        });
+      });
+
       it('turns down a follow of a persona', async () => {
         const owner = await registerUser(t);
         const sergii = await registerUser(t);
@@ -1164,17 +1179,12 @@ describe('Federation (e2e)', () => {
         follows.mockRestore();
       });
 
-      it('still sends the deletion of a deleted persona’s post', async () => {
+      it('keeps a deleted persona’s name, and sends the deletion of what goes with it', async () => {
         const owner = await registerUser(t);
         const sergii = await registerUser(t);
-        const { slug, persona, uri } = await personaInGroup(owner, sergii);
+        const { slug, persona } = await personaInGroup(owner, sergii);
         const groupActor = await followGroup(slug);
-        const { id, url } = await writeAs(
-          sergii,
-          slug,
-          persona.id,
-          'Прощавайте',
-        );
+        const { url } = await writeAs(sergii, slug, persona.id, 'Прощавайте');
         await remote.waitFor(
           (a) =>
             a.type === 'Announce' &&
@@ -1187,19 +1197,35 @@ describe('Federation (e2e)', () => {
           .delete(`/api/v1/personas/${persona.username}`)
           .set(sergii.auth)
           .expect(204);
-        // Its keys alone stay, as a hidden person's, to check its deletions.
-        const left = await get(`/personas/${persona.username}`).expect(200);
-        expect(left.body.name).toBeUndefined();
-        expect(left.body.preferredUsername).toBeUndefined();
+        // Kept: what it wrote stays, under its name, here and elsewhere.
+        const kept = await get(`/personas/${persona.username}`).expect(200);
+        expect(kept.body.name).toBe('Торвальд');
+        await get(pathOf(url)).expect(200);
+
+        const other = await personaInGroup(owner, sergii);
+        const followed = await followGroup(other.slug);
+        const gone = await writeAs(
+          sergii,
+          other.slug,
+          other.persona.id,
+          'Усе піде',
+        );
+        await remote.waitFor(
+          (a) =>
+            a.type === 'Announce' &&
+            a.actor === followed &&
+            (a.object as { id?: string })?.id === gone.url,
+        );
         await t
           .http()
-          .delete(`/api/v1/posts/${id}`)
+          .delete(`/api/v1/personas/${other.persona.username}`)
+          .query({ withPosts: true })
           .set(sergii.auth)
           .expect(204);
         const deletion = await remote.waitFor(
-          (a) => a.type === 'Delete' && a.actor === uri,
+          (a) => a.type === 'Delete' && a.actor === other.uri,
         );
-        expect(deletion.object).toMatchObject({ id: url });
+        expect(deletion.object).toMatchObject({ id: gone.url });
       });
     });
 
