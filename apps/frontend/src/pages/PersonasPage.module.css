@@ -271,3 +271,11 @@
     flex-wrap: wrap;
   }
 }
+
+/* Cards go edge to edge on phones; what sits outside them keeps off the edges. */
+@media (max-width: 599px) {
+  .intro,
+  .previewHead {
+    padding: 0 var(--space-4);
+  }
+}
