@@ -3462,6 +3462,10 @@ paths:
                   items:
                     type: string
                     format: uuid
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
               required:
                 - content
               additionalProperties: false
@@ -3780,6 +3784,10 @@ paths:
                   maxLength: 2000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
               required:
                 - content
               additionalProperties: false
@@ -6083,7 +6091,14 @@ components:
           type: string
           description: The post's federated address.
         author:
-          $ref: "#/components/schemas/ActorSummary"
+          description: "In whose name it is: a person, a persona, or the group whose wall it is on."
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: "Who wrote it as a persona or as the group, when the viewer may know: a persona's owner to the group's moderators (and its members, when the owner allows); the writer of what the group wrote to its moderators. Null otherwise."
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
         wall:
           description: Whose wall it is on; the author, on their own.
           allOf:
@@ -6155,6 +6170,7 @@ components:
         - id
         - url
         - author
+        - writtenBy
         - wall
         - content
         - text
@@ -6245,6 +6261,11 @@ components:
           description: The post it is under.
         author:
           $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: As a post's `writtenBy`.
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
         content:
           type: string
           description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
@@ -6276,6 +6297,7 @@ components:
         - id
         - postId
         - author
+        - writtenBy
         - content
         - text
         - createdAt

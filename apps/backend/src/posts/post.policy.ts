@@ -14,6 +14,8 @@ interface PostRecord {
   wallActorId: string;
   visibility: PostVisibility;
   replyToPostId?: string | null;
+  /** Who wrote it, when its author is a persona of theirs or the group. */
+  postedByActorId?: string | null;
 }
 
 /**
@@ -83,22 +85,35 @@ export class PostPolicy {
     return post.visibility === 'public' && !post.replyToPostId;
   }
 
-  /** Only the author changes what they wrote. */
-  edit(user: User, post: PostRecord): boolean {
-    return user.actorId === post.authorActorId;
+  /**
+   * Only who wrote it changes it: its author, or the person behind the
+   * persona or group it was written as. What the group wrote, its
+   * moderators and up change too (`role` in the group whose wall it's on).
+   */
+  edit(user: User, post: PostRecord, role: GroupRole | null): boolean {
+    return (
+      isWriter(user, post) ||
+      (post.authorActorId === post.wallActorId && atLeast(role, 'moderator'))
+    );
   }
 
   /**
-   * The author, the owner of the wall it's on, or the group's moderators and
-   * up. The same for a comment: it sits on its post's wall.
+   * Who wrote it, the owner of the wall it's on, or the group's moderators
+   * and up. The same for a comment: it sits on its post's wall.
    */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }
 }
 
-function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+/** The author, or the person who wrote it as a persona or as the group. */
+function isWriter(user: User, post: PostRecord): boolean {
   return (
-    user.actorId === post.authorActorId || user.actorId === post.wallActorId
+    user.actorId === post.authorActorId ||
+    (!!post.postedByActorId && user.actorId === post.postedByActorId)
   );
+}
+
+function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+  return isWriter(user, post) || user.actorId === post.wallActorId;
 }

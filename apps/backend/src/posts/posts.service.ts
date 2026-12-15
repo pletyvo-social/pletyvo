@@ -21,8 +21,12 @@ import { likeChange, postChange } from '../federation/federation-outbox.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
+import type { Persona } from '../personas/persona.entity.js';
+import { PersonasService } from '../personas/personas.service.js';
+import { type PostAuthor, PostAs } from '../personas/post-as.js';
+import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
-import type { GroupRole } from '../groups/group-options.js';
+import { atLeast, type GroupRole } from '../groups/group-options.js';
 import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
@@ -105,6 +109,8 @@ export class PostsService {
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
     private readonly profiles: ProfilesService,
+    private readonly personas: PersonasService,
+    private readonly postAs: PostAs,
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
     private readonly activity: ActivityLog,
@@ -133,7 +139,8 @@ export class PostsService {
         : wallClosed();
     }
     const id = newId();
-    await this.db.transaction(async (manager) => {
+    const author = await this.db.transaction(async (manager) => {
+      const author = await this.postAs.resolve(manager, user, wall, input.as);
       await this.media.claim(
         manager,
         user.actorId,
@@ -153,7 +160,7 @@ export class PostsService {
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
-        authorActorId: user.actorId,
+        ...author,
         wallActorId: wall.actor.id,
         contentSource: input.content,
         contentHtml: renderPlainText(input.content),
@@ -173,10 +180,12 @@ export class PostsService {
         manager,
         postChange({ id, replyToPostId: null }, 'created'),
       );
+      return author;
     });
     this.activity.record('post.created', {
       userId: user.id,
       actorId: user.actorId,
+      ...asActor(author),
       postId: id,
     });
     this.emit(POST_EVENTS.created, id);
@@ -254,12 +263,13 @@ export class PostsService {
       throw notAMember();
     }
     const id = newId();
-    await this.db.transaction(async (manager) => {
+    const author = await this.db.transaction(async (manager) => {
       await lockLivePost(manager, post.id);
+      const author = await this.postAs.resolve(manager, user, wall, input.as);
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
-        authorActorId: user.actorId,
+        ...author,
         wallActorId: post.wallActorId,
         contentSource: input.content,
         contentHtml: renderPlainText(input.content),
@@ -270,10 +280,12 @@ export class PostsService {
         manager,
         postChange({ id, replyToPostId: post.id }, 'created'),
       );
+      return author;
     });
     this.activity.record('comment.created', {
       userId: user.id,
       actorId: user.actorId,
+      ...asActor(author),
       postId: post.id,
       commentId: id,
     });
@@ -471,8 +483,14 @@ export class PostsService {
     id: string,
     input: UpdatePostInput,
   ): Promise<PostView> {
-    const { post } = await this.visible(id, user);
-    await this.authorization.authorize(PostPolicy, 'edit', user, post);
+    const { post, wall } = await this.visible(id, user);
+    await this.authorization.authorize(
+      PostPolicy,
+      'edit',
+      user,
+      post,
+      wall.role,
+    );
     const content = input.content ?? '';
     // A share may be left without words, as it may be shared; a post or a
     // comment has nothing to show without them.
@@ -645,7 +663,9 @@ export class PostsService {
     const own =
       ownComment &&
       post.replyToPostId !== null &&
-      post.authorActorId === viewer?.actorId;
+      viewer !== null &&
+      (post.authorActorId === viewer.actorId ||
+        post.postedByActorId === viewer.actorId);
     const wall = await this.walls.byActorId(parent.wallActorId, viewer);
     if (
       !wall ||
@@ -694,27 +714,32 @@ export class PostsService {
     if (posts.length === 0) return [];
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];
-    const [actors, attached, roles, comments, likes] = await Promise.all([
-      this.profiles.summaries(
-        [...posts, ...originals].flatMap((post) => [
-          post.authorActorId,
-          post.wallActorId,
-        ]),
-      ),
-      this.postMedia.find({
-        where: { postId: In([...posts, ...originals].map((post) => post.id)) },
-        order: { position: 'ASC' },
-      }),
-      this.groups.rolesOf(
-        viewer?.actorId ?? null,
-        posts.map((post) => post.wallActorId),
-      ),
-      this.commentCounts(posts.map((post) => post.id)),
-      this.likesOfMany(
-        posts.map((post) => post.id),
-        viewer,
-      ),
-    ]);
+    const [actors, attached, roles, comments, likes, personas] =
+      await Promise.all([
+        this.profiles.summaries(
+          [...posts, ...originals].flatMap((post) => [
+            post.authorActorId,
+            post.wallActorId,
+            ...(post.postedByActorId ? [post.postedByActorId] : []),
+          ]),
+        ),
+        this.postMedia.find({
+          where: {
+            postId: In([...posts, ...originals].map((post) => post.id)),
+          },
+          order: { position: 'ASC' },
+        }),
+        this.groups.rolesOf(
+          viewer?.actorId ?? null,
+          posts.map((post) => post.wallActorId),
+        ),
+        this.commentCounts(posts.map((post) => post.id)),
+        this.likesOfMany(
+          posts.map((post) => post.id),
+          viewer,
+        ),
+        this.personas.findMany(posts.map((post) => post.authorActorId)),
+      ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
     const mediaOf = (postId: string) =>
       attached
@@ -739,6 +764,13 @@ export class PostsService {
           id: post.id,
           url: post.uri,
           author: actors.get(post.authorActorId)!,
+          writtenBy: await this.writtenBy(
+            viewer,
+            post,
+            actors,
+            personas,
+            roles,
+          ),
           wall: actors.get(post.wallActorId)!,
           content: post.contentHtml,
           text: post.contentSource,
@@ -849,8 +881,13 @@ export class PostsService {
     viewer: User | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, roles, likes] = await Promise.all([
-      this.profiles.summaries(comments.map((comment) => comment.authorActorId)),
+    const [actors, roles, likes, personas] = await Promise.all([
+      this.profiles.summaries(
+        comments.flatMap((comment) => [
+          comment.authorActorId,
+          ...(comment.postedByActorId ? [comment.postedByActorId] : []),
+        ]),
+      ),
       this.groups.rolesOf(
         viewer?.actorId ?? null,
         comments.map((comment) => comment.wallActorId),
@@ -859,12 +896,20 @@ export class PostsService {
         comments.map((comment) => comment.id),
         viewer,
       ),
+      this.personas.findMany(comments.map((comment) => comment.authorActorId)),
     ]);
     return Promise.all(
       comments.map(async (comment) => ({
         id: comment.id,
         postId: comment.replyToPostId!,
         author: actors.get(comment.authorActorId)!,
+        writtenBy: await this.writtenBy(
+          viewer,
+          comment,
+          actors,
+          personas,
+          roles,
+        ),
         content: comment.contentHtml,
         text: comment.contentSource,
         createdAt: comment.createdAt,
@@ -877,14 +922,47 @@ export class PostsService {
     );
   }
 
+  /**
+   * Who wrote a post or comment as a persona or as the group, if the viewer
+   * may know (`roles`: the viewer's, by group wall): a persona's owner as
+   * PersonaPolicy says; the writer of what the group wrote, to its
+   * moderators and up, and to themselves.
+   */
+  private async writtenBy(
+    viewer: User | null,
+    post: Post,
+    actors: Map<string, ActorSummary>,
+    personas: Map<string, Persona>,
+    roles: Map<string, GroupRole>,
+  ): Promise<WrittenBy | null> {
+    if (!post.postedByActorId) return null;
+    const writer = actors.get(post.postedByActorId);
+    const role = roles.get(post.wallActorId) ?? null;
+    const persona = personas.get(post.authorActorId);
+    if (persona) {
+      return this.personas.writtenBy(viewer, persona, role, writer);
+    }
+    const knows =
+      viewer !== null &&
+      (viewer.actorId === post.postedByActorId || atLeast(role, 'moderator'));
+    return writer && knows ? { actor: writer, visibleTo: 'moderators' } : null;
+  }
+
   /** What the viewer may do with a post or comment; `roles` by group wall. */
   private async permissions(
     viewer: User,
     post: Post,
     roles: Map<string, GroupRole>,
   ): Promise<{ edit: boolean; delete: boolean }> {
+    const role = roles.get(post.wallActorId) ?? null;
     return {
-      edit: await this.authorization.can(PostPolicy, 'edit', viewer, post),
+      edit: await this.authorization.can(
+        PostPolicy,
+        'edit',
+        viewer,
+        post,
+        role,
+      ),
       delete: await this.authorization.can(
         PostPolicy,
         'delete',
@@ -907,6 +985,13 @@ export class PostsService {
       .getRawMany<{ postId: string; count: number }>();
     return new Map(rows.map((row) => [row.postId, row.count]));
   }
+}
+
+/** `asActorId` for the activity log, when the user wrote as someone else. */
+function asActor({ authorActorId, postedByActorId }: PostAuthor): {
+  asActorId?: string;
+} {
+  return postedByActorId ? { asActorId: authorActorId } : {};
 }
 
 /**

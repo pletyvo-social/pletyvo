@@ -12,6 +12,7 @@ import { Persona } from './persona.entity.js';
 import { PersonaPolicy } from './persona.policy.js';
 import { PersonasController } from './personas.controller.js';
 import { PersonasService } from './personas.service.js';
+import { PostAs } from './post-as.js';
 
 @Module({
   imports: [
@@ -24,7 +25,7 @@ import { PersonasService } from './personas.service.js';
     ProfilesModule,
   ],
   controllers: [PersonasController],
-  providers: [PersonasService, PersonaPolicy],
-  exports: [PersonasService],
+  providers: [PersonasService, PersonaPolicy, PostAs],
+  exports: [PersonasService, PostAs],
 })
 export class PersonasModule {}

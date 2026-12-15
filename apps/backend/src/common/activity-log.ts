@@ -100,6 +100,8 @@ export interface ActivityIds {
   groupId?: string;
   /** Whom an action was done to: the member banned, invited, ... */
   targetActorId?: string;
+  /** Whom a post or comment was written as, when not the user: a persona or the group. */
+  asActorId?: string;
   postId?: string;
   /** A comment; `postId` is then the post it is under. */
   commentId?: string;
@@ -138,6 +140,7 @@ const ACTIVITY_ID_KEYS = [
   'actorId',
   'groupId',
   'targetActorId',
+  'asActorId',
   'postId',
   'commentId',
   'mediaId',
