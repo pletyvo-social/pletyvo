@@ -86,6 +86,12 @@ export const updateGroupSchema = updateObject({
     .describe(
       'Whether members may make personas here. Turned off, those there are stay, and still write.',
     ),
+  membersWriteAsGroup: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.",
+    ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(

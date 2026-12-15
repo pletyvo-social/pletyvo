@@ -1245,6 +1245,9 @@ paths:
                 personasAllowed:
                   description: Whether members may make personas here. Turned off, those there are stay, and still write.
                   type: boolean
+                membersWriteAsGroup:
+                  description: Whether members who aren't moderators may write as the group too. Moderators always see who wrote what. Turned off, they no longer write, edit or delete as the group.
+                  type: boolean
                 accent:
                   type: string
                   enum:
@@ -5455,6 +5458,9 @@ components:
         personasAllowed:
           type: boolean
           description: Whether members may make personas (profiles of theirs for this group).
+        membersWriteAsGroup:
+          type: boolean
+          description: Whether members who aren't moderators may write as the group too.
         appearance:
           type: object
           properties:
@@ -5511,12 +5517,16 @@ components:
             post:
               type: boolean
               description: Post on its wall.
+            writeAsGroup:
+              type: boolean
+              description: "Write as the group (`as` = its id): moderators and up, or any member when `membersWriteAsGroup`."
             moderate:
               type: boolean
               description: Approve requests, invite, ban, delete posts (moderators and up).
           required:
             - edit
             - post
+            - writeAsGroup
             - moderate
           additionalProperties: false
           description: What the viewer may do.
@@ -5535,6 +5545,7 @@ components:
         - joinPolicy
         - postPolicy
         - personasAllowed
+        - membersWriteAsGroup
         - appearance
         - counts
         - membership

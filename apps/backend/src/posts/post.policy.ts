@@ -2,6 +2,7 @@ import { Policy } from '@nestjs/authorization';
 import {
   atLeast,
   canPostInGroup,
+  canWriteAsGroup,
   type GroupPostPolicy,
   type GroupRole,
 } from '../groups/group-options.js';
@@ -18,6 +19,11 @@ export interface PostRecord {
   postedByActorId?: string | null;
   /** Its author is a persona its owner deleted: what it wrote is theirs no more. */
   personaDeleted?: boolean;
+  /**
+   * Written as the group whose wall it's on: whether that group lets
+   * members who aren't moderators write as it (now).
+   */
+  membersWriteAsGroup?: boolean;
 }
 
 /**
@@ -92,10 +98,10 @@ export class PostPolicy {
    * Only who wrote it changes it: its author, or the person behind the
    * persona it was written as. What the group wrote, its moderators and up
    * change (`role` in the group whose wall it's on): who wrote it too, but
-   * only while a moderator.
+   * only while they may still write as the group.
    */
   edit(user: User, post: PostRecord, role: GroupRole | null): boolean {
-    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
+    if (writtenAsGroup(post)) return groupVoiceChanges(user, post, role);
     return isWriter(user, post);
   }
 
@@ -122,14 +128,30 @@ export class PostPolicy {
    * and up. The same for a comment: it sits on its post's wall.
    */
   delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
-    if (writtenAsGroup(post)) return atLeast(role, 'moderator');
+    if (writtenAsGroup(post)) return groupVoiceChanges(user, post, role);
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }
 }
 
-/** Written by a moderator as the group whose wall it's on. */
+/** Written by someone as the group whose wall it's on. */
 function writtenAsGroup(post: PostRecord): boolean {
   return !!post.postedByActorId && post.authorActorId === post.wallActorId;
+}
+
+/**
+ * What the group wrote: its moderators and up change it, and who wrote it
+ * while they may still write as the group.
+ */
+function groupVoiceChanges(
+  user: User,
+  post: PostRecord,
+  role: GroupRole | null,
+): boolean {
+  return (
+    atLeast(role, 'moderator') ||
+    (user.actorId === post.postedByActorId &&
+      canWriteAsGroup(role, !!post.membersWriteAsGroup))
+  );
 }
 
 /**

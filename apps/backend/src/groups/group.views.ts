@@ -66,7 +66,14 @@ export const groupViewSchema = z
     postPolicy: z.enum(GROUP_POST_POLICIES),
     personasAllowed: z
       .boolean()
-      .describe('Whether members may make personas (profiles of theirs for this group).'),
+      .describe(
+        'Whether members may make personas (profiles of theirs for this group).',
+      ),
+    membersWriteAsGroup: z
+      .boolean()
+      .describe(
+        "Whether members who aren't moderators may write as the group too.",
+      ),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),
@@ -82,6 +89,11 @@ export const groupViewSchema = z
       .object({
         edit: z.boolean().describe('Change the group (admins and owners).'),
         post: z.boolean().describe('Post on its wall.'),
+        writeAsGroup: z
+          .boolean()
+          .describe(
+            'Write as the group (`as` = its id): moderators and up, or any member when `membersWriteAsGroup`.',
+          ),
         moderate: z
           .boolean()
           .describe(

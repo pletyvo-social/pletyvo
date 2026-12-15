@@ -56,3 +56,15 @@ export function canPostInGroup(
 ): boolean {
   return atLeast(role, policy === 'admins' ? 'admin' : 'member');
 }
+
+/**
+ * Whether an active member with `role` may write as the group itself:
+ * moderators and up always; other members when the group lets them
+ * (`membersWriteAsGroup`).
+ */
+export function canWriteAsGroup(
+  role: GroupRole | null,
+  membersWriteAsGroup: boolean,
+): boolean {
+  return atLeast(role, membersWriteAsGroup ? 'member' : 'moderator');
+}

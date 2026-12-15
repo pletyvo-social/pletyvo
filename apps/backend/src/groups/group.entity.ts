@@ -65,6 +65,13 @@ export class Group {
   personasAllowed: boolean;
 
   /**
+   * Whether members who aren't moderators may write as the group too.
+   * Moderators and up always may, and always see who wrote what.
+   */
+  @Column('boolean', { name: 'members_write_as_group', default: false })
+  membersWriteAsGroup: boolean;
+
+  /**
    * The post at the top of the wall: one made as the group. A deleted
    * post's row stays, so the pin is read with the post live only.
    */

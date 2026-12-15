@@ -5,8 +5,8 @@ import { AppException } from '../common/app.exception.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import {
-  atLeast,
   canPostInGroup,
+  canWriteAsGroup,
   type GroupRole,
 } from '../groups/group-options.js';
 import { activeRole } from '../groups/groups.service.js';
@@ -43,7 +43,8 @@ const notAMember = () =>
 /**
  * Decides whom a person writes as on a wall (`as` of a new post or
  * comment): themselves, by default; on a group's wall, the group itself
- * (its moderators and up) or a live persona of theirs made for that group.
+ * (its moderators and up, and its members when it lets them) or a live
+ * persona of theirs made for that group.
  * Whether they may write there at all is PostPolicy's call, made first.
  */
 @Injectable()
@@ -85,7 +86,11 @@ export class PostAs {
       );
     }
     if (as === wall.actor.id) {
-      if (!atLeast(role, 'moderator')) throw cannotPostAs();
+      // Its moderators and up; its members too when it lets them, as it
+      // does now.
+      if (!group || !canWriteAsGroup(role, group.membersWriteAsGroup)) {
+        throw cannotPostAs();
+      }
       return { authorActorId: as, postedByActorId: user.actorId };
     }
     const persona = await manager.findOne(Persona, {
