@@ -271,9 +271,14 @@ function CommentForm({
   const { t } = useTranslation()
   const { profile: mine } = useMyProfile()
   // On a group's page: the user, their personas there, the group for a moderator.
-  const identities = useCommentIdentities(wallId)
-  const [asIndex, setAsIndex] = useState(0)
-  const as = identities?.[asIndex % identities.length]
+  // The group's one remembered choice, shared with its post box.
+  const ids = useCommentIdentities(wallId)
+  const as = ids?.chosen
+  function next() {
+    if (!ids) return
+    const at = ids.identities.findIndex((identity) => identity.key === ids.chosen.key)
+    ids.choose(ids.identities[(at + 1) % ids.identities.length].key)
+  }
   const fieldId = useId()
   const hintId = useId()
   const errorId = useId()
@@ -327,7 +332,7 @@ function CommentForm({
   return (
     <form className={styles.form} onSubmit={(e) => void send(e)} aria-busy={busy}>
       {as ? (
-        <AsSwitch identity={as} onNext={() => setAsIndex((n) => n + 1)} />
+        <AsSwitch identity={as} onNext={next} />
       ) : (
         <Avatar initial={initialOf(name)} color={avatarColorOf(mine.handle)} src={mine.avatarUrl} size={32} />
       )}

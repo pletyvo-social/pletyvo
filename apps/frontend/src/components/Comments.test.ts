@@ -69,7 +69,9 @@ describe('Comments: whom to comment as', () => {
     host.remove()
   })
 
-  async function render(wallId: string) {
+  const choose = vi.fn()
+
+  async function render(wallId: string, chosen: Identity = identities[0]) {
     await act(async () =>
       root.render(
         createElement(
@@ -80,7 +82,7 @@ describe('Comments: whom to comment as', () => {
             null,
             createElement(
               IdentityProvider,
-              { wallId, identities },
+              { wallId, identities, chosen, choose },
               createElement(Comments, { post, id: 'c', count: 0, onCountChange: () => {} }),
             ),
           ),
@@ -93,7 +95,9 @@ describe('Comments: whom to comment as', () => {
   it('switches whom the comment goes out as, and sends it so', async () => {
     await render('g1')
     expect(switcher()!.getAttribute('aria-label')).toBe('Comment as: Olena')
-    act(() => switcher()!.click())
+    // The group page passes the new choice back down.
+    choose.mockImplementation((key: string) => void render('g1', identities.find((i) => i.key === key)))
+    await act(async () => switcher()!.click())
     expect(switcher()!.getAttribute('aria-label')).toBe('Comment as: Torvald')
 
     vi.mocked(postComment).mockResolvedValue({
@@ -116,6 +120,14 @@ describe('Comments: whom to comment as', () => {
       field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(postComment).toHaveBeenCalledWith('post-1', 'Скриня', 'persona-1')
+  })
+
+  it('starts at the choice the group remembers, and remembers a new one', async () => {
+    choose.mockReset()
+    await render('g1', identities[1])
+    expect(switcher()!.getAttribute('aria-label')).toBe('Comment as: Torvald')
+    act(() => switcher()!.click())
+    expect(choose).toHaveBeenCalledWith('me')
   })
 
   it('offers no switch under another wall’s posts', async () => {

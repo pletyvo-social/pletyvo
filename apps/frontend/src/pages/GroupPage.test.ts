@@ -8,6 +8,7 @@ import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import type { GroupView, MemberView, Membership } from '../lib/views'
 import { updateGroup } from '../lib/groups'
 import { uploadImage } from '../lib/media'
+import { rememberIdentity } from '../lib/personas'
 import { GroupMembersPage } from './GroupMembersPage'
 import { GroupPage } from './GroupPage'
 import { GroupSettingsPage } from './GroupSettingsPage'
@@ -25,7 +26,7 @@ vi.mock('../lib/media', () => ({ uploadImage: vi.fn() }))
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const store = { profile: { username: 'olena', handle: '@olena@pletyvo.net.ua' }, save: vi.fn() } as unknown as MyProfileStore
+const store = { profile: { username: 'olena', handle: '@olena@pletyvo.net.ua', displayName: '' }, save: vi.fn() } as unknown as MyProfileStore
 
 function groupView(
   joinPolicy: GroupView['joinPolicy'],
@@ -359,6 +360,48 @@ describe('GroupPage: whom to write as', () => {
     } finally {
       Object.assign(torvald, { ownerVisibleTo: undefined })
     }
+  })
+
+  it('comments as the identity chosen for the group, and remembers a change made there', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    rememberIdentity('kino', 'persona-1')
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (path.startsWith('/walls/kino/posts') && !init?.method) {
+        return {
+          items: [
+            {
+              id: 'post-1',
+              url: 'https://pletyvo.net.ua/posts/post-1',
+              author: { ...torvald.actor, id: 'u-9', type: 'person', persona: null },
+              writtenBy: null,
+              wall: { ...torvald.actor, id: 'g-kino', type: 'group', persona: null },
+              content: '<p>…</p>',
+              visibility: 'public',
+              media: [],
+              createdAt: '2026-12-15T10:00:00.000Z',
+              editedAt: null,
+              pinned: false,
+              comments: 0,
+              likes: { count: 0, liked: false },
+              share: null,
+              permissions: { edit: false, delete: false, comment: true, share: true, pin: false },
+            },
+          ],
+          nextCursor: null,
+        }
+      }
+      if (path.startsWith('/posts/post-1/comments')) return { items: [], nextCursor: null }
+      return base(path, init as never)
+    })
+    await render('/g/kino')
+    const open = [...container.querySelectorAll<HTMLButtonElement>('article button')].find((b) => /Коментар/.test(b.textContent ?? ''))!
+    await act(async () => open.click())
+    const switcher = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Коментувати як"]')!
+    expect(switcher().getAttribute('aria-label')).toBe('Коментувати як: Торвальд')
+    act(() => switcher().click())
+    expect(localStorage.getItem('pletyvo.postAs.kino')).toBe('me')
+    expect(radios()[0].getAttribute('aria-checked')).toBe('true')
   })
 
   it('offers pinning only when writing as the group', async () => {

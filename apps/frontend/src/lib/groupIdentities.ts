@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useMyProfile } from './myProfile'
 import { identitiesOf, type Identity, myPersonas, type Persona, rememberedIdentity, rememberIdentity } from './personas'
 import type { GroupView } from './views'
@@ -50,23 +50,26 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Group
   }, [profile, group, active, personas])
 
   const chosen = (key && identities.find((identity) => identity.key === key)) || rememberedIdentity(slug, identities)
-  return {
-    identities,
-    chosen,
-    choose: (next) => {
+  const choose = useCallback(
+    (next: string) => {
       setKey(next)
       rememberIdentity(slug, next)
     },
-  }
+    [slug],
+  )
+  return { identities, chosen, choose }
 }
 
-/** The group page's identities, for the comment forms under its posts (IdentityProvider). */
-export type CommentIdentities = { wallId: string; identities: Identity[] }
+/**
+ * The group page's identities, for the comment forms under its posts
+ * (IdentityProvider): the same choice as the post box's, remembered per group.
+ */
+export type CommentIdentities = { wallId: string } & GroupIdentities
 
 export const IdentityContext = createContext<CommentIdentities | null>(null)
 
-/** The identities for comments on a post on `wallId`; null outside its group's page, or with no choice. */
-export function useCommentIdentities(wallId: string): Identity[] | null {
+/** Whom to comment as on a post on `wallId`; null outside its group's page, or with no choice. */
+export function useCommentIdentities(wallId: string): GroupIdentities | null {
   const value = useContext(IdentityContext)
-  return value && value.wallId === wallId && value.identities.length > 1 ? value.identities : null
+  return value && value.wallId === wallId && value.identities.length > 1 ? value : null
 }

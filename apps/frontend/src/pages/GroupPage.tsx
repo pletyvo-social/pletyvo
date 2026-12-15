@@ -297,7 +297,7 @@ export function GroupPage() {
           )}
         </Card>
 
-        <IdentityProvider wallId={view.id} identities={ids.identities}>
+        <IdentityProvider wallId={view.id} identities={ids.identities} chosen={ids.chosen} choose={ids.choose}>
           <PostStream
             stream={posts}
             empty={t('post.empty')}
