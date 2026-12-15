@@ -176,6 +176,17 @@ export const membersQuerySchema = z.object({
 });
 export type MembersQuery = z.infer<typeof membersQuerySchema>;
 
+/** `DELETE /groups/:slug/members/:member?expect=`. */
+export const removeMemberQuerySchema = z.object({
+  expect: z
+    .enum(MEMBER_STATUSES)
+    .optional()
+    .describe(
+      'The status the moderator saw: active to kick, pending to refuse a request, invited to take back an invitation, banned to lift a ban. If the row has another status now (banned meanwhile, or the ban lifted and the person back), nothing is removed and the answer is 409 MEMBERSHIP_CHANGED. Leave out to remove whatever there is.',
+    ),
+});
+export type RemoveMemberQuery = z.infer<typeof removeMemberQuerySchema>;
+
 /** `POST /groups/:slug/leave?expect=`. */
 export const leaveQuerySchema = z.object({
   expect: z

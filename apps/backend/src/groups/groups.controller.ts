@@ -29,6 +29,8 @@ import {
   membersQuerySchema,
   type LeaveQuery,
   leaveQuerySchema,
+  type RemoveMemberQuery,
+  removeMemberQuerySchema,
   type MyGroupsQuery,
   myGroupsQuerySchema,
   type TopicsQuery,
@@ -297,6 +299,8 @@ export class GroupMembersController {
     errors: {
       [HttpStatus.FORBIDDEN]: {
         FORBIDDEN: "The user's role doesn't allow this change.",
+        MEMBERS_HIDDEN:
+          "The group hides its members, the member isn't the user, and the user isn't a moderator.",
       },
       [HttpStatus.NOT_FOUND]: { ...GROUP_NOT_FOUND, ...MEMBER_NOT_FOUND },
       [HttpStatus.CONFLICT]: {
@@ -324,8 +328,14 @@ export class GroupMembersController {
     errors: {
       [HttpStatus.FORBIDDEN]: {
         FORBIDDEN: "The user's role doesn't allow it.",
+        MEMBERS_HIDDEN:
+          "The group hides its members, and the user isn't a moderator.",
       },
       [HttpStatus.NOT_FOUND]: { ...GROUP_NOT_FOUND, ...MEMBER_NOT_FOUND },
+      [HttpStatus.CONFLICT]: {
+        MEMBERSHIP_CHANGED:
+          'The row is no longer in the status in `expect` (banned meanwhile, or the ban lifted and the person back).',
+      },
     },
   })
   @Can.Anyone()
@@ -333,9 +343,10 @@ export class GroupMembersController {
   remove(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Param('member', { schema: memberParamSchema }) member: string,
+    @Query({ schema: removeMemberQuerySchema }) query: RemoveMemberQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
-    return this.members.remove(user, slug, member);
+    return this.members.remove(user, slug, member, query.expect);
   }
 }
 

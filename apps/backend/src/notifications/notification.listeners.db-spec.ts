@@ -423,11 +423,14 @@ describe('NotificationListeners (database)', () => {
       wall: string,
       extra: Partial<Post> = {},
     ) =>
-      post({ actorId: asActorId }, {
-        wallActorId: wall,
-        postedByActorId: writer.actorId,
-        ...extra,
-      });
+      post(
+        { actorId: asActorId },
+        {
+          wallActorId: wall,
+          postedByActorId: writer.actorId,
+          ...extra,
+        },
+      );
 
     it('tells a persona’s owner of a comment on its post', async () => {
       const [sergii, natalia] = await Promise.all([person(), person()]);
@@ -523,6 +526,30 @@ describe('NotificationListeners (database)', () => {
       await listeners.postLiked({ postId: hers, actorId: natalia.actorId });
       expect(await rowsOf(sergii)).toEqual([]);
       expect(await rowsOf(taras)).toEqual([]);
+    });
+
+    it('tells a member who wrote a group post while the group lets members write as it', async () => {
+      const [sergii, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall([sergii, natalia]);
+      await db
+        .getRepository(Group)
+        .update({ actorId: wall }, { membersWriteAsGroup: true });
+      const written = await writeAs(sergii, wall, wall);
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: written,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(sergii)).toEqual([
+        expect.objectContaining({ type: 'comment', postId: written }),
+      ]);
+      // Turned off: they no longer speak for it, nor hear of it.
+      await db
+        .getRepository(Group)
+        .update({ actorId: wall }, { membersWriteAsGroup: false });
+      await store(written, natalia);
+      await listeners.postLiked({ postId: written, actorId: natalia.actorId });
+      expect(await rowsOf(sergii)).toHaveLength(1);
     });
 
     it('tells an ex-moderator nothing of the group post they wrote', async () => {

@@ -1685,7 +1685,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user's role doesn't allow this change."
+          description: |-
+            - `FORBIDDEN`: The user's role doesn't allow this change.
+            - `MEMBERS_HIDDEN`: The group hides its members, the member isn't the user, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -1743,6 +1745,17 @@ paths:
             type: string
             minLength: 1
             maxLength: 320
+        - name: expect
+          required: false
+          in: query
+          description: "The status the moderator saw: active to kick, pending to refuse a request, invited to take back an invitation, banned to lift a ban. If the row has another status now (banned meanwhile, or the ban lifted and the person back), nothing is removed and the answer is 409 MEMBERSHIP_CHANGED. Leave out to remove whatever there is."
+          schema:
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
+              - banned
       responses:
         "204":
           description: Removed.
@@ -1759,7 +1772,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user's role doesn't allow it."
+          description: |-
+            - `FORBIDDEN`: The user's role doesn't allow it.
+            - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
           content:
             application/json:
               schema:
@@ -1768,6 +1783,12 @@ paths:
           description: |-
             - `GROUP_NOT_FOUND`: No local group by that name.
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `MEMBERSHIP_CHANGED`: The row is no longer in the status in `expect` (banned meanwhile, or the ban lifted and the person back)."
           content:
             application/json:
               schema:

@@ -7,7 +7,8 @@ import { Follow } from '../follows/follow.entity.js';
 import { FRIEND_EVENTS, type FriendEvent } from '../friends/friend.events.js';
 import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
 import { GroupMember } from '../groups/group-member.entity.js';
-import type { MemberStatus } from '../groups/group-options.js';
+import { Group } from '../groups/group.entity.js';
+import { canWriteAsGroup, type MemberStatus } from '../groups/group-options.js';
 import { Persona } from '../personas/persona.entity.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
@@ -45,6 +46,7 @@ export class NotificationListeners {
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Persona)
     private readonly personas: Repository<Persona>,
+    @InjectRepository(Group) private readonly groups: Repository<Group>,
     private readonly live: NotificationStream,
   ) {}
 
@@ -310,21 +312,23 @@ export class NotificationListeners {
    * Who hears of what is done to a post or comment: its author; for one a
    * persona wrote, the persona's owner while it lives and they're an active
    * member of its group; for one written as the group, the person who wrote
-   * it while still one of its moderators. Nobody else.
+   * it while they may still write as the group (one of its moderators, or a
+   * member while it lets members write as it). Nobody else.
    */
   private async recipientOf(post: Post): Promise<string | null> {
     if (!post.postedByActorId) return post.authorActorId;
-    const [persona, membership] = await Promise.all([
+    const [persona, membership, group] = await Promise.all([
       this.personas.findOneBy({ actorId: post.authorActorId }),
       this.members.findOneBy({
         groupActorId: post.wallActorId,
         memberActorId: post.postedByActorId,
         status: 'active',
       }),
+      this.groups.findOneBy({ actorId: post.wallActorId }),
     ]);
     if (!membership) return null;
     if (persona) return persona.deletedAt ? null : post.postedByActorId;
-    return (MODERATOR_ROLES as readonly string[]).includes(membership.role)
+    return canWriteAsGroup(membership.role, !!group?.membersWriteAsGroup)
       ? post.postedByActorId
       : null;
   }

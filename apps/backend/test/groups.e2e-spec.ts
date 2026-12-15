@@ -633,6 +633,26 @@ describe('Groups (e2e)', () => {
         permissions: { seeMembers: false },
       });
     }
+    // Nor through a change that changes nothing, or a removal refused: the
+    // answer is the same whether the person is in the group or not.
+    for (const target of [moderator, stranger]) {
+      const patched = await changeMember(member, slug, target, {
+        status: 'active',
+      }).expect(403);
+      expect(patched.body.errorCode).toBe('MEMBERS_HIDDEN');
+      const removed = await http()
+        .delete(`/api/v1/groups/${slug}/members/${target.account.username}`)
+        .set(member.auth)
+        .expect(403);
+      expect(removed.body.errorCode).toBe('MEMBERS_HIDDEN');
+    }
+    // One's own membership stays one's own: stepping down still works.
+    await changeMember(moderator, slug, moderator, { role: 'member' }).expect(
+      200,
+    );
+    await changeMember(owner, slug, moderator, { role: 'moderator' }).expect(
+      200,
+    );
     expect((await view(moderator)).permissions.seeMembers).toBe(true);
     expect(names(await members(moderator, slug).expect(200))).toHaveLength(3);
     expect(names(await members(owner, slug).expect(200))).toHaveLength(3);
@@ -643,6 +663,32 @@ describe('Groups (e2e)', () => {
       .send({ membersHidden: false })
       .expect(200);
     await members(member, slug).expect(200);
+  });
+
+  it('removes only the row the moderator saw', async () => {
+    const owner = await registerUser(t);
+    const member = await registerUser(t);
+    const { slug } = await createGroup(owner);
+    await join(member, slug).expect(200);
+    const remove = (expect: string) =>
+      http()
+        .delete(`/api/v1/groups/${slug}/members/${member.account.username}`)
+        .query({ expect })
+        .set(owner.auth);
+    // Banned meanwhile: a kick confirmed after doesn't lift the ban.
+    await changeMember(owner, slug, member, { status: 'banned' }).expect(200);
+    const kicked = await remove('active').expect(409);
+    expect(kicked.body.errorCode).toBe('MEMBERSHIP_CHANGED');
+    expect(names(await members(owner, slug, 'banned').expect(200))).toEqual([
+      member.account.username,
+    ]);
+    // The ban lifted and the person back: a late unban doesn't kick them.
+    await remove('banned').expect(204);
+    await join(member, slug).expect(200);
+    await remove('banned').expect(409);
+    expect(names(await members(owner, slug).expect(200))).toContain(
+      member.account.username,
+    );
   });
 
   it('kicks a member, who may join again', async () => {

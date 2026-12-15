@@ -20,7 +20,7 @@ import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import { GroupMember } from './group-member.entity.js';
-import { atLeast } from './group-options.js';
+import { atLeast, type GroupRole, type MemberStatus } from './group-options.js';
 import { Group } from './group.entity.js';
 import { GroupPolicy } from './group.policy.js';
 import type {
@@ -190,21 +190,7 @@ export class GroupMembersService {
       await this.authorization.authorize(GroupPolicy, 'moderate', viewer, role);
     } else if (group.membersHidden) {
       const role = await this.groups.roleOf(actor.id, viewer.actorId);
-      if (
-        !(await this.authorization.can(
-          GroupPolicy,
-          'seeMembers',
-          viewer,
-          role,
-          group,
-        ))
-      ) {
-        throw new AppException(
-          HttpStatus.FORBIDDEN,
-          'MEMBERS_HIDDEN',
-          'errors.groups.membersHidden',
-        );
-      }
+      await this.mustSeeMembers(viewer, role, group);
     }
     const builder = this.members
       .createQueryBuilder('m')
@@ -297,10 +283,15 @@ export class GroupMembersService {
     if (!person) throw memberNotFound();
     const events: ActivityEvent[] = [];
     let before: GroupMember | undefined;
-    const row = await this.inGroup(actor, async (manager) => {
+    const row = await this.inGroup(actor, async (manager, group) => {
+      const role = await this.groups.roleOf(actor.id, user.actorId, manager);
+      // Someone else's membership, in a group that hides its members, is
+      // for those who may see them: not even whether there is one.
+      if (person.id !== user.actorId) {
+        await this.mustSeeMembers(user, role, group);
+      }
       let target = await this.target(manager, actor.id, person.id);
       before = target;
-      const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       // Requests, invitations and bans are for moderators, as in `list`: even
       // a change that changes nothing, or a 409, would show one.
       if (target.status !== 'active') {
@@ -362,15 +353,25 @@ export class GroupMembersService {
 
   /**
    * Removes someone's row: kicks a member (they may join again), refuses a
-   * request, takes back an invitation, or lifts a ban.
+   * request, takes back an invitation, or lifts a ban. `expect` is the
+   * status the moderator saw: a row that has another now (a member banned
+   * meanwhile, a ban lifted and the person back) stays, a 409.
    */
-  async remove(user: User, name: string, memberName: string): Promise<void> {
+  async remove(
+    user: User,
+    name: string,
+    memberName: string,
+    expect?: MemberStatus,
+  ): Promise<void> {
     const { actor } = await this.groups.find(name);
     const person = await this.person(memberName);
     if (!person) throw memberNotFound();
-    const removed = await this.inGroup(actor, async (manager) => {
-      const target = await this.target(manager, actor.id, person.id);
+    const removed = await this.inGroup(actor, async (manager, group) => {
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
+      if (person.id !== user.actorId) {
+        await this.mustSeeMembers(user, role, group);
+      }
+      const target = await this.target(manager, actor.id, person.id);
       await this.authorization.authorize(
         GroupPolicy,
         'remove',
@@ -378,12 +379,42 @@ export class GroupMembersService {
         role,
         target,
       );
+      if (expect && target.status !== expect) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'MEMBERSHIP_CHANGED',
+          'errors.groups.memberChanged',
+        );
+      }
       await manager.delete(GroupMember, { id: target.id });
       return target;
     });
     this.record('group.member_removed', user, actor.id, person.id);
     this.emitWithdrawn(removed, user.actorId);
     this.emitAccessChanged(removed, null, user.actorId);
+  }
+
+  /** 403 MEMBERS_HIDDEN unless `user` may see who is in `group`. */
+  private async mustSeeMembers(
+    user: User,
+    role: GroupRole | null,
+    group: Group,
+  ): Promise<void> {
+    if (
+      !(await this.authorization.can(
+        GroupPolicy,
+        'seeMembers',
+        user,
+        role,
+        group,
+      ))
+    ) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'MEMBERS_HIDDEN',
+        'errors.groups.membersHidden',
+      );
+    }
   }
 
   /** Runs `work` in a transaction holding the group's lock (`lockGroup`). */
