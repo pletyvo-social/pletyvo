@@ -11,7 +11,7 @@ import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
-import { useCommentIdentities } from '../lib/groupIdentities'
+import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -52,6 +52,7 @@ type State = {
  */
 export function Comments({ post, id, count, onCountChange, autoFocus = false, hidden = false }: Props) {
   const { t } = useTranslation()
+  const waiting = useCommentsWaiting(post.wall.id)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
   const [deleting, setDeleting] = useState<Comment | null>(null)
@@ -144,7 +145,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
         </>
       )}
 
-      {post.permissions.comment ? (
+      {waiting ? null : post.permissions.comment ? (
         <CommentForm
           postId={post.id}
           wallId={post.wall.id}

@@ -20,6 +20,9 @@
 #
 # A plain `pull && up -d` stops the old backend before `migrate` runs, so a
 # failed migration would leave no backend running.
+#
+# caddy/Caddyfile is your own copy, not part of the images: when a release
+# changes it, update yours and `docker compose restart caddy`.
 
 name: pletyvo
 

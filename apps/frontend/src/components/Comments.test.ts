@@ -71,7 +71,7 @@ describe('Comments: whom to comment as', () => {
 
   const choose = vi.fn()
 
-  async function render(wallId: string, chosen: Identity = identities[0]) {
+  async function render(wallId: string, chosen: Identity = identities[0], waiting = false) {
     await act(async () =>
       root.render(
         createElement(
@@ -82,7 +82,7 @@ describe('Comments: whom to comment as', () => {
             null,
             createElement(
               IdentityProvider,
-              { wallId, identities, chosen, choose },
+              { wallId, identities, chosen, choose, waiting },
               createElement(Comments, { post, id: 'c', count: 0, onCountChange: () => {} }),
             ),
           ),
@@ -128,6 +128,11 @@ describe('Comments: whom to comment as', () => {
     expect(switcher()!.getAttribute('aria-label')).toBe('Comment as: Torvald')
     act(() => switcher()!.click())
     expect(choose).toHaveBeenCalledWith('me')
+  })
+
+  it('takes no comment while whom to comment as isn’t known', async () => {
+    await render('g1', identities[0], true)
+    expect(host.querySelector('textarea')).toBeNull()
   })
 
   it('offers no switch under another wall’s posts', async () => {

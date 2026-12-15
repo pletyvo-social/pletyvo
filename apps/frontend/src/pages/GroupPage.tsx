@@ -230,13 +230,11 @@ export function GroupPage() {
           )}
         </Card>
 
-        {ids.waiting ? (
-          // Whom the user writes as here isn't known yet: nothing to write in until it is.
-          <LoadState failed={ids.failed} onRetry={ids.retry} />
-        ) : (
-          <>
             <Card>
-              {view.permissions.post ? (
+              {ids.waiting ? (
+                // Whom the user writes as here isn't known yet: nothing to write in until it is.
+                <LoadState failed={ids.failed} onRetry={ids.retry} />
+              ) : view.permissions.post ? (
                 <Composer
                   label={t('group.newPost')}
                   placeholder={
@@ -302,7 +300,13 @@ export function GroupPage() {
               )}
             </Card>
 
-            <IdentityProvider wallId={view.id} identities={ids.identities} chosen={ids.chosen} choose={ids.choose}>
+            <IdentityProvider
+              wallId={view.id}
+              identities={ids.identities}
+              chosen={ids.chosen}
+              choose={ids.choose}
+              waiting={ids.waiting}
+            >
               <PostStream
                 stream={posts}
                 empty={t('post.empty')}
@@ -312,8 +316,6 @@ export function GroupPage() {
                 onPinChange={() => posts.retry()}
               />
             </IdentityProvider>
-          </>
-        )}
       </main>
 
       <aside className={page.aside}>

@@ -99,7 +99,7 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Loade
  * The group page's identities, for the comment forms under its posts
  * (IdentityProvider): the same choice as the post box's, remembered per group.
  */
-export type CommentIdentities = { wallId: string } & GroupIdentities
+export type CommentIdentities = { wallId: string; /** Not known yet: no comment is taken. */ waiting?: boolean } & GroupIdentities
 
 export const IdentityContext = createContext<CommentIdentities | null>(null)
 
@@ -107,4 +107,10 @@ export const IdentityContext = createContext<CommentIdentities | null>(null)
 export function useCommentIdentities(wallId: string): GroupIdentities | null {
   const value = useContext(IdentityContext)
   return value && value.wallId === wallId && value.identities.length > 1 ? value : null
+}
+
+/** Whether comments on a post on `wallId` must wait: whom the user writes as there isn't known yet. */
+export function useCommentsWaiting(wallId: string): boolean {
+  const value = useContext(IdentityContext)
+  return value?.wallId === wallId && value.waiting === true
 }

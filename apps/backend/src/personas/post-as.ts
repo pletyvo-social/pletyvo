@@ -4,7 +4,11 @@ import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { GroupMember } from '../groups/group-member.entity.js';
-import { atLeast, type GroupRole } from '../groups/group-options.js';
+import {
+  atLeast,
+  canPostInGroup,
+  type GroupRole,
+} from '../groups/group-options.js';
 import { activeRole } from '../groups/groups.service.js';
 import type { User } from '../users/user.entity.js';
 import { Persona } from './persona.entity.js';
@@ -48,20 +52,22 @@ export class PostAs {
    * Within the transaction that writes. Writing as a persona or as the
    * group takes the group's lock first (as every change of membership
    * does) and reads the writer's role under it, so a ban, a departure or a
-   * demotion that came first holds; then the persona, under a share lock,
-   * so it isn't deleted until what it writes is in.
+   * demotion that came first holds (for a new post, `post`, the group's
+   * post policy too); then the persona, under a share lock, so it isn't
+   * deleted until what it writes is in.
    */
   async resolve(
     manager: EntityManager,
     user: User,
     wall: PostAsWall,
     as: string | undefined,
+    { post = false }: { post?: boolean } = {},
   ): Promise<PostAuthor> {
     if (as === undefined || as === user.actorId) {
       return { authorActorId: user.actorId, postedByActorId: null };
     }
     if (wall.actor.type !== 'group') throw cannotPostAs();
-    await lockGroup(manager, wall.actor.id);
+    const group = await lockGroup(manager, wall.actor.id);
     const role = activeRole(
       await manager.findOneBy(GroupMember, {
         groupActorId: wall.actor.id,
@@ -69,6 +75,15 @@ export class PostAs {
       }),
     );
     if (!role) throw notAMember();
+    // A new post (`post`), not a comment: as the group lets its members
+    // post now, whatever it did when the request came.
+    if (post && (!group || !canPostInGroup(role, group.postPolicy))) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'WALL_CLOSED',
+        'errors.posts.wallClosed',
+      );
+    }
     if (as === wall.actor.id) {
       if (!atLeast(role, 'moderator')) throw cannotPostAs();
       return { authorActorId: as, postedByActorId: user.actorId };

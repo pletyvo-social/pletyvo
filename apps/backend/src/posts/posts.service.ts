@@ -143,7 +143,9 @@ export class PostsService {
     }
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
-      const author = await this.postAs.resolve(manager, user, wall, input.as);
+      const author = await this.postAs.resolve(manager, user, wall, input.as, {
+        post: true,
+      });
       // Only what the group writes is pinned.
       if (
         input.pinned &&

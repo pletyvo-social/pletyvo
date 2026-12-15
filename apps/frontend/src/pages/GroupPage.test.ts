@@ -415,9 +415,12 @@ describe('GroupPage: whom to write as', () => {
     })
     await render('/g/kino')
     expect(container.querySelector('textarea')).toBeNull()
+    // The wall itself is read meanwhile.
+    expect(text()).toContain('Тут ще немає дописів.')
     await act(async () => fail(new Error('offline')))
     expect(container.querySelector('textarea')).toBeNull()
     expect(button('Спробувати ще раз')).toBeDefined()
+    expect(text()).toContain('Тут ще немає дописів.')
   })
 
   it('posts as the user when their profiles can’t be read and none was remembered', async () => {
