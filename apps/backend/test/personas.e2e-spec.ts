@@ -294,6 +294,12 @@ describe('Personas (e2e)', () => {
       .expect(200);
     expect(shown.body.author.displayName).toBe('Торвальд');
     expect(shown.body.text).toBe('Скриня сама відчинилась');
+    expect(shown.body.permissions).toMatchObject({ edit: false, delete: false });
+    await http()
+      .patch(`/api/v1/posts/${written.id}`)
+      .set(sergii.auth)
+      .send({ content: 'Переписано' })
+      .expect(403);
 
     // Gone for its owner: not theirs to list, write as, change or delete.
     const mine = await http()
@@ -412,5 +418,44 @@ describe('Personas (e2e)', () => {
       expect(res.body.errorCode).toBe('VALIDATION_FAILED');
     }
     await create(sergii, slug, { name: 'я'.repeat(50) }).expect(201);
+  });
+});
+
+describe('Personas, rate limited (e2e)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp({ throttle: true });
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  it('makes at most 10 an hour per user, refused ones counted', async () => {
+    const owner = await registerUser(t);
+    const stranger = await registerUser(t);
+    const slug = `pthrottle_${process.pid}`.slice(0, 30);
+    await t
+      .http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: 'Ліміт' })
+      .expect(201);
+    for (let n = 0; n < 10; n++) {
+      await t
+        .http()
+        .post(`/api/v1/groups/${slug}/personas`)
+        .set(stranger.auth)
+        .send({ name: `Спроба ${n}` })
+        .expect(403);
+    }
+    const limited = await t
+      .http()
+      .post(`/api/v1/groups/${slug}/personas`)
+      .set(stranger.auth)
+      .send({ name: 'Одинадцята' })
+      .expect(429);
+    expect(limited.body.errorCode).toBe('TOO_MANY_REQUESTS');
   });
 });

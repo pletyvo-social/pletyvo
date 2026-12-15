@@ -478,6 +478,9 @@ describe('Posting as a persona or as the group (e2e)', () => {
       );
       const refused = await post(owner, slug, { pinned: true }).expect(400);
       expect(refused.body.errorCode).toBe('NOT_PINNABLE');
+      // On one's own wall there's no group to pin to.
+      const own = await post(owner, 'me', { pinned: true }).expect(400);
+      expect(own.body.errorCode).toBe('NOT_PINNABLE');
       const said = (
         await comment(owner, a.id, { as: groupId }).expect(201)
       ).body as PostBody;

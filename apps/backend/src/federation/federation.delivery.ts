@@ -157,13 +157,9 @@ export class FederationDelivery {
       post.visibility === 'public'
         ? await this.follows.remoteFollowers([author.actor.id])
         : await this.follows.remoteFriends(author.actor.id);
-    // What the group wrote goes from the group itself, to its followers:
-    // once, and with no Announce of its own post.
-    const asGroup = group?.actor.id === author.actor.id;
-    const groupFollowers =
-      group && !asGroup
-        ? await this.follows.remoteFollowers([group.actor.id])
-        : [];
+    const groupFollowers = group
+      ? await this.follows.remoteFollowers([group.actor.id])
+      : [];
 
     const [note] = await this.posts.notes(ctx, [post], { signal });
     if (change === 'deleted') {
@@ -193,7 +189,7 @@ export class FederationDelivery {
       authorFollowers,
       this.posts.create(post, note),
     );
-    if (group && !asGroup) {
+    if (group) {
       await this.send(
         handOff,
         post,
@@ -270,7 +266,11 @@ export class FederationDelivery {
     ]);
   }
 
-  /** The group whose wall the post is on, if it is one's. */
+  /**
+   * The group whose wall the post is on, if it is one's and isn't its
+   * author: what the group wrote itself goes once, as its own Create to its
+   * followers, with no Announce of it.
+   */
   private async groupOf(post: Post): Promise<FederatedActor | null> {
     if (post.wallActorId === post.authorActorId) return null;
     const wall = await this.actors.findById(post.wallActorId);

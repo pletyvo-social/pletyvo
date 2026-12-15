@@ -73,6 +73,13 @@ describe('PostPolicy', () => {
     expect(policy.edit(stranger, asPersona, 'member')).toBe(false);
   });
 
+  it('takes a deleted persona’s posts from who wrote them', () => {
+    const gone = { ...asPersona, personaDeleted: true };
+    expect(policy.edit(author, gone, 'member')).toBe(false);
+    expect(policy.delete(author, gone, 'member')).toBe(false);
+    expect(policy.delete(stranger, gone, 'moderator')).toBe(true);
+  });
+
   it('lets who wrote as the group change it only while a moderator', () => {
     expect(policy.edit(author, asGroup, 'moderator')).toBe(true);
     expect(policy.edit(author, asGroup, 'member')).toBe(false);

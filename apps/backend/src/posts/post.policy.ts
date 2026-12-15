@@ -9,13 +9,15 @@ import { canPostOnWall, type WallPolicy } from '../profiles/profile-options.js';
 import type { User } from '../users/user.entity.js';
 import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
 
-interface PostRecord {
+export interface PostRecord {
   authorActorId: string;
   wallActorId: string;
   visibility: PostVisibility;
   replyToPostId?: string | null;
   /** Who wrote it, when its author is a persona of theirs or the group. */
   postedByActorId?: string | null;
+  /** Its author is a persona its owner deleted: what it wrote is theirs no more. */
+  personaDeleted?: boolean;
 }
 
 /**
@@ -130,11 +132,16 @@ function writtenAsGroup(post: PostRecord): boolean {
   return !!post.postedByActorId && post.authorActorId === post.wallActorId;
 }
 
-/** The author, or the person who wrote it as a persona or as the group. */
+/**
+ * The author, or the person who wrote it as a persona or as the group; for
+ * a persona they deleted, nobody.
+ */
 function isWriter(user: User, post: PostRecord): boolean {
   return (
     user.actorId === post.authorActorId ||
-    (!!post.postedByActorId && user.actorId === post.postedByActorId)
+    (!!post.postedByActorId &&
+      !post.personaDeleted &&
+      user.actorId === post.postedByActorId)
   );
 }
 

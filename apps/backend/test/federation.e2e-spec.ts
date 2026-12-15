@@ -1160,6 +1160,9 @@ describe('Federation (e2e)', () => {
           await t.http().get(`/api/v1/groups/${slug}`).expect(200)
         ).body.id as string;
         const { url } = await writeAs(owner, slug, groupId, 'Від групи');
+        // Its audience is its group, as for any post on the group's wall.
+        const note = await Note.fromJsonLd((await get(pathOf(url)).expect(200)).body);
+        expect(note.audienceId?.href).toBe(`${base}/groups/${slug}`);
         const outbox = await get(`/groups/${slug}/outbox?cursor=`).expect(200);
         expect(outbox.body.orderedItems[0]).toMatchObject({
           type: 'Create',

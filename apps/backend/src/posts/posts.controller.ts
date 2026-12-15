@@ -52,7 +52,6 @@ const POST_NOT_FOUND = {
 };
 import { PostsService } from './posts.service.js';
 
-/** People's and groups' walls: `:wall` is a name or handle (`olena`, `@kyiv_cats@domain`), or `me`. */
 const CANNOT_POST_AS = {
   CANNOT_POST_AS:
     "`as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.",
@@ -62,6 +61,7 @@ const NOT_PINNABLE = {
     "Only a post written as the group is pinned, by the group's moderators and up.",
 };
 
+/** People's and groups' walls: `:wall` is a name or handle (`olena`, `@kyiv_cats@domain`), or `me`. */
 @Controller('walls')
 export class WallsController {
   constructor(private readonly posts: PostsService) {}

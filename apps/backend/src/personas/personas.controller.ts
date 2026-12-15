@@ -11,8 +11,10 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
+import { Throttle } from '@nestjs/throttler';
 import { groupParamSchema } from '../groups/group.schemas.js';
 import { ApiRoute } from '../openapi/api-route.js';
+import { PERSONA_CREATE_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import {
   type CreatePersonaInput,
@@ -90,6 +92,7 @@ export class PersonasController {
       },
     },
   })
+  @Throttle(PERSONA_CREATE_THROTTLE)
   @Can.Anyone()
   @Post('groups/:slug/personas')
   create(
@@ -103,7 +106,7 @@ export class PersonasController {
   @ApiRoute({
     summary: 'A persona',
     description:
-      "Its card, for anyone. Who plays it (`writtenBy`) only for who may know: its owner, the group's moderators, and its members when the owner allows. A deleted one keeps nothing but `deleted`.",
+      "Its card, for anyone. Who plays it (`writtenBy`) only for who may know: its owner, the group's moderators, and its members when the owner allows. A deleted one says so (`deleted`); it keeps its name, bio and avatar, unless what it wrote was deleted with it.",
     access: 'optional',
     response: { description: 'The persona.', schema: personaViewSchema },
     errors: { [HttpStatus.NOT_FOUND]: PERSONA_NOT_FOUND },

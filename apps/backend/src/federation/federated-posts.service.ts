@@ -548,9 +548,12 @@ export class FederatedPosts {
         ? parents.get(post.replyToPostId)!
         : null;
       const parentAuthor = parent && uriOf(parent.authorActorId);
-      // On someone else's wall or a group's, the wall is the audience.
+      // On someone else's wall or a group's, the wall is the audience; the
+      // group's too for what it wrote itself.
+      const wallActor = actors.find((a) => a.id === post.wallActorId);
       const wall =
-        parent || post.wallActorId === post.authorActorId
+        parent ||
+        (post.wallActorId === post.authorActorId && wallActor?.type !== 'group')
           ? null
           : uriOf(post.wallActorId);
       // Whom it is for is whom its post is for: the post itself, or the

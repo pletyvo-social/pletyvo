@@ -20,6 +20,7 @@ import { Clock } from '../common/clock.js';
 import { updateIfAny } from '../common/update-if-any.js';
 import { postChange } from '../federation/federation-outbox.js';
 import { lockGroup } from '../groups/group-lock.js';
+import type { Group } from '../groups/group.entity.js';
 import type { GroupRole } from '../groups/group-options.js';
 import { groupNotFound, GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -159,7 +160,10 @@ export class PersonasService {
     slug: string,
     input: CreatePersonaInput,
   ): Promise<PersonaView> {
-    const { actor: groupActor } = await this.groups.find(slug);
+    const { actor: groupActor, group } = await this.groups.find(slug);
+    // The cheap checks first: a refused request makes no keys. They're
+    // made again under the group's lock, which is what holds.
+    await this.mayCreate(this.db.manager, user, group);
     // CPU-heavy: before the transaction, so it doesn't hold a connection.
     const keys = await generateActorKeys();
     for (let tries = 1; ; tries++) {
@@ -319,29 +323,7 @@ export class PersonasService {
     // One at a time per group, so the limit and the setting hold.
     const group = await lockGroup(manager, groupActorId);
     if (!group) throw groupNotFound();
-    if (!(await this.groups.roleOf(groupActorId, user.actorId, manager))) {
-      throw notAMember();
-    }
-    if (!group.personasAllowed) {
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        'PERSONAS_OFF',
-        'errors.personas.off',
-      );
-    }
-    const live = await manager.countBy(Persona, {
-      groupActorId,
-      ownerActorId: user.actorId,
-      deletedAt: IsNull(),
-    });
-    if (live >= MAX_PERSONAS_PER_GROUP) {
-      throw new AppException(
-        HttpStatus.CONFLICT,
-        'PERSONA_LIMIT',
-        'errors.personas.limit',
-        { max: MAX_PERSONAS_PER_GROUP },
-      );
-    }
+    await this.mayCreate(manager, user, group);
     if (input.avatarMediaId) {
       await this.media.claim(
         manager,
@@ -371,6 +353,40 @@ export class PersonasService {
       avatarMediaId: input.avatarMediaId,
     });
     return actor.id;
+  }
+
+  /**
+   * Whether the user may make another persona in the group: an active
+   * member, while the group allows them, below the limit; refused otherwise.
+   */
+  private async mayCreate(
+    manager: EntityManager,
+    user: User,
+    group: Group,
+  ): Promise<void> {
+    if (!(await this.groups.roleOf(group.actorId, user.actorId, manager))) {
+      throw notAMember();
+    }
+    if (!group.personasAllowed) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'PERSONAS_OFF',
+        'errors.personas.off',
+      );
+    }
+    const live = await manager.countBy(Persona, {
+      groupActorId: group.actorId,
+      ownerActorId: user.actorId,
+      deletedAt: IsNull(),
+    });
+    if (live >= MAX_PERSONAS_PER_GROUP) {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'PERSONA_LIMIT',
+        'errors.personas.limit',
+        { max: MAX_PERSONAS_PER_GROUP },
+      );
+    }
   }
 
   /** A live persona the user may change; a 404 for anyone else. */
