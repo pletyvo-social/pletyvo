@@ -1,8 +1,9 @@
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
+import { leaving } from '../components/leaving'
 import { Card, CardTitle } from '../components/Card'
 import cover from '../components/CoverPattern.module.css'
 import { Icon, type IconName } from '../components/Icon'
@@ -51,16 +52,6 @@ type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
 
-/** Props for a link that leaves the form: while it saves, leaving would not stop the save, so the link does nothing. */
-function leaving(busy: boolean) {
-  return {
-    'aria-disabled': busy || undefined,
-    tabIndex: busy ? -1 : undefined,
-    onClick: (e: MouseEvent) => {
-      if (busy) e.preventDefault()
-    },
-  }
-}
 
 /** `/g/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {
@@ -71,8 +62,11 @@ export function CreateGroupPage() {
  * A group's form: empty for a new group, or the group's settings, where the
  * slug stays as it is and the pictures can change.
  */
-/** A new group's form, or `group`'s settings with the settings' `tabs` under the title. */
-export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: ReactNode }) {
+/**
+ * A new group's form, or `group`'s settings with the settings' `tabs` under
+ * the title: given whether the form is saving, when no link may leave it.
+ */
+export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: boolean) => ReactNode }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { profile } = useMyProfile()
@@ -356,7 +350,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: ReactNode
           </Link>
           <h1 className={styles.title}>{group ? t('groupSettings.title') : t('groupCreate.title')}</h1>
         </div>
-        {tabs}
+        {tabs?.(busy)}
 
         <Card as="form" className={styles.form} onSubmit={(e: FormEvent) => void submit(e)} noValidate aria-busy={busy || undefined}>
           {/* Nothing to change while the form is on its way: later edits would be lost. */}

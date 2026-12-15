@@ -6,6 +6,7 @@ import { LoadState } from '../components/LoadState'
 import { errorText } from '../lib/api'
 import { useResource } from '../lib/useResource'
 import type { GroupView } from '../lib/views'
+import { leaving } from '../components/leaving'
 import { GroupForm } from './CreateGroupPage'
 import { GroupSettingsMembers } from './GroupSettingsMembers'
 import page from './Page.module.css'
@@ -44,14 +45,20 @@ export function GroupSettingsPage({ tab = 'group' }: { tab?: SettingsTab }) {
   }
   if (tab === 'group' && !edit) return <Navigate to={`/g/${slug}/settings/members`} replace />
 
-  const tabs = (
+  // While the form saves, no tab leaves it: the save would take the page back to the group.
+  const tabs = (busy: boolean) => (
     <nav aria-label={t('groupSettings.tabsLabel')} className={styles.tabs}>
       {edit && (
         <Link to={`/g/${slug}/settings`} className={styles.tab} aria-current={tab === 'group' ? 'page' : undefined}>
           {t('groupSettings.tabs.group')}
         </Link>
       )}
-      <Link to={`/g/${slug}/settings/members`} className={styles.tab} aria-current={tab === 'members' ? 'page' : undefined}>
+      <Link
+        to={`/g/${slug}/settings/members`}
+        className={styles.tab}
+        aria-current={tab === 'members' ? 'page' : undefined}
+        {...leaving(busy)}
+      >
         {t('groupSettings.tabs.members')}
       </Link>
     </nav>
@@ -67,7 +74,7 @@ export function GroupSettingsPage({ tab = 'group' }: { tab?: SettingsTab }) {
         </Link>
         <h1 className={styles.title}>{t('groupSettings.title')}</h1>
       </div>
-      {tabs}
+      {tabs(false)}
       <GroupSettingsMembers group={view} />
     </main>
   )

@@ -83,9 +83,11 @@ const memberPath = (slug: string, username: string) =>
 /**
  * Takes someone off the group's lists: kicks a member (they may join again)
  * or lifts a ban. Moderators and up, of higher rank than the person.
+ * `expect` is the status the moderator saw: if it changed meanwhile, nothing
+ * is removed (409 `MEMBERSHIP_CHANGED`).
  */
-export function removeMember(slug: string, username: string): Promise<void> {
-  return api(memberPath(slug, username), { method: 'DELETE' })
+export function removeMember(slug: string, username: string, expect: MemberView['status']): Promise<void> {
+  return api(`${memberPath(slug, username)}?expect=${expect}`, { method: 'DELETE' })
 }
 
 /** Bans a member: they leave and can't join again until the ban is lifted. */

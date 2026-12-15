@@ -502,7 +502,7 @@
     "personasAllowHint": "Members can make separate profiles in the group and post as them. Turning this off doesn’t delete existing ones.",
     "asGroup": "Posting as the group",
     "membersWriteAsGroup": "Let members post as the group",
-    "membersWriteAsGroupHint": "Any member can post and comment with the group’s name and avatar. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group.",
+    "membersWriteAsGroupHint": "Members can comment with the group’s name and avatar, and post with it when “Who can post” lets them. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group.",
     "membersList": "Member list",
     "membersHidden": "Hide the member list",
     "membersHiddenHint": "Only moderators and up see the list, moderators and admins included. Everyone else sees just how many members there are.",

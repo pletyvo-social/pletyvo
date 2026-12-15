@@ -7,7 +7,7 @@ import { Card, CardTitle } from '../components/Card'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LoadState } from '../components/LoadState'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { api, errorText } from '../lib/api'
+import { api, ApiError, errorText } from '../lib/api'
 import { banMember, outranks, removeMember } from '../lib/groups'
 import { initialOf } from '../lib/myProfile'
 import { useResource } from '../lib/useResource'
@@ -21,6 +21,12 @@ const PAGE_SIZE = 50
 type Action = { kind: 'kick' | 'ban' | 'unban'; member: MemberView }
 
 /**
+ * One membership: a person can leave or be removed and come back, and
+ * that's another one, which must not be hidden with the first.
+ */
+const keyOf = (m: MemberView) => `${m.actor.id}|${m.status}|${m.joinedAt ?? ''}`
+
+/**
  * One of the group's lists (its members, or its bans), page by page, as
  * this tab changes it: who was kicked, banned or let back is taken off,
  * who was just banned is put on top of the bans.
@@ -31,13 +37,14 @@ function useMemberList(slug: string, status: 'active' | 'banned') {
   const [more, setMore] = useState<{ items: MemberView[]; cursor: string | null } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState('')
+  // Memberships ended here (`keyOf`), and bans made here.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   const [added, setAdded] = useState<MemberView[]>([])
 
   const { loaded } = first
   const seen = new Set<string>()
   const items = [...added, ...(loaded.status === 'ready' ? loaded.data.items : []), ...(more?.items ?? [])].filter(
-    (m) => !gone.has(m.actor.id) && !seen.has(m.actor.id) && !!seen.add(m.actor.id),
+    (m) => !gone.has(keyOf(m)) && !seen.has(m.actor.id) && !!seen.add(m.actor.id),
   )
   const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
 
@@ -57,17 +64,23 @@ function useMemberList(slug: string, status: 'active' | 'banned') {
 
   return {
     loaded,
-    retry: first.retry,
+    /** Reads the list afresh, forgetting what this tab changed. */
+    retry: () => {
+      setMore(null)
+      setGone(new Set())
+      setAdded([])
+      first.retry()
+    },
     items,
     cursor,
     loadMore,
     loadingMore,
     moreError,
-    drop: (actorId: string) => setGone((g) => new Set(g).add(actorId)),
+    drop: (member: MemberView) => setGone((g) => new Set(g).add(keyOf(member))),
     add: (member: MemberView) => {
       setGone((g) => {
         const next = new Set(g)
-        next.delete(member.actor.id)
+        next.delete(keyOf(member))
         return next
       })
       setAdded((a) => [member, ...a.filter((m) => m.actor.id !== member.actor.id)])
@@ -99,16 +112,21 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
     try {
       if (kind === 'ban') {
         const now = await banMember(group.slug, username)
-        active.drop(member.actor.id)
+        active.drop(member)
         banned.add(now)
       } else {
-        await removeMember(group.slug, username)
-        ;(kind === 'kick' ? active : banned).drop(member.actor.id)
+        await removeMember(group.slug, username, member.status)
+        ;(kind === 'kick' ? active : banned).drop(member)
       }
       setAction(null)
     } catch (failure) {
       setAction(null)
       setError(errorText(failure))
+      // Someone else changed it first: show the lists as they are now.
+      if (failure instanceof ApiError && failure.code === 'MEMBERSHIP_CHANGED') {
+        active.retry()
+        banned.retry()
+      }
     } finally {
       setBusy(false)
     }
