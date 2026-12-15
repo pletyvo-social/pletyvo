@@ -4,6 +4,8 @@ import { DataSource } from 'typeorm';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppModule } from '../app.module.js';
 import { newId } from '../common/ids.js';
+import { Group } from '../groups/group.entity.js';
+import { Persona } from '../personas/persona.entity.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -357,5 +359,140 @@ describe('NotificationListeners (database)', () => {
     }
     expect(await rowsOf(author)).toEqual([]);
     expect((await notifications.unreadCount(author)).count).toBe(0);
+  });
+
+  describe('personas and the group', () => {
+    /** A group's wall, with `members` active in it. */
+    const groupWall = async (...members: User[]): Promise<string> => {
+      people += 1;
+      const actor = await actors.createLocal({
+        type: 'group',
+        name: `lg_${process.pid}_${people}`.slice(0, 30),
+      });
+      await db.getRepository(Group).insert({ actorId: actor.id });
+      for (const member of members) {
+        await db.query(
+          `INSERT INTO group_members (id, group_actor_id, member_actor_id, role, status, joined_at)
+           VALUES ($1, $2, $3, 'member', 'active', now())`,
+          [newId(), actor.id, member.actorId],
+        );
+      }
+      return actor.id;
+    };
+
+    const personaOf = async (owner: User, groupActorId: string) => {
+      people += 1;
+      const actor = await actors.createLocal({
+        type: 'persona',
+        name: `p_${process.pid}_${people}`.slice(0, 30),
+      });
+      await db.getRepository(Persona).insert({
+        actorId: actor.id,
+        ownerActorId: owner.actorId,
+        groupActorId,
+      });
+      return actor.id;
+    };
+
+    /** What `writer` wrote on the group's wall as `asActorId`. */
+    const writeAs = (
+      writer: User,
+      asActorId: string,
+      wall: string,
+      extra: Partial<Post> = {},
+    ) =>
+      post({ actorId: asActorId }, {
+        wallActorId: wall,
+        postedByActorId: writer.actorId,
+        ...extra,
+      });
+
+    it('tells a persona’s owner of a comment on its post', async () => {
+      const [sergii, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall(sergii, natalia);
+      const torvald = await personaOf(sergii, wall);
+      const written = await writeAs(sergii, torvald, wall);
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: written,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(sergii)).toEqual([
+        expect.objectContaining({
+          type: 'comment',
+          actorId: natalia.actorId,
+          postId: written,
+          commentId: said,
+        }),
+      ]);
+    });
+
+    it('tells a persona’s owner of a like of its comment', async () => {
+      const [sergii, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall(sergii, natalia);
+      const torvald = await personaOf(sergii, wall);
+      const on = await post(natalia, { wallActorId: wall });
+      const said = await writeAs(sergii, torvald, wall, { replyToPostId: on });
+      await store(said, natalia);
+      await listeners.postLiked({ postId: said, actorId: natalia.actorId });
+      expect(await rowsOf(sergii)).toEqual([
+        expect.objectContaining({ type: 'like', commentId: said }),
+      ]);
+    });
+
+    it('tells the moderator who wrote a group post of a comment on it', async () => {
+      const [oksana, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall(oksana, natalia);
+      const announced = await writeAs(oksana, wall, wall);
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: announced,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(oksana)).toEqual([
+        expect.objectContaining({ type: 'comment', postId: announced }),
+      ]);
+    });
+
+    it('tells nobody of what they did through their own persona', async () => {
+      const sergii = await person();
+      const wall = await groupWall(sergii);
+      const torvald = await personaOf(sergii, wall);
+      const own = await post(sergii, { wallActorId: wall });
+      const said = await writeAs(sergii, torvald, wall, { replyToPostId: own });
+      await listeners.commented({ postId: said });
+      const theirs = await writeAs(sergii, torvald, wall);
+      await store(theirs, sergii);
+      await listeners.postLiked({ postId: theirs, actorId: sergii.actorId });
+      expect(await rowsOf(sergii)).toEqual([]);
+    });
+
+    it('tells nobody who comments as themselves on a group post they wrote', async () => {
+      const oksana = await person();
+      const wall = await groupWall(oksana);
+      const announced = await writeAs(oksana, wall, wall);
+      const said = await post(oksana, {
+        wallActorId: wall,
+        replyToPostId: announced,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(oksana)).toEqual([]);
+    });
+
+    it('tells nobody of a comment on a deleted persona’s post', async () => {
+      const [sergii, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall(sergii, natalia);
+      const torvald = await personaOf(sergii, wall);
+      const written = await writeAs(sergii, torvald, wall);
+      await db
+        .getRepository(Persona)
+        .update({ actorId: torvald }, { deletedAt: new Date() });
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: written,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(sergii)).toEqual([]);
+    });
   });
 });

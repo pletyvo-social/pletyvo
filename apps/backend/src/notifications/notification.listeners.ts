@@ -8,6 +8,7 @@ import { FRIEND_EVENTS, type FriendEvent } from '../friends/friend.events.js';
 import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import type { MemberStatus } from '../groups/group-options.js';
+import { Persona } from '../personas/persona.entity.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
@@ -42,6 +43,8 @@ export class NotificationListeners {
     private readonly members: Repository<GroupMember>,
     @InjectRepository(Follow) private readonly follows: Repository<Follow>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(Persona)
+    private readonly personas: Repository<Persona>,
     private readonly live: NotificationStream,
   ) {}
 
@@ -123,10 +126,13 @@ export class NotificationListeners {
       if (!comment?.replyToPostId) return;
       const post = await this.posts.findOneBy({ id: comment.replyToPostId });
       if (!post) return;
+      const recipient = await this.recipientOf(post);
+      // Not of what they said themselves, through any of their names.
+      if (!recipient || recipient === writerOf(comment)) return;
       await this.notify(
         {
           type: 'comment',
-          recipientActorId: post.authorActorId,
+          recipientActorId: recipient,
           actorId: comment.authorActorId,
           postId: post.id,
           commentId: comment.id,
@@ -153,11 +159,13 @@ export class NotificationListeners {
         deletedAt: IsNull(),
       });
       if (!liked) return;
+      const recipient = await this.recipientOf(liked);
+      if (!recipient || recipient === actorId) return;
       // A comment's likes group under the comment, within its post.
       await this.notify(
         {
           type: 'like',
-          recipientActorId: liked.authorActorId,
+          recipientActorId: recipient,
           actorId,
           postId: liked.replyToPostId ?? liked.id,
           commentId: liked.replyToPostId ? liked.id : null,
@@ -300,6 +308,20 @@ export class NotificationListeners {
    * `current`: whether what happened still stands, asked once the row is
    * written, so an undo that came first takes it back (`notify()`).
    */
+  /**
+   * Who hears of what is done to a post or comment: its author; for one a
+   * persona wrote, the persona's owner (nobody, once it's deleted); for one
+   * written as the group, the person who wrote it.
+   */
+  private async recipientOf(post: Post): Promise<string | null> {
+    if (!post.postedByActorId) return post.authorActorId;
+    const persona = await this.personas.findOneBy({
+      actorId: post.authorActorId,
+    });
+    if (persona?.deletedAt) return null;
+    return post.postedByActorId;
+  }
+
   private async notify(
     input: NotifyInput,
     current?: () => Promise<boolean>,
@@ -324,4 +346,9 @@ export class NotificationListeners {
       );
     }
   }
+}
+
+/** The person who wrote a post or comment, whatever name it went out in. */
+function writerOf(post: Post): string {
+  return post.postedByActorId ?? post.authorActorId;
 }
