@@ -66,6 +66,8 @@ export function GroupPage() {
 
   const view = loaded.data
   const status = view.membership?.status
+  // Hidden from the viewer: only the count shows (signed out, the list isn't read either way).
+  const membersHidden = view.membersHidden && !view.permissions.seeMembers
   const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
   const moderators = memberList.filter((m) => m.role !== 'member').map((m) => m.actor)
 
@@ -165,13 +167,14 @@ export function GroupPage() {
                     </>
                   }
                   items={[
-                    ...(view.permissions.edit
+                    ...(view.permissions.edit || view.permissions.moderate
                       ? [
                           {
                             id: 'settings',
                             label: t('groupSettings.title'),
                             icon: 'settings' as const,
-                            onSelect: () => void navigate(`/g/${slug}/settings`),
+                            // A moderator below admin has the Members tab alone.
+                            onSelect: () => void navigate(`/g/${slug}/settings${view.permissions.edit ? '' : '/members'}`),
                           },
                         ]
                       : []),
@@ -322,6 +325,10 @@ export function GroupPage() {
       <aside className={page.aside}>
         <Card>
           <CardTitle count={view.counts.members}>{t('group.membersTitle')}</CardTitle>
+          {membersHidden ? (
+            <p className={page.mutedText}>{t('group.membersHidden')}</p>
+          ) : (
+            <>
           <ul className={styles.members}>
             {memberList.slice(0, MEMBERS_SHOWN).map((m) => (
               <li key={m.actor.id}>
@@ -339,6 +346,8 @@ export function GroupPage() {
           <Link to={`/g/${slug}/members`} className={styles.small}>
             {t('group.allMembers')}
           </Link>
+            </>
+          )}
         </Card>
         <Card>
           <CardTitle>{t('group.about')}</CardTitle>

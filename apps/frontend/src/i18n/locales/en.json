@@ -381,7 +381,8 @@
     },
     "allMembers": "All members",
     "created": "Created {{date}}",
-    "rules": "Group rules"
+    "rules": "Group rules",
+    "membersHidden": "Only the group’s moderators see who’s in it."
   },
   "groupList": {
     "title": "Groups",
@@ -501,7 +502,30 @@
     "personasAllowHint": "Members can make separate profiles in the group and post as them. Turning this off doesn’t delete existing ones.",
     "asGroup": "Posting as the group",
     "membersWriteAsGroup": "Let members post as the group",
-    "membersWriteAsGroupHint": "Any member can post and comment with the group’s name and avatar. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group."
+    "membersWriteAsGroupHint": "Any member can post and comment with the group’s name and avatar. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group.",
+    "membersList": "Member list",
+    "membersHidden": "Hide the member list",
+    "membersHiddenHint": "Only moderators and up see the list, moderators and admins included. Everyone else sees just how many members there are.",
+    "tabsLabel": "Group settings sections",
+    "tabs": {
+      "group": "Group",
+      "members": "Members"
+    },
+    "membersTab": {
+      "members": "Members",
+      "banned": "Banned",
+      "noMembers": "No members yet.",
+      "noBans": "Nobody is banned.",
+      "kick": "Remove",
+      "ban": "Ban",
+      "unban": "Unban",
+      "kickTitle": "Remove {{name}} from the group?",
+      "kickBody": "{{name}} leaves the group and can join again.",
+      "banTitle": "Ban {{name}}?",
+      "banBody": "{{name}} leaves the group and can’t join again until the ban is lifted.",
+      "unbanTitle": "Unban {{name}}?",
+      "unbanBody": "{{name}} will be able to join the group again."
+    }
   },
   "photo": {
     "title": "Photo",

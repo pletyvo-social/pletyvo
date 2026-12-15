@@ -1,0 +1,235 @@
+import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ActorLink } from '../components/ActorLink'
+import { Avatar } from '../components/Avatar'
+import { Button } from '../components/Button'
+import { Card, CardTitle } from '../components/Card'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { LoadState } from '../components/LoadState'
+import { VerifiedBadge } from '../components/VerifiedBadge'
+import { api, errorText } from '../lib/api'
+import { banMember, outranks, removeMember } from '../lib/groups'
+import { initialOf } from '../lib/myProfile'
+import { useResource } from '../lib/useResource'
+import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
+import members from './GroupMembersPage.module.css'
+import styles from './GroupSettingsPage.module.css'
+
+const PAGE_SIZE = 50
+
+/** What the moderator is about to do, and to whom. */
+type Action = { kind: 'kick' | 'ban' | 'unban'; member: MemberView }
+
+/**
+ * One of the group's lists (its members, or its bans), page by page, as
+ * this tab changes it: who was kicked, banned or let back is taken off,
+ * who was just banned is put on top of the bans.
+ */
+function useMemberList(slug: string, status: 'active' | 'banned') {
+  const path = `/groups/${encodeURIComponent(slug)}/members?status=${status}&limit=${PAGE_SIZE}`
+  const first = useResource<Page<MemberView>>(path)
+  const [more, setMore] = useState<{ items: MemberView[]; cursor: string | null } | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [moreError, setMoreError] = useState('')
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const [added, setAdded] = useState<MemberView[]>([])
+
+  const { loaded } = first
+  const seen = new Set<string>()
+  const items = [...added, ...(loaded.status === 'ready' ? loaded.data.items : []), ...(more?.items ?? [])].filter(
+    (m) => !gone.has(m.actor.id) && !seen.has(m.actor.id) && !!seen.add(m.actor.id),
+  )
+  const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
+
+  async function loadMore() {
+    if (!cursor || loadingMore) return
+    setLoadingMore(true)
+    setMoreError('')
+    try {
+      const next = await api<Page<MemberView>>(`${path}&cursor=${encodeURIComponent(cursor)}`)
+      setMore((m) => ({ items: [...(m?.items ?? []), ...next.items], cursor: next.nextCursor }))
+    } catch (failure) {
+      setMoreError(errorText(failure))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  return {
+    loaded,
+    retry: first.retry,
+    items,
+    cursor,
+    loadMore,
+    loadingMore,
+    moreError,
+    drop: (actorId: string) => setGone((g) => new Set(g).add(actorId)),
+    add: (member: MemberView) => {
+      setGone((g) => {
+        const next = new Set(g)
+        next.delete(member.actor.id)
+        return next
+      })
+      setAdded((a) => [member, ...a.filter((m) => m.actor.id !== member.actor.id)])
+    },
+  }
+}
+
+/**
+ * The settings' Members tab, for moderators and up: the group's members, to
+ * kick (they may join again) or ban, and its bans, to lift. Only those of
+ * lower rank than the viewer get the buttons.
+ */
+export function GroupSettingsMembers({ group }: { group: GroupView }) {
+  const { t } = useTranslation()
+  const active = useMemberList(group.slug, 'active')
+  const banned = useMemberList(group.slug, 'banned')
+  const [action, setAction] = useState<Action | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const myRole = group.membership?.status === 'active' ? group.membership.role : null
+
+  async function confirm() {
+    if (!action || busy) return
+    const { kind, member } = action
+    // Members are people of this server: their username finds them.
+    const username = member.actor.username ?? member.actor.handle ?? member.actor.id
+    setBusy(true)
+    setError('')
+    try {
+      if (kind === 'ban') {
+        const now = await banMember(group.slug, username)
+        active.drop(member.actor.id)
+        banned.add(now)
+      } else {
+        await removeMember(group.slug, username)
+        ;(kind === 'kick' ? active : banned).drop(member.actor.id)
+      }
+      setAction(null)
+    } catch (failure) {
+      setAction(null)
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const name = action ? actorName(action.member.actor) : ''
+
+  return (
+    <>
+      {error && (
+        <p role="alert" className={members.error}>
+          {error}
+        </p>
+      )}
+      <MemberList
+        title={t('groupSettings.membersTab.members')}
+        list={active}
+        empty={t('groupSettings.membersTab.noMembers')}
+        actions={(m) =>
+          outranks(myRole, m.role) && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setAction({ kind: 'kick', member: m })}>
+                {t('groupSettings.membersTab.kick')}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setAction({ kind: 'ban', member: m })}>
+                {t('groupSettings.membersTab.ban')}
+              </Button>
+            </>
+          )
+        }
+      />
+      <MemberList
+        title={t('groupSettings.membersTab.banned')}
+        list={banned}
+        empty={t('groupSettings.membersTab.noBans')}
+        actions={(m) =>
+          outranks(myRole, m.role) && (
+            <Button variant="secondary" size="sm" onClick={() => setAction({ kind: 'unban', member: m })}>
+              {t('groupSettings.membersTab.unban')}
+            </Button>
+          )
+        }
+      />
+      <ConfirmDialog
+        open={!!action}
+        title={action ? t(`groupSettings.membersTab.${action.kind}Title`, { name }) : ''}
+        confirmLabel={action ? t(`groupSettings.membersTab.${action.kind}`) : ''}
+        onConfirm={() => void confirm()}
+        onCancel={() => !busy && setAction(null)}
+      >
+        {action && <p>{t(`groupSettings.membersTab.${action.kind}Body`, { name })}</p>}
+      </ConfirmDialog>
+    </>
+  )
+}
+
+function MemberList({
+  title,
+  list,
+  empty,
+  actions,
+}: {
+  title: string
+  list: ReturnType<typeof useMemberList>
+  empty: string
+  actions: (member: MemberView) => ReactNode
+}) {
+  const { t } = useTranslation()
+  const { loaded } = list
+  return (
+    <section className={styles.section}>
+      <Card padded={false}>
+        <div className={styles.listTitle}>
+          <CardTitle>{title}</CardTitle>
+        </div>
+        {loaded.status !== 'ready' ? (
+          <LoadState
+            failed={loaded.status === 'failed'}
+            message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+            onRetry={list.retry}
+          />
+        ) : list.items.length === 0 ? (
+          <p className={styles.empty}>{empty}</p>
+        ) : (
+          <ul className={members.list}>
+            {list.items.map((m) => (
+              <li key={m.actor.id} className={`${members.row} ${styles.row}`}>
+                <ActorLink actor={m.actor} className={members.avatarLink} title={actorName(m.actor)}>
+                  <Avatar
+                    initial={initialOf(actorName(m.actor))}
+                    color={avatarColorOf(m.actor.handle ?? m.actor.id)}
+                    src={m.actor.avatar?.smallUrl}
+                    size={44}
+                  />
+                </ActorLink>
+                <div className={members.info}>
+                  <div className={members.nameRow}>
+                    <ActorLink actor={m.actor} className={members.name}>
+                      {actorName(m.actor)}
+                    </ActorLink>
+                    {m.actor.verified && <VerifiedBadge server={serverOf(m.actor.handle)} />}
+                    {m.role !== 'member' && <span className={members.role}>{t(`groupList.role.${m.role}`)}</span>}
+                  </div>
+                  <div className={members.sub}>{m.actor.handle}</div>
+                </div>
+                <div className={styles.actions}>{actions(m)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      {list.moreError && (
+        <p role="alert" className={members.error}>
+          {list.moreError}
+        </p>
+      )}
+      {loaded.status === 'ready' && list.cursor && (
+        <Button variant="secondary" className={members.more} disabled={list.loadingMore} onClick={() => void list.loadMore()}>
+          {t('groupList.more')}
+        </Button>
+      )}
+    </section>
+  )
+}

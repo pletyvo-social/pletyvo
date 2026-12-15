@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { Accent, CoverPattern } from './myProfile'
-import type { GroupView, JoinPolicy, Membership } from './views'
+import type { GroupRole, GroupView, JoinPolicy, MemberView, Membership } from './views'
 
 /*
  * Creating a group, as the backend takes it (apps/backend/src/groups:
@@ -48,6 +48,8 @@ export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules
   personasAllowed?: boolean
   /** Whether members who aren't moderators may write as the group too. */
   membersWriteAsGroup?: boolean
+  /** Whether only moderators and up see who is in the group. */
+  membersHidden?: boolean
 }
 
 export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {
@@ -73,6 +75,29 @@ export function joinGroup(slug: string): Promise<Pick<Membership, 'role' | 'stat
  */
 export function leaveGroup(slug: string, expect: Exclude<Membership['status'], 'banned'>): Promise<void> {
   return api(`/groups/${encodeURIComponent(slug)}/leave?expect=${expect}`, { method: 'POST' })
+}
+
+const memberPath = (slug: string, username: string) =>
+  `/groups/${encodeURIComponent(slug)}/members/${encodeURIComponent(username)}`
+
+/**
+ * Takes someone off the group's lists: kicks a member (they may join again)
+ * or lifts a ban. Moderators and up, of higher rank than the person.
+ */
+export function removeMember(slug: string, username: string): Promise<void> {
+  return api(memberPath(slug, username), { method: 'DELETE' })
+}
+
+/** Bans a member: they leave and can't join again until the ban is lifted. */
+export function banMember(slug: string, username: string): Promise<MemberView> {
+  return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { status: 'banned' } })
+}
+
+const ROLE_RANK: Record<GroupRole, number> = { member: 0, moderator: 1, admin: 2, owner: 3 }
+
+/** Whether someone with `role` may kick or ban someone with `target`: a moderator or up, above them. */
+export function outranks(role: GroupRole | null | undefined, target: GroupRole): boolean {
+  return !!role && ROLE_RANK[role] >= ROLE_RANK.moderator && ROLE_RANK[role] > ROLE_RANK[target]
 }
 
 /** A topic as the backend stores it: trimmed, NFC, lower-case, without a leading `#`. */

@@ -8,7 +8,7 @@ import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { api, errorText } from '../lib/api'
+import { api, ApiError, errorText } from '../lib/api'
 import { initialOf } from '../lib/myProfile'
 import { useResource } from '../lib/useResource'
 import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
@@ -71,7 +71,11 @@ export function GroupMembersPage() {
           {group.loaded.status === 'ready' && <span className={styles.count}> · {group.loaded.data.counts.members}</span>}
         </h1>
       </div>
-      {loaded.status !== 'ready' ? (
+      {loaded.status === 'failed' && loaded.error instanceof ApiError && loaded.error.code === 'MEMBERS_HIDDEN' ? (
+        <Card>
+          <p className={page.mutedText}>{t('group.membersHidden')}</p>
+        </Card>
+      ) : loaded.status !== 'ready' ? (
         <LoadState
           failed={loaded.status === 'failed'}
           message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
