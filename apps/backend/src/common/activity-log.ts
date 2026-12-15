@@ -35,6 +35,11 @@ export type ActivityEvent =
   | 'group.member_role_changed'
   | 'group.member_banned'
   | 'group.member_removed'
+  // A member made, changed or deleted a persona in a group (`targetActorId`
+  // the persona's).
+  | 'persona.created'
+  | 'persona.updated'
+  | 'persona.deleted'
   | 'friend.requested'
   | 'friend.accepted'
   | 'friend.request_declined'

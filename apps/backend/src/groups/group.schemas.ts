@@ -80,6 +80,12 @@ export const updateGroupSchema = updateObject({
   topics: topicsSchema.optional(),
   joinPolicy: joinPolicySchema.optional(),
   postPolicy: postPolicySchema.optional(),
+  personasAllowed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether members may make personas here. Turned off, those there are stay, and still write.',
+    ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(

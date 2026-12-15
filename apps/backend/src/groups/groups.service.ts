@@ -234,6 +234,7 @@ export class GroupsService {
       topics: group.topics,
       joinPolicy: group.joinPolicy,
       postPolicy: group.postPolicy,
+      personasAllowed: group.personasAllowed,
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
@@ -271,7 +272,7 @@ export class GroupsService {
   ): Promise<GroupView> {
     const { actor } = await this.find(name);
     const { name: displayName, description: summary } = input;
-    const { topics, joinPolicy, postPolicy, rules } = input;
+    const { topics, joinPolicy, postPolicy, rules, personasAllowed } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
@@ -298,7 +299,7 @@ export class GroupsService {
         manager,
         Group,
         { actorId: actor.id },
-        { topics, joinPolicy, postPolicy, rules },
+        { topics, joinPolicy, postPolicy, rules, personasAllowed },
       );
       await updateIfAny(
         manager,

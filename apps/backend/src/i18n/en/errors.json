@@ -81,5 +81,11 @@
   "search": {
     "notFound": "Nobody has that name on that server.",
     "serverUnreachable": "That server isn't answering. Try again later."
+  },
+  "personas": {
+    "notFound": "This group profile doesn't exist.",
+    "off": "Group profiles are turned off in this group.",
+    "limit": "You already have {max} profiles in this group. Delete one to make another.",
+    "cannotPostAs": "You can't write as this profile here."
   }
 }

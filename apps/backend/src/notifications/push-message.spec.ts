@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { NotificationView } from './notification.views.js';
-import { pathOf, pushBodyKey } from './push-message.js';
+import { actorPath, pathOf, pushBodyKey } from './push-message.js';
 
 const view = (
   type: NotificationView['type'],
@@ -80,5 +80,16 @@ describe('pathOf', () => {
         ),
       ).toBe('/friends');
     }
+  });
+});
+
+describe('actorPath', () => {
+  it('opens a persona’s own page, not a person’s', () => {
+    expect(
+      actorPath(
+        { id: 'p', type: 'persona', username: 'p_abc123def456' } as never,
+        'me',
+      ),
+    ).toBe('/persona/p_abc123def456');
   });
 });

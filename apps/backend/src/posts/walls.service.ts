@@ -119,6 +119,8 @@ export class WallsService {
   }
 
   private async of(actor: Actor, viewer: User | null): Promise<Wall | null> {
+    // A persona writes on its group's wall, and has none of its own.
+    if (actor.type === 'persona') return null;
     // Groups on other servers have no wall here yet (LATER).
     if (actor.type === 'group') {
       const [group, role] = await Promise.all([

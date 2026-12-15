@@ -3,6 +3,7 @@ import { AuthorizationService } from '@nestjs/authorization';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { Persona } from '../personas/persona.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AlbumPhoto } from '../albums/album-photo.entity.js';
 import { postPhotos } from '../albums/post-photos.js';
@@ -109,10 +110,18 @@ export class ProfilesService {
   async summaries(ids: readonly string[]): Promise<Map<string, ActorSummary>> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return new Map();
-    const [actors, appearances] = await Promise.all([
+    const [actors, appearances, personas] = await Promise.all([
       this.db.getRepository(Actor).findBy({ id: In(unique) }),
       this.appearances.findBy({ actorId: In(unique) }),
+      this.db.getRepository(Persona).find({
+        select: { actorId: true, deletedAt: true },
+        where: { actorId: In(unique) },
+      }),
     ]);
+    const accents = new Map(appearances.map((a) => [a.actorId, a.accent]));
+    const deleted = new Map(
+      personas.map((persona) => [persona.actorId, persona.deletedAt !== null]),
+    );
     const images = await this.media.images(
       appearances.map((a) => a.avatarMediaId),
     );
@@ -134,6 +143,14 @@ export class ProfilesService {
           verified: actor.verified,
           url: actor.uri,
           avatar: avatars.get(actor.id) ?? null,
+          // A persona's row is gone only with its owner's account: as deleted.
+          persona:
+            actor.type === 'persona'
+              ? {
+                  accent: accents.get(actor.id) ?? 'sand',
+                  deleted: deleted.get(actor.id) ?? true,
+                }
+              : null,
         },
       ]),
     );
