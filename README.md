@@ -88,20 +88,21 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - [x] Frontend: feed, profile with wall, group page, theming via CSS variables, en/uk ([`apps/frontend`](apps/frontend))
 - [x] Installable web app (PWA): manifest, icons, offline app shell
 - [x] Backend: config, accounts and authentication, profiles, posts and wall, feed, groups, media ([`apps/backend`](apps/backend))
-- [ ] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
-- [ ] Connect the frontend to the API
-- [ ] Self-hosting guide and first public server at pletyvo.net.ua
+- [x] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
+- [x] Connect the frontend to the API
+- [x] Self-hosting guide ([`docs/self-hosting`](docs/self-hosting))
+- [ ] First public server at pletyvo.net.ua
 
 **Next**
 - [ ] **Personas in groups**: a separate in-group profile (for example a D&D character) with its own name, avatar and bio. You post in the group as that persona and decide whether your main profile is visible.
 - [ ] **Personal palettes**: every user can pick or build their own colour theme
-- [ ] Friends (mutual follow), comments, reposts and notifications
+- [x] Friends (mutual follow), comments, reposts and notifications
 - [ ] Moderation tools, including blocking across servers
 - [ ] Account export and import; moving your account between servers (ActivityPub `Move`)
 
 **Later**
 - [ ] **End-to-end encrypted private messages**
-- [ ] Topic-based group discovery
+- [x] Topic-based group discovery
 - [ ] Compatibility with Mastodon-style client apps (OAuth for third-party clients)
 - [ ] More interface languages
 
