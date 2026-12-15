@@ -67,7 +67,7 @@ beforeEach(async () => {
         name: 'Кіноклуб',
         personasAllowed: allowed,
         membership: { role: 'member', status: 'active' },
-        permissions: { edit: false, post: true, moderate: false },
+        permissions: { edit: false, post: true, writeAsGroup: false, moderate: false },
         appearance: { avatar: null },
       }
     if (path === '/groups/kino/personas/mine') return { items: mine }

@@ -498,7 +498,10 @@
     "notAllowed": "Only the admins and owners of a group can change it.",
     "personas": "Group profiles",
     "personasAllow": "Allow group profiles",
-    "personasAllowHint": "Members can make separate profiles in the group and post as them. Turning this off doesn’t delete existing ones."
+    "personasAllowHint": "Members can make separate profiles in the group and post as them. Turning this off doesn’t delete existing ones.",
+    "asGroup": "Posting as the group",
+    "membersWriteAsGroup": "Let members post as the group",
+    "membersWriteAsGroupHint": "Any member can post and comment with the group’s name and avatar. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group."
   },
   "photo": {
     "title": "Photo",
@@ -875,6 +878,7 @@
       "group": "You or the group’s moderators can delete the post.",
       "persona": "The post comes from {{name}}, your group profile. The group’s moderators see it’s you.",
       "asGroup": "The post comes from the group, with its name and avatar. Members don’t see which moderator wrote it; moderators do. Any moderator can edit or delete it.",
+      "asGroupMember": "The post comes from the group, with its name and avatar. Other members don’t see it’s you; moderators do. You can edit or delete it while the group lets members post as it.",
       "personaMembers": "The post comes from {{name}}, your group profile. Group members see it’s you."
     },
     "errors": {

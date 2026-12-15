@@ -47,10 +47,11 @@ function groupView(
     joinPolicy,
     postPolicy: 'members',
     personasAllowed: true,
+    membersWriteAsGroup: false,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,
-    permissions: { edit: admin, post: member, moderate: admin },
+    permissions: { edit: admin, post: member, writeAsGroup: admin, moderate: admin },
     createdAt: '2026-12-01T10:00:00.000Z',
     ...fields,
   }
@@ -459,6 +460,31 @@ describe('GroupPage: whom to write as', () => {
     await publish('Сесія в неділю')
     expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino', pinned: true })
   })
+
+  it('lets a member post as the group when the group lets them, without pinning', async () => {
+    view = groupView(
+      'open',
+      { role: 'member', status: 'active' },
+      {
+        membersWriteAsGroup: true,
+        permissions: { edit: false, post: true, writeAsGroup: true, moderate: false },
+      },
+    )
+    await render('/g/kino')
+    expect(radio('Кіноклуб').textContent).not.toContain('для модераторів')
+    act(() => radio('Кіноклуб').click())
+    expect(pinBox()).toBeUndefined()
+    expect(text()).toContain('Інші учасники не бачать, що це ви, модератори бачать.')
+    await publish('Хто бачив кубики?')
+    expect(sent.at(-1)?.body).toMatchObject({ as: 'g-kino' })
+    expect(sent.at(-1)?.body).not.toMatchObject({ pinned: true })
+  })
+
+  it('leaves the group out for a member when the group doesn’t let them', async () => {
+    view = groupView('open', { role: 'member', status: 'active' })
+    await render('/g/kino')
+    expect(radios().map((r) => r.textContent)).not.toContainEqual(expect.stringContaining('Кіноклуб'))
+  })
 })
 
 describe('GroupSettingsPage: personas', () => {
@@ -475,5 +501,20 @@ describe('GroupSettingsPage: personas', () => {
       container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(updateGroup).toHaveBeenCalledWith('kino', { personasAllowed: false })
+  })
+
+  it('lets members post as the group', async () => {
+    view = groupView('open', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const allow = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Дозволити учасникам писати від імені групи'),
+    )!
+    expect(allow.checked).toBe(false)
+    act(() => allow.click())
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(updateGroup).toHaveBeenCalledWith('kino', { membersWriteAsGroup: true })
   })
 })

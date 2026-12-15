@@ -256,7 +256,8 @@ export function GroupPage() {
                     )
                   }
                   tools={
-                    ids.chosen.kind === 'group' && (
+                    ids.chosen.kind === 'group' &&
+                    view.permissions.moderate && (
                       <label className={styles.pin}>
                         <input type="checkbox" checked={pinning} onChange={(e) => setPinning(e.target.checked)} />
                         {t('composer.pinToTop')}
@@ -269,12 +270,12 @@ export function GroupPage() {
                           name: actorName(ids.chosen.actor),
                         })
                       : ids.chosen.kind === 'group'
-                        ? t('composer.hint.asGroup')
+                        ? t(view.permissions.moderate ? 'composer.hint.asGroup' : 'composer.hint.asGroupMember')
                         : t('composer.hint.group')
                   }
                   submitLabel={ids.chosen.kind === 'group' ? t('composer.publishAsGroup') : undefined}
                   onSubmit={async (draft) => {
-                    const pinned = ids.chosen.kind === 'group' && pinning
+                    const pinned = ids.chosen.kind === 'group' && view.permissions.moderate && pinning
                     const made = await publishPost(slug, draft, { as: asOf(ids.chosen), pinned })
                     recount(1)
                     setPinning(false)

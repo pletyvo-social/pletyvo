@@ -95,6 +95,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
   const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>(group?.joinPolicy ?? 'open')
   const [postPolicy, setPostPolicy] = useState<PostPolicy>(group?.postPolicy ?? 'members')
   const [personasAllowed, setPersonasAllowed] = useState(group?.personasAllowed ?? true)
+  const [membersWriteAsGroup, setMembersWriteAsGroup] = useState(group?.membersWriteAsGroup ?? false)
   const [accent, setAccent] = useState<Accent>(group?.appearance.accent ?? 'oak')
   const [coverPattern, setCoverPattern] = useState<CoverPattern>(group?.appearance.coverPattern ?? 'weave')
   const [pictures, setPictures] = useState<Record<Picture, PictureState>>({
@@ -300,6 +301,7 @@ export function GroupForm({ group }: { group?: GroupView }) {
     if (joinPolicy !== was.joinPolicy) change.joinPolicy = joinPolicy
     if (postPolicy !== was.postPolicy) change.postPolicy = postPolicy
     if (personasAllowed !== was.personasAllowed) change.personasAllowed = personasAllowed
+    if (membersWriteAsGroup !== was.membersWriteAsGroup) change.membersWriteAsGroup = membersWriteAsGroup
     if (accent !== was.appearance.accent) change.accent = accent
     if (coverPattern !== was.appearance.coverPattern) change.coverPattern = coverPattern
     const [avatarId, coverId] = await Promise.all([
@@ -533,6 +535,19 @@ export function GroupForm({ group }: { group?: GroupView }) {
                   <span>
                     <span className={styles.choiceLabel}>{t('groupSettings.personasAllow')}</span>
                     <span className={styles.choiceHint}>{t('groupSettings.personasAllowHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
+
+            {group && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.legend}>{t('groupSettings.asGroup')}</legend>
+                <label className={styles.choice}>
+                  <input type="checkbox" checked={membersWriteAsGroup} onChange={(e) => setMembersWriteAsGroup(e.target.checked)} />
+                  <span>
+                    <span className={styles.choiceLabel}>{t('groupSettings.membersWriteAsGroup')}</span>
+                    <span className={styles.choiceHint}>{t('groupSettings.membersWriteAsGroupHint')}</span>
                   </span>
                 </label>
               </fieldset>
