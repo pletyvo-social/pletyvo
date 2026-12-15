@@ -15,6 +15,7 @@ interface PersonaBody {
     id: string;
     type: string;
     username: string;
+    handle: string | null;
     displayName: string | null;
     avatar: unknown;
     persona: { accent: string; deleted: boolean } | null;
@@ -321,6 +322,14 @@ describe('Personas (e2e)', () => {
       .set(natalia.auth)
       .expect(200);
     expect(found.body.items).toEqual([]);
+    const domain = persona.actor.handle?.split('@').at(-1) ?? '';
+    for (const address of [persona.actor.handle, `${name}@${domain}`]) {
+      await http()
+        .get('/api/v1/search/address')
+        .query({ address })
+        .set(natalia.auth)
+        .expect(404);
+    }
     await http()
       .post('/api/v1/groups')
       .set(natalia.auth)

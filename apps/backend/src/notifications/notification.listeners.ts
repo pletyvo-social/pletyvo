@@ -188,8 +188,8 @@ export class NotificationListeners {
   }
 
   /**
-   * A share tells the author of the post it shares, when they may read the
-   * share itself: a friends-only share isn't for them to hear of.
+   * A share tells who wrote the post it shares (`recipientOf()`), when they
+   * may read the share itself: a friends-only share isn't for them to hear of.
    */
   @OnEvent(POST_EVENTS.shared)
   postShared({ postId }: PostEvent): Promise<void> {
@@ -201,18 +201,20 @@ export class NotificationListeners {
       if (!share?.sharedPostId) return;
       const original = await this.posts.findOneBy({ id: share.sharedPostId });
       if (!original) return;
+      const recipient = await this.recipientOf(original);
+      if (!recipient) return;
       const readable = await whereVisible(
         this.posts
           .createQueryBuilder('post')
           .where('post.id = :id', { id: postId }),
         'post',
-        original.authorActorId,
+        recipient,
       ).getExists();
       if (!readable) return;
       await this.notify(
         {
           type: 'repost',
-          recipientActorId: original.authorActorId,
+          recipientActorId: recipient,
           actorId: share.authorActorId,
           postId: original.id,
           sourceKey: `repost:${postId}`,
@@ -305,23 +307,32 @@ export class NotificationListeners {
   }
 
   /**
-   * `current`: whether what happened still stands, asked once the row is
-   * written, so an undo that came first takes it back (`notify()`).
-   */
-  /**
    * Who hears of what is done to a post or comment: its author; for one a
-   * persona wrote, the persona's owner (nobody, once it's deleted); for one
-   * written as the group, the person who wrote it.
+   * persona wrote, the persona's owner while it lives and they're an active
+   * member of its group; for one written as the group, the person who wrote
+   * it while still one of its moderators. Nobody else.
    */
   private async recipientOf(post: Post): Promise<string | null> {
     if (!post.postedByActorId) return post.authorActorId;
-    const persona = await this.personas.findOneBy({
-      actorId: post.authorActorId,
-    });
-    if (persona?.deletedAt) return null;
-    return post.postedByActorId;
+    const [persona, membership] = await Promise.all([
+      this.personas.findOneBy({ actorId: post.authorActorId }),
+      this.members.findOneBy({
+        groupActorId: post.wallActorId,
+        memberActorId: post.postedByActorId,
+        status: 'active',
+      }),
+    ]);
+    if (!membership) return null;
+    if (persona) return persona.deletedAt ? null : post.postedByActorId;
+    return (MODERATOR_ROLES as readonly string[]).includes(membership.role)
+      ? post.postedByActorId
+      : null;
   }
 
+  /**
+   * `current`: whether what happened still stands, asked once the row is
+   * written, so an undo that came first takes it back (`notify()`).
+   */
   private async notify(
     input: NotifyInput,
     current?: () => Promise<boolean>,

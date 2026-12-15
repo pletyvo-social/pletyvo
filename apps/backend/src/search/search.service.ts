@@ -82,12 +82,13 @@ export class SearchService {
    * The person or group at `@name@host`. One here is read from the
    * database; one elsewhere is asked of its server and stored, so it can be
    * shown and followed. When that server is silent, what is already known
-   * of them is used.
+   * of them is used. A persona here isn't found: it is no one to follow
+   * or befriend, and is met in its group.
    */
   async address(user: User, { name, host }: Address): Promise<PersonResult> {
     if (host === this.urls.domain) {
       const actor = await this.actors.findLocal(name);
-      if (!actor) throw notFound();
+      if (!actor || actor.type === 'persona') throw notFound();
       return (await this.results(user, [actor]))[0];
     }
     const actor = await this.remote.resolve(user, name, host);

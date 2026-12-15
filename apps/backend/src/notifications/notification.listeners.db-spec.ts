@@ -362,23 +362,45 @@ describe('NotificationListeners (database)', () => {
   });
 
   describe('personas and the group', () => {
-    /** A group's wall, with `members` active in it. */
-    const groupWall = async (...members: User[]): Promise<string> => {
+    /** A group's wall, with `members` active in it, and `moderators` too. */
+    const groupWall = async (
+      members: User[],
+      moderators: User[] = [],
+    ): Promise<string> => {
       people += 1;
       const actor = await actors.createLocal({
         type: 'group',
         name: `lg_${process.pid}_${people}`.slice(0, 30),
       });
       await db.getRepository(Group).insert({ actorId: actor.id });
-      for (const member of members) {
+      for (const [person, role] of [
+        ...members.map((m) => [m, 'member'] as const),
+        ...moderators.map((m) => [m, 'moderator'] as const),
+      ]) {
         await db.query(
           `INSERT INTO group_members (id, group_actor_id, member_actor_id, role, status, joined_at)
-           VALUES ($1, $2, $3, 'member', 'active', now())`,
-          [newId(), actor.id, member.actorId],
+           VALUES ($1, $2, $3, $4, 'active', now())`,
+          [newId(), actor.id, person.actorId, role],
         );
       }
       return actor.id;
     };
+    /** Where `person` stands with the group now: gone, banned, or a member. */
+    const standing = (
+      wall: string,
+      person: User,
+      change: 'left' | 'banned' | 'member',
+    ) =>
+      change === 'left'
+        ? db.query(
+            `DELETE FROM group_members WHERE group_actor_id = $1 AND member_actor_id = $2`,
+            [wall, person.actorId],
+          )
+        : db.query(
+            `UPDATE group_members SET role = 'member', status = $3
+             WHERE group_actor_id = $1 AND member_actor_id = $2`,
+            [wall, person.actorId, change === 'banned' ? 'banned' : 'active'],
+          );
 
     const personaOf = async (owner: User, groupActorId: string) => {
       people += 1;
@@ -409,7 +431,7 @@ describe('NotificationListeners (database)', () => {
 
     it('tells a persona’s owner of a comment on its post', async () => {
       const [sergii, natalia] = await Promise.all([person(), person()]);
-      const wall = await groupWall(sergii, natalia);
+      const wall = await groupWall([sergii, natalia]);
       const torvald = await personaOf(sergii, wall);
       const written = await writeAs(sergii, torvald, wall);
       const said = await post(natalia, {
@@ -429,7 +451,7 @@ describe('NotificationListeners (database)', () => {
 
     it('tells a persona’s owner of a like of its comment', async () => {
       const [sergii, natalia] = await Promise.all([person(), person()]);
-      const wall = await groupWall(sergii, natalia);
+      const wall = await groupWall([sergii, natalia]);
       const torvald = await personaOf(sergii, wall);
       const on = await post(natalia, { wallActorId: wall });
       const said = await writeAs(sergii, torvald, wall, { replyToPostId: on });
@@ -442,7 +464,7 @@ describe('NotificationListeners (database)', () => {
 
     it('tells the moderator who wrote a group post of a comment on it', async () => {
       const [oksana, natalia] = await Promise.all([person(), person()]);
-      const wall = await groupWall(oksana, natalia);
+      const wall = await groupWall([natalia], [oksana]);
       const announced = await writeAs(oksana, wall, wall);
       const said = await post(natalia, {
         wallActorId: wall,
@@ -456,7 +478,7 @@ describe('NotificationListeners (database)', () => {
 
     it('tells nobody of what they did through their own persona', async () => {
       const sergii = await person();
-      const wall = await groupWall(sergii);
+      const wall = await groupWall([sergii]);
       const torvald = await personaOf(sergii, wall);
       const own = await post(sergii, { wallActorId: wall });
       const said = await writeAs(sergii, torvald, wall, { replyToPostId: own });
@@ -469,7 +491,7 @@ describe('NotificationListeners (database)', () => {
 
     it('tells nobody who comments as themselves on a group post they wrote', async () => {
       const oksana = await person();
-      const wall = await groupWall(oksana);
+      const wall = await groupWall([], [oksana]);
       const announced = await writeAs(oksana, wall, wall);
       const said = await post(oksana, {
         wallActorId: wall,
@@ -479,9 +501,80 @@ describe('NotificationListeners (database)', () => {
       expect(await rowsOf(oksana)).toEqual([]);
     });
 
+    it('tells a persona’s owner nothing once they left the group or were banned', async () => {
+      const [sergii, natalia, taras] = await Promise.all([
+        person(),
+        person(),
+        person(),
+      ]);
+      const wall = await groupWall([sergii, natalia, taras]);
+      const torvald = await personaOf(sergii, wall);
+      const written = await writeAs(sergii, torvald, wall);
+      await standing(wall, sergii, 'left');
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: written,
+      });
+      await listeners.commented({ postId: said });
+      const elvira = await personaOf(taras, wall);
+      const hers = await writeAs(taras, elvira, wall);
+      await standing(wall, taras, 'banned');
+      await store(hers, natalia);
+      await listeners.postLiked({ postId: hers, actorId: natalia.actorId });
+      expect(await rowsOf(sergii)).toEqual([]);
+      expect(await rowsOf(taras)).toEqual([]);
+    });
+
+    it('tells an ex-moderator nothing of the group post they wrote', async () => {
+      const [oksana, natalia] = await Promise.all([person(), person()]);
+      const wall = await groupWall([natalia], [oksana]);
+      const announced = await writeAs(oksana, wall, wall);
+      await standing(wall, oksana, 'member');
+      const said = await post(natalia, {
+        wallActorId: wall,
+        replyToPostId: announced,
+      });
+      await listeners.commented({ postId: said });
+      expect(await rowsOf(oksana)).toEqual([]);
+    });
+
+    it('tells a persona’s owner, and the writer of a group post, of a share of it', async () => {
+      const [sergii, oksana, natalia] = await Promise.all([
+        person(),
+        person(),
+        person(),
+      ]);
+      const wall = await groupWall([sergii, natalia], [oksana]);
+      const torvald = await personaOf(sergii, wall);
+      const written = await writeAs(sergii, torvald, wall);
+      const announced = await writeAs(oksana, wall, wall);
+      const shares = [
+        await post(natalia, { sharedPostId: written }),
+        await post(natalia, { sharedPostId: announced }),
+      ];
+      for (const share of shares) await listeners.postShared({ postId: share });
+      expect(await rowsOf(sergii)).toEqual([
+        expect.objectContaining({ type: 'repost', postId: written }),
+      ]);
+      expect(await rowsOf(oksana)).toEqual([
+        expect.objectContaining({ type: 'repost', postId: announced }),
+      ]);
+    });
+
+    it('tells nobody who shares what they wrote as a persona', async () => {
+      const sergii = await person();
+      const wall = await groupWall([sergii]);
+      const torvald = await personaOf(sergii, wall);
+      const written = await writeAs(sergii, torvald, wall);
+      await listeners.postShared({
+        postId: await post(sergii, { sharedPostId: written }),
+      });
+      expect(await rowsOf(sergii)).toEqual([]);
+    });
+
     it('tells nobody of a comment on a deleted persona’s post', async () => {
       const [sergii, natalia] = await Promise.all([person(), person()]);
-      const wall = await groupWall(sergii, natalia);
+      const wall = await groupWall([sergii, natalia]);
       const torvald = await personaOf(sergii, wall);
       const written = await writeAs(sergii, torvald, wall);
       await db
