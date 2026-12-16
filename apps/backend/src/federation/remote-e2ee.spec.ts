@@ -167,6 +167,15 @@ describe('RemoteE2ee', () => {
       );
     });
 
+    it('a page is given the time the most it may hold takes on a slow link', async () => {
+      answers(200, json(page));
+
+      await remote.sentTo(alice, bob, null, 100);
+
+      const { maxBytes, timeoutMs } = asked();
+      expect(timeoutMs).toBeGreaterThanOrEqual(5_000 + maxBytes / 250);
+    });
+
     it('is nothing when their server has no conversation for who asks, or answers something else', async () => {
       answers(404);
       expect(await remote.sentTo(alice, bob, null, 100)).toBeNull();
@@ -197,6 +206,16 @@ describe('RemoteE2ee', () => {
         accept: 'application/octet-stream',
         maxBytes: bytes.length,
       });
+    });
+
+    it('is given the time its size takes on a slow link, 2 Mbit/s', async () => {
+      const size = 26_220_812;
+      answers(200, bytes);
+
+      await remote.file(alice, bob, fileId, size);
+
+      // 110 s for the largest file; 5 s were not enough past about 1 MB.
+      expect(asked().timeoutMs).toBeGreaterThanOrEqual(5_000 + size / 250);
     });
 
     it('is none when it is gone, of another size, or not an encrypted file', async () => {

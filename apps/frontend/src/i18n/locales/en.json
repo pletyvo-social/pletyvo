@@ -1198,7 +1198,8 @@
       "decline": "Decline",
       "waitingTitle": "Waiting for an answer",
       "waitingBody": "{{name}} isn't among your friends yet. Until they accept, you can send up to 5 messages, and no files.",
-      "declined": "You declined this request; {{name}} wasn't told. Writing back accepts it."
+      "declined": "You declined this request; {{name}} wasn't told. Writing back accepts it.",
+      "noFiles": "Files can be sent once you answer or accept the request."
     },
     "blocked": {
       "title": "You blocked {{name}}",

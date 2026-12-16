@@ -354,7 +354,7 @@ describe('ConversationsService (database)', () => {
       expect(
         await codeOf(conversations.addKey(conversation.id, a, envelope(a, c))),
       ).toBe(invalid);
-      // Not under the creator's current key version.
+      // Under a key version the creator never had.
       expect(
         await codeOf(
           conversations.addKey(
@@ -398,6 +398,18 @@ describe('ConversationsService (database)', () => {
         envelope(a, b, { versions: { [b.id]: 2 } }),
       );
       expect(fresh.created).toBe(true);
+    });
+
+    it('tells a creator whose own keys were replaced elsewhere that they are stale', async () => {
+      const a = await person();
+      const b = await person();
+      const { conversation } = await conversations.open(a, b);
+      // a started over on another device; this one still has version 1.
+      await giveKeys(a, 2);
+
+      expect(
+        await codeOf(conversations.addKey(conversation.id, a, envelope(a, b))),
+      ).toBe('409 E2EE_KEY_VERSION_STALE');
     });
 
     it('needs the creator to have turned messages on', async () => {
@@ -1274,7 +1286,7 @@ describe('ConversationsService (database)', () => {
       expect(await codeOf(conversations.decline(id, b))).toBe(forbidden);
     });
 
-    it('decline: what came from another server is deleted, and what it sends later is never taken', async () => {
+    it('decline: what came from another server is emptied, and what it sends later is never taken', async () => {
       const b = await person();
       const stranger = await remotePerson();
       const first = await deliver(b, stranger, {
@@ -1286,9 +1298,19 @@ describe('ConversationsService (database)', () => {
 
       await conversations.decline(id, b);
 
-      expect(
-        await db.getRepository(Message).countBy({ conversationId: id }),
-      ).toBe(0);
+      // Kept with no ciphertext, for b to never see: an Accept later names the first.
+      const rows = await db
+        .getRepository(Message)
+        .findBy({ conversationId: id });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.ciphertext).toBeNull();
+        expect(row.deletedAt).toBeInstanceOf(Date);
+        expect(row.undelivered).toBe(true);
+      }
+      expect((await conversations.page(id, b.id, { limit: 50 })).items).toEqual(
+        [],
+      );
       expect(await deliver(b, stranger)).toEqual({ outcome: 'dropped' });
       expect((await participant(id, b)).catchUpDiscard).toBe(false);
 

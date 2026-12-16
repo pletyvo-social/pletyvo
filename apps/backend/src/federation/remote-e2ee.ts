@@ -33,6 +33,13 @@ const ENVELOPE_MAX_BYTES = 2 * MAX_ENVELOPE_JSON_BYTES;
 const ITEM_MAX_BYTES = Math.ceil((MAX_MESSAGE_CIPHERTEXT_BYTES * 4) / 3) + 4096;
 
 /**
+ * How long an answer of up to `maxBytes` may take, body included: 5 s to
+ * begin, and what that many bytes take at 2 Mbit/s (250 bytes a
+ * millisecond). The largest file gets 110 s, a key record about 5 s.
+ */
+const timeFor = (maxBytes: number) => 5_000 + Math.ceil(maxBytes / 250);
+
+/**
  * What this server asks another Pletyvo server for encrypted messages, in
  * the name of a person of this one (`as`, who signs the request): the
  * other side of `E2eeFederation`, at the addresses docs/urls.md fixes on
@@ -155,7 +162,11 @@ export class RemoteE2ee {
   ): Promise<Buffer | null> {
     let answer: { status: number; body: Buffer };
     try {
-      answer = await this.fetch.get(as, url, { accept, maxBytes });
+      answer = await this.fetch.get(as, url, {
+        accept,
+        maxBytes,
+        timeoutMs: timeFor(maxBytes),
+      });
     } catch (error) {
       // The kind only: an error's message may hold the address asked.
       this.logger.debug(`Asking another server failed: ${failureKind(error)}`);

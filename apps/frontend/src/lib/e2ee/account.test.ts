@@ -1,6 +1,5 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../api'
 import type { OwnAccount } from '../messages/api'
 import { clearSession } from '../session'
 import { readRoot, writeRoot } from './rootStore'
@@ -10,18 +9,33 @@ const ACTOR = 'https://a.example/users/olena'
 /** The server's copy of the person's account. */
 let server: OwnAccount
 const calls: string[] = []
+/** What another device does right before this one's next write. */
+let meanwhile: (() => void) | null = null
+const race = () => {
+  const run = meanwhile
+  meanwhile = null
+  run?.()
+}
+/** The server's answer when another device was first: of the `ApiError` the code under test has (modules are reset per test). */
+const conflict = async () => {
+  const { ApiError } = await import('../api')
+  return new ApiError(409, 'E2EE_KEY_VERSION_CONFLICT', 'Your encryption keys were changed on another device.')
+}
 
 vi.mock('../messages/api', () => ({
   ownAccount: vi.fn(async () => structuredClone(server)),
   putAccount: vi.fn(async (body: { record: OwnAccount['record']; recovery: OwnAccount['recovery']; replacesKeyVersion: number | null }) => {
     calls.push(`putAccount ${body.replacesKeyVersion}`)
+    race()
     const current = server.record?.keyVersion ?? null
-    if (current !== body.replacesKeyVersion) throw new ApiError(409, 'E2EE_KEY_VERSION_STALE', 'stale')
+    if (current !== body.replacesKeyVersion) throw await conflict()
     server = { actor: ACTOR, record: body.record, recovery: body.recovery }
     return {}
   }),
   putRecovery: vi.fn(async (body: { keyVersion: number; salt: string; bundle: string }) => {
     calls.push('putRecovery')
+    race()
+    if (server.record?.keyVersion !== body.keyVersion) throw await conflict()
     server = { ...server, recovery: { salt: body.salt, bundle: body.bundle } }
   }),
 }))
@@ -37,7 +51,16 @@ async function load() {
 beforeEach(() => {
   server = { actor: ACTOR, record: null, recovery: null }
   calls.length = 0
+  meanwhile = null
 })
+
+/** Keys of `keyVersion` another device made: what puts them on the server. */
+async function otherDevice(keyVersion: number) {
+  const { body } = await (await import('./device')).newAccount(ACTOR, keyVersion, keyVersion - 1 || null)
+  return () => {
+    server = { actor: ACTOR, record: body.record, recovery: body.recovery }
+  }
+}
 
 afterEach(() => {
   clearSession('signedOut')
@@ -129,6 +152,26 @@ describe('e2ee account', () => {
     await account.setUpMessages()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
     expect(await readRoot(ACTOR)).toBeNull()
+  })
+
+  it('leads to the recovery key when another device turned messages on while this one did', async () => {
+    const account = await load()
+    meanwhile = await otherDevice(1)
+    await account.setUpMessages()
+    expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
+    expect(await readRoot(ACTOR)).toBeNull()
+  })
+
+  it.each([
+    ['starts over', 'startOver'],
+    ['changes the recovery key', 'changeRecoveryKey'],
+  ] as const)('asks for the new recovery key when another device started over while this one %s', async (_, action) => {
+    const account = await load()
+    await account.setUpMessages()
+    await account.recoveryKeySaved()
+    meanwhile = await otherDevice(2)
+    await account[action]()
+    expect(account.e2eeNow()).toMatchObject({ status: 'locked', replaced: true })
   })
 
   it('removes the root from this device on sign-out', async () => {

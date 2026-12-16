@@ -134,10 +134,8 @@ export class MessageFederation {
           : conversation.actorLowId;
       const people = await this.people(conversation.id, accepter);
       if (!people) return;
-      // The request is its first message, deleted since or not.
-      const {
-        items: [first],
-      } = await this.conversations.sentAfter(conversation.id, asked, null, 1);
+      // The request is its first message, deleted or declined since or not.
+      const first = await this.conversations.firstOf(conversation.id, asked);
       if (!first) return;
       await this.send(
         handOff,

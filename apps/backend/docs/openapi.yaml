@@ -4575,7 +4575,7 @@ paths:
         "409":
           description: |-
             - `E2EE_SETUP_REQUIRED`: The user hasn’t turned encrypted messages on.
-            - `E2EE_KEY_VERSION_STALE`: A wrap names a key version that isn’t that person’s current one. Read their record again and make the key for it.
+            - `E2EE_KEY_VERSION_STALE`: A wrap names a key version that isn’t that person’s current one: read their record again and make the key for it. Or the user made it under keys they replaced on another device: this device must open their messages with the new ones.
           content:
             application/json:
               schema:
@@ -4588,7 +4588,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "422":
           description: |-
-            - `CHAT_KEY_INVALID`: The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation.
+            - `CHAT_KEY_INVALID`: The envelope isn’t the user’s own, names a key version they never had, isn’t for the conversation’s two people, or its key id belongs to another conversation.
             - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
           content:
             application/json:

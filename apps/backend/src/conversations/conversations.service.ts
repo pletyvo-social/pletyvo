@@ -305,11 +305,14 @@ export class ConversationsService {
     const members = [creator.uri, other.uri].sort();
     if (
       envelope.creator !== creator.uri ||
-      envelope.creatorKeyVersion !== own.keyVersion ||
+      envelope.creatorKeyVersion > own.keyVersion ||
       envelope.wraps[0].member !== members[0] ||
       envelope.wraps[1].member !== members[1]
     )
       throw chatKeyInvalid();
+    // Made under keys the creator replaced on another device: this device
+    // is told, and has the person open their messages with the new ones.
+    if (envelope.creatorKeyVersion < own.keyVersion) throw keyVersionStale();
     const theirs = await this.accounts.current(other.id);
     if (!theirs) throw notAvailable();
     const versions = new Map([
@@ -1067,6 +1070,17 @@ export class ConversationsService {
     return { items: rows.slice(0, limit), hasMore: rows.length > limit };
   }
 
+  /** The oldest message of `senderActorId` in the conversation, emptied since or not. */
+  firstOf(
+    conversationId: string,
+    senderActorId: string,
+  ): Promise<Message | null> {
+    return this.db.getRepository(Message).findOne({
+      where: { conversationId, senderActorId },
+      order: { id: 'ASC' },
+    });
+  }
+
   /**
    * A page of the conversation as the viewer sees it: newest first, from
    * the newest or before `before`; or oldest first after `after`, for a
@@ -1599,7 +1613,8 @@ export class ConversationsService {
    * Declines the locked request for `declinerActorId`, the person it was
    * sent to: it leaves their lists, and its messages (all of them its
    * opener's) are no longer theirs to see. An opener of this server keeps
-   * them, as theirs alone; what another server sent is deleted.
+   * them, as theirs alone. What another server sent is emptied, and its
+   * rows stay, unseen: accepting the request later names its first one.
    */
   private async markDeclined(
     manager: EntityManager,
@@ -1620,9 +1635,13 @@ export class ConversationsService {
       conversationId,
       senderActorId: conversation.openedByActorId,
     };
-    if (local.has(conversation.openedByActorId))
-      await manager.update(Message, theirs, { undelivered: true });
-    else await manager.delete(Message, theirs);
+    await manager.update(
+      Message,
+      theirs,
+      local.has(conversation.openedByActorId)
+        ? { undelivered: true }
+        : { undelivered: true, ciphertext: null, deletedAt: declinedAt },
+    );
   }
 
   /** Who of the conversation's two is of this server: those with a row of their own. */

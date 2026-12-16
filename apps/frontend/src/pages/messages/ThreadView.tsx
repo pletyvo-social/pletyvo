@@ -13,7 +13,7 @@ import { setShownConversation, type Shown, type Thread, threadOf, useThread } fr
 import { initialOf, useMyProfile } from '../../lib/myProfile'
 import { formatDaySeparator } from '../../lib/time'
 import { actorName, actorPath, avatarOf, serverOf } from '../../lib/views'
-import { isNotFederated, messagingErrorText } from './errors'
+import { isNotFederated, messagingErrorText, noFilesText } from './errors'
 import { MessageBubble } from './MessageBubble'
 import { MessageComposer } from './MessageComposer'
 import styles from './Messages.module.css'
@@ -170,7 +170,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
       <MessageComposer
         onSend={(text, files) => thread.send(text, files)}
         disabledReason={disabledReason}
-        noFilesReason={conversation.state === 'request_sent' ? t('messages.errors.requestNoFiles') : undefined}
+        noFilesReason={noFilesText(conversation.state)}
       />
       <SafetyCodeDialog open={safetyOpen} device={device} record={otherRecord} name={name} onClose={() => setSafetyOpen(false)} />
     </section>

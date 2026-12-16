@@ -668,42 +668,53 @@ describe('Encrypted messages between servers (e2e)', () => {
       expect(post.activity).not.toHaveProperty('cc');
     });
 
-    it('accepting a request from another server sends an Accept that names its first message', async () => {
-      const alice = await device();
-      // The stranger asked for her keys, so the app has heard of them.
-      await recordOf(alice, stranger);
-      const uri = `${elsewhere.origin}/e2ee/messages/${randomUUID()}`;
-      const got = await t.app.get(ConversationsService).receive({
-        recipient: (await t.app.get(ActorsService).findLocal(name(alice)))!,
-        sender: await stored(stranger),
-        uri,
-        clientId: randomUUID(),
-        keyId: randomUUID(),
-        ciphertext: Buffer.alloc(256 + 28, 1),
-        attachments: [],
-      });
-      if (got.outcome !== 'stored') throw new Error(got.outcome);
-      const { id } = got.conversation;
+    it.each([
+      ['', false],
+      [', also one she declined before', true],
+    ])(
+      'accepting a request from another server sends an Accept that names its first message%s',
+      async (_, declinedFirst) => {
+        const alice = await device();
+        // The stranger asked for her keys, so the app has heard of them.
+        await recordOf(alice, stranger);
+        const uri = `${elsewhere.origin}/e2ee/messages/${randomUUID()}`;
+        const got = await t.app.get(ConversationsService).receive({
+          recipient: (await t.app.get(ActorsService).findLocal(name(alice)))!,
+          sender: await stored(stranger),
+          uri,
+          clientId: randomUUID(),
+          keyId: randomUUID(),
+          ciphertext: Buffer.alloc(256 + 28, 1),
+          attachments: [],
+        });
+        if (got.outcome !== 'stored') throw new Error(got.outcome);
+        const { id } = got.conversation;
+        if (declinedFirst)
+          await http()
+            .post(`/api/v1/conversations/${id}/decline`)
+            .set(alice.person.auth)
+            .expect(204);
 
-      await http()
-        .post(`/api/v1/conversations/${id}/accept`)
-        .set(alice.person.auth)
-        .expect(200);
-      const post = await arrival(
-        elsewhere,
-        `${base}/e2ee/conversations/${id}#accept`,
-      );
+        await http()
+          .post(`/api/v1/conversations/${id}/accept`)
+          .set(alice.person.auth)
+          .expect(200);
+        const post = await arrival(
+          elsewhere,
+          `${base}/e2ee/conversations/${id}#accept`,
+        );
 
-      expect(post.path).toBe(elsewhere.inboxPath);
-      expect(post.signedBy).toBe(keyOf(alice));
-      expect(post.activity).toMatchObject({
-        type: 'Accept',
-        actor: alice.actor,
-        object: uri,
-      });
-      expect(all(post.activity.to)).toEqual([stranger.person.id]);
-      expect(post.activity).not.toHaveProperty('cc');
-    });
+        expect(post.path).toBe(elsewhere.inboxPath);
+        expect(post.signedBy).toBe(keyOf(alice));
+        expect(post.activity).toMatchObject({
+          type: 'Accept',
+          actor: alice.actor,
+          object: uri,
+        });
+        expect(all(post.activity.to)).toEqual([stranger.person.id]);
+        expect(post.activity).not.toHaveProperty('cc');
+      },
+    );
 
     it('notices within five minutes that a friend there started over, and writes under their new keys', async () => {
       const cy = await someoneNew();

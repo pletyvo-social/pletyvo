@@ -159,8 +159,18 @@ export class Thread {
       // Read every time a chat opens: how a device notices someone started over.
       await this.lookUpOther(conversation)
       const page = await messagesOf(this.id, { limit: PAGE })
+      const kept = [...this.rows.keys()].sort().at(-1)
+      const oldest = page.items.map((row) => row.id).sort()[0]
+      // More came meanwhile than a page holds: what was kept would show
+      // with a gap before the page. It starts over from the page, and the
+      // rest is paged as older.
+      const gap = page.hasMore && kept !== undefined && oldest !== undefined && oldest > kept
+      if (gap) {
+        this.rows.clear()
+        this.readouts.clear()
+      }
       for (const row of page.items) this.take(row)
-      if (!this.loaded) this.set({ hasOlder: page.hasMore })
+      if (!this.loaded || gap) this.set({ hasOlder: page.hasMore })
       this.loaded = true
       // After the messages: a page may bring keys that weren't here a moment ago.
       await this.readAll(true)
@@ -343,19 +353,32 @@ export class Thread {
   private async deliver(clientId: string): Promise<void> {
     const outgoing = this.outgoing.get(clientId)
     if (!outgoing) return
-    try {
-      let sealed = outgoing.sealed
+    const attempt = async (uploaded: SealedFile[] | null) => {
+      let sealed = uploaded
       if (!sealed && outgoing.files.length > 0) {
         sealed = await this.uploadAll(clientId, outgoing.files)
         this.update(clientId, { sealed, progress: 1 })
       }
       const files: FileRef[] = sealed?.map((file) => file.ref) ?? []
-      const { row, payload } = await this.device.send(this.conversation, {
+      return this.device.send(this.conversation, {
         text: outgoing.text,
         files,
         attachmentIds: sealed?.map((file) => file.id) ?? [],
         clientId,
       })
+    }
+    try {
+      let sent: Awaited<ReturnType<typeof attempt>>
+      try {
+        sent = await attempt(outgoing.sealed)
+      } catch (error) {
+        // Uploads no message took are deleted after a day: a retry that
+        // late finds them gone, and uploads the files again.
+        if (!outgoing.sealed || !(error instanceof ApiError && error.code === 'ATTACHMENT_INVALID')) throw error
+        this.update(clientId, { sealed: null, progress: 0 })
+        sent = await attempt(null)
+      }
+      const { row, payload } = sent
       this.outgoing.delete(clientId)
       this.rows.set(row.id, row)
       this.readouts.set(row.id, { status: 'ok', payload })

@@ -264,11 +264,11 @@ export class ConversationsController {
       [HttpStatus.CONFLICT]: {
         ...SETUP_REQUIRED,
         E2EE_KEY_VERSION_STALE:
-          'A wrap names a key version that isn’t that person’s current one. Read their record again and make the key for it.',
+          'A wrap names a key version that isn’t that person’s current one: read their record again and make the key for it. Or the user made it under keys they replaced on another device: this device must open their messages with the new ones.',
       },
       [HttpStatus.UNPROCESSABLE_ENTITY]: {
         CHAT_KEY_INVALID:
-          'The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation.',
+          'The envelope isn’t the user’s own, names a key version they never had, isn’t for the conversation’s two people, or its key id belongs to another conversation.',
         ...PROFILE_NOT_FEDERATED,
       },
       [HttpStatus.BAD_GATEWAY]: {

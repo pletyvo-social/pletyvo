@@ -4,6 +4,7 @@ import { ApiError } from '../api'
 import { type Device, KeysChangedError } from '../e2ee/device'
 import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
 import { emitMessageEvent } from './events'
+import { type SealedFile, sealAndUpload } from './files'
 import { setShownConversation, threadOf } from './thread'
 
 vi.mock('./api', () => ({
@@ -18,6 +19,7 @@ vi.mock('./api', () => ({
   unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })),
 }))
 vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
+vi.mock('./files', async (importOriginal) => ({ ...(await importOriginal<typeof import('./files')>()), sealAndUpload: vi.fn() }))
 
 const TARAS = 'https://b.example/users/taras'
 const OLENA = 'https://a.example/users/olena'
@@ -166,5 +168,52 @@ describe('Thread', () => {
     emitMessageEvent({ event: 'resync' })
     await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted']))
     setShownConversation(null)
+  })
+
+  it('opened again with more come meanwhile than a page, shows the newest page, the rest as older', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c7', device as unknown as Device)
+    await thread.open()
+    // 50 came while the chat was not on screen, and no event said so.
+    const newest = Array.from({ length: 30 }, (_, i) => row(`${53 - i}`, false))
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.before ? [row('23', false)] : newest,
+      hasMore: !query?.before,
+    }))
+    await thread.open()
+    // Nothing between 02 and 24 is shown as if it were all there was.
+    expect(texts(thread.snapshot())[0]).toBe('text of 24')
+    expect(thread.snapshot().hasOlder).toBe(true)
+    await thread.loadOlder()
+    expect(messagesOf).toHaveBeenLastCalledWith('c7', { before: '24', limit: 30 })
+  })
+
+  it('uploads the files again when a retry comes after the server let the first uploads go', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c8', device as unknown as Device)
+    await thread.open()
+    let uploads = 0
+    vi.mocked(sealAndUpload).mockImplementation(async () => {
+      uploads += 1
+      return { id: `upload-${uploads}`, ref: { id: `ref-${uploads}` } } as SealedFile
+    })
+    device.send
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      // A day later, uploads no message took are deleted.
+      .mockRejectedValueOnce(new ApiError(422, 'ATTACHMENT_INVALID', 'Unknown attachment'))
+      .mockImplementation(async (_c, body: { clientId: string }) => ({
+        row: { ...row('03', true), clientId: body.clientId },
+        payload: { v: 1, type: 'text', text: 'photo', sentAt: '', attachments: [] },
+      }))
+    thread.send('photo', [new File(['x'], 'notes.txt', { type: 'text/plain' })])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('outgoing:failed'))
+    const failed = thread.snapshot().messages.at(-1)
+    if (failed?.kind !== 'outgoing') throw new Error('no failed message')
+
+    thread.retry(failed.outgoing.clientId)
+
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('photo'))
+    const sent = device.send.mock.calls.map((call) => (call[1] as { attachmentIds: string[] }).attachmentIds)
+    expect(sent).toEqual([['upload-1'], ['upload-1'], ['upload-2']])
   })
 })

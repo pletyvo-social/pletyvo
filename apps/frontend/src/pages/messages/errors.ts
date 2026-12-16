@@ -2,6 +2,7 @@ import { E2eeError } from '@pletyvo/e2ee'
 import i18n from '../../i18n'
 import { ApiError, errorText } from '../../lib/api'
 import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
+import type { ConversationState } from '../../lib/messages/api'
 
 /*
  * What to tell people when something about messages fails: the error codes
@@ -21,6 +22,7 @@ const CODES: Record<string, string> = {
   ATTACHMENT_TOO_LARGE: 'messages.errors.tooLarge',
   TOO_MANY_REQUESTS: 'messages.errors.slowDown',
   E2EE_KEY_VERSION_STALE: 'messages.errors.stale',
+  E2EE_KEY_VERSION_CONFLICT: 'messages.errors.ownKeysReplaced',
 }
 
 /** `remote`: the other person is on another server. */
@@ -37,6 +39,18 @@ export function messagingErrorText(error: unknown, { remote = false }: { remote?
     if (key) return t(key)
   }
   return errorText(error)
+}
+
+/**
+ * Why the composer takes no files in a conversation in `state`, or
+ * nothing when it takes them: the server takes files into a request from
+ * neither of the two until it is accepted.
+ */
+export function noFilesText(state: ConversationState): string | undefined {
+  const t = i18n.t.bind(i18n) as (key: string) => string
+  if (state === 'request_sent') return t('messages.errors.requestNoFiles')
+  if (state === 'request_received' || state === 'declined') return t('messages.request.noFiles')
+  return undefined
 }
 
 /** Whether `error` says the person's own profile is hidden from other servers (a link to the setting helps). */

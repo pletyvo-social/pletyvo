@@ -167,6 +167,9 @@ async function newRecoveryKey(device: Device, reason: ConfirmReason): Promise<vo
   set({ status: 'confirm', device, recoveryKey: recoveryKeyText, reason })
 }
 
+/** The server took another device's keys first (`PUT /e2ee/account`, `PUT /e2ee/account/recovery`). */
+const changedElsewhere = (error: unknown) => error instanceof ApiError && error.code === 'E2EE_KEY_VERSION_CONFLICT'
+
 /** Turns messages on: new keys, and a recovery key to show once. */
 export async function setUpMessages(): Promise<void> {
   if (state.status !== 'off') return
@@ -202,7 +205,7 @@ export async function setUpMessages(): Promise<void> {
     set({ status: 'confirm', device: made.device, recoveryKey: made.recoveryKeyText, reason: 'setup' })
   } catch (error) {
     letGoOfConfirm()
-    if (error instanceof ApiError && error.code === 'E2EE_KEY_VERSION_STALE') {
+    if (changedElsewhere(error)) {
       await loadE2ee()
       const after = e2eeNow()
       if (after.status === 'locked') set({ ...after, tookOver: true })
@@ -259,7 +262,7 @@ export async function changeRecoveryKey(): Promise<void> {
     tell()
   } catch (error) {
     letGoOfConfirm()
-    if (error instanceof ApiError && error.code === 'E2EE_KEY_VERSION_STALE') {
+    if (changedElsewhere(error)) {
       await loadE2ee()
       return
     }
@@ -293,7 +296,7 @@ export async function startOver(): Promise<void> {
     set({ status: 'confirm', device: made.device, recoveryKey: made.recoveryKeyText, reason: 'reset' })
   } catch (error) {
     letGoOfConfirm()
-    if (error instanceof ApiError && error.code === 'E2EE_KEY_VERSION_STALE') {
+    if (changedElsewhere(error)) {
       await loadE2ee()
       return
     }
