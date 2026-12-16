@@ -18,6 +18,7 @@ import type { Env } from './config/env.schema.js';
 import { validateEnv } from './config/validate-env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DatabaseOutboxModule } from './database/outbox.module.js';
+import { E2eeModule } from './e2ee/e2ee.module.js';
 import { FederationModule } from './federation/federation.module.js';
 import { FriendsModule } from './friends/friends.module.js';
 import { GroupsModule } from './groups/groups.module.js';
@@ -67,6 +68,7 @@ import { UsersModule } from './users/users.module.js';
     PersonasModule,
     FriendsModule,
     AlbumsModule,
+    E2eeModule,
     PostsModule,
     NotificationsModule,
     FederationModule,

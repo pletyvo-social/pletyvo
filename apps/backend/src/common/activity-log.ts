@@ -55,6 +55,11 @@ export type ActivityEvent =
   | 'album.photos_added'
   | 'album.photo_updated'
   | 'album.photo_removed'
+  // A person turned encrypted messages on, started over with new keys, or
+  // sealed their root secret under a new recovery key.
+  | 'e2ee.set_up'
+  | 'e2ee.reset'
+  | 'e2ee.recovery_changed'
   | 'notification.settings_updated'
   | 'notification.read'
   | 'notification.read_all'

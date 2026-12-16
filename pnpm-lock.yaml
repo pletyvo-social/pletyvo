@@ -296,6 +296,9 @@ importers:
       '@nestjs/testing':
         specifier: ^12.0.1
         version: 12.6.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(@nestjs/platform-express@12.6.3)
+      '@pletyvo/e2ee':
+        specifier: workspace:*
+        version: link:../../packages/e2ee
       '@types/express':
         specifier: ^5.0.0
         version: 5.0.6

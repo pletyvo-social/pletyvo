@@ -90,5 +90,13 @@
     "off": "Group profiles are turned off in this group.",
     "limit": "You already have {max} profiles in this group. Delete one to make another.",
     "cannotPostAs": "You can't write as this profile here."
+  },
+  "e2ee": {
+    "notSetUp": "Encrypted messages aren't turned on for this account yet.",
+    "setupRequired": "Turn on encrypted messages first.",
+    "keyVersionConflict": "Your encryption keys were changed on another device. Reload and try again.",
+    "recordMismatch": "These keys are for another account.",
+    "notAvailable": "This person hasn't turned on encrypted messages.",
+    "keyVersionStale": "The encryption keys in this chat have changed. Reload and try again."
   }
 }

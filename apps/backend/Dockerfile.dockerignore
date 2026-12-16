@@ -5,6 +5,9 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !apps/backend/package.json
+# A workspace dependency of the backend's tests: the lockfile names it, so
+# the install needs its manifest. None of its code goes in.
+!packages/e2ee/package.json
 !apps/backend/nest-cli.json
 !apps/backend/tsconfig.json
 !apps/backend/tsconfig.build.json

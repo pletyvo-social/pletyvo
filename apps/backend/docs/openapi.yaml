@@ -3434,6 +3434,246 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/account:
+    get:
+      summary: The user’s keys for encrypted messages
+      description: Their actor URI, their public key record and their root secret sealed under their recovery key, for a device that has the recovery key to open. `record` and `recovery` are `null` until the user turns encrypted messages on.
+      operationId: e2eeAccountOwn
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeOwnAccount"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      summary: Turn encrypted messages on, or start over with new keys
+      description: "The first time: a record of key version 1, with `replacesKeyVersion: null`. To start over (the recovery key is lost): a record of the next key version, naming the one it replaces. What was encrypted to the replaced keys stays unreadable to the user, and their trust marks are deleted. The server checks sizes only; the record’s signature is for other devices to verify."
+      operationId: e2eeAccountSetUp
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                record:
+                  type: object
+                  properties:
+                    v:
+                      type: number
+                      enum:
+                        - 1
+                    actor:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                      description: The actor URI of the person it is of.
+                    keyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    signingKey:
+                      description: "1984 bytes as base64url: Ed25519, then ML-DSA-65."
+                      type: string
+                      minLength: 2646
+                      maxLength: 2646
+                      pattern: ^[A-Za-z0-9_-]*$
+                    encryptionKey:
+                      description: "1216 bytes as base64url: ML-KEM-768 with X25519."
+                      type: string
+                      minLength: 1622
+                      maxLength: 1622
+                      pattern: ^[A-Za-z0-9_-]*$
+                    signature:
+                      description: "3373 bytes as base64url: the record signed with its own signing key."
+                      type: string
+                      minLength: 4498
+                      maxLength: 4498
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - v
+                    - actor
+                    - keyVersion
+                    - signingKey
+                    - encryptionKey
+                    - signature
+                  additionalProperties: false
+                recovery:
+                  type: object
+                  properties:
+                    salt:
+                      description: 16 random bytes as base64url.
+                      type: string
+                      minLength: 22
+                      maxLength: 22
+                      pattern: ^[A-Za-z0-9_-]*$
+                    bundle:
+                      description: "60 bytes as base64url: the root secret, sealed under the recovery key."
+                      type: string
+                      minLength: 80
+                      maxLength: 80
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - salt
+                    - bundle
+                  additionalProperties: false
+                replacesKeyVersion:
+                  nullable: true
+                  description: "`null` the first time; to start over, the key version these keys replace."
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+              required:
+                - record
+                - recovery
+                - replacesKeyVersion
+              additionalProperties: false
+      responses:
+        "200":
+          description: The account now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeOwnAccount"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `E2EE_RECORD_MISMATCH`: The record’s `actor` is not the user’s actor URI."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/account/recovery:
+    put:
+      summary: Change the recovery key
+      description: The same root secret, sealed under a new recovery key by a device that holds it. The old recovery key opens nothing afterwards.
+      operationId: e2eeAccountChangeRecovery
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyVersion:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: "The key version whose root secret was sealed again: the current one."
+                salt:
+                  description: 16 random bytes as base64url.
+                  type: string
+                  minLength: 22
+                  maxLength: 22
+                  pattern: ^[A-Za-z0-9_-]*$
+                bundle:
+                  description: "60 bytes as base64url: the root secret, sealed under the recovery key."
+                  type: string
+                  minLength: 80
+                  maxLength: 80
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyVersion
+                - salt
+                - bundle
+              additionalProperties: false
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `E2EE_NOT_SET_UP`: The user hasn’t turned encrypted messages on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/walls/{wall}/posts:
     get:
       summary: A wall's posts
@@ -6288,6 +6528,66 @@ components:
         - image
         - caption
         - addedAt
+      additionalProperties: false
+    E2eeOwnAccount:
+      type: object
+      properties:
+        actor:
+          type: string
+          description: "The user’s own actor URI: what their record names, and must be signed over."
+        record:
+          nullable: true
+          description: The current key version; `null` until the user turns encrypted messages on.
+          allOf:
+            - $ref: "#/components/schemas/E2eeAccountRecord"
+        recovery:
+          nullable: true
+          description: "`null` with `record`."
+          type: object
+          properties:
+            salt:
+              type: string
+              description: 16 bytes.
+            bundle:
+              type: string
+              description: "60 bytes: the root secret, sealed under the recovery key. Only a device with that key opens it."
+          required:
+            - salt
+            - bundle
+          additionalProperties: false
+      required:
+        - actor
+        - record
+        - recovery
+      additionalProperties: false
+    E2eeAccountRecord:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        actor:
+          type: string
+          description: The actor URI of the person it is of.
+        keyVersion:
+          type: integer
+        signingKey:
+          type: string
+          description: "1984 bytes: Ed25519, then ML-DSA-65."
+        encryptionKey:
+          type: string
+          description: "1216 bytes: ML-KEM-768 with X25519."
+        signature:
+          type: string
+          description: "3373 bytes: the record, signed with `signingKey`."
+      required:
+        - v
+        - actor
+        - keyVersion
+        - signingKey
+        - encryptionKey
+        - signature
       additionalProperties: false
     PostPage:
       type: object
