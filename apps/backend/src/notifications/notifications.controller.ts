@@ -86,7 +86,16 @@ export class NotificationsController {
       '- `dismissed`: another tab dismissed the line `id`: take it off the list, and ask `unread-count` again.',
       '- `removed`: notifications were taken back (a request withdrawn, a post deleted), or hidden or shown again (requests to join, to who stopped or started moderating a group): ask `unread-count` and the list again.',
       '',
-      'A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` for what came meanwhile.',
+      'And what changed in the user’s encrypted conversations, as ids to ask the conversations API with (never anything of a message):',
+      '',
+      '- `message`: `conversationId` has the new message `messageId`, from the other person or from another tab of the user’s.',
+      '- `message_deleted`: the message `messageId` of `conversationId` was deleted.',
+      '- `chat_key`: `conversationId` has one more chat key, `keyId`.',
+      '- `chat_request`: someone who needs the user’s consent wrote to them for the first time, in `conversationId`.',
+      '- `chat_accepted`: the request `conversationId`, the user’s own or one to them, was accepted and is a chat now.',
+      '- `messages_read`: another tab read `conversationId` up to the message `upTo`.',
+      '',
+      'A comment line comes every 25 seconds. The stream ends when the access token expires: sign in again with a fresh one, then ask `unread-count` (and the conversations’ own) for what came meanwhile.',
     ].join('\n'),
     response: {
       description: 'The stream of events.',
@@ -125,7 +134,7 @@ export class NotificationsController {
   @ApiRoute({
     summary: 'Change notification settings',
     description:
-      'A type turned off gets no new notifications, in the list or pushed; those already there stay.',
+      'A type turned off gets no new notifications, in the list or pushed; those already there stay. `message` turns off the pushes of new encrypted messages and chat requests: the conversations and the live stream still have them.',
     response: {
       description: 'The settings now.',
       schema: notificationSettingsSchema,

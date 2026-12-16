@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { friendshipSchema } from '../friends/friend.views.js';
 import { actorSummarySchema } from '../profiles/profile.views.js';
-import { NOTIFICATION_TYPES } from './notification-types.js';
+import { MUTE_TYPES, NOTIFICATION_TYPES } from './notification-types.js';
 
 /**
  * One line of the list: a notification, or several of one type about one
@@ -87,8 +87,10 @@ export type UnreadCount = z.infer<typeof unreadCountSchema>;
 export const notificationSettingsSchema = z
   .object({
     mutedTypes: z
-      .array(z.enum(NOTIFICATION_TYPES))
-      .describe('Types the user gets no notifications of.'),
+      .array(z.enum(MUTE_TYPES))
+      .describe(
+        'Types the user gets no notifications of; `message`: no pushes of new messages.',
+      ),
   })
   .meta({ id: 'NotificationSettings' });
 export type NotificationSettingsView = z.infer<

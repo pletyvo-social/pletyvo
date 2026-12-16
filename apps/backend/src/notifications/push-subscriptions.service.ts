@@ -11,8 +11,11 @@ import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
 import { User } from '../users/user.entity.js';
+import { NotificationSettings } from './notification-settings.entity.js';
 import type { NotificationType } from './notification-types.js';
 import type { NotificationView } from './notification.views.js';
 import {
@@ -22,6 +25,8 @@ import {
 } from './notifications.service.js';
 import {
   actorName,
+  messageBodyKey,
+  messagePush,
   pathOf,
   pushBodyKey,
   type PushMessage,
@@ -32,11 +37,22 @@ import { topicOf, WebPushService } from './web-push.service.js';
 
 export const PUSH_QUEUE = 'push';
 
-/** One notification for one browser. */
-export interface PushJob {
-  notificationId: string;
-  subscriptionId: string;
+/**
+ * What a message's push is made from: ids only. The queue holds nothing of
+ * the message itself, not even which one it was.
+ */
+export interface MessagePushSource {
+  conversationId: string;
+  /** Who wrote. */
+  senderActorId: string;
+  /** A chat request (its first message), not a message of a chat. */
+  request: boolean;
 }
+
+/** One notification for one browser, or one new message for one. */
+export type PushJob =
+  | { notificationId: string; subscriptionId: string }
+  | { message: MessagePushSource; userId: string; subscriptionId: string };
 
 /**
  * Refused sends in a row after which a subscription is dropped. A push
@@ -45,7 +61,10 @@ export interface PushJob {
  */
 const MAX_FAILURES = 5;
 
-/** Pushed with `Urgency: high`: someone waits for an answer. */
+/**
+ * Pushed with `Urgency: high`: someone waits for an answer. A message
+ * always is.
+ */
 const URGENT: ReadonlySet<NotificationType> = new Set(['friend_request']);
 
 /** Thrown for the queue to try again later. */
@@ -53,8 +72,8 @@ class PushRetry extends Error {}
 
 /**
  * Browsers' Web Push subscriptions, one per sign-in, and sending them each
- * new notification through a queue in Redis: the request that caused it
- * never waits on a push service.
+ * new notification and each new encrypted message through a queue in Redis:
+ * the request that caused it never waits on a push service.
  */
 @Injectable()
 export class PushSubscriptionsService {
@@ -65,9 +84,13 @@ export class PushSubscriptionsService {
     @InjectRepository(PushSubscription)
     private readonly subscriptions: Repository<PushSubscription>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(NotificationSettings)
+    private readonly settings: Repository<NotificationSettings>,
     @InjectQueue(PUSH_QUEUE) private readonly queue: Queue<PushJob>,
     private readonly webPush: WebPushService,
     private readonly notifications: NotificationsService,
+    private readonly conversations: ConversationsService,
+    private readonly profiles: ProfilesService,
     private readonly sessions: PostgresRefreshTokenStore,
     private readonly i18n: I18nService,
     private readonly clock: Clock,
@@ -170,19 +193,56 @@ export class PushSubscriptionsService {
   /** Queues a new notification for each of the person's browsers. Never throws. */
   @OnEvent(NOTIFICATION_EVENTS.created)
   async enqueue({ userId, notificationId }: NotificationEvent): Promise<void> {
+    await this.queueFor(userId, notificationId, (subscriptionId) => ({
+      notificationId,
+      subscriptionId,
+    }));
+  }
+
+  /**
+   * Queues the push of the new message `messageId` (or of the chat request
+   * it opens) for each of the person's browsers, unless they turned
+   * messages' pushes off. Never throws.
+   */
+  async enqueueMessage(
+    userId: string,
+    messageId: string,
+    message: MessagePushSource,
+  ): Promise<void> {
+    await this.queueFor(
+      userId,
+      messageId,
+      (subscriptionId) => ({ message, userId, subscriptionId }),
+      async () => {
+        const settings = await this.settings.findOneBy({ userId });
+        return !settings?.mutedTypes.includes('message');
+      },
+    );
+  }
+
+  /**
+   * One job per browser of the person's, for what `about` (a notification
+   * or a message) tells; none when `wanted` says no. Never throws.
+   */
+  private async queueFor(
+    userId: string,
+    about: string,
+    job: (subscriptionId: string) => PushJob,
+    wanted: () => Promise<boolean> = async () => true,
+  ): Promise<void> {
     if (!this.webPush.enabled) return;
     try {
       const targets = await this.subscriptions.find({
         select: { id: true },
         where: { userId },
       });
-      if (targets.length === 0) return;
+      if (targets.length === 0 || !(await wanted())) return;
       await this.queue.addBulk(
         targets.map(({ id: subscriptionId }) => ({
           name: 'push',
-          data: { notificationId, subscriptionId },
+          data: job(subscriptionId),
           // Queued once, however often this runs.
-          opts: { jobId: `${notificationId}_${subscriptionId}` },
+          opts: { jobId: `${about}_${subscriptionId}` },
         })),
       );
     } catch (error) {
@@ -198,8 +258,10 @@ export class PushSubscriptionsService {
    * account that's disabled (the subscription is dropped then), nor for a
    * notification read or gone meanwhile. Throws to be tried again later.
    */
-  async deliver({ notificationId, subscriptionId }: PushJob): Promise<void> {
-    const target = await this.subscriptions.findOneBy({ id: subscriptionId });
+  async deliver(job: PushJob): Promise<void> {
+    const target = await this.subscriptions.findOneBy({
+      id: job.subscriptionId,
+    });
     if (!target) return;
     const user = await this.users.findOneBy({
       id: target.userId,
@@ -215,12 +277,23 @@ export class PushSubscriptionsService {
       await this.subscriptions.delete({ id: target.id });
       return;
     }
-    const line = await this.notifications.lineOf(user, notificationId);
-    if (!line || line.view.read) return;
-    const message = await this.message(user, line.view, line.groupKey);
+    let message: PushMessage;
+    let urgent: boolean;
+    if ('message' in job) {
+      // A message is for one person: never to a browser that isn't theirs.
+      if (job.userId !== user.id) return;
+      message = await this.messagePush(user, job.message);
+      urgent = true;
+    } else {
+      const line = await this.notifications.lineOf(user, job.notificationId);
+      if (!line || line.view.read) return;
+      message = await this.message(user, line.view, line.groupKey);
+      urgent = URGENT.has(line.view.type);
+    }
+    // One topic per tag: a newer push replaces one not yet received.
     const outcome = await this.webPush.send(target, JSON.stringify(message), {
-      topic: topicOf(line.groupKey),
-      urgent: URGENT.has(line.view.type),
+      topic: topicOf(message.tag),
+      urgent,
     });
     if (outcome === 'sent') {
       await this.subscriptions.update(
@@ -290,7 +363,6 @@ export class PushSubscriptionsService {
         args: { group },
       },
     );
-    const { count } = await this.notifications.unreadCount(user);
     return {
       id: view.id,
       type: view.type,
@@ -298,7 +370,34 @@ export class PushSubscriptionsService {
       body: String(body),
       url: pathOf(view, user.actorId, this.urls.domain),
       tag: groupKey,
-      unread: count,
+      unread: await this.unread(user),
     };
+  }
+
+  /** In the person's language: who wrote in the title, one fixed line in the body. */
+  private async messagePush(
+    user: User,
+    { conversationId, senderActorId, request }: MessagePushSource,
+  ): Promise<PushMessage> {
+    const senders = await this.profiles.summaries([senderActorId]);
+    const body = this.i18n.translate(
+      `notifications.push.${messageBodyKey(request)}`,
+      { locale: user.locale },
+    );
+    return messagePush({
+      conversationId,
+      sender: senders.get(senderActorId),
+      body: String(body),
+      unread: await this.unread(user),
+    });
+  }
+
+  /** For the app's badge: unread notifications and unread messages together. */
+  private async unread(user: User): Promise<number> {
+    const [{ count }, { messages }] = await Promise.all([
+      this.notifications.unreadCount(user),
+      this.conversations.unread(user.actorId),
+    ]);
+    return count + messages;
   }
 }

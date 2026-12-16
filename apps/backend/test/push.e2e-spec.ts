@@ -11,17 +11,13 @@ import {
   registerUser,
   type TestApp,
 } from './support/app.js';
-import { FakeBrowser, FakePushService } from './support/push.js';
+import {
+  FakeBrowser,
+  FakePushService,
+  TEST_VAPID as VAPID,
+} from './support/push.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
-
-// A throwaway pair, made for these tests only.
-const VAPID = {
-  publicKey:
-    'BPFUBKQ0H9-ph7CxLe2K0hLna9i9CkJzzvOL1G0tGK_24oDp_3PuFnX3aNo5RgdePLDhb3_e-vc9kSL2FDcFO_8',
-  privateKey: 'ZPVAiWnyjKnU90wkuw6QAWiEJP965LmZmP-AZOvFbeA',
-  subject: 'mailto:admin@example.org',
-};
 
 describe('Web Push (e2e)', () => {
   let t: TestApp;

@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import type { NotificationView } from './notification.views.js';
-import { actorPath, pathOf, pushBodyKey } from './push-message.js';
+import {
+  actorPath,
+  messageBodyKey,
+  messagePush,
+  pathOf,
+  pushBodyKey,
+} from './push-message.js';
 
 const view = (
   type: NotificationView['type'],
@@ -91,5 +97,67 @@ describe('actorPath', () => {
         'me',
       ),
     ).toBe('/persona/p_abc123def456');
+  });
+});
+
+describe('the push for a message', () => {
+  const lines = (locale: string): Record<string, string> =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../i18n/${locale}/notifications.json`, import.meta.url),
+        'utf8',
+      ),
+    ).push;
+  const conversationId = '0193e2a0-0000-7000-8000-000000000001';
+  const sender = {
+    id: 'a',
+    type: 'person',
+    username: 'olena',
+    handle: '@olena@here.example',
+    displayName: 'Олена К.',
+  };
+
+  it('has one fixed line for a message and one for a request, in each language', () => {
+    expect(messageBodyKey(false)).toBe('message');
+    expect(messageBodyKey(true)).toBe('chatRequest');
+    expect(lines('en').message).toBe('New message');
+    expect(lines('uk').message).toBe('Нове повідомлення');
+    expect(lines('en').chatRequest).toBe('Wants to write to you');
+    expect(lines('uk').chatRequest).toBe('Хоче вам написати');
+  });
+
+  it('names who wrote and leads to the conversation, and says nothing of what was written', () => {
+    for (const locale of ['en', 'uk'])
+      expect(
+        messagePush({
+          conversationId,
+          sender: sender as never,
+          body: lines(locale).message,
+          unread: 4,
+        }),
+      ).toEqual({
+        id: conversationId,
+        type: 'message',
+        title: 'Олена К.',
+        body: lines(locale).message,
+        url: `/messages/${conversationId}`,
+        tag: `message:${conversationId}`,
+        unread: 4,
+      });
+  });
+
+  it('names someone without a display name by their handle, which says where they are', () => {
+    const push = (from: object | undefined) =>
+      messagePush({
+        conversationId,
+        sender: from as never,
+        body: 'New message',
+        unread: 0,
+      }).title;
+
+    expect(push({ ...sender, displayName: null })).toBe('@olena@here.example');
+    expect(push({ ...sender, displayName: '  ' })).toBe('@olena@here.example');
+    expect(push({ ...sender, displayName: null, handle: null })).toBe('olena');
+    expect(push(undefined)).toBe('?');
   });
 });

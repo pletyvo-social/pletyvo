@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { strictObject } from '../common/strict-object.js';
-import { NOTIFICATION_TYPES } from './notification-types.js';
+import { MUTE_TYPES, NOTIFICATION_TYPES } from './notification-types.js';
 
 export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 
@@ -45,12 +45,14 @@ export type ReadAllInput = z.infer<typeof readAllSchema>;
 /** `PATCH /notifications/settings`. */
 export const updateNotificationSettingsSchema = strictObject({
   mutedTypes: z
-    .array(notificationTypeSchema)
+    .array(z.enum(MUTE_TYPES))
     .refine(
       (types) => new Set(types).size === types.length,
       'expected no repeats',
     )
-    .describe('Types the user gets no notifications of; [] for all of them.'),
+    .describe(
+      'Types the user gets no notifications of, and `message` for no pushes of new messages; [] for all of them.',
+    ),
 });
 export type UpdateNotificationSettingsInput = z.infer<
   typeof updateNotificationSettingsSchema

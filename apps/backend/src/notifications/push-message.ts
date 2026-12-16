@@ -7,8 +7,10 @@ import type { NotificationView } from './notification.views.js';
  * of the person's browser (Google's, Mozilla's, Apple's), encrypted.
  */
 export interface PushMessage {
+  /** The notification's id; for a `message`, its conversation's. */
   id: string;
-  type: NotificationView['type'];
+  /** A notification's type, or `message`: a new encrypted message or chat request. */
+  type: NotificationView['type'] | 'message';
   title: string;
   body: string;
   /** A path of the web app. */
@@ -58,4 +60,42 @@ export function pathOf(
  */
 export function pushBodyKey(view: NotificationView): string {
   return view.type === 'like' && view.comment ? 'like_comment' : view.type;
+}
+
+/**
+ * The key, under `notifications.push`, of the one line a message's push
+ * says: that there is one, or that someone asks to write (a chat request).
+ */
+export function messageBodyKey(request: boolean): 'chatRequest' | 'message' {
+  return request ? 'chatRequest' : 'message';
+}
+
+/**
+ * The push for a new encrypted message: who wrote (their display name, else
+ * their handle, which also says from which server), the fixed line `body`,
+ * and the conversation to open. Nothing of the message, which the server
+ * can't read anyway, and no id of it. One conversation's pushes share a
+ * tag: a newer one replaces the one shown.
+ */
+export function messagePush({
+  conversationId,
+  sender,
+  body,
+  unread,
+}: {
+  conversationId: string;
+  sender: ActorSummary | undefined;
+  body: string;
+  unread: number;
+}): PushMessage {
+  return {
+    id: conversationId,
+    type: 'message',
+    title:
+      sender?.displayName?.trim() || sender?.handle || sender?.username || '?',
+    body,
+    url: `/messages/${conversationId}`,
+    tag: `message:${conversationId}`,
+    unread,
+  };
 }
