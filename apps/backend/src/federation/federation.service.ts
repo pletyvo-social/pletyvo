@@ -14,9 +14,14 @@ import {
   type Context,
   createFederation,
   type Federation,
+  type RequestContext,
 } from '@fedify/fedify';
 import { RedisKvStore, RedisMessageQueue } from '@fedify/redis';
-import type { RequestHandler, Response as ExpressResponse } from 'express';
+import type {
+  Request as ExpressRequest,
+  RequestHandler,
+  Response as ExpressResponse,
+} from 'express';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { Env } from '../config/env.schema.js';
@@ -153,6 +158,25 @@ export class FederationService
   /** A context outside any request, to send activities. */
   context(): Context<void> {
     return this.federation.createContext(this.base, undefined);
+  }
+
+  /**
+   * A context for a request Nest answers (a path outside the middleware's),
+   * to tell who signed it: the request's method, path, query and headers,
+   * at the address INSTANCE_URL gives it, which is what the other server
+   * signed whatever proxy passed it on. Its body is not read.
+   */
+  requestContext(req: ExpressRequest): RequestContext<void> {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers))
+      for (const each of [value ?? []].flat()) headers.append(name, each);
+    return this.federation.createContext(
+      new Request(new URL(req.originalUrl, this.base), {
+        method: req.method,
+        headers,
+      }),
+      undefined,
+    );
   }
 
   /**

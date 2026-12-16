@@ -109,8 +109,8 @@ const CIPHERTEXT_CHARS: readonly number[] = PADDING_BUCKETS.map((bucket) =>
   charsFor(bucket + MESSAGE_OVERHEAD_BYTES),
 );
 
-/** A message's ciphertext: one of the padded sizes, as a `Buffer`. */
-export const messageCiphertextSchema = z
+/** A message's ciphertext, one of the padded sizes, kept as base64url text. */
+export const messageCiphertextTextSchema = z
   .string()
   .max(charsFor(MAX_MESSAGE_CIPHERTEXT_BYTES), {
     error: i18nIssueMessage('validation.e2ee.ciphertext'),
@@ -122,8 +122,12 @@ export const messageCiphertextSchema = z
   })
   .refine((text) => CIPHERTEXT_CHARS.includes(text.length) && canonical(text), {
     error: i18nIssueMessage('validation.e2ee.ciphertext'),
-  })
-  .transform((text) => Buffer.from(text, 'base64url'));
+  });
+
+/** A message's ciphertext: one of the padded sizes, as a `Buffer`. */
+export const messageCiphertextSchema = messageCiphertextTextSchema.transform(
+  (text) => Buffer.from(text, 'base64url'),
+);
 
 const recoverySchema = {
   salt: bytesSchema(RECOVERY_SALT_BYTES).describe(

@@ -368,6 +368,31 @@ export class ConversationsService {
     });
   }
 
+  /** A chat key by its id, with its conversation. */
+  async key(
+    keyId: string,
+  ): Promise<{ key: ConversationKey; conversation: Conversation } | null> {
+    const key = await this.db.getRepository(ConversationKey).findOne({
+      where: { id: keyId },
+      relations: { conversation: true },
+    });
+    const conversation = key?.conversation;
+    if (!key || !conversation) return null;
+    delete key.conversation;
+    return { key, conversation };
+  }
+
+  /** Whether `creatorActorId` made a chat key of the conversation under that version of their keys. */
+  hasKeyUnder(
+    conversationId: string,
+    creatorActorId: string,
+    creatorKeyVersion: number,
+  ): Promise<boolean> {
+    return this.db
+      .getRepository(ConversationKey)
+      .existsBy({ conversationId, creatorActorId, creatorKeyVersion });
+  }
+
   /**
    * Key ids the conversation's messages name that no envelope here has:
    * from another server a message may arrive before its key.
@@ -915,6 +940,32 @@ export class ConversationsService {
   }
 
   /**
+   * What `senderActorId` sent the other person of the conversation, oldest
+   * first after the message `after`: for that person's server, which asks
+   * for what it missed. A deleted message is in it, empty; one that was
+   * kept from the other person is not.
+   */
+  async sentAfter(
+    conversationId: string,
+    senderActorId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ items: Message[]; hasMore: boolean }> {
+    const builder = this.db
+      .getRepository(Message)
+      .createQueryBuilder('m')
+      .where('m.conversation_id = :conversationId', { conversationId })
+      .andWhere('m.sender_actor_id = :senderActorId', { senderActorId })
+      .andWhere('NOT m.undelivered');
+    if (after !== null) builder.andWhere('m.id > :after', { after });
+    const rows = await builder
+      .orderBy('m.id', 'ASC')
+      .limit(limit + 1)
+      .getMany();
+    return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+  }
+
+  /**
    * A page of the conversation as the viewer sees it: newest first, from
    * the newest or before `before`; or oldest first after `after`, for a
    * device that was away. A deleted message is in it, empty.
@@ -1206,6 +1257,31 @@ export class ConversationsService {
       .getOne();
     if (!file) throw attachmentNotFound();
     return file;
+  }
+
+  /**
+   * A file a person of this server sent, with its conversation: uploaded
+   * here (not a copy of another server's), in a message that is neither
+   * deleted nor kept from the other person. Who asks decides nothing here.
+   */
+  async sentFile(attachmentId: string): Promise<{
+    file: MessageAttachment;
+    conversation: Conversation;
+  } | null> {
+    const file = await this.db
+      .getRepository(MessageAttachment)
+      .createQueryBuilder('a')
+      .innerJoin(Message, 'm', 'm.id = a.message_id')
+      .innerJoinAndSelect('a.conversation', 'c')
+      .where('a.id = :attachmentId', { attachmentId })
+      .andWhere('a.remote_id IS NULL AND a.storage_key IS NOT NULL')
+      .andWhere('m.deleted_at IS NULL AND NOT m.undelivered')
+      .andWhere('m.sender_actor_id = a.uploader_actor_id')
+      .getOne();
+    const conversation = file?.conversation;
+    if (!file || !conversation) return null;
+    delete file.conversation;
+    return { file, conversation };
   }
 
   /** The files of each of these messages that has any, by message id. */

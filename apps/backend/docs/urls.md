@@ -40,6 +40,29 @@ and personas share its one actor route, `/{+identifier}`.
 A post's address doesn't depend on its author or wall, so it stays the same
 wherever the post is shown.
 
+## Encrypted messages
+
+Encrypted messages go between Pletyvo servers only. A message's id and the
+addresses one server asks another at are fixed like the rest:
+
+| What | Address |
+| --- | --- |
+| Message (its id between servers) | `{base}/e2ee/messages/{id}`, `id` is the message's UUIDv7 |
+| A person's key record | `{base}/e2ee/keys/{username}`, with `?version=` for an older key version |
+| A chat key | `{base}/e2ee/chat-keys/{keyId}`, `keyId` as messages name it |
+| What a person sent who asks | `{base}/e2ee/outbox/{username}`, in pages (`?after=`, `?limit=`) |
+| An encrypted file of a message | `{base}/e2ee/files/{id}`, `id` as the message's `attachments` name it |
+
+A message's address is an id alone: nothing answers there. The other four
+are answered by Nest (`E2eeFederationController` in `src/federation/`), not
+by Fedify, and only to a `GET` with an HTTP Signature by the key of an actor
+of another server: `401` without one, and `404` for whatever that actor may
+not have, whatever the reason (nobody there, a block, a hidden profile). A
+key record's current version is for any signed actor the person has not
+blocked; the rest is for the other person of the conversation alone. Other
+software has none of these addresses, which is what keeps encrypted
+messages between Pletyvo servers: without a key record nothing is ever sent.
+
 ## Keys
 
 Each local actor has two key pairs (`actor_keys`), RSA-2048 first and

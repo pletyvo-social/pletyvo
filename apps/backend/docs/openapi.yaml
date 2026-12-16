@@ -2843,6 +2843,459 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /e2ee/keys/{username}:
+    get:
+      summary: A person’s key record, for another server
+      description: "For other Pletyvo servers, not for the web app (federation, not part of this API; docs/urls.md): the request carries an HTTP Signature by the key of the actor who asks, as servers sign what they fetch. The public keys of a person of this server, signed by their device: what someone on the asking server needs to write to them. Public keys only."
+      operationId: e2eeFederationKeyRecord
+      tags:
+        - E2eeFederation
+      security: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: The username of a person of this server.
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+        - name: version
+          required: false
+          in: query
+          description: "A key version. Left out: the current one. An older one is answered only to who has a chat key the person made under it."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeAccountRecord"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: No such person here that other servers may see, they have not turned encrypted messages on, they blocked who asks, or that key version is not for who asks."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /e2ee/chat-keys/{keyId}:
+    get:
+      summary: A chat key, for the other person’s server
+      description: "For other Pletyvo servers, not for the web app (federation, not part of this API; docs/urls.md): the request carries an HTTP Signature by the key of the actor who asks, as servers sign what they fetch. The envelope of a chat key, wrapped to the two people of its conversation: a message that arrived names it. Only their devices open it."
+      operationId: e2eeFederationChatKey
+      tags:
+        - E2eeFederation
+      security: []
+      parameters:
+        - name: keyId
+          required: true
+          in: path
+          description: "A chat key’s id: the `keyId` a message names."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The envelope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeChatKeyEnvelope"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: No such chat key, or who asks is not the other person of its conversation, or is blocked by them."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /e2ee/outbox/{username}:
+    get:
+      summary: What a person sent who asks, for a server that missed some
+      description: "For other Pletyvo servers, not for the web app (federation, not part of this API; docs/urls.md): the request carries an HTTP Signature by the key of the actor who asks, as servers sign what they fetch. The encrypted messages the person sent the actor who asks, oldest first, in pages: a server asks from where it got to and stores what never reached it. A deleted message is listed, empty."
+      operationId: e2eeFederationOutbox
+      tags:
+        - E2eeFederation
+      security: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: The username of a person of this server.
+          schema:
+            type: string
+            pattern: ^[a-z0-9_]{3,30}$
+        - name: after
+          required: false
+          in: query
+          description: "The `next` of the page before, or the `cursor` of the last message the asker has. Left out: from the first message."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Messages per page.
+          schema:
+            default: 100
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeCatchUpPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: No such person here, no conversation between them and who asks, or they blocked who asks."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /e2ee/files/{attachmentId}:
+    get:
+      summary: An encrypted file of a message, for the other person’s server
+      description: "For other Pletyvo servers, not for the web app (federation, not part of this API; docs/urls.md): the request carries an HTTP Signature by the key of the actor who asks, as servers sign what they fetch. The ciphertext of a file a person of this server sent, by the id its message names: the other server fetches it when its person first asks for the file, and keeps a copy of its own."
+      operationId: e2eeFederationFile
+      tags:
+        - E2eeFederation
+      security: []
+      parameters:
+        - name: attachmentId
+          required: true
+          in: path
+          description: A file’s id on this server, as its message’s `attachments` name it.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The ciphertext.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `NOT_FOUND`: No such file, its message was deleted, or who asks is not the other person of its conversation, or is blocked by them."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/account:
+    get:
+      summary: The user’s keys for encrypted messages
+      description: Their actor URI, their public key record and their root secret sealed under their recovery key, for a device that has the recovery key to open. `record` and `recovery` are `null` until the user turns encrypted messages on.
+      operationId: e2eeAccountOwn
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeOwnAccount"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      summary: Turn encrypted messages on, or start over with new keys
+      description: "The first time: a record of key version 1, with `replacesKeyVersion: null`. To start over (the recovery key is lost): a record of the next key version, naming the one it replaces. What was encrypted to the replaced keys stays unreadable to the user, and their trust marks are deleted. The server checks sizes only; the record’s signature is for other devices to verify."
+      operationId: e2eeAccountSetUp
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                record:
+                  type: object
+                  properties:
+                    v:
+                      type: number
+                      enum:
+                        - 1
+                    actor:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                      description: The actor URI of the person it is of.
+                    keyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    signingKey:
+                      description: "1984 bytes as base64url: Ed25519, then ML-DSA-65."
+                      type: string
+                      minLength: 2646
+                      maxLength: 2646
+                      pattern: ^[A-Za-z0-9_-]*$
+                    encryptionKey:
+                      description: "1216 bytes as base64url: ML-KEM-768 with X25519."
+                      type: string
+                      minLength: 1622
+                      maxLength: 1622
+                      pattern: ^[A-Za-z0-9_-]*$
+                    signature:
+                      description: "3373 bytes as base64url: the record signed with its own signing key."
+                      type: string
+                      minLength: 4498
+                      maxLength: 4498
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - v
+                    - actor
+                    - keyVersion
+                    - signingKey
+                    - encryptionKey
+                    - signature
+                  additionalProperties: false
+                recovery:
+                  type: object
+                  properties:
+                    salt:
+                      description: 16 random bytes as base64url.
+                      type: string
+                      minLength: 22
+                      maxLength: 22
+                      pattern: ^[A-Za-z0-9_-]*$
+                    bundle:
+                      description: "60 bytes as base64url: the root secret, sealed under the recovery key."
+                      type: string
+                      minLength: 80
+                      maxLength: 80
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - salt
+                    - bundle
+                  additionalProperties: false
+                replacesKeyVersion:
+                  nullable: true
+                  description: "`null` the first time; to start over, the key version these keys replace."
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+              required:
+                - record
+                - recovery
+                - replacesKeyVersion
+              additionalProperties: false
+      responses:
+        "200":
+          description: The account now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeOwnAccount"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `E2EE_RECORD_MISMATCH`: The record’s `actor` is not the user’s actor URI."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/account/recovery:
+    put:
+      summary: Change the recovery key
+      description: The same root secret, sealed under a new recovery key by a device that holds it. The old recovery key opens nothing afterwards.
+      operationId: e2eeAccountChangeRecovery
+      tags:
+        - E2eeAccount
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyVersion:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: "The key version whose root secret was sealed again: the current one."
+                salt:
+                  description: 16 random bytes as base64url.
+                  type: string
+                  minLength: 22
+                  maxLength: 22
+                  pattern: ^[A-Za-z0-9_-]*$
+                bundle:
+                  description: "60 bytes as base64url: the root secret, sealed under the recovery key."
+                  type: string
+                  minLength: 80
+                  maxLength: 80
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyVersion
+                - salt
+                - bundle
+              additionalProperties: false
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `E2EE_NOT_SET_UP`: The user hasn’t turned encrypted messages on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/profiles/{username}/albums:
     get:
       summary: A person's photo albums
@@ -3427,246 +3880,6 @@ paths:
           description: |-
             - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user.
             - `PHOTO_NOT_FOUND`: The photo isn’t in this album.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/e2ee/account:
-    get:
-      summary: The user’s keys for encrypted messages
-      description: Their actor URI, their public key record and their root secret sealed under their recovery key, for a device that has the recovery key to open. `record` and `recovery` are `null` until the user turns encrypted messages on.
-      operationId: e2eeAccountOwn
-      tags:
-        - E2eeAccount
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: The account.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/E2eeOwnAccount"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    put:
-      summary: Turn encrypted messages on, or start over with new keys
-      description: "The first time: a record of key version 1, with `replacesKeyVersion: null`. To start over (the recovery key is lost): a record of the next key version, naming the one it replaces. What was encrypted to the replaced keys stays unreadable to the user, and their trust marks are deleted. The server checks sizes only; the record’s signature is for other devices to verify."
-      operationId: e2eeAccountSetUp
-      tags:
-        - E2eeAccount
-      security:
-        - bearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                record:
-                  type: object
-                  properties:
-                    v:
-                      type: number
-                      enum:
-                        - 1
-                    actor:
-                      type: string
-                      maxLength: 2048
-                      format: uri
-                      description: The actor URI of the person it is of.
-                    keyVersion:
-                      type: integer
-                      minimum: 1
-                      maximum: 2147483647
-                      description: 1 at first; one more each time the person starts over.
-                    signingKey:
-                      description: "1984 bytes as base64url: Ed25519, then ML-DSA-65."
-                      type: string
-                      minLength: 2646
-                      maxLength: 2646
-                      pattern: ^[A-Za-z0-9_-]*$
-                    encryptionKey:
-                      description: "1216 bytes as base64url: ML-KEM-768 with X25519."
-                      type: string
-                      minLength: 1622
-                      maxLength: 1622
-                      pattern: ^[A-Za-z0-9_-]*$
-                    signature:
-                      description: "3373 bytes as base64url: the record signed with its own signing key."
-                      type: string
-                      minLength: 4498
-                      maxLength: 4498
-                      pattern: ^[A-Za-z0-9_-]*$
-                  required:
-                    - v
-                    - actor
-                    - keyVersion
-                    - signingKey
-                    - encryptionKey
-                    - signature
-                  additionalProperties: false
-                recovery:
-                  type: object
-                  properties:
-                    salt:
-                      description: 16 random bytes as base64url.
-                      type: string
-                      minLength: 22
-                      maxLength: 22
-                      pattern: ^[A-Za-z0-9_-]*$
-                    bundle:
-                      description: "60 bytes as base64url: the root secret, sealed under the recovery key."
-                      type: string
-                      minLength: 80
-                      maxLength: 80
-                      pattern: ^[A-Za-z0-9_-]*$
-                  required:
-                    - salt
-                    - bundle
-                  additionalProperties: false
-                replacesKeyVersion:
-                  nullable: true
-                  description: "`null` the first time; to start over, the key version these keys replace."
-                  type: integer
-                  minimum: 1
-                  maximum: 2147483647
-              required:
-                - record
-                - recovery
-                - replacesKeyVersion
-              additionalProperties: false
-      responses:
-        "200":
-          description: The account now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/E2eeOwnAccount"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "422":
-          description: "- `E2EE_RECORD_MISMATCH`: The record’s `actor` is not the user’s actor URI."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/e2ee/account/recovery:
-    put:
-      summary: Change the recovery key
-      description: The same root secret, sealed under a new recovery key by a device that holds it. The old recovery key opens nothing afterwards.
-      operationId: e2eeAccountChangeRecovery
-      tags:
-        - E2eeAccount
-      security:
-        - bearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                keyVersion:
-                  type: integer
-                  minimum: 1
-                  maximum: 2147483647
-                  description: "The key version whose root secret was sealed again: the current one."
-                salt:
-                  description: 16 random bytes as base64url.
-                  type: string
-                  minLength: 22
-                  maxLength: 22
-                  pattern: ^[A-Za-z0-9_-]*$
-                bundle:
-                  description: "60 bytes as base64url: the root secret, sealed under the recovery key."
-                  type: string
-                  minLength: 80
-                  maxLength: 80
-                  pattern: ^[A-Za-z0-9_-]*$
-              required:
-                - keyVersion
-                - salt
-                - bundle
-              additionalProperties: false
-      responses:
-        "204":
-          description: Stored.
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `E2EE_NOT_SET_UP`: The user hasn’t turned encrypted messages on."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: "- `E2EE_KEY_VERSION_CONFLICT`: The key version named is not the user’s current one: another device changed the keys. Read the account again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
             application/json:
               schema:
@@ -7638,6 +7851,206 @@ components:
         - message
         - summary
       additionalProperties: false
+    E2eeAccountRecord:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        actor:
+          type: string
+          description: The actor URI of the person it is of.
+        keyVersion:
+          type: integer
+        signingKey:
+          type: string
+          description: "1984 bytes: Ed25519, then ML-DSA-65."
+        encryptionKey:
+          type: string
+          description: "1216 bytes: ML-KEM-768 with X25519."
+        signature:
+          type: string
+          description: "3373 bytes: the record, signed with `signingKey`."
+      required:
+        - v
+        - actor
+        - keyVersion
+        - signingKey
+        - encryptionKey
+        - signature
+      additionalProperties: false
+    E2eeChatKeyEnvelope:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        keyId:
+          type: string
+          format: uuid
+          description: What messages under this key name.
+        creator:
+          type: string
+          description: The actor URI of who made it.
+        creatorKeyVersion:
+          type: integer
+          description: The version of the creator’s keys it is signed with.
+        createdAt:
+          type: string
+          description: When it was made, by its creator’s clock (signed).
+        wraps:
+          minItems: 2
+          maxItems: 2
+          type: array
+          items:
+            type: object
+            properties:
+              member:
+                type: string
+                description: The actor URI of who it is for.
+              keyVersion:
+                type: integer
+                description: The version of that person’s keys it is wrapped to.
+              kem:
+                type: string
+                description: 1120 bytes.
+              wrapped:
+                type: string
+                description: "60 bytes: the chat key, sealed."
+            required:
+              - member
+              - keyVersion
+              - kem
+              - wrapped
+            additionalProperties: false
+          description: One for each of the two people, ordered by `member`.
+        signature:
+          type: string
+          description: 3373 bytes.
+      required:
+        - v
+        - keyId
+        - creator
+        - creatorKeyVersion
+        - createdAt
+        - wraps
+        - signature
+      additionalProperties: false
+    E2eeCatchUpPage:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        accepted:
+          type: boolean
+          description: "Whether the conversation is accepted on this server: a request the asker’s person sent and never heard back about may be a chat by now."
+        items:
+          maxItems: 100
+          type: array
+          items:
+            type: object
+            properties:
+              cursor:
+                type: string
+                minLength: 1
+                maxLength: 200
+                description: "Where this message is in the outbox: opaque to the asker."
+              uri:
+                type: string
+                maxLength: 2048
+                format: uri
+                description: The message’s permanent id.
+              clientId:
+                type: string
+                format: uuid
+              keyId:
+                type: string
+                format: uuid
+                description: The chat key it is encrypted under.
+              ciphertext:
+                nullable: true
+                description: Base64url; `null` once deleted.
+                type: string
+                maxLength: 43691
+                pattern: ^[A-Za-z0-9_-]*$
+              attachments:
+                maxItems: 10
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                      description: The file’s id on the sender’s server.
+                    size:
+                      type: integer
+                      minimum: 28
+                      maximum: 26220812
+                      description: Its encrypted size, in bytes.
+                  required:
+                    - id
+                    - size
+                  additionalProperties: false
+              deleted:
+                type: boolean
+            required:
+              - cursor
+              - uri
+              - clientId
+              - keyId
+              - ciphertext
+              - attachments
+              - deleted
+            additionalProperties: false
+          description: Oldest first.
+        next:
+          nullable: true
+          description: "`after` for the next page; `null` at the end."
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+        - v
+        - accepted
+        - items
+        - next
+      additionalProperties: false
+    E2eeOwnAccount:
+      type: object
+      properties:
+        actor:
+          type: string
+          description: "The user’s own actor URI: what their record names, and must be signed over."
+        record:
+          nullable: true
+          description: The current key version; `null` until the user turns encrypted messages on.
+          allOf:
+            - $ref: "#/components/schemas/E2eeAccountRecord"
+        recovery:
+          nullable: true
+          description: "`null` with `record`."
+          type: object
+          properties:
+            salt:
+              type: string
+              description: 16 bytes.
+            bundle:
+              type: string
+              description: "60 bytes: the root secret, sealed under the recovery key. Only a device with that key opens it."
+          required:
+            - salt
+            - bundle
+          additionalProperties: false
+      required:
+        - actor
+        - record
+        - recovery
+      additionalProperties: false
     AlbumList:
       type: object
       properties:
@@ -7864,66 +8277,6 @@ components:
         - caption
         - addedAt
       additionalProperties: false
-    E2eeOwnAccount:
-      type: object
-      properties:
-        actor:
-          type: string
-          description: "The user’s own actor URI: what their record names, and must be signed over."
-        record:
-          nullable: true
-          description: The current key version; `null` until the user turns encrypted messages on.
-          allOf:
-            - $ref: "#/components/schemas/E2eeAccountRecord"
-        recovery:
-          nullable: true
-          description: "`null` with `record`."
-          type: object
-          properties:
-            salt:
-              type: string
-              description: 16 bytes.
-            bundle:
-              type: string
-              description: "60 bytes: the root secret, sealed under the recovery key. Only a device with that key opens it."
-          required:
-            - salt
-            - bundle
-          additionalProperties: false
-      required:
-        - actor
-        - record
-        - recovery
-      additionalProperties: false
-    E2eeAccountRecord:
-      type: object
-      properties:
-        v:
-          type: number
-          enum:
-            - 1
-        actor:
-          type: string
-          description: The actor URI of the person it is of.
-        keyVersion:
-          type: integer
-        signingKey:
-          type: string
-          description: "1984 bytes: Ed25519, then ML-DSA-65."
-        encryptionKey:
-          type: string
-          description: "1216 bytes: ML-KEM-768 with X25519."
-        signature:
-          type: string
-          description: "3373 bytes: the record, signed with `signingKey`."
-      required:
-        - v
-        - actor
-        - keyVersion
-        - signingKey
-        - encryptionKey
-        - signature
-      additionalProperties: false
     E2eeKeyRecord:
       type: object
       properties:
@@ -8062,64 +8415,6 @@ components:
       required:
         - envelope
         - creatorRecord
-      additionalProperties: false
-    E2eeChatKeyEnvelope:
-      type: object
-      properties:
-        v:
-          type: number
-          enum:
-            - 1
-        keyId:
-          type: string
-          format: uuid
-          description: What messages under this key name.
-        creator:
-          type: string
-          description: The actor URI of who made it.
-        creatorKeyVersion:
-          type: integer
-          description: The version of the creator’s keys it is signed with.
-        createdAt:
-          type: string
-          description: When it was made, by its creator’s clock (signed).
-        wraps:
-          minItems: 2
-          maxItems: 2
-          type: array
-          items:
-            type: object
-            properties:
-              member:
-                type: string
-                description: The actor URI of who it is for.
-              keyVersion:
-                type: integer
-                description: The version of that person’s keys it is wrapped to.
-              kem:
-                type: string
-                description: 1120 bytes.
-              wrapped:
-                type: string
-                description: "60 bytes: the chat key, sealed."
-            required:
-              - member
-              - keyVersion
-              - kem
-              - wrapped
-            additionalProperties: false
-          description: One for each of the two people, ordered by `member`.
-        signature:
-          type: string
-          description: 3373 bytes.
-      required:
-        - v
-        - keyId
-        - creator
-        - creatorKeyVersion
-        - createdAt
-        - wraps
-        - signature
       additionalProperties: false
     MessagePage:
       type: object

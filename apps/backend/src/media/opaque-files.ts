@@ -64,19 +64,21 @@ export class OpaqueFiles {
 
   /**
    * Streams the file (a key `opaqueKeySchema` let through) as the
-   * response: bytes to save, never shown, cacheable for good. A missing
-   * one is a `NotFoundException`.
+   * response: bytes to save, never shown, cacheable for good unless
+   * `cacheControl` says otherwise (an answer for one asker alone). A
+   * missing one is a `NotFoundException`.
    */
   serve(
     storageKey: string,
     req: unknown,
     res: unknown,
+    cacheControl = IMMUTABLE,
   ): Promise<StreamableFile | undefined> {
     return serveFile(this.disk, storageKey, {
       req,
       res,
       disposition: 'attachment',
-      cacheControl: IMMUTABLE,
+      cacheControl,
     });
   }
 }

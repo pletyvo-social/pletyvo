@@ -85,6 +85,9 @@
     "notFound": "Nobody has that name on that server.",
     "serverUnreachable": "That server isn't answering. Try again later."
   },
+  "federation": {
+    "signatureRequired": "This address answers only requests signed by another server."
+  },
   "personas": {
     "notFound": "This group profile doesn't exist.",
     "off": "Group profiles are turned off in this group.",
