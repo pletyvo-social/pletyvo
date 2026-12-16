@@ -239,12 +239,44 @@ describe('Thread', () => {
     }))
     thread.send('text of 04', [])
     await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('text of 04'))
+    // As ThreadView does each time the messages shown change: her 04 is
+    // newest, and nothing of theirs is unread yet.
+    await thread.markRead()
 
     emitMessageEvent({ event: 'message', conversationId: 'c12', messageId: '03' })
     await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'text of 03', 'text of 04']))
     await thread.markRead()
 
     expect(markRead).toHaveBeenLastCalledWith('c12', '04')
+  })
+
+  it("marks read the other person's message that came after the person's own, in a chat where nothing was marked yet", async () => {
+    vi.mocked(markRead).mockClear()
+    vi.mocked(conversationById).mockResolvedValue({ ...conversation, lastMessageId: '01', unreadCount: 0 })
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after === '01' ? [row('02', false), row('03', true)] : query?.after ? [] : [row('01', true)],
+      hasMore: false,
+    }))
+    const device = fakeDevice(calls)
+    const thread = threadOf('c13', device as unknown as Device)
+    await thread.open()
+    await thread.markRead()
+    // Their 02 is stored, then her 03, which her tab has first.
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'text of 03', sentAt: '', attachments: [] },
+    }))
+    thread.send('text of 03', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('text of 03'))
+    await thread.markRead()
+    // Nothing of theirs was here to mark.
+    expect(markRead).not.toHaveBeenCalled()
+
+    emitMessageEvent({ event: 'message', conversationId: 'c13', messageId: '02' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'text of 03']))
+    await thread.markRead()
+
+    expect(markRead).toHaveBeenLastCalledWith('c13', '03')
   })
 
   it('keeps no preview of what a chat reads after a sign-out', async () => {

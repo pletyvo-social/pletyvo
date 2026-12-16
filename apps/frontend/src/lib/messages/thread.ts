@@ -290,11 +290,12 @@ export class Thread {
     const newest = [...this.rows.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).at(-1)
     if (!conversation || !newest || (this.readUpTo !== null && this.readUpTo >= newest.id)) return
     const before = this.readUpTo
-    this.readUpTo = newest.id
-    // Nothing of theirs is unread: there's nothing to tell the server. One
-    // of theirs may have come after what was marked, under the person's own.
-    const theirsSince = before !== null && [...this.rows.values()].some((row) => !row.mine && row.id > before)
+    // Nothing of theirs is unread: there's nothing to tell the server, and
+    // the mark stays where the server has it. One of theirs stored just
+    // before the person's own may come after it, and is marked then.
+    const theirsSince = [...this.rows.values()].some((row) => !row.mine && (before === null || row.id > before))
     if (newest.mine && conversation.unreadCount === 0 && !theirsSince) return
+    this.readUpTo = newest.id
     try {
       await markRead(this.id, newest.id)
       const current = this.state.conversation
