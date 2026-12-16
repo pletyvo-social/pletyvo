@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { LanguageSelect } from '../components/LanguageSelect'
+import { MessagesSettingsCard } from '../components/MessagesSettingsCard'
 import { NotificationSettingsCard } from '../components/NotificationSettingsCard'
 import { requestInstall, useAvailableInstall } from '../lib/installPrompt'
 import { usePickColorScheme } from '../theme/accountColorScheme'
@@ -19,6 +20,7 @@ export function SettingsPage() {
       </Card>
       <ColorSchemeCard />
       <NotificationSettingsCard />
+      <MessagesSettingsCard />
       <InstallCard />
       <Card>
         <CardTitle>

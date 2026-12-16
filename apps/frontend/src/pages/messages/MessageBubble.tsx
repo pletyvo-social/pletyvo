@@ -1,0 +1,345 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { Icon } from '../../components/Icon'
+import { Menu } from '../../components/Menu'
+import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
+import { attachmentBlob } from '../../lib/messages/attachmentCache'
+import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
+import { formatSize } from '../../lib/messages/format'
+import type { Shown, Thread } from '../../lib/messages/thread'
+import { formatClock } from '../../lib/time'
+import { messagingErrorText } from './errors'
+import styles from './Messages.module.css'
+
+/** One message: what it says once decrypted, or why it says nothing. Never text that didn't decrypt. */
+export function MessageBubble({ shown, thread, otherName, remote }: { shown: Shown; thread: Thread; otherName: string; remote: boolean }) {
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'en'
+  const [confirming, setConfirming] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+
+  if (shown.kind === 'outgoing') {
+    const { outgoing } = shown
+    const failed = outgoing.state === 'failed'
+    return (
+      <div className={styles.line} data-mine="">
+        <div className={styles.bubble} data-mine="" data-pending="">
+          {outgoing.text && <p className={styles.text}>{outgoing.text}</p>}
+          {outgoing.files.length > 0 && (
+            <ul className={styles.files}>
+              {outgoing.files.map((file, i) => (
+                <li key={i} className={styles.fileTile}>
+                  <Icon name="image" size={18} />
+                  <span className={styles.fileName}>{file.name}</span>
+                  <span className={styles.fileSize}>{formatSize(file.size, locale)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {failed ? (
+          <p className={styles.sendError} role="alert">
+            {t('messages.bubble.notSent')} {messagingErrorText(outgoing.error, { remote })}{' '}
+            <button type="button" className={styles.linkButton} onClick={() => thread.retry(outgoing.clientId)}>
+              {t('app.retry')}
+            </button>{' '}
+            <button type="button" className={styles.linkButton} onClick={() => thread.discard(outgoing.clientId)}>
+              {t('messages.bubble.discard')}
+            </button>
+          </p>
+        ) : (
+          <p className={styles.sending} role="status">
+            {outgoing.progress !== null && outgoing.progress < 1
+              ? t('messages.bubble.uploading', { percent: Math.round(outgoing.progress * 100) })
+              : t('messages.bubble.sending')}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  const { row, readout } = shown
+  const mine = row.mine
+  const time = formatClock(row.createdAt, locale)
+  const notice =
+    readout.status === 'deleted'
+      ? t('messages.bubble.deleted')
+      : readout.status === 'waiting'
+        ? t('messages.bubble.waiting')
+        : readout.status === 'unverified'
+          ? t('messages.bubble.unverified', { name: otherName })
+          : readout.status === 'unreadable'
+            ? t('messages.bubble.unreadable')
+            : null
+
+  return (
+    <div className={styles.line} data-mine={mine || undefined}>
+      <div className={styles.bubble} data-mine={mine || undefined} data-notice={notice ? '' : undefined}>
+        {notice ? (
+          <p className={styles.notice}>
+            {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
+            {notice}
+          </p>
+        ) : readout.status === 'ok' ? (
+          <>
+            {readout.payload.text && <p className={styles.text}>{readout.payload.text}</p>}
+            {readout.payload.attachments.length > 0 && (
+              <Attachments conversationId={row.conversationId} row={row} refs={readout.payload.attachments as FileRef[]} remote={remote} />
+            )}
+          </>
+        ) : null}
+        <span className={styles.meta}>
+          <time dateTime={row.createdAt}>{time}</time>
+          {mine && readout.status === 'ok' && (
+            <Menu
+              label={t('messages.bubble.actions')}
+              buttonClassName={styles.bubbleMenu}
+              trigger={<Icon name="more" size={16} />}
+              items={[{ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) }]}
+            />
+          )}
+        </span>
+      </div>
+      {error !== null && (
+        <p className={styles.sendError} role="alert">
+          {messagingErrorText(error, { remote })}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={t('messages.bubble.deleteTitle')}
+        confirmLabel={t('messages.bubble.delete')}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false)
+          setError(null)
+          thread.remove(row.id).catch(setError)
+        }}
+      >
+        <p>{t('messages.bubble.deleteBody', { name: otherName })}</p>
+      </ConfirmDialog>
+    </div>
+  )
+}
+
+/** The files a message names: pictures by their previews, the others as tiles. */
+function Attachments({ conversationId, row, refs, remote }: { conversationId: string; row: MessageRow; refs: FileRef[]; remote: boolean }) {
+  const previews = new Map(refs.flatMap((ref) => (previewOf(ref) ? [[previewOf(ref), ref] as const] : [])))
+  const stored = (ref: FileRef) => row.attachments.find((attachment) => attachment.ref === ref.id)
+  return (
+    <ul className={styles.files}>
+      {refs
+        .filter((ref) => previewOf(ref) === null)
+        .map((ref) => {
+          const file = stored(ref)
+          const preview = previews.get(ref.id)
+          const previewFile = preview && stored(preview)
+          return (
+            <li key={ref.id}>
+              {file && preview && previewFile && isInlineImage(ref) ? (
+                <Picture conversationId={conversationId} file={file} fileRef={ref} preview={previewFile} previewRef={preview} remote={remote} />
+              ) : (
+                <FileTile conversationId={conversationId} file={file} fileRef={ref} remote={remote} />
+              )}
+            </li>
+          )
+        })}
+    </ul>
+  )
+}
+
+/** Saves `blob` as `name` on the device. */
+function save(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function FileTile({ conversationId, file, fileRef, remote }: { conversationId: string; file?: MessageAttachment; fileRef: FileRef; remote: boolean }) {
+  const { t, i18n } = useTranslation()
+  const [state, setState] = useState<'idle' | 'loading' | { error: unknown }>('idle')
+  return (
+    <div className={styles.fileTile}>
+      <Icon name="download" size={18} />
+      <span className={styles.fileName}>{fileRef.name}</span>
+      <span className={styles.fileSize}>{formatSize(fileRef.size, i18n.resolvedLanguage ?? 'en')}</span>
+      {file ? (
+        <button
+          type="button"
+          className={styles.linkButton}
+          disabled={state === 'loading'}
+          onClick={() => {
+            setState('loading')
+            attachmentBlob(conversationId, file, fileRef)
+              .then((blob) => {
+                save(blob, fileRef.name)
+                setState('idle')
+              })
+              .catch((error: unknown) => setState({ error }))
+          }}
+        >
+          {state === 'loading' ? t('messages.file.downloading') : typeof state === 'object' ? t('app.retry') : t('messages.file.download')}
+        </button>
+      ) : (
+        <span className={styles.fileSize}>{t('messages.file.missing')}</span>
+      )}
+      {typeof state === 'object' && (
+        <span className={styles.fileError} role="alert">
+          {messagingErrorText(state.error, { remote })}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** An object URL of `blob` while the component shows it. */
+function useObjectUrl(blob: Blob | null): string | null {
+  const [made, setMade] = useState<{ blob: Blob; url: string } | null>(null)
+  useEffect(() => {
+    if (!blob) return
+    const url = URL.createObjectURL(blob)
+    // Set once the URL exists: it's made outside React, then given to it.
+    queueMicrotask(() => setMade({ blob, url }))
+    return () => URL.revokeObjectURL(url)
+  }, [blob])
+  return made && made.blob === blob ? made.url : null
+}
+
+function Picture({
+  conversationId,
+  file,
+  fileRef,
+  preview,
+  previewRef,
+  remote,
+}: {
+  conversationId: string
+  file: MessageAttachment
+  fileRef: FileRef
+  preview: MessageAttachment
+  previewRef: FileRef
+  remote: boolean
+}) {
+  const { t } = useTranslation()
+  const [small, setSmall] = useState<Blob | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [open, setOpen] = useState(false)
+  const url = useObjectUrl(small)
+
+  useEffect(() => {
+    let live = true
+    attachmentBlob(conversationId, preview, previewRef).then(
+      (blob) => live && setSmall(blob),
+      (cause: unknown) => live && setError(cause),
+    )
+    return () => {
+      live = false
+    }
+  }, [conversationId, preview, previewRef, attempt])
+
+  if (error !== null && !url)
+    return (
+      <div className={styles.fileTile}>
+        <span className={styles.fileName}>{fileRef.name}</span>
+        <span className={styles.fileError} role="alert">
+          {messagingErrorText(error, { remote })}
+        </span>
+        <button
+          type="button"
+          className={styles.linkButton}
+          onClick={() => {
+            setError(null)
+            setAttempt((n) => n + 1)
+          }}
+        >
+          {t('app.retry')}
+        </button>
+      </div>
+    )
+
+  return (
+    <>
+      <button type="button" className={styles.picture} onClick={() => setOpen(true)} aria-label={t('messages.file.open', { name: fileRef.name })}>
+        {url ? <img src={url} alt={fileRef.name} /> : <span className={styles.picturePlaceholder}>{t('app.loading')}</span>}
+      </button>
+      {open && <PictureDialog conversationId={conversationId} file={file} fileRef={fileRef} remote={remote} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** The whole picture, downloaded and decrypted when asked for. */
+function PictureDialog({
+  conversationId,
+  file,
+  fileRef,
+  remote,
+  onClose,
+}: {
+  conversationId: string
+  file: MessageAttachment
+  fileRef: FileRef
+  remote: boolean
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const [blob, setBlob] = useState<Blob | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const url = useObjectUrl(blob)
+
+  useEffect(() => {
+    ref.current?.showModal()
+    let live = true
+    attachmentBlob(conversationId, file, fileRef).then(
+      (whole) => live && setBlob(whole),
+      (cause: unknown) => live && setError(cause),
+    )
+    return () => {
+      live = false
+    }
+  }, [conversationId, file, fileRef])
+
+  return (
+    <dialog
+      ref={ref}
+      className={styles.pictureDialog}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className={styles.pictureBox}>
+        <div className={styles.pictureHead}>
+          <h2 id={titleId} className={styles.fileName}>
+            {fileRef.name}
+          </h2>
+          {blob && (
+            <button type="button" className={styles.linkButton} onClick={() => save(blob, fileRef.name)}>
+              {t('messages.file.save')}
+            </button>
+          )}
+          <button type="button" className={styles.iconButton} aria-label={t('messages.file.close')} onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        {url ? (
+          <img src={url} alt={fileRef.name} className={styles.pictureWhole} />
+        ) : error !== null ? (
+          <p role="alert">{messagingErrorText(error, { remote })}</p>
+        ) : (
+          <p role="status">{t('messages.file.downloading')}</p>
+        )}
+      </div>
+    </dialog>
+  )
+}

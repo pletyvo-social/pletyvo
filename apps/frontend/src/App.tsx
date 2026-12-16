@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
@@ -16,7 +15,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import { MyProfileProvider } from './lib/MyProfileProvider'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
+import { MessagesPage } from './pages/MessagesPage'
 import { PhotosPage } from './pages/PhotosPage'
 import { PostPhotosPage } from './pages/PostPhotosPage'
 import { PostPage } from './pages/PostPage'
@@ -30,7 +29,6 @@ import { SettingsPage } from './pages/SettingsPage'
 import { ThemeProvider } from './theme/ThemeProvider'
 
 export default function App() {
-  const { t } = useTranslation()
   return (
     <ThemeProvider>
       <BrowserRouter>
@@ -71,7 +69,8 @@ export default function App() {
             <Route path="persona/:name" element={<KeyedPersona />} />
             <Route path="friends" element={<FriendsPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
-            <Route path="messages" element={<PlaceholderPage title={t('nav.messages')} />} />
+            <Route path="messages" element={<MessagesPage />} />
+            <Route path="messages/:id" element={<MessagesPage />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />

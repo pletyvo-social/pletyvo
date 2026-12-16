@@ -20,7 +20,9 @@ import { loadInstance } from '../lib/instance'
 import { disablePush, syncPush } from '../lib/push'
 import { settleWithin } from '../lib/settleWithin'
 import { avatarColorOf, serverOf } from '../lib/views'
-import { unreadMessages } from '../mocks/data'
+import { emitMessageEvent } from '../lib/messages/events'
+import { isConversationShown } from '../lib/messages/thread'
+import { refreshUnreadMessages, useUnreadMessages } from '../lib/messages/unread'
 import { useAccountColorScheme } from '../theme/accountColorScheme'
 import styles from './AppShell.module.css'
 
@@ -40,6 +42,9 @@ export function AppShell() {
   useLiveNotifications()
   useAccountColorScheme()
   const { count: unreadNotifications } = useNotifications()
+  const unreadMessages = useUnreadMessages()?.messages ?? 0
+  // On phones a conversation's own header stands in for the app's.
+  const inChat = /^\/messages\/[^/]+/.test(pathname)
 
   // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).
   useEffect(() => {
@@ -60,6 +65,13 @@ export function AppShell() {
         // Taken: the service worker doesn't load the page itself.
         event.ports[0]?.postMessage('opened')
       } else if (data?.type === 'notification') void notificationsChanged()
+      else if (data?.type === 'message') {
+        void refreshUnreadMessages()
+        emitMessageEvent({ event: 'resync' })
+      } else if (data?.type === 'messageShown' && typeof (data as { id?: unknown }).id === 'string') {
+        // The service worker asks before showing a message's push: not for the chat in view.
+        event.ports[0]?.postMessage(isConversationShown((data as { id: string }).id))
+      }
     }
     worker.addEventListener('message', message)
     return () => worker.removeEventListener('message', message)
@@ -68,8 +80,8 @@ export function AppShell() {
   // The number on the installed app's icon. Not known yet (null), it keeps
   // what the last push put there; signing out takes it off (`appBadge`).
   useEffect(() => {
-    if (unreadNotifications !== null) showAppBadge(unreadNotifications)
-  }, [unreadNotifications])
+    if (unreadNotifications !== null) showAppBadge(unreadNotifications + unreadMessages)
+  }, [unreadNotifications, unreadMessages])
   const inSection = (to: string, isActive: boolean) =>
     isActive || (SECTION_ALIASES[to] !== undefined && pathname.startsWith(SECTION_ALIASES[to]))
   const cx = (to: string) => ({ isActive }: { isActive: boolean }) =>
@@ -99,7 +111,7 @@ export function AppShell() {
   ]
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-chat={inChat || undefined}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Logo />

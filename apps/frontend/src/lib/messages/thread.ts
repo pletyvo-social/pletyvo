@@ -17,7 +17,7 @@ import {
   unblock,
 } from './api'
 import { onMessageEvent } from './events'
-import { type FileRef, makePreview, previewed, type SealedFile, sealAndUpload } from './files'
+import { type FileRef, makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
 import { setPreview } from './previews'
 import { refreshUnreadMessages } from './unread'
 
@@ -323,7 +323,7 @@ export class Thread {
       done += file.size
       if (withPreview[i]) {
         const preview = await makePreview(file)
-        if (preview) sealed.push(await sealAndUpload(this.id, preview, { name: file.name, type: 'image/jpeg', previewOf: main.ref.id }))
+        if (preview) sealed.push(await sealAndUpload(this.id, preview, { name: file.name, type: previewType(main.ref.id) }))
       }
       this.update(clientId, { progress: done / total })
     }
@@ -453,4 +453,16 @@ export function useThread(thread: Thread, remote: boolean): ThreadState {
     }
   }, [thread, remote])
   return state
+}
+
+/** The conversation on screen, if any: its pushes aren't shown while the tab is in view. */
+let shownConversation: string | null = null
+
+export function setShownConversation(id: string | null): void {
+  shownConversation = id
+}
+
+/** Whether conversation `id` is open in this tab, and the tab is in view. */
+export function isConversationShown(id: string): boolean {
+  return shownConversation === id && document.visibilityState === 'visible'
 }

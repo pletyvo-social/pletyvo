@@ -19,14 +19,34 @@ import { attachmentLink, type MessageAttachment } from './api'
  * key of its own, then uploaded: the server gets the ciphertext only. The
  * name, the type and the key go inside the message (`AttachmentRef`). A
  * picture gets a small preview, made here and sent as one more encrypted
- * file whose ref names the picture (`previewOf`).
+ * file. A ref holds only id, key, name, type and size (the package drops
+ * any other field), so the preview names its picture in a parameter of its
+ * media type: `image/jpeg; pletyvo-preview-of=<ref id>`. An app that
+ * doesn't know it shows one more JPEG.
  */
 
-/** A file's ref as this app writes it: a preview names the file it shows. */
-export type FileRef = AttachmentRef & { previewOf?: string }
+/** A file's ref, as the message carries it. */
+export type FileRef = AttachmentRef
+
+const PREVIEW_PARAM = 'pletyvo-preview-of'
+
+/** The media type of a preview of the file whose ref id is `of`. */
+export const previewType = (of: string) => `image/jpeg; ${PREVIEW_PARAM}=${of}`
+
+/** The ref id of the file `ref` is a preview of; null for a file of its own. */
+export function previewOf(ref: AttachmentRef): string | null {
+  const match = new RegExp(`;\\s*${PREVIEW_PARAM}=([A-Za-z0-9-]+)\\s*(?:;|$)`).exec(ref.type)
+  return match ? match[1] : null
+}
+
+/** A media type without its parameters, lower case: `image/jpeg`. */
+export const baseType = (type: string) => type.split(';', 1)[0].trim().toLowerCase()
 
 /** Pictures shown in the page: no SVG (it can hold scripts). */
 export const INLINE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+
+/** Whether the file of `ref` is a picture this app shows in the page. */
+export const isInlineImage = (ref: AttachmentRef) => INLINE_IMAGE_TYPES.has(baseType(ref.type))
 
 /** Above this, a file is encrypted in a worker, a chunk at a time. */
 const WORKER_FROM_BYTES = 16 * FILE_CHUNK_BYTES
@@ -106,7 +126,7 @@ export type SealedFile = { id: string; ref: FileRef }
 export async function sealAndUpload(
   conversationId: string,
   file: Blob,
-  meta: { name: string; type: string; previewOf?: string },
+  meta: { name: string; type: string },
   { onProgress, signal }: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<SealedFile> {
   const { key, sealed } = await encryptBlob(file)
@@ -117,7 +137,6 @@ export async function sealAndUpload(
     onProgress: (sent, total) => onProgress?.(Math.min(1, sent / (total ?? sealed.size))),
   })
   const ref: FileRef = { id: stored.ref, key: toBase64Url(key), name: meta.name, type: meta.type, size: file.size }
-  if (meta.previewOf) ref.previewOf = meta.previewOf
   return { id: stored.id, ref }
 }
 
@@ -133,7 +152,7 @@ export async function downloadAttachment(conversationId: string, attachment: Mes
   const key = fromBase64Url(ref.key)
   // What a picture is shown as, else bytes to save: never a type the
   // browser would run (HTML, SVG) from this app's origin.
-  const type = INLINE_IMAGE_TYPES.has(ref.type) ? ref.type : 'application/octet-stream'
+  const type = isInlineImage(ref) ? baseType(ref.type) : 'application/octet-stream'
   if (link.size <= WORKER_FROM_BYTES) {
     const plain = await decryptFile(key, new Uint8Array(await res.arrayBuffer()))
     return new Blob([plain as BlobPart], { type })

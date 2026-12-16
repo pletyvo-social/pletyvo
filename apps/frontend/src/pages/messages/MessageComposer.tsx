@@ -1,0 +1,136 @@
+import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
+import { useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Icon } from '../../components/Icon'
+import { pickProblem } from '../../lib/messages/files'
+import { formatSize } from '../../lib/messages/format'
+import styles from './Messages.module.css'
+
+/** Longest text a message takes here: well within what one ciphertext holds. */
+export const MESSAGE_MAX = 8000
+
+/** Enter sends on a keyboard; on touch screens it's a new line, and the button sends. */
+const enterSends = () => typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches
+
+type Props = {
+  onSend: (text: string, files: File[]) => void
+  /** Why nothing can be sent now; the field stays, disabled. */
+  disabledReason?: string
+  /** Files can't be sent yet (a request that waits): why. */
+  noFilesReason?: string
+}
+
+/** The field under a conversation: text, files, send. */
+export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props) {
+  const { t, i18n } = useTranslation()
+  const [text, setText] = useState('')
+  const [files, setFiles] = useState<File[]>([])
+  const [problem, setProblem] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const fieldId = useId()
+  const disabled = disabledReason !== undefined
+  const canSend = !disabled && (text.trim() !== '' || files.length > 0)
+
+  const send = () => {
+    if (!canSend) return
+    onSend(text.trim(), files)
+    setText('')
+    setFiles([])
+    setProblem(null)
+  }
+
+  const pick = (picked: File[]) => {
+    const next = [...files, ...picked]
+    const found = pickProblem(next)
+    if (found === 'tooMany') return setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
+    if (found === 'tooLarge') return setProblem(t('messages.errors.tooLarge'))
+    setProblem(null)
+    setFiles(next)
+  }
+
+  return (
+    <form
+      className={styles.composer}
+      onSubmit={(e) => {
+        e.preventDefault()
+        send()
+      }}
+    >
+      {disabledReason && <p className={styles.composerNote}>{disabledReason}</p>}
+      {problem && (
+        <p className={styles.sendError} role="alert">
+          {problem}
+        </p>
+      )}
+      {files.length > 0 && (
+        <ul className={styles.picked} aria-label={t('messages.composer.picked')}>
+          {files.map((file, i) => (
+            <li key={`${file.name}-${i}`} className={styles.chip}>
+              <span className={styles.fileName}>{file.name}</span>
+              <span className={styles.fileSize}>{formatSize(file.size, i18n.resolvedLanguage ?? 'en')}</span>
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label={t('messages.composer.remove', { name: file.name })}
+                onClick={() => setFiles((now) => now.filter((_, j) => j !== i))}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className={styles.composerRow}>
+        {noFilesReason === undefined && (
+          <>
+            <button
+              type="button"
+              className={styles.attach}
+              aria-label={t('messages.composer.attach')}
+              disabled={disabled}
+              onClick={() => input.current?.click()}
+            >
+              <Icon name="plus" />
+            </button>
+            <input
+              ref={input}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                pick([...(e.target.files ?? [])])
+                e.target.value = ''
+              }}
+            />
+          </>
+        )}
+        <label htmlFor={fieldId} className="visually-hidden">
+          {t('messages.composer.label')}
+        </label>
+        <textarea
+          id={fieldId}
+          className={styles.field}
+          rows={1}
+          value={text}
+          maxLength={MESSAGE_MAX}
+          disabled={disabled}
+          placeholder={t('messages.composer.placeholder')}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+        <button type="submit" className={styles.send} disabled={!canSend} aria-label={t('messages.composer.send')}>
+          <span className={styles.sendText}>{t('messages.composer.send')}</span>
+          <span className={styles.sendIcon}>
+            <Icon name="send" size={20} />
+          </span>
+        </button>
+      </div>
+      {noFilesReason && <p className={styles.composerHint}>{noFilesReason}</p>}
+    </form>
+  )
+}

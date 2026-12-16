@@ -1,0 +1,43 @@
+import { E2eeError } from '@pletyvo/e2ee'
+import i18n from '../../i18n'
+import { ApiError, errorText } from '../../lib/api'
+import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
+
+/*
+ * What to tell people when something about messages fails: the error codes
+ * of apps/frontend/TODO.md, in the app's language.
+ */
+
+const CODES: Record<string, string> = {
+  E2EE_SETUP_REQUIRED: 'messages.errors.setupRequired',
+  PROFILE_NOT_FOUND: 'messages.errors.nobody',
+  ACTOR_NOT_FOUND: 'messages.errors.nobody',
+  SERVER_UNREACHABLE: 'messages.errors.unreachable',
+  MESSAGES_PROFILE_NOT_FEDERATED: 'messages.errors.notFederated',
+  CHAT_REQUEST_LIMIT: 'messages.errors.requestLimit',
+  CHAT_REQUEST_NO_FILES: 'messages.errors.requestNoFiles',
+  MESSAGES_BLOCKED_BY_YOU: 'messages.errors.blockedByYou',
+  ATTACHMENT_UNAVAILABLE: 'messages.errors.attachmentUnavailable',
+  ATTACHMENT_TOO_LARGE: 'messages.errors.tooLarge',
+  TOO_MANY_REQUESTS: 'messages.errors.slowDown',
+  E2EE_KEY_VERSION_STALE: 'messages.errors.stale',
+}
+
+/** `remote`: the other person is on another server. */
+export function messagingErrorText(error: unknown, { remote = false }: { remote?: boolean } = {}): string {
+  const t = i18n.t.bind(i18n) as (key: string) => string
+  if (error instanceof KeysChangedError) return t('messages.errors.keysChanged')
+  if (error instanceof ForgedRecordError) return t('messages.errors.forged')
+  if (error instanceof OwnKeysReplacedError) return t('messages.errors.ownKeysReplaced')
+  if (error instanceof E2eeError) return t(error.code === 'file_too_large' ? 'messages.errors.tooLarge' : 'messages.errors.encryption')
+  if (error instanceof ApiError) {
+    if (error.code === 'E2EE_NOT_AVAILABLE') return t(remote ? 'messages.errors.notAvailableRemote' : 'messages.errors.notAvailable')
+    if (error.status === 429) return t('messages.errors.slowDown')
+    const key = CODES[error.code]
+    if (key) return t(key)
+  }
+  return errorText(error)
+}
+
+/** Whether `error` says the person's own profile is hidden from other servers (a link to the setting helps). */
+export const isNotFederated = (error: unknown) => error instanceof ApiError && error.code === 'MESSAGES_PROFILE_NOT_FEDERATED'

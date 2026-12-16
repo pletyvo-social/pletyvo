@@ -1,0 +1,12 @@
+.wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 280px;
+}
+
+.error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-like);
+}

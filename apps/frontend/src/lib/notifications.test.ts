@@ -158,7 +158,7 @@ describe('withMuted', () => {
 })
 
 describe('SETTING_GROUPS', () => {
-  it('offers each type the server writes today, once', () => {
+  it('offers each type the server writes today, and message pushes, once', () => {
     const types = SETTING_GROUPS.flatMap((group) => group.types)
     expect(new Set(types).size).toBe(types.length)
     expect([...types].sort()).toEqual([
@@ -169,6 +169,7 @@ describe('SETTING_GROUPS', () => {
       'group_join_approved',
       'group_join_request',
       'like',
+      'message',
       'repost',
       'wall_post',
     ])

@@ -1,7 +1,7 @@
-import { decryptFile, MAX_FILE_BYTES, toBase64Url } from '@pletyvo/e2ee'
+import { type AttachmentRef, decryptFile, MAX_FILE_BYTES, toBase64Url } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachmentLink } from './api'
-import { downloadAttachment, encryptBlob, pickProblem, previewed } from './files'
+import { baseType, downloadAttachment, encryptBlob, isInlineImage, pickProblem, previewed, previewOf, previewType } from './files'
 
 vi.mock('./api', () => ({ attachmentLink: vi.fn() }))
 
@@ -44,5 +44,22 @@ describe('files', () => {
     // Never served as a type the browser would run.
     expect(blob.type).toBe('application/octet-stream')
     expect(fetch).toHaveBeenCalledWith('https://media.example/e2ee/x', expect.objectContaining({ credentials: 'omit' }))
+  })
+})
+
+describe('previews', () => {
+  const ref = (type: string): AttachmentRef => ({ id: 'x', key: 'k', name: 'photo.jpg', type, size: 1 })
+
+  it('names the picture a preview shows in its media type', () => {
+    const of = '01a27fb1-23aa-75e6-aef0-67ec7584b508'
+    expect(previewOf(ref(previewType(of)))).toBe(of)
+    expect(isInlineImage(ref(previewType(of)))).toBe(true)
+    expect(previewOf(ref('image/jpeg'))).toBeNull()
+    expect(previewOf(ref('text/plain; charset=utf-8'))).toBeNull()
+  })
+
+  it('reads a media type without its parameters', () => {
+    expect(baseType(' Image/PNG ; x=1')).toBe('image/png')
+    expect(isInlineImage(ref('image/svg+xml'))).toBe(false)
   })
 })
