@@ -68,3 +68,39 @@ export const keyRecordViewSchema = z
   })
   .meta({ id: 'E2eeKeyRecord' });
 export type KeyRecordView = z.infer<typeof keyRecordViewSchema>;
+
+/**
+ * A chat key wrapped to both people of a conversation and signed by the
+ * one who made it, as their device sent it. Devices verify the signature
+ * under the creator's record and open their own wrap; the server can do
+ * neither.
+ */
+export const envelopeViewSchema = z
+  .object({
+    v: z.literal(1),
+    keyId: z.uuid().describe('What messages under this key name.'),
+    creator: z.string().describe('The actor URI of who made it.'),
+    creatorKeyVersion: z
+      .number()
+      .int()
+      .describe('The version of the creator’s keys it is signed with.'),
+    createdAt: z
+      .string()
+      .describe('When it was made, by its creator’s clock (signed).'),
+    wraps: z
+      .array(
+        z.object({
+          member: z.string().describe('The actor URI of who it is for.'),
+          keyVersion: z
+            .number()
+            .int()
+            .describe('The version of that person’s keys it is wrapped to.'),
+          kem: z.string().describe('1120 bytes.'),
+          wrapped: z.string().describe('60 bytes: the chat key, sealed.'),
+        }),
+      )
+      .length(2)
+      .describe('One for each of the two people, ordered by `member`.'),
+    signature: z.string().describe('3373 bytes.'),
+  })
+  .meta({ id: 'E2eeChatKeyEnvelope' });

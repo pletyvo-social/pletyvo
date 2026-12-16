@@ -47,5 +47,8 @@
   "e2ee": {
     "bytes": "Expected base64url without padding, {bytes} bytes long.",
     "ciphertext": "This isn't an encrypted message of an allowed size."
+  },
+  "messages": {
+    "beforeOrAfter": "Use `before` or `after`, not both."
   }
 }

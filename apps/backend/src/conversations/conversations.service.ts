@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, type EntityManager, In } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
@@ -53,9 +53,12 @@ export interface ConversationRow {
   state: ConversationState;
   /** The viewer blocked the other person. */
   blockedByMe: boolean;
-  /** The newest message the viewer sees: what the list sorts by. */
-  lastMessageId: string;
-  lastMessageAt: Date;
+  /**
+   * The newest message the viewer sees: what the lists sort by. Null in a
+   * conversation that has none for them yet, which is in no list.
+   */
+  lastMessageId: string | null;
+  lastMessageAt: Date | null;
   /** The other person's messages after the last one the viewer read. */
   unreadCount: number;
 }
@@ -102,6 +105,26 @@ const otherOf = (conversation: Conversation, actorId: string): string =>
     ? conversation.actorHighId
     : conversation.actorLowId;
 
+/**
+ * Whether a chat key is wrapped to the key version each of the two people
+ * has now (`versions`, by actor id). Of its two wraps, the creator's is the
+ * one that names them; the other is the other person's.
+ */
+function wrappedToCurrent(
+  key: ConversationKey,
+  conversation: Conversation,
+  versions: ReadonlyMap<string, number>,
+): boolean {
+  const otherId = otherOf(conversation, key.creatorActorId);
+  return key.envelope.wraps.every(
+    (wrap) =>
+      wrap.keyVersion ===
+      versions.get(
+        wrap.member === key.envelope.creator ? key.creatorActorId : otherId,
+      ),
+  );
+}
+
 // Fragments of the list queries; `$1` is the viewer, `c` the conversation,
 // `p` the viewer's own row of it.
 const OTHER = `CASE WHEN c.actor_low_id = $1 THEN c.actor_high_id ELSE c.actor_low_id END`;
@@ -129,8 +152,8 @@ interface ListRow {
   accepted_at: Date | null;
   declined_at: Date | null;
   created_at: Date;
-  last_message_id: string;
-  last_message_at: Date;
+  last_message_id: string | null;
+  last_message_at: Date | null;
   blocked_by_me: boolean;
   unread_count: string;
 }
@@ -355,8 +378,6 @@ export class ConversationsService {
     sender: Actor,
     input: SendInput,
   ): Promise<{ message: Message; created: boolean }> {
-    // Read here: the transaction below then holds one connection only.
-    const account = await this.accounts.current(sender.id);
     const pending: Pending = [];
     let accepts = false;
     let recorded = false;
@@ -374,14 +395,22 @@ export class ConversationsService {
       });
       if (repeat) return { message: repeat, created: false };
 
-      if (!account) throw setupRequired();
-      const keyed = await manager.existsBy(ConversationKey, {
+      const otherId = otherOf(conversation, sender.id);
+      const versions = await this.accounts.currentVersions(
+        [sender.id, otherId],
+        manager,
+      );
+      if (!versions.has(sender.id)) throw setupRequired();
+      const key = await manager.findOneBy(ConversationKey, {
         id: input.keyId,
         conversationId,
       });
-      if (!keyed) throw chatKeyUnknown();
+      if (!key) throw chatKeyUnknown();
+      // Under keys someone has replaced, the message would be unreadable to
+      // them: the device is told, reads their record and makes a new key.
+      if (!wrappedToCurrent(key, conversation, versions))
+        throw keyVersionStale();
 
-      const otherId = otherOf(conversation, sender.id);
       const accepted = conversation.acceptedAt !== null;
       const senderOpened = conversation.openedByActorId === sender.id;
       const blocks = await manager.findBy(Block, [
@@ -819,46 +848,54 @@ export class ConversationsService {
     list: keyof typeof LISTS,
     page: { cursor?: string; limit: number },
   ): Promise<{ items: ConversationRow[]; nextCursor: string | null }> {
-    const rows = await this.db.query<ListRow[]>(
-      `SELECT c.*, p.last_message_id,
-              COALESCE(m.created_at, c.created_at) AS last_message_at,
-              ${BLOCKED_BY_VIEWER} AS blocked_by_me,
-              (SELECT count(*) FROM messages u WHERE ${UNREAD}) AS unread_count
-       FROM conversation_participants p
-       JOIN conversations c ON c.id = p.conversation_id
-       LEFT JOIN messages m ON m.id = p.last_message_id
-       WHERE p.actor_id = $1 AND p.last_message_id IS NOT NULL
-         AND ${LISTS[list]}
+    const rows = await this.rows(
+      viewerActorId,
+      `p.last_message_id IS NOT NULL AND ${LISTS[list]}
          AND ($2::uuid IS NULL OR p.last_message_id < $2::uuid)
        ORDER BY p.last_message_id DESC
        LIMIT $3`,
-      [viewerActorId, page.cursor ?? null, page.limit + 1],
+      [page.cursor ?? null, page.limit + 1],
     );
-    const items = rows.slice(0, page.limit).map((row): ConversationRow => {
-      const conversation = this.db.getRepository(Conversation).create({
-        id: row.id,
-        actorLowId: row.actor_low_id,
-        actorHighId: row.actor_high_id,
-        openedByActorId: row.opened_by_actor_id,
-        acceptedAt: row.accepted_at,
-        declinedAt: row.declined_at,
-        createdAt: row.created_at,
-      });
-      return {
-        conversation,
-        otherActorId: otherOf(conversation, viewerActorId),
-        state: stateFor(conversation, viewerActorId),
-        blockedByMe: row.blocked_by_me,
-        lastMessageId: row.last_message_id,
-        lastMessageAt: row.last_message_at,
-        unreadCount: Number(row.unread_count),
-      };
-    });
+    const items = rows.slice(0, page.limit);
     return {
       items,
       nextCursor:
         rows.length > page.limit ? (items.at(-1)?.lastMessageId ?? null) : null,
     };
+  }
+
+  /** One conversation as a list shows it to `viewerActorId`, a person of this server in it. */
+  async row(
+    conversationId: string,
+    viewerActorId: string,
+  ): Promise<ConversationRow> {
+    const [row] = await this.rows(viewerActorId, `c.id = $2`, [conversationId]);
+    if (!row) throw conversationNotFound();
+    return row;
+  }
+
+  /** Whether `blockerActorId`, a person of this server, blocked the other. */
+  isBlocked(blockerActorId: string, blockedActorId: string): Promise<boolean> {
+    return this.db
+      .getRepository(Block)
+      .existsBy({ blockerActorId, blockedActorId });
+  }
+
+  /** The files of each of these messages that has any, by message id. */
+  async attachmentsOf(
+    messageIds: readonly string[],
+  ): Promise<Map<string, MessageAttachment[]>> {
+    const files = new Map<string, MessageAttachment[]>();
+    if (messageIds.length === 0) return files;
+    const rows = await this.db.getRepository(MessageAttachment).find({
+      where: { messageId: In([...messageIds]) },
+      order: { id: 'ASC' },
+    });
+    for (const row of rows) {
+      const of = files.get(row.messageId!) ?? [];
+      files.set(row.messageId!, [...of, row]);
+    }
+    return files;
   }
 
   /**
@@ -889,6 +926,47 @@ export class ConversationsService {
       messages: Number(counts.messages),
       requests: Number(counts.requests),
     };
+  }
+
+  /**
+   * Conversations of the viewer's as lists show them: `where` chooses them
+   * (and may order and limit), with `$1` the viewer and `params` from `$2`.
+   */
+  private async rows(
+    viewerActorId: string,
+    where: string,
+    params: unknown[],
+  ): Promise<ConversationRow[]> {
+    const rows = await this.db.query<ListRow[]>(
+      `SELECT c.*, p.last_message_id, m.created_at AS last_message_at,
+              ${BLOCKED_BY_VIEWER} AS blocked_by_me,
+              (SELECT count(*) FROM messages u WHERE ${UNREAD}) AS unread_count
+       FROM conversation_participants p
+       JOIN conversations c ON c.id = p.conversation_id
+       LEFT JOIN messages m ON m.id = p.last_message_id
+       WHERE p.actor_id = $1 AND ${where}`,
+      [viewerActorId, ...params],
+    );
+    return rows.map((row): ConversationRow => {
+      const conversation = this.db.getRepository(Conversation).create({
+        id: row.id,
+        actorLowId: row.actor_low_id,
+        actorHighId: row.actor_high_id,
+        openedByActorId: row.opened_by_actor_id,
+        acceptedAt: row.accepted_at,
+        declinedAt: row.declined_at,
+        createdAt: row.created_at,
+      });
+      return {
+        conversation,
+        otherActorId: otherOf(conversation, viewerActorId),
+        state: stateFor(conversation, viewerActorId),
+        blockedByMe: row.blocked_by_me,
+        lastMessageId: row.last_message_id,
+        lastMessageAt: row.last_message_at,
+        unreadCount: Number(row.unread_count),
+      };
+    });
   }
 
   /**

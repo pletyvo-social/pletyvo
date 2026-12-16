@@ -66,6 +66,21 @@ export const E2EE_ACCOUNT_THROTTLE = {
 export const E2EE_KEYS_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
 
 /**
+ * Opening a conversation: with someone who is not a friend it is a
+ * request, the opening for spam the server can't read.
+ * `@Throttle(CONVERSATION_OPEN_THROTTLE)`, 60 an hour per user.
+ */
+export const CONVERSATION_OPEN_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 60 },
+};
+
+/**
+ * Sending a message, or adding a chat key:
+ * `@Throttle(MESSAGE_SEND_THROTTLE)`, 120 a minute per user.
+ */
+export const MESSAGE_SEND_THROTTLE = { default: { ttl: 60_000, limit: 120 } };
+
+/**
  * Whose count a request adds to: the signed-in user, else the client's
  * address, IPv6 by its /64 (one household or server), as the guard's own
  * tracker does. `req.ip` is the client's only behind a trusted proxy

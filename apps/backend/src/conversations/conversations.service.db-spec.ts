@@ -483,6 +483,33 @@ describe('ConversationsService (database)', () => {
       );
     });
 
+    it('refuses a chat key for keys either person has replaced, so its device makes a new one', async () => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      const { id, keyId } = await chat(a, b);
+      const before = await say(id, a, keyId);
+      // The other person started over with new keys.
+      await giveKeys(b, 2);
+
+      const stale = '409 E2EE_KEY_VERSION_STALE';
+      expect(await codeOf(say(id, a, keyId))).toBe(stale);
+      expect(await codeOf(say(id, b, keyId))).toBe(stale);
+      // What was sent before is answered as it was.
+      const again = await say(id, a, keyId, {
+        clientId: before.message.clientId,
+      });
+      expect(again).toMatchObject({ created: false });
+
+      const fresh = await conversations.addKey(
+        id,
+        a,
+        envelope(a, b, { versions: { [b.id]: 2 } }),
+      );
+      expect((await say(id, a, fresh.key.id)).created).toBe(true);
+      expect((await say(id, b, fresh.key.id)).created).toBe(true);
+    });
+
     it('to a person on another server: recorded for delivery, in the conversation`s order', async () => {
       const a = await person();
       const elsewhere = await remotePerson();

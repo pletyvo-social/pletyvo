@@ -3674,6 +3674,917 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/keys/{handle}:
+    get:
+      summary: Someone’s public key record
+      description: "Their current record, to wrap a chat key to, with every trust mark the user has about them. The device verifies the record’s signature and compares it with its marks: none at all is a first contact, a mark of its own for this record means it was accepted before, anything else that the person’s keys changed."
+      operationId: e2eeKeysKeyRecord
+      tags:
+        - E2eeKeys
+      security:
+        - bearer: []
+      parameters:
+        - name: handle
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The record and the user’s marks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/E2eeKeyRecord"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
+            - `E2EE_NOT_AVAILABLE`: The person hasn’t turned encrypted messages on, their server doesn’t offer them, or they blocked the user (which is not told apart).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `CONVERSATION_WITH_SELF`: The handle is the user’s own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/e2ee/trust/{handle}:
+    put:
+      summary: Accept a key version of someone
+      description: "Stores the user’s trust mark for one key version of that person, made by their device: every device of theirs then recognises the record. The same mark again changes nothing. The server can’t make a mark that a device would take for its own."
+      operationId: e2eeKeysTrust
+      tags:
+        - E2eeKeys
+      security:
+        - bearer: []
+      parameters:
+        - name: handle
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyVersion:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: 1 at first; one more each time the person starts over.
+                mark:
+                  description: 32 bytes as base64url.
+                  type: string
+                  minLength: 43
+                  maxLength: 43
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyVersion
+                - mark
+              additionalProperties: false
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
+            - `E2EE_NOT_AVAILABLE`: This server has no record of that key version for the person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `CONVERSATION_WITH_SELF`: The handle is the user’s own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations:
+    get:
+      summary: The user’s conversations
+      description: Newest activity first. Chats and the requests that wait for the user are two lists, asked for separately. A conversation is in a list once it has a message the user sees.
+      operationId: conversationsList
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: list
+          required: false
+          in: query
+          description: "chats: accepted conversations, and requests the user sent. requests: those that wait for the user’s answer."
+          schema:
+            default: chats
+            type: string
+            enum:
+              - chats
+              - requests
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Conversations per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of conversations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Open the conversation with someone
+      description: "Answers the user’s conversation with that person, making it if there is none: accepted between friends, a request of the user’s otherwise. Anyone may write to anyone who has turned encrypted messages on."
+      operationId: conversationsOpen
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                handle:
+                  type: string
+                  minLength: 1
+                  maxLength: 320
+                  description: "Whom to write to: a username (`olena`) or handle (`@olena@example.org`)."
+              required:
+                - handle
+              additionalProperties: false
+      responses:
+        "200":
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
+            - `E2EE_NOT_AVAILABLE`: For a new conversation: the person hasn’t turned encrypted messages on, their server doesn’t offer them, or they blocked the user (which is not told apart).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `E2EE_SETUP_REQUIRED`: The user hasn’t turned encrypted messages on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `CONVERSATION_WITH_SELF`: The handle is the user’s own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/unread-count:
+    get:
+      summary: How much the user hasn’t read
+      description: For the badges.
+      operationId: conversationsUnread
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadMessages"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}:
+    get:
+      summary: One conversation
+      description: "As the lists show it, also before it has a message: for a link to it, or a notification."
+      operationId: conversationsOne
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/keys:
+    get:
+      summary: The chat keys of a conversation
+      description: Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history.
+      operationId: conversationsKeys
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatKeyList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Add a chat key
+      description: "A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals."
+      operationId: conversationsAddKey
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                envelope:
+                  type: object
+                  properties:
+                    v:
+                      type: number
+                      enum:
+                        - 1
+                    keyId:
+                      type: string
+                      format: uuid
+                    creator:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    creatorKeyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    createdAt:
+                      type: string
+                      format: date-time
+                    wraps:
+                      type: array
+                      items:
+                        anyOf:
+                          - type: object
+                            properties:
+                              member:
+                                type: string
+                                maxLength: 2048
+                                format: uri
+                              keyVersion:
+                                type: integer
+                                minimum: 1
+                                maximum: 2147483647
+                                description: 1 at first; one more each time the person starts over.
+                              kem:
+                                type: string
+                                minLength: 1494
+                                maxLength: 1494
+                                pattern: ^[A-Za-z0-9_-]*$
+                              wrapped:
+                                type: string
+                                minLength: 80
+                                maxLength: 80
+                                pattern: ^[A-Za-z0-9_-]*$
+                            required:
+                              - member
+                              - keyVersion
+                              - kem
+                              - wrapped
+                            additionalProperties: false
+                          - type: object
+                            properties:
+                              member:
+                                type: string
+                                maxLength: 2048
+                                format: uri
+                              keyVersion:
+                                type: integer
+                                minimum: 1
+                                maximum: 2147483647
+                                description: 1 at first; one more each time the person starts over.
+                              kem:
+                                type: string
+                                minLength: 1494
+                                maxLength: 1494
+                                pattern: ^[A-Za-z0-9_-]*$
+                              wrapped:
+                                type: string
+                                minLength: 80
+                                maxLength: 80
+                                pattern: ^[A-Za-z0-9_-]*$
+                            required:
+                              - member
+                              - keyVersion
+                              - kem
+                              - wrapped
+                            additionalProperties: false
+                      minItems: 2
+                      maxItems: 2
+                    signature:
+                      type: string
+                      minLength: 4498
+                      maxLength: 4498
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - v
+                    - keyId
+                    - creator
+                    - creatorKeyVersion
+                    - createdAt
+                    - wraps
+                    - signature
+                  additionalProperties: false
+                  description: The chat key, wrapped to both people and signed, as the device made it. The server keeps it unchanged.
+              required:
+                - envelope
+              additionalProperties: false
+      responses:
+        "200":
+          description: "A key with this id is in the conversation already: that one, unchanged."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatKey"
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatKey"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `E2EE_NOT_AVAILABLE`: This server has no key record of the other person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `E2EE_SETUP_REQUIRED`: The user hasn’t turned encrypted messages on.
+            - `E2EE_KEY_VERSION_STALE`: A wrap names a key version that isn’t that person’s current one. Read their record again and make the key for it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `CHAT_KEY_INVALID`: The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/messages:
+    get:
+      summary: Messages of a conversation
+      description: "Rows of ciphertext, newest first: from the newest, or before `before` to load upwards. With `after`, oldest first: what a device missed while away. A deleted message is still listed, with no ciphertext."
+      operationId: conversationsPage
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: before
+          required: false
+          in: query
+          description: "Messages older than this one, newest first: loading upwards."
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          required: false
+          in: query
+          description: "Messages newer than this one, oldest first: catching up after being away."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Messages per page.
+          schema:
+            default: 50
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: A page of messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Send a message
+      description: "Stores a message encrypted on the user’s device. Safe to repeat: the same `clientId` again answers the message it made the first time, whatever else is sent with it. In a request the user sent that still waits: up to 5 messages, and no files. A refusal is never because of what the other person did: someone who blocked the user, or declined their request, is not told apart from someone who just hasn’t answered."
+      operationId: conversationsSend
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  format: uuid
+                  description: The device’s own id for the message, which its ciphertext is bound to. Sent again, it answers the message it made the first time.
+                keyId:
+                  type: string
+                  format: uuid
+                  description: The chat key the message is encrypted with.
+                ciphertext:
+                  description: "The message, encrypted and padded on the device: one of the padded sizes, as base64url."
+                  type: string
+                  maxLength: 43691
+                  pattern: ^[A-Za-z0-9_-]*$
+                attachmentIds:
+                  default: []
+                  description: Encrypted files the sender uploaded for this conversation, each used by one message.
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - clientId
+                - keyId
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "200":
+          description: "This `clientId` was sent before: the message it made then, unchanged."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "201":
+          description: The stored message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `MESSAGES_BLOCKED_BY_YOU`: The user blocked the other person.
+            - `CHAT_REQUEST_LIMIT`: The user’s request has its 5 messages and no answer yet.
+            - `CHAT_REQUEST_NO_FILES`: Files can’t be sent until the other person answers the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `E2EE_SETUP_REQUIRED`: The user hasn’t turned encrypted messages on.
+            - `E2EE_KEY_VERSION_STALE`: The chat key is for keys one of the two people has replaced. Read the other person’s record again (`GET /e2ee/keys/{handle}`), make a new chat key and send again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `CHAT_KEY_UNKNOWN`: `keyId` names no chat key of this conversation.
+            - `ATTACHMENT_INVALID`: A file doesn’t exist, isn’t the user’s upload for this conversation, or is in a message already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/messages/{messageId}:
+    delete:
+      summary: Delete a message
+      description: For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it. Deleting it again changes nothing.
+      operationId: conversationsRemove
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `MESSAGE_NOT_FOUND`: No such message in this conversation, or the user didn’t send it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/read:
+    post:
+      summary: Mark a conversation read
+      description: Up to a message, on all of the user’s devices. It never moves backwards. The other person is not told.
+      operationId: conversationsMarkRead
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upTo:
+                  type: string
+                  format: uuid
+                  description: The last message read, on any of the user’s devices.
+              required:
+                - upTo
+              additionalProperties: false
+      responses:
+        "204":
+          description: Marked.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `MESSAGE_NOT_FOUND`: No such message in this conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/walls/{wall}/posts:
     get:
       summary: A wall's posts
@@ -6588,6 +7499,287 @@ components:
         - signingKey
         - encryptionKey
         - signature
+      additionalProperties: false
+    E2eeKeyRecord:
+      type: object
+      properties:
+        record:
+          $ref: "#/components/schemas/E2eeAccountRecord"
+        marks:
+          type: array
+          items:
+            $ref: "#/components/schemas/E2eeTrustMark"
+          description: "Every mark the user has about this person, by key version. None: the user never accepted a key of theirs."
+      required:
+        - record
+        - marks
+      additionalProperties: false
+    E2eeTrustMark:
+      type: object
+      properties:
+        keyVersion:
+          type: integer
+        mark:
+          type: string
+          description: 32 bytes, made and checked by the user’s devices.
+      required:
+        - keyVersion
+        - mark
+      additionalProperties: false
+    ConversationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        with:
+          description: The other person.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        state:
+          type: string
+          enum:
+            - accepted
+            - request_received
+            - request_sent
+            - declined
+          description: "accepted: both write freely. request_received: the other person wrote first and waits for the user to answer, accept or decline. request_sent: the user wrote first, to someone who is not a friend: up to 5 messages and no files until they answer. declined: the user turned the request down; writing to them accepts it."
+        blockedByMe:
+          type: boolean
+          description: The user blocked the other person.
+        lastMessageId:
+          nullable: true
+          description: The newest message the user sees in it; null while there is none.
+          type: string
+          format: uuid
+        lastMessageAt:
+          nullable: true
+          type: string
+          format: date-time
+        unreadCount:
+          type: integer
+          description: The other person’s messages after the last one the user read.
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - with
+        - state
+        - blockedByMe
+        - lastMessageId
+        - lastMessageAt
+        - unreadCount
+        - createdAt
+      additionalProperties: false
+    UnreadMessages:
+      type: object
+      properties:
+        messages:
+          type: integer
+          description: Unread messages, over accepted conversations.
+        requests:
+          type: integer
+          description: Requests that wait for the user’s answer.
+      required:
+        - messages
+        - requests
+      additionalProperties: false
+    ChatKeyList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatKey"
+          description: Oldest first.
+        marks:
+          type: array
+          items:
+            $ref: "#/components/schemas/E2eeTrustMark"
+          description: The user’s trust marks about the other person, by key version.
+        missingKeyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Key ids that messages here name and no envelope has yet: their keys are still to come from the other person’s server."
+      required:
+        - items
+        - marks
+        - missingKeyIds
+      additionalProperties: false
+    ChatKey:
+      type: object
+      properties:
+        envelope:
+          $ref: "#/components/schemas/E2eeChatKeyEnvelope"
+        creatorRecord:
+          nullable: true
+          description: The creator’s key record of the version the envelope is signed with, to verify it under once the device goes by that record (a trust mark); null when this server doesn’t have it.
+          allOf:
+            - $ref: "#/components/schemas/E2eeAccountRecord"
+      required:
+        - envelope
+        - creatorRecord
+      additionalProperties: false
+    E2eeChatKeyEnvelope:
+      type: object
+      properties:
+        v:
+          type: number
+          enum:
+            - 1
+        keyId:
+          type: string
+          format: uuid
+          description: What messages under this key name.
+        creator:
+          type: string
+          description: The actor URI of who made it.
+        creatorKeyVersion:
+          type: integer
+          description: The version of the creator’s keys it is signed with.
+        createdAt:
+          type: string
+          description: When it was made, by its creator’s clock (signed).
+        wraps:
+          minItems: 2
+          maxItems: 2
+          type: array
+          items:
+            type: object
+            properties:
+              member:
+                type: string
+                description: The actor URI of who it is for.
+              keyVersion:
+                type: integer
+                description: The version of that person’s keys it is wrapped to.
+              kem:
+                type: string
+                description: 1120 bytes.
+              wrapped:
+                type: string
+                description: "60 bytes: the chat key, sealed."
+            required:
+              - member
+              - keyVersion
+              - kem
+              - wrapped
+            additionalProperties: false
+          description: One for each of the two people, ordered by `member`.
+        signature:
+          type: string
+          description: 3373 bytes.
+      required:
+        - v
+        - keyId
+        - creator
+        - creatorKeyVersion
+        - createdAt
+        - wraps
+        - signature
+      additionalProperties: false
+    MessagePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+          description: Newest first; oldest first when `after` was given.
+        hasMore:
+          type: boolean
+          description: "There are more in that direction: ask from the last one."
+      required:
+        - items
+        - hasMore
+      additionalProperties: false
+    Message:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: "Time-ordered: the order of the conversation, and its cursor."
+        conversationId:
+          type: string
+          format: uuid
+        senderUri:
+          type: string
+          description: "The actor URI of who sent it: part of what the ciphertext is bound to."
+        mine:
+          type: boolean
+          description: The user sent it.
+        clientId:
+          type: string
+          format: uuid
+          description: The sending device’s id for it.
+        keyId:
+          type: string
+          format: uuid
+          description: The chat key it is encrypted with.
+        ciphertext:
+          nullable: true
+          description: Null once its sender deleted it.
+          type: string
+        attachments:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+                description: "The file here: what to ask this server for."
+              ref:
+                type: string
+                format: uuid
+                description: "The id the encrypted message names it by: the file’s id on its sender’s server."
+              size:
+                type: integer
+                description: Its encrypted size, in bytes.
+            required:
+              - id
+              - ref
+              - size
+            additionalProperties: false
+          description: Its encrypted files.
+        createdAt:
+          type: string
+          format: date-time
+        deletedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - id
+        - conversationId
+        - senderUri
+        - mine
+        - clientId
+        - keyId
+        - ciphertext
+        - attachments
+        - createdAt
+        - deletedAt
       additionalProperties: false
     PostPage:
       type: object

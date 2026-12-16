@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, type EntityManager, In } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
@@ -149,6 +149,21 @@ export class E2eeAccounts {
     return this.db
       .getRepository(E2eeAccount)
       .findOneBy({ actorId, current: true });
+  }
+
+  /**
+   * The current key version of each of these people who has one. Inside a
+   * transaction, pass its `manager`: the read then uses its connection.
+   */
+  async currentVersions(
+    actorIds: readonly string[],
+    manager: EntityManager = this.db.manager,
+  ): Promise<Map<string, number>> {
+    const rows = await manager.find(E2eeAccount, {
+      select: { actorId: true, keyVersion: true },
+      where: { actorId: In([...actorIds]), current: true },
+    });
+    return new Map(rows.map((row) => [row.actorId, row.keyVersion]));
   }
 
   /** One key version, current or replaced. */

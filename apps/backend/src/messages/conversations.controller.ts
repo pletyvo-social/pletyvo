@@ -1,0 +1,323 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import { Throttle } from '@nestjs/throttler';
+import { ApiRoute } from '../openapi/api-route.js';
+import {
+  CONVERSATION_OPEN_THROTTLE,
+  MESSAGE_SEND_THROTTLE,
+} from '../rate-limit/rate-limit.module.js';
+import type { User } from '../users/user.entity.js';
+import {
+  NOT_AVAILABLE,
+  PERSON_NOT_FOUND,
+  PERSON_SELF,
+  REMOTE_UNREACHABLE,
+} from './e2ee-keys.controller.js';
+import {
+  type AddKeyInput,
+  addKeySchema,
+  conversationIdParamSchema,
+  type ConversationListQuery,
+  conversationListQuerySchema,
+  type MarkReadInput,
+  markReadSchema,
+  messageIdParamSchema,
+  type MessagePageQuery,
+  messagePageQuerySchema,
+  type OpenConversationInput,
+  openConversationSchema,
+  type SendMessageInput,
+  sendMessageSchema,
+} from './message.schemas.js';
+import {
+  type ChatKeyList,
+  chatKeyListSchema,
+  type ChatKeyView,
+  chatKeyViewSchema,
+  type ConversationPage,
+  conversationPageSchema,
+  type ConversationView,
+  conversationViewSchema,
+  type MessagePage,
+  messagePageSchema,
+  type MessageView,
+  messageViewSchema,
+  type UnreadMessages,
+  unreadMessagesSchema,
+} from './message.views.js';
+import { MessagesService } from './messages.service.js';
+
+const CONVERSATION_NOT_FOUND = {
+  CONVERSATION_NOT_FOUND: 'No such conversation, or the user is not in it.',
+};
+const SETUP_REQUIRED = {
+  E2EE_SETUP_REQUIRED: 'The user hasn’t turned encrypted messages on.',
+};
+const KEY_VERSION_STALE = {
+  E2EE_KEY_VERSION_STALE:
+    'The chat key is for keys one of the two people has replaced. Read the other person’s record again (`GET /e2ee/keys/{handle}`), make a new chat key and send again.',
+};
+
+/** A 200 with the same body as the 201: nothing new was made. */
+const again = (body: unknown) => Response.json(body, { status: HttpStatus.OK });
+
+/**
+ * The signed-in user's encrypted conversations. Everything in them is
+ * encrypted and decrypted on people's devices; the server keeps
+ * ciphertext, in order, and says who may write to whom.
+ */
+@Controller('conversations')
+export class ConversationsController {
+  constructor(private readonly messages: MessagesService) {}
+
+  @ApiRoute({
+    summary: 'The user’s conversations',
+    description:
+      'Newest activity first. Chats and the requests that wait for the user are two lists, asked for separately. A conversation is in a list once it has a message the user sees.',
+    response: {
+      description: 'A page of conversations.',
+      schema: conversationPageSchema,
+    },
+  })
+  @Can.Anyone()
+  @Get()
+  list(
+    @Query({ schema: conversationListQuerySchema })
+    query: ConversationListQuery,
+    @CurrentUser() user: User,
+  ): Promise<ConversationPage> {
+    return this.messages.list(user, query);
+  }
+
+  @ApiRoute({
+    summary: 'Open the conversation with someone',
+    description:
+      'Answers the user’s conversation with that person, making it if there is none: accepted between friends, a request of the user’s otherwise. Anyone may write to anyone who has turned encrypted messages on.',
+    response: {
+      description: 'The conversation.',
+      schema: conversationViewSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...PERSON_NOT_FOUND,
+        E2EE_NOT_AVAILABLE: `For a new conversation: ${NOT_AVAILABLE[0].toLowerCase()}${NOT_AVAILABLE.slice(1)}`,
+      },
+      [HttpStatus.CONFLICT]: SETUP_REQUIRED,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_SELF,
+      [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
+    },
+  })
+  @Can.Anyone()
+  @Throttle(CONVERSATION_OPEN_THROTTLE)
+  @Post()
+  open(
+    @Body({ schema: openConversationSchema }) input: OpenConversationInput,
+    @CurrentUser() user: User,
+  ): Promise<ConversationView> {
+    return this.messages.open(user, input.handle);
+  }
+
+  @ApiRoute({
+    summary: 'How much the user hasn’t read',
+    description: 'For the badges.',
+    response: { description: 'The counts.', schema: unreadMessagesSchema },
+  })
+  @Can.Anyone()
+  @Get('unread-count')
+  unread(@CurrentUser() user: User): Promise<UnreadMessages> {
+    return this.messages.unread(user);
+  }
+
+  @ApiRoute({
+    summary: 'One conversation',
+    description:
+      'As the lists show it, also before it has a message: for a link to it, or a notification.',
+    response: {
+      description: 'The conversation.',
+      schema: conversationViewSchema,
+    },
+    errors: { [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Get(':id')
+  one(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ConversationView> {
+    return this.messages.one(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'The chat keys of a conversation',
+    description:
+      'Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history.',
+    response: { description: 'The keys.', schema: chatKeyListSchema },
+    errors: { [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Get(':id/keys')
+  keys(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ChatKeyList> {
+    return this.messages.keys(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Add a chat key',
+    description:
+      'A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'Stored.',
+      schema: chatKeyViewSchema,
+      also: {
+        status: HttpStatus.OK,
+        description:
+          'A key with this id is in the conversation already: that one, unchanged.',
+      },
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        E2EE_NOT_AVAILABLE:
+          'This server has no key record of the other person.',
+      },
+      [HttpStatus.CONFLICT]: {
+        ...SETUP_REQUIRED,
+        E2EE_KEY_VERSION_STALE:
+          'A wrap names a key version that isn’t that person’s current one. Read their record again and make the key for it.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        CHAT_KEY_INVALID:
+          'The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Post(':id/keys')
+  async addKey(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Body({ schema: addKeySchema }) input: AddKeyInput,
+    @CurrentUser() user: User,
+  ): Promise<ChatKeyView | Response> {
+    const { key, created } = await this.messages.addKey(user, id, input);
+    return created ? key : again(key);
+  }
+
+  @ApiRoute({
+    summary: 'Messages of a conversation',
+    description:
+      'Rows of ciphertext, newest first: from the newest, or before `before` to load upwards. With `after`, oldest first: what a device missed while away. A deleted message is still listed, with no ciphertext.',
+    response: { description: 'A page of messages.', schema: messagePageSchema },
+    errors: { [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Get(':id/messages')
+  page(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Query({ schema: messagePageQuerySchema }) query: MessagePageQuery,
+    @CurrentUser() user: User,
+  ): Promise<MessagePage> {
+    return this.messages.page(user, id, query);
+  }
+
+  @ApiRoute({
+    summary: 'Send a message',
+    description:
+      'Stores a message encrypted on the user’s device. Safe to repeat: the same `clientId` again answers the message it made the first time, whatever else is sent with it. In a request the user sent that still waits: up to 5 messages, and no files. A refusal is never because of what the other person did: someone who blocked the user, or declined their request, is not told apart from someone who just hasn’t answered.',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The stored message.',
+      schema: messageViewSchema,
+      also: {
+        status: HttpStatus.OK,
+        description:
+          'This `clientId` was sent before: the message it made then, unchanged.',
+      },
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        MESSAGES_BLOCKED_BY_YOU: 'The user blocked the other person.',
+        CHAT_REQUEST_LIMIT:
+          'The user’s request has its 5 messages and no answer yet.',
+        CHAT_REQUEST_NO_FILES:
+          'Files can’t be sent until the other person answers the request.',
+      },
+      [HttpStatus.CONFLICT]: { ...SETUP_REQUIRED, ...KEY_VERSION_STALE },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        CHAT_KEY_UNKNOWN: '`keyId` names no chat key of this conversation.',
+        ATTACHMENT_INVALID:
+          'A file doesn’t exist, isn’t the user’s upload for this conversation, or is in a message already.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Post(':id/messages')
+  async send(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Body({ schema: sendMessageSchema }) input: SendMessageInput,
+    @CurrentUser() user: User,
+  ): Promise<MessageView | Response> {
+    const { message, created } = await this.messages.send(user, id, input);
+    return created ? message : again(message);
+  }
+
+  @ApiRoute({
+    summary: 'Delete a message',
+    description:
+      'For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it. Deleting it again changes nothing.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        MESSAGE_NOT_FOUND:
+          'No such message in this conversation, or the user didn’t send it.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Delete(':id/messages/:messageId')
+  remove(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.messages.remove(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'Mark a conversation read',
+    description:
+      'Up to a message, on all of the user’s devices. It never moves backwards. The other person is not told.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Marked.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        MESSAGE_NOT_FOUND: 'No such message in this conversation.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/read')
+  markRead(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Body({ schema: markReadSchema }) input: MarkReadInput,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.messages.markRead(user, id, input);
+  }
+}
