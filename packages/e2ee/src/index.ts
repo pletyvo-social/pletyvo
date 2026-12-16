@@ -32,3 +32,22 @@ export {
   verifyAccountRecord,
 } from './account.js';
 export { type SealedRoot, openRoot, sealRoot } from './recovery.js';
+export {
+  type RecordStanding,
+  type TrustMark,
+  classifyRecord,
+  makeTrustMark,
+} from './trust.js';
+export { safetyCode } from './safety-code.js';
+export {
+  type ChatKeyEnvelope,
+  type ChatKeyEnvelopeJson,
+  type ChatKeyWrap,
+  type ChatKeyWrapJson,
+  type KeyHolder,
+  createChatKey,
+  envelopeFromJson,
+  envelopeToJson,
+  openChatKey,
+  pickSendKey,
+} from './chat-key.js';

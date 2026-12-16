@@ -1,4 +1,36 @@
 // Helpers for the tests of this package. Not exported from index.ts.
+import {
+  type AccountKeys,
+  type AccountRecord,
+  buildAccountRecord,
+  deriveAccountKeys,
+} from './account.js';
+
+/** Someone with keys, for the tests: their root is `rootFrom`, `rootFrom + 1`, ... */
+export interface TestPerson {
+  actor: string;
+  keyVersion: number;
+  root: Uint8Array;
+  keys: AccountKeys;
+  record: AccountRecord;
+}
+
+export function testPerson(
+  name: string,
+  rootFrom: number,
+  keyVersion = 1,
+): TestPerson {
+  const actor = `https://${name[0]}.example/users/${name}`;
+  const root = counting(32, rootFrom);
+  const keys = deriveAccountKeys(root);
+  return {
+    actor,
+    keyVersion,
+    root,
+    keys,
+    record: buildAccountRecord(keys, actor, keyVersion),
+  };
+}
 
 export function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
