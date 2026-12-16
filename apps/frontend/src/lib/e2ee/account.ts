@@ -39,6 +39,8 @@ export type E2eeState =
 let state: E2eeState = { status: 'loading' }
 /** Which load this is: an answer to an older one, or from before a sign-out, is dropped. */
 let generation = 0
+/** Which sign-in this is: a step begun before a sign-out writes and shows nothing after it. */
+let session = 0
 let started = false
 const listeners = new Set<() => void>()
 /** Lets go of the confirm lock this tab holds, if it holds it. */
@@ -62,8 +64,21 @@ tabs?.addEventListener('message', () => {
   if (started && state.status !== 'confirm') void loadE2ee()
 })
 
+/** Without Web Locks (an older browser, tests): one at a time in this tab. */
+let rootQueue: Promise<unknown> = Promise.resolve()
+
 function withRootLock<T>(work: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request(ROOT_LOCK, work) : work()
+  if (navigator.locks) return navigator.locks.request(ROOT_LOCK, work)
+  const run = rootQueue.then(work)
+  rootQueue = run.catch(() => undefined)
+  return run
+}
+
+/** Thrown where a step finds the person signed out since it began. */
+class SignedOutMeanwhile extends Error {}
+
+function stillSignedIn(asked: number) {
+  if (asked !== session) throw new SignedOutMeanwhile()
 }
 
 /**
@@ -101,10 +116,12 @@ function letGoOfConfirm() {
 // person's stays on this device.
 onSignedOut(() => {
   generation++
+  session++
   letGoOfConfirm()
   set({ status: 'loading' })
   started = false
-  void removeAllRoots().catch(() => undefined)
+  // Under the lock: after a write still under way, which then stays not.
+  void withRootLock(() => removeAllRoots()).catch(() => undefined)
 })
 
 /**
@@ -156,14 +173,16 @@ export async function loadE2ee(): Promise<void> {
   }
 }
 
-async function newRecoveryKey(device: Device, reason: ConfirmReason): Promise<void> {
+async function newRecoveryKey(device: Device, reason: ConfirmReason, asked = session): Promise<void> {
   const { recoveryKeyText } = await withRootLock(async () => {
+    stillSignedIn(asked)
     const sealed = await sealUnderNewRecoveryKey(device.root, device.actor, device.keyVersion)
     // Not confirmed until typed back: a reload before that makes another.
     await confirmRecovery(device.actor, device.keyVersion, false)
     await putRecovery({ keyVersion: device.keyVersion, ...sealed.recovery })
     return sealed
   })
+  stillSignedIn(asked)
   set({ status: 'confirm', device, recoveryKey: recoveryKeyText, reason })
 }
 
@@ -174,41 +193,44 @@ const changedElsewhere = (error: unknown) => error instanceof ApiError && error.
 export async function setUpMessages(): Promise<void> {
   if (state.status !== 'off') return
   const { actor } = state
+  const asked = session
   if (!(await holdConfirmLock())) {
     await loadE2ee()
     return
   }
+  /** Another device was first: its recovery key opens the keys here. */
+  const tookOver = async () => {
+    await loadE2ee()
+    const after = e2eeNow()
+    if (after.status === 'locked') set({ ...after, replaced: false, tookOver: true })
+  }
   try {
     const made = await withRootLock(async () => {
+      stillSignedIn(asked)
       const account = await ownAccount()
       if (account.record) return null
       const { secrets, recoveryKeyText, body } = await newAccount(actor, 1, null)
-      // Kept first: if the server takes the record, the root is already here.
+      stillSignedIn(asked)
+      // Kept first: if the server takes the record, the root is already
+      // here. It stays when the answer fails, which may have been lost
+      // after the server took it: loading again keeps it or drops it.
       await writeRoot({ actor, keyVersion: 1, root: secrets.root, recoveryConfirmed: false })
-      try {
-        await putAccount(body)
-      } catch (error) {
-        await removeRoot(actor)
-        throw error
-      }
+      await putAccount(body)
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
+    stillSignedIn(asked)
     if (!made) {
-      // Another device was first: its recovery key opens the keys here.
       letGoOfConfirm()
-      await loadE2ee()
-      const after = e2eeNow()
-      if (after.status === 'locked') set({ ...after, tookOver: true })
+      await tookOver()
       return
     }
     tell()
     set({ status: 'confirm', device: made.device, recoveryKey: made.recoveryKeyText, reason: 'setup' })
   } catch (error) {
     letGoOfConfirm()
+    if (error instanceof SignedOutMeanwhile) return
     if (changedElsewhere(error)) {
-      await loadE2ee()
-      const after = e2eeNow()
-      if (after.status === 'locked') set({ ...after, tookOver: true })
+      await tookOver()
       return
     }
     throw error
@@ -219,7 +241,9 @@ export async function setUpMessages(): Promise<void> {
 export async function recoveryKeySaved(): Promise<void> {
   if (state.status !== 'confirm') return
   const { device } = state
+  const asked = session
   await confirmRecovery(device.actor, device.keyVersion, true)
+  if (asked !== session) return
   letGoOfConfirm()
   tell()
   set({ status: 'ready', device })
@@ -232,6 +256,7 @@ export async function recoveryKeySaved(): Promise<void> {
  */
 export async function recoverWith(text: string): Promise<void> {
   if (state.status !== 'locked') return
+  const asked = session
   const recoveryKey = parseRecoveryKey(text)
   const { account } = state
   const record = accountRecordFromJson(account.record)
@@ -244,7 +269,12 @@ export async function recoverWith(text: string): Promise<void> {
   // The record the server shows must be of the root that just opened.
   const secrets = secretsFor(root, record, account.actor)
   if (!secrets) throw new Error('The server answered a record of other keys.')
-  await withRootLock(() => writeRoot({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true }))
+  const wrote = await withRootLock(async () => {
+    if (asked !== session) return false
+    await writeRoot({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true })
+    return true
+  })
+  if (!wrote || asked !== session) return
   tell()
   set({ status: 'ready', device: new Device(account.actor, secrets) })
 }
@@ -253,15 +283,17 @@ export async function recoverWith(text: string): Promise<void> {
 export async function changeRecoveryKey(): Promise<void> {
   if (state.status !== 'ready') return
   const { device } = state
+  const asked = session
   if (!(await holdConfirmLock())) {
     set({ status: 'confirmElsewhere' })
     return
   }
   try {
-    await newRecoveryKey(device, 'change')
+    await newRecoveryKey(device, 'change', asked)
     tell()
   } catch (error) {
     letGoOfConfirm()
+    if (error instanceof SignedOutMeanwhile) return
     if (changedElsewhere(error)) {
       await loadE2ee()
       return
@@ -278,24 +310,29 @@ export async function changeRecoveryKey(): Promise<void> {
 export async function startOver(): Promise<void> {
   if (state.status !== 'ready' && state.status !== 'locked') return
   const actor = state.status === 'ready' ? state.device.actor : state.account.actor
+  const asked = session
   if (!(await holdConfirmLock())) {
     set({ status: 'confirmElsewhere' })
     return
   }
   try {
     const made = await withRootLock(async () => {
+      stillSignedIn(asked)
       const account = await ownAccount()
       const current = account.record ? accountRecordFromJson(account.record).keyVersion : 0
       const { secrets, recoveryKeyText, body } = await newAccount(actor, current + 1, current || null)
+      stillSignedIn(asked)
       // The server first: until it takes the new record, the old root stays.
       await putAccount(body)
       await writeRoot({ actor, keyVersion: current + 1, root: secrets.root, recoveryConfirmed: false })
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
+    stillSignedIn(asked)
     tell()
     set({ status: 'confirm', device: made.device, recoveryKey: made.recoveryKeyText, reason: 'reset' })
   } catch (error) {
     letGoOfConfirm()
+    if (error instanceof SignedOutMeanwhile) return
     if (changedElsewhere(error)) {
       await loadE2ee()
       return

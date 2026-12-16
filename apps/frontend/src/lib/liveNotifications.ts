@@ -147,7 +147,9 @@ export function startLiveNotifications(): () => void {
   const poll = setInterval(() => {
     if (visible() && !connected) {
       void notificationsChanged()
-      void refreshUnreadMessages()
+      // The conversations and the chat on screen are read again, the
+      // message badges with them: nothing else says what came.
+      emitMessageEvent({ event: 'resync' })
     }
   }, POLL_MS)
   document.addEventListener('visibilitychange', onVisibility)

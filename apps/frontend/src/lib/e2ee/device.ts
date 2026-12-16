@@ -217,10 +217,26 @@ export class Device {
       throw new ForgedRecordError()
     }
     if (!verifyAccountRecord(record) || (actor !== undefined && record.actor !== actor)) throw new ForgedRecordError()
-    const standing = classifyRecord(this.keys.trustKey, record, marksFrom(view.marks))
+    const standing = this.standingOf(record, marksFrom(view.marks))
     if (standing === 'first_contact') await this.trust(handle, record)
     if (standing === 'trusted') this.records.set(record.actor, record)
     return { record, standing }
+  }
+
+  /**
+   * Where `record` stands by the marks the server answered, and by what
+   * this device accepted itself: a server that keeps the marks back can't
+   * pass other keys off as a first contact.
+   */
+  private standingOf(record: AccountRecord, marks: TrustMark[]): RecordStanding {
+    const standing = classifyRecord(this.keys.trustKey, record, marks)
+    const accepted = this.records.get(record.actor)
+    if (standing !== 'first_contact' || !accepted) return standing
+    const same =
+      accepted.keyVersion === record.keyVersion &&
+      equalBytes(accepted.signingKey, record.signingKey) &&
+      equalBytes(accepted.encryptionKey, record.encryptionKey)
+    return same ? 'trusted' : 'changed'
   }
 
   /** Accepts `record` as that person's: this device's mark, kept by the server. */
@@ -245,7 +261,7 @@ export class Device {
     if (record.actor === this.actor)
       return record.keyVersion === this.keyVersion && equalBytes(record.signingKey, this.keys.signing.publicKey) ? 'yes' : 'no'
     if (record.actor !== conversation.with.url || !verifyAccountRecord(record) || !conversation.with.handle) return 'no'
-    const standing = classifyRecord(this.keys.trustKey, record, marks)
+    const standing = this.standingOf(record, marks)
     if (standing === 'first_contact') {
       await this.trust(conversation.with.handle, record)
       marks.push({ keyVersion: record.keyVersion, mark: makeTrustMark(this.keys.trustKey, record) })

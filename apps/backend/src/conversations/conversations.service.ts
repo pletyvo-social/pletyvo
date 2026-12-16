@@ -190,6 +190,22 @@ interface ListRow {
  * one row each. A file is written before its row and deleted after its
  * row's deletion is committed, so a row never points at nothing.
  */
+/**
+ * One change at a time to whether two people may write to each other,
+ * until the transaction ends: a block, and a message from another server
+ * that must come before it or see it. A number is locked: before their
+ * first message there is no conversation row to lock.
+ */
+export async function lockPair(
+  manager: EntityManager,
+  actorLowId: string,
+  actorHighId: string,
+): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `conversation-pair:${actorLowId}:${actorHighId}`,
+  ]);
+}
+
 @Injectable()
 export class ConversationsService {
   private readonly logger = new Logger(ConversationsService.name);
@@ -603,9 +619,13 @@ export class ConversationsService {
       (await this.follows.friendship(recipient.id, sender.id)) === 'friends';
     const hasAttachments = attachments.length > 0;
     const pending: Pending = [];
+    const [actorLowId, actorHighId] = pairOf(recipient.id, sender.id);
+    const pair = { actorLowId, actorHighId };
 
     const result = await this.db.transaction(
       async (manager): Promise<ReceiveResult> => {
+        // First: a block being made meanwhile is either after this or seen.
+        await lockPair(manager, actorLowId, actorHighId);
         // Pushed again, or found again by the catch-up.
         if (await manager.existsBy(Message, { uri: input.uri }))
           return { outcome: 'duplicate' };
@@ -613,8 +633,6 @@ export class ConversationsService {
           blockerActorId: recipient.id,
           blockedActorId: sender.id,
         });
-        const [actorLowId, actorHighId] = pairOf(recipient.id, sender.id);
-        const pair = { actorLowId, actorHighId };
         let conversation = await this.lock(manager, pair);
         if (!conversation) {
           // What is dropped anyway opens nothing. But for a block: the
@@ -947,7 +965,9 @@ export class ConversationsService {
     if (blocker.id === blocked.id) throw blockSelf();
     const [actorLowId, actorHighId] = pairOf(blocker.id, blocked.id);
     const added = await this.db.transaction(async (manager) => {
-      // Locked first: a message sent meanwhile is before the block or after it.
+      // Locked first: a message sent or received meanwhile is before the
+      // block or after it, also when the two have no conversation yet.
+      await lockPair(manager, actorLowId, actorHighId);
       const conversation = await this.lock(manager, {
         actorLowId,
         actorHighId,

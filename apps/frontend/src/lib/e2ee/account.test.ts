@@ -11,6 +11,8 @@ let server: OwnAccount
 const calls: string[] = []
 /** What another device does right before this one's next write. */
 let meanwhile: (() => void) | null = null
+/** The next answer to `putAccount` is lost on its way back, after the server took it. */
+let lostAnswer = false
 const race = () => {
   const run = meanwhile
   meanwhile = null
@@ -30,6 +32,10 @@ vi.mock('../messages/api', () => ({
     const current = server.record?.keyVersion ?? null
     if (current !== body.replacesKeyVersion) throw await conflict()
     server = { actor: ACTOR, record: body.record, recovery: body.recovery }
+    if (lostAnswer) {
+      lostAnswer = false
+      throw new TypeError('Failed to fetch')
+    }
     return {}
   }),
   putRecovery: vi.fn(async (body: { keyVersion: number; salt: string; bundle: string }) => {
@@ -52,6 +58,7 @@ beforeEach(() => {
   server = { actor: ACTOR, record: null, recovery: null }
   calls.length = 0
   meanwhile = null
+  lostAnswer = false
 })
 
 /** Keys of `keyVersion` another device made: what puts them on the server. */
@@ -143,6 +150,16 @@ describe('e2ee account', () => {
     expect(account.e2eeNow().status).toBe('ready')
   })
 
+  it('keeps the root when the answer to turning messages on is lost, and shows a new recovery key on the next load', async () => {
+    let account = await load()
+    lostAnswer = true
+    await expect(account.setUpMessages()).rejects.toThrow('Failed to fetch')
+    expect(server.record?.keyVersion).toBe(1)
+    expect(await readRoot(ACTOR)).not.toBeNull()
+    account = await load()
+    expect(account.e2eeNow()).toMatchObject({ status: 'confirm', reason: 'unconfirmed' })
+  })
+
   it('leads to the recovery key when another device turned messages on first', async () => {
     const account = await load()
     expect(account.e2eeNow().status).toBe('off')
@@ -172,6 +189,37 @@ describe('e2ee account', () => {
     meanwhile = await otherDevice(2)
     await account[action]()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', replaced: true })
+  })
+
+  it.each([
+    ['opening the keys with the recovery key', 'recover'],
+    ['turning messages on', 'setUp'],
+    ['starting over', 'startOver'],
+    ['changing the recovery key', 'change'],
+  ] as const)('keeps nothing of %s when the person signs out meanwhile', async (_, step) => {
+    let account = await load()
+    let run: () => Promise<void>
+    if (step === 'recover') {
+      const other = await (await import('./device')).newAccount(ACTOR, 1, null)
+      server = { actor: ACTOR, record: other.body.record, recovery: other.body.recovery }
+      account = await load()
+      run = () => account.recoverWith(other.recoveryKeyText)
+    } else if (step === 'setUp') {
+      run = () => account.setUpMessages()
+    } else {
+      await account.setUpMessages()
+      await account.recoveryKeySaved()
+      run = step === 'startOver' ? () => account.startOver() : () => account.changeRecoveryKey()
+    }
+    // The session module the code under test has (modules are reset per test).
+    const { clearSession: signOut } = await import('../session')
+
+    const running = run()
+    signOut('signedOut')
+    await running
+
+    expect(account.e2eeNow()).toEqual({ status: 'loading' })
+    await vi.waitFor(async () => expect(await readRoot(ACTOR)).toBeNull())
   })
 
   it('removes the root from this device on sign-out', async () => {

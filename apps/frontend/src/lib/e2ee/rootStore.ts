@@ -99,22 +99,13 @@ export async function readRoot(actor: string): Promise<DeviceRoot | null> {
 
 /** Notes that the person typed the recovery key of `keyVersion` back. */
 export async function confirmRecovery(actor: string, keyVersion: number, confirmed = true): Promise<void> {
-  const db = await open()
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite')
-      const store = tx.objectStore(STORE)
-      const get = store.get(actor)
-      get.onsuccess = () => {
-        const stored = get.result as Stored | undefined
-        if (stored && stored.keyVersion === keyVersion) store.put({ ...stored, recoveryConfirmed: confirmed })
-      }
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'))
-    })
-  } finally {
-    db.close()
-  }
+  await run('readwrite', (store) => {
+    const get = store.get(actor)
+    get.onsuccess = () => {
+      const stored = get.result as Stored | undefined
+      if (stored && stored.keyVersion === keyVersion) store.put({ ...stored, recoveryConfirmed: confirmed })
+    }
+  })
 }
 
 export async function removeRoot(actor: string): Promise<void> {

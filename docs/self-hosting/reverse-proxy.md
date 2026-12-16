@@ -22,13 +22,14 @@ The reverse proxy terminates HTTPS and sends each request either to the backend 
 | `/media/*` | Uploaded pictures, when they aren't served from a bucket |
 | `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*` | How other servers find people and learn about the instance |
 | `/users/*`, `/groups/*`, `/personas/*`, `/posts/*`, `/inbox` | ActivityPub: profiles, groups, group profiles (personas), posts and inboxes |
+| `/e2ee/*` | What other Pletyvo servers ask for encrypted messages: key records, chat keys, files, and what was sent |
 
 Everything else goes to the web app. When a browser opens `/users/olena`, the backend redirects it to the web app's page for her (`/u/olena`). Other servers asking for ActivityPub get her profile as JSON instead.
 
 Four things matter for any proxy:
 
 - **Keep the `Host` header, and send `X-Forwarded-Proto`.** Other servers sign their requests, and the signature covers the host and the scheme. If the proxy rewrites `Host`, or the backend thinks the request came over plain HTTP, every delivery to your instance is refused.
-- **Allow 11 MB request bodies** on `/api/`, for picture uploads (10 MiB each).
+- **Allow 26 MB request bodies** on `/api/`, for picture uploads (10 MiB each) and encrypted files in messages (25 MiB each, sealed).
 - **Pass live notifications on at once.** An open tab listens on `/api/v1/notifications/stream`, a Server-Sent Events stream that stays open for up to the access token's lifetime (`ACCESS_TOKEN_TTL`). The backend sends a comment line every 25 seconds, so idle timeouts of a minute or more are fine. The proxy must not buffer or compress it: nginx honours the `X-Accel-Buffering: no` header the backend sends (unless `proxy_ignore_headers` lists it), and Caddy passes `text/event-stream` on at once. Without that, the bell still catches up once a minute, just later.
 - **Set `X-Forwarded-For` to the visitor's address**, and set `TRUST_PROXY` to match. The default in `deploy/.env.example`, `loopback,uniquelocal`, trusts a proxy on the same machine. Rate limits then count each visitor's real address. Replace the header rather than append to it: a visitor on a private network sends a forged `X-Forwarded-For` of their own, and the backend would trust an appended one past their private address. Caddy replaces it by default; nginx needs `$remote_addr`, as below. With more proxies in a chain, trust exactly their addresses (or their number) in `TRUST_PROXY`, and let only the first one set the header.
 
@@ -38,7 +39,7 @@ Caddy gets and renews TLS certificates on its own, and it keeps `Host` by defaul
 
 ```caddy
 social.example.org {
-	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /personas/* /posts/* /inbox
+	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /personas/* /posts/* /e2ee/* /inbox
 	handle @backend {
 		reverse_proxy 127.0.0.1:3000
 	}
@@ -61,12 +62,12 @@ server {
     server_name social.example.org;
     # ssl_certificate and ssl_certificate_key here
 
-    location ~ ^/(api|media|nodeinfo|users|groups|personas|posts)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
+    location ~ ^/(api|media|nodeinfo|users|groups|personas|posts|e2ee)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 11m;
+        client_max_body_size 26m;
     }
 
     location / {

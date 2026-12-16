@@ -716,25 +716,33 @@ describe('Encrypted messages between servers (e2e)', () => {
       },
     );
 
-    it('notices within five minutes that a friend there started over, and writes under their new keys', async () => {
-      const cy = await someoneNew();
-      const { alice, id } = await friendOf(cy);
-      const before = await alice.send(id, 'до');
-      await arrival(cy.server, `${uriOf(before)}#create`);
+    it.each([
+      ['', true],
+      [', also under the chat key in use', false],
+    ])(
+      'notices within five minutes that a friend there started over, and writes under their new keys%s',
+      async (_, newKey) => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const before = await alice.send(id, 'до');
+        await arrival(cy.server, `${uriOf(before)}#create`);
 
-      cy.reset();
-      t.clock.advance(6 * 60_000);
-      // Her device still goes by the record it has: the server refuses a
-      // key wrapped to it, and the device reads the new one.
-      const after = await alice.send(id, 'після', { newKey: true });
+        cy.reset();
+        t.clock.advance(6 * 60_000);
+        // Her device still goes by the record it has: the server refuses a
+        // key wrapped to it, and the device reads the new one.
+        const after = await alice.send(id, 'після', { newKey });
 
-      expect(alice.warnings).toEqual([{ actor: cy.person.id, keyVersion: 2 }]);
-      expect(after.keyId).not.toBe(before.keyId);
-      const post = await arrival(cy.server, `${uriOf(after)}#create`);
-      expect(
-        (await readBy(cy, alice, carried(post.activity).content)).text,
-      ).toBe('після');
-    });
+        expect(alice.warnings).toEqual([
+          { actor: cy.person.id, keyVersion: 2 },
+        ]);
+        expect(after.keyId).not.toBe(before.keyId);
+        const post = await arrival(cy.server, `${uriOf(after)}#create`);
+        expect(
+          (await readBy(cy, alice, carried(post.activity).content)).text,
+        ).toBe('після');
+      },
+    );
 
     it('has no keys of someone on software that is not Pletyvo, opens no conversation and sends them nothing', async () => {
       const other = await server();
@@ -1146,6 +1154,31 @@ describe('Encrypted messages between servers (e2e)', () => {
           },
         ]);
         expect(await texts(alice, id)).toEqual(['ключ запізнився']);
+      },
+      LONG,
+    );
+
+    it(
+      'asks again for chat keys that are not here, also past five that never come',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const lost: SealedMessage[] = [];
+        for (let i = 0; i < 6; i++)
+          lost.push(
+            (await arrives(bo, alice, `${i}`, { served: false })).sealed,
+          );
+        // Only the last of them by id ever comes.
+        const late = lost.toSorted((a, b) => (a.keyId < b.keyId ? -1 : 1))[5];
+        bo.serveChatKey(late.key.envelope);
+
+        let missing: string[] = [];
+        for (let tries = 0; tries < 30; tries++) {
+          missing = (await chatKeys(alice, id)).body.missingKeyIds;
+          if (!missing.includes(late.keyId)) break;
+        }
+
+        expect(missing).toHaveLength(5);
+        expect(missing).not.toContain(late.keyId);
       },
       LONG,
     );

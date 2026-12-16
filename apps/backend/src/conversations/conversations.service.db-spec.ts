@@ -23,7 +23,7 @@ import { OpaqueFiles } from '../media/opaque-files.js';
 import { Block } from './block.entity.js';
 import { ConversationParticipant } from './conversation-participant.entity.js';
 import { MESSAGE_EVENTS } from './conversation.events.js';
-import { ConversationsService } from './conversations.service.js';
+import { ConversationsService, lockPair } from './conversations.service.js';
 import { MessageAttachment } from './message-attachment.entity.js';
 import { Message } from './message.entity.js';
 
@@ -643,6 +643,39 @@ describe('ConversationsService (database)', () => {
   });
 
   describe('blocks', () => {
+    it('a message from another server waits for a block being made, and is dropped', async () => {
+      for (const talkedBefore of [true, false]) {
+        const b = await person();
+        const friend = await remotePerson();
+        await befriend(b, friend);
+        if (talkedBefore)
+          expect((await deliver(b, friend)).outcome).toBe('stored');
+        const [low, high] = [b.id, friend.id].sort();
+        let held!: () => void;
+        let release!: () => void;
+        const holding = new Promise<void>((resolve) => (held = resolve));
+        // b blocks them meanwhile, as block() does: under the pair's lock.
+        const blocking = db.transaction(async (manager) => {
+          await lockPair(manager, low, high);
+          await manager.getRepository(Block).insert({
+            id: newId(),
+            blockerActorId: b.id,
+            blockedActorId: friend.id,
+          });
+          held();
+          await new Promise<void>((resolve) => (release = resolve));
+        });
+        await holding;
+
+        const arriving = deliver(b, friend);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        release();
+        await blocking;
+
+        expect((await arriving).outcome).toBe('dropped');
+      }
+    });
+
     it('the blocker cannot send; what the blocked person sends stays with them', async () => {
       const a = await person();
       const b = await person();

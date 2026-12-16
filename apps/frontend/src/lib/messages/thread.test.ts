@@ -5,6 +5,8 @@ import { type Device, KeysChangedError } from '../e2ee/device'
 import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
 import { emitMessageEvent } from './events'
 import { type SealedFile, sealAndUpload } from './files'
+import { previewsNow } from './previews'
+import { clearSession } from '../session'
 import { setShownConversation, threadOf } from './thread'
 
 vi.mock('./api', () => ({
@@ -186,6 +188,81 @@ describe('Thread', () => {
     expect(thread.snapshot().hasOlder).toBe(true)
     await thread.loadOlder()
     expect(messagesOf).toHaveBeenLastCalledWith('c7', { before: '24', limit: 30 })
+  })
+
+  it('keeps a message shown as taken back when it was taken back while being read', async () => {
+    const device = fakeDevice(calls)
+    let finish!: () => void
+    device.read.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      return { status: 'ok', payload: { v: 1, type: 'text', text: 'text of 02', sentAt: '', attachments: [] } }
+    })
+    const thread = threadOf('c10', device as unknown as Device)
+    const opening = thread.open()
+    await vi.waitFor(() => expect(device.read).toHaveBeenCalled())
+
+    // The page came newest first: 02 is read first.
+    thread.messageDeleted('02')
+    finish()
+    await opening
+
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted'])
+  })
+
+  it('shows as taken back a message whose retry answers it was, though it was written here', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c11', device as unknown as Device)
+    await thread.open()
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId, ciphertext: null, deletedAt: '2026-12-16T11:00:00Z' },
+      payload: { v: 1, type: 'text', text: 'taken back elsewhere', sentAt: '', attachments: [] },
+    }))
+
+    thread.send('taken back elsewhere', [])
+
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'deleted']))
+  })
+
+  it("marks read the other person's message stored just before the person's own, which came after it", async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c12', device as unknown as Device)
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after === '02' ? [row('03', false), row('04', true)] : query?.after ? [] : [row('02', false), row('01', true)],
+      hasMore: false,
+    }))
+    await thread.open()
+    await thread.markRead()
+    // Their 03 is stored, then her 04, which her tab has first.
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('04', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'text of 04', sentAt: '', attachments: [] },
+    }))
+    thread.send('text of 04', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('text of 04'))
+
+    emitMessageEvent({ event: 'message', conversationId: 'c12', messageId: '03' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'text of 03', 'text of 04']))
+    await thread.markRead()
+
+    expect(markRead).toHaveBeenLastCalledWith('c12', '04')
+  })
+
+  it('keeps no preview of what a chat reads after a sign-out', async () => {
+    const device = fakeDevice(calls)
+    let finish!: () => void
+    device.chatKeys.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      return { keys: new Map(), missingKeyIds: new Set<string>(), unverifiedKeyIds: new Set<string>(), changed: null }
+    })
+    const thread = threadOf('c9', device as unknown as Device)
+    const opening = thread.open()
+    await vi.waitFor(() => expect(calls).toContain('messages'))
+
+    clearSession('signedOut')
+    finish()
+    await opening
+
+    expect(previewsNow().get('c9')).toBeUndefined()
   })
 
   it('uploads the files again when a retry comes after the server let the first uploads go', async () => {

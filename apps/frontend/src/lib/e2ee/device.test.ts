@@ -193,6 +193,23 @@ describe('Device', () => {
     expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['ok', 'unverified'])
   })
 
+  it("warns of someone's other keys a server answers without the marks, once this device accepted theirs", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    expect((await olena.lookup('@taras@b.example', TARAS)).standing).toBe('first_contact')
+    // Other keys for Taras, and the server keeps Olena's mark back.
+    const taras = await world.device(TARAS, 2)
+    await taras.lookup('@olena@a.example', OLENA)
+    await send(world, taras, 'new keys here')
+    world.marks.set(`${OLENA}|${TARAS}`, [])
+
+    expect((await olena.lookup('@taras@b.example', TARAS)).standing).toBe('changed')
+    const keys = await olena.chatKeys(world.conversationFor(OLENA))
+    expect(keys.changed?.keyVersion).toBe(2)
+    expect(world.marks.get(`${OLENA}|${TARAS}`)).toEqual([])
+  })
+
   it('refuses a record that does not verify', async () => {
     const world = new World()
     const olena = await world.device(OLENA)

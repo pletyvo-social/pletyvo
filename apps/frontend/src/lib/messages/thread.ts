@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
 import { type ChatKeys, type Device, ForgedRecordError, KeysChangedError, OwnKeysReplacedError, type Readout } from '../e2ee/device'
-import { onSignedOut } from '../session'
+import { onSignedOut, sessionGeneration } from '../session'
 import {
   acceptConversation,
   block,
@@ -88,7 +88,15 @@ export class Thread {
   private keys: ChatKeys | null = null
   private loaded = false
   private readUpTo: string | null = null
+  /**
+   * The newest message read from the server's pages. The person's own,
+   * shown as sent, is not: one of theirs stored just before it may not be
+   * here yet, and is read after this.
+   */
+  private pagedUpTo: string | null = null
   private opening: Promise<void> | null = null
+  /** The sign-in it is of: what it reads after a sign-out is shown nowhere. */
+  private readonly session = sessionGeneration()
 
   constructor(id: string, device: Device) {
     this.id = id
@@ -111,6 +119,7 @@ export class Thread {
 
   /** Rebuilds `messages` from the rows and what's on its way. */
   private publish(change: Partial<ThreadState> = {}) {
+    if (this.session !== sessionGeneration()) return
     const rows = [...this.rows.values()].sort((a, b) => (a.id < b.id ? -1 : 1))
     const messages: Shown[] = rows.map((row) => ({
       kind: 'row',
@@ -168,8 +177,11 @@ export class Thread {
       if (gap) {
         this.rows.clear()
         this.readouts.clear()
+        this.pagedUpTo = null
       }
       for (const row of page.items) this.take(row)
+      const newestPaged = page.items.map((row) => row.id).sort().at(-1)
+      if (newestPaged && (this.pagedUpTo === null || newestPaged > this.pagedUpTo)) this.pagedUpTo = newestPaged
       if (!this.loaded || gap) this.set({ hasOlder: page.hasMore })
       this.loaded = true
       // After the messages: a page may bring keys that weren't here a moment ago.
@@ -202,7 +214,11 @@ export class Thread {
       this.keys = await this.device.chatKeys(this.conversation)
       if (this.keys.changed && !this.state.changed) this.set({ changed: this.keys.changed })
     }
-    for (const row of unread) this.readouts.set(row.id, await this.device.read(this.conversation, row, this.keys))
+    for (const row of unread) {
+      const readout = await this.device.read(this.conversation, row, this.keys)
+      // Taken back, or read again, meanwhile: what it says now stands.
+      if (this.rows.get(row.id) === row) this.readouts.set(row.id, readout)
+    }
   }
 
   /** The page before the oldest shown. */
@@ -223,14 +239,14 @@ export class Thread {
   /** What came after the newest shown (a live event, a poll, the tab back in view). */
   async loadNewer(): Promise<void> {
     if (!this.loaded) return this.open()
-    const ids = [...this.rows.keys()].sort()
-    let after = ids.at(-1)
+    let after = this.pagedUpTo ?? [...this.rows.keys()].sort().at(-1)
     if (!after) return this.open()
     try {
       for (;;) {
         const page = await messagesOf(this.id, { after, limit: PAGE })
         for (const row of page.items) this.take(row)
         after = page.items.at(-1)?.id ?? after
+        this.pagedUpTo = after
         if (!page.hasMore || page.items.length === 0) break
       }
       await this.readAll(false)
@@ -275,8 +291,10 @@ export class Thread {
     if (!conversation || !newest || (this.readUpTo !== null && this.readUpTo >= newest.id)) return
     const before = this.readUpTo
     this.readUpTo = newest.id
-    // Nothing of theirs is unread: there's nothing to tell the server.
-    if (newest.mine && conversation.unreadCount === 0) return
+    // Nothing of theirs is unread: there's nothing to tell the server. One
+    // of theirs may have come after what was marked, under the person's own.
+    const theirsSince = before !== null && [...this.rows.values()].some((row) => !row.mine && row.id > before)
+    if (newest.mine && conversation.unreadCount === 0 && !theirsSince) return
     try {
       await markRead(this.id, newest.id)
       const current = this.state.conversation
@@ -380,9 +398,9 @@ export class Thread {
       }
       const { row, payload } = sent
       this.outgoing.delete(clientId)
-      this.rows.set(row.id, row)
-      this.readouts.set(row.id, { status: 'ok', payload })
-      this.readUpTo = this.readUpTo && this.readUpTo > row.id ? this.readUpTo : row.id
+      // A retry may answer it taken back already, from another tab.
+      this.take(row)
+      if (row.ciphertext !== null && row.deletedAt === null) this.readouts.set(row.id, { status: 'ok', payload })
       this.publish()
       // Writing back to a request accepts it.
       if (this.state.conversation && this.state.conversation.state !== 'accepted' && this.state.conversation.state !== 'request_sent')

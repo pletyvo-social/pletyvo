@@ -35,7 +35,8 @@ export async function refreshUnreadMessages(): Promise<void> {
 }
 
 onMessageEvent((event) => {
-  if (event.event !== 'chat_key' && event.event !== 'message_deleted') void refreshUnreadMessages()
+  // A message taken back counts no more, if it was unread.
+  if (event.event !== 'chat_key') void refreshUnreadMessages()
 })
 
 function subscribe(listener: () => void) {

@@ -71,6 +71,16 @@ const REMOTE_WAIT_MS = 5000;
 /** Chat keys that are not here, asked of the other server in one request for the keys. */
 const MISSING_KEYS_ASKED = 5;
 
+/** `count` of `items` picked at random, or all of them when there are no more. */
+function someOf<T>(items: readonly T[], count: number): T[] {
+  const picked = [...items];
+  for (let i = 0; i < Math.min(count, picked.length); i++) {
+    const j = i + Math.floor(Math.random() * (picked.length - i));
+    [picked[i], picked[j]] = [picked[j], picked[i]];
+  }
+  return picked.slice(0, count);
+}
+
 /**
  * The client API of encrypted messages: who the signed-in user is and may
  * reach, and what they are answered. The rules of conversations
@@ -315,6 +325,14 @@ export class MessagesService {
     const self = await this.self(user);
     const { other } = await this.conversations.find(conversationId, self.id);
     await this.people.mayReach(self, other);
+    // Their record read again once the one kept is old: if they started
+    // over, a chat key wrapped to their old keys is refused, and the
+    // device warns and makes a new one, rather than send what they
+    // can't open. Their server out of reach: the one kept goes on.
+    if (other.domain !== null)
+      await this.remoteRecord(self, other).catch((error: unknown) => {
+        if (!(error instanceof AppException)) throw error;
+      });
     const { message, created } = await this.conversations.send(
       conversationId,
       self,
@@ -392,8 +410,9 @@ export class MessagesService {
   /**
    * Asks the server of `other` for chat keys that messages of theirs
    * name and that are not here, a few at a time: one may come late, or
-   * be lost with a request that failed. Stops at the first that server
-   * does not answer. Never throws.
+   * be lost with a request that failed. A few picked at random, so keys
+   * that never come don't keep the others from being asked for. Stops at
+   * the first that server does not answer. Never throws.
    */
   private async fetchMissingKeys(
     conversation: Conversation,
@@ -404,7 +423,7 @@ export class MessagesService {
       // Nothing is asked in the name of someone other servers can't see.
       if (!(await this.people.reaches(self, other))) return;
       const missing = await this.conversations.missingKeyIds(conversation.id);
-      for (const keyId of missing.slice(0, MISSING_KEYS_ASKED))
+      for (const keyId of someOf(missing, MISSING_KEYS_ASKED))
         await this.remoteMessages.fetchKey(conversation, self, other, keyId);
     } catch (error) {
       // A server that can't be reached is asked again with the next request.

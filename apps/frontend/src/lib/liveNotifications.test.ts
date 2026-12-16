@@ -78,6 +78,16 @@ describe('startLiveNotifications', () => {
     expect(notificationsChanged).toHaveBeenCalledTimes(1)
   })
 
+  it('reads the conversations and the chat on screen again once a minute while there is no stream', async () => {
+    const heard: MessageEvent[] = []
+    const off = onMessageEvent((event) => heard.push(event))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(60_000)
+    off()
+    expect(heard).toEqual([{ event: 'resync' }])
+  })
+
   it('asks for nothing more while the stream is open: it says what changed', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 200 }))))
     stop = startLiveNotifications()
