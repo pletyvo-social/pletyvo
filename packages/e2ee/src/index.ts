@@ -51,3 +51,18 @@ export {
   openChatKey,
   pickSendKey,
 } from './chat-key.js';
+export {
+  type AttachmentRef,
+  type MessageContext,
+  type TextPayload,
+  decryptMessage,
+  encryptMessage,
+} from './message.js';
+export {
+  decryptFile,
+  decryptFileStream,
+  encryptFile,
+  encryptFileStream,
+  encryptedFileSize,
+  generateFileKey,
+} from './file.js';
