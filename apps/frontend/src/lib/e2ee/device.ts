@@ -136,7 +136,11 @@ type OpenedKey = { envelope: ChatKeyEnvelope; chatKey: Uint8Array }
 /** A conversation's chat keys as this device can use them. */
 export type ChatKeys = {
   keys: Map<string, OpenedKey>
-  /** Named by messages, not here yet: they come from the other person's server. */
+  /**
+   * Named by messages, not here yet: they come from the other person's
+   * server. Also keys that are here without the record they are signed
+   * under: they can't be checked yet, and are asked for again.
+   */
   missingKeyIds: Set<string>
   /** Keys whose creator's record is one this person's devices haven't accepted. */
   unverifiedKeyIds: Set<string>
@@ -256,11 +260,16 @@ export class Device {
     const marks = marksFrom(list.marks)
     const known = this.opened.get(conversation.id) ?? new Map<string, OpenedKey>()
     this.opened.set(conversation.id, known)
+    const missingKeyIds = new Set(list.missingKeyIds)
     const unverifiedKeyIds = new Set<string>()
     let changed: AccountRecord | null = null
     for (const item of list.items) {
       const keyId = item.envelope.keyId
-      if (known.has(keyId) || item.creatorRecord === null) continue
+      if (known.has(keyId)) continue
+      if (item.creatorRecord === null) {
+        missingKeyIds.add(keyId)
+        continue
+      }
       try {
         const envelope = envelopeFromJson(item.envelope)
         const creatorRecord = accountRecordFromJson(item.creatorRecord)
@@ -279,7 +288,7 @@ export class Device {
         if (!(error instanceof E2eeError)) throw error
       }
     }
-    return { keys: new Map(known), missingKeyIds: new Set(list.missingKeyIds), unverifiedKeyIds, changed }
+    return { keys: new Map(known), missingKeyIds, unverifiedKeyIds, changed }
   }
 
   /** What `row` says, with the keys `chatKeys()` gave. Never text that didn't decrypt. */

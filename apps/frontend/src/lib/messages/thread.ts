@@ -133,6 +133,16 @@ export class Thread {
     return this.state.conversation
   }
 
+  /**
+   * Keeps `row` as the server has it now. One its sender took back since
+   * this device read it says nothing any more: the event that tells of it
+   * may never have come (no stream at the time).
+   */
+  private take(row: MessageRow) {
+    this.rows.set(row.id, row)
+    if (row.ciphertext === null || row.deletedAt !== null) this.readouts.set(row.id, { status: 'deleted' })
+  }
+
   /** Reads the conversation, the other person's keys, the newest page and its chat keys. */
   open(): Promise<void> {
     this.opening ??= this.load().finally(() => {
@@ -149,7 +159,7 @@ export class Thread {
       // Read every time a chat opens: how a device notices someone started over.
       await this.lookUpOther(conversation)
       const page = await messagesOf(this.id, { limit: PAGE })
-      for (const row of page.items) this.rows.set(row.id, row)
+      for (const row of page.items) this.take(row)
       if (!this.loaded) this.set({ hasOlder: page.hasMore })
       this.loaded = true
       // After the messages: a page may bring keys that weren't here a moment ago.
@@ -192,7 +202,7 @@ export class Thread {
     this.set({ olderStatus: 'loading' })
     try {
       const page = await messagesOf(this.id, { before: oldest, limit: PAGE })
-      for (const row of page.items) this.rows.set(row.id, row)
+      for (const row of page.items) this.take(row)
       await this.readAll(false)
       this.publish({ hasOlder: page.hasMore, olderStatus: 'idle' })
     } catch {
@@ -209,7 +219,7 @@ export class Thread {
     try {
       for (;;) {
         const page = await messagesOf(this.id, { after, limit: PAGE })
-        for (const row of page.items) this.rows.set(row.id, row)
+        for (const row of page.items) this.take(row)
         after = page.items.at(-1)?.id ?? after
         if (!page.hasMore || page.items.length === 0) break
       }
@@ -415,7 +425,10 @@ export function threadOf(id: string, device: Device): Thread {
 
 onMessageEvent((event) => {
   if (event.event === 'resync') {
-    for (const thread of threads.values()) void thread.loadNewer()
+    // The chat on screen is read again, its newest page with it: a message
+    // taken back while there was no stream is emptied. The others ask for
+    // what is new, and are read again when they are opened.
+    for (const thread of threads.values()) void (thread.id === shownConversation ? thread.open() : thread.loadNewer())
     return
   }
   const thread = threads.get(event.conversationId)

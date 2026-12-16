@@ -4,7 +4,7 @@ import { ApiError } from '../api'
 import { type Device, KeysChangedError } from '../e2ee/device'
 import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
 import { emitMessageEvent } from './events'
-import { threadOf } from './thread'
+import { setShownConversation, threadOf } from './thread'
 
 vi.mock('./api', () => ({
   conversationById: vi.fn(),
@@ -136,5 +136,35 @@ describe('Thread', () => {
     await thread.remove('02')
     expect(deleteMessage).toHaveBeenCalledWith('c4', '02')
     expect(texts(thread.snapshot())).toEqual(['deleted', 'deleted'])
+  })
+
+  const takenBack = (id: string): MessageRow => ({ ...row(id, false), ciphertext: null, deletedAt: '2026-12-16T11:00:00Z' })
+
+  it('shows a message as deleted once the chat is read again, though no event said it was taken back', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c5', device as unknown as Device)
+    await thread.open()
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02'])
+    // Its sender took it back while this tab had no stream.
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after ? [] : [takenBack('02'), row('01', true)],
+      hasMore: false,
+    }))
+    await thread.open()
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted'])
+  })
+
+  it('reads the chat on screen again when the stream comes back: what was taken back meanwhile is emptied', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c6', device as unknown as Device)
+    await thread.open()
+    setShownConversation('c6')
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after ? [] : [takenBack('02'), row('01', true)],
+      hasMore: false,
+    }))
+    emitMessageEvent({ event: 'resync' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted']))
+    setShownConversation(null)
   })
 })

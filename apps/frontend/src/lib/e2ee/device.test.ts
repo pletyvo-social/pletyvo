@@ -178,6 +178,21 @@ describe('Device', () => {
     expect(read.map((r) => r.status)).toEqual(['ok', 'unverified'])
   })
 
+  it("waits for a key whose creator's record the server has not got yet, and goes on when it has", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    await send(world, olena, 'hello')
+    const taras = await world.device(TARAS, 2)
+    await taras.lookup('@olena@a.example', OLENA)
+    await send(world, taras, 'new keys here')
+    // Olena's server has the key, and not yet the record it is signed under.
+    const second = world.records.get(TARAS)!.pop()!
+    expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['ok', 'waiting'])
+    world.publish(TARAS, second)
+    expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['ok', 'unverified'])
+  })
+
   it('refuses a record that does not verify', async () => {
     const world = new World()
     const olena = await world.device(OLENA)
