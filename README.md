@@ -102,7 +102,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 
 **Later**
 - [x] **End-to-end encrypted private messages**, with post-quantum keys: the server side and the encryption package ([`packages/e2ee`](packages/e2ee)), also between Pletyvo servers. [What it protects and what it doesn't](docs/guide/encrypted-messages.md)
-- [ ] Private messages in the web app ([what is left](apps/frontend/TODO.md))
+- [x] Private messages in the web app
 - [x] Topic-based group discovery
 - [ ] Compatibility with Mastodon-style client apps (OAuth for third-party clients)
 - [ ] More interface languages

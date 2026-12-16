@@ -5,7 +5,7 @@ import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../..
 
 /*
  * What to tell people when something about messages fails: the error codes
- * of apps/frontend/TODO.md, in the app's language.
+ * of the API (apps/backend/docs/openapi.yaml), in the app's language.
  */
 
 const CODES: Record<string, string> = {
