@@ -137,6 +137,7 @@ A server asks in the name of its own person, and only when that person's profile
 ### When a delivery is lost
 
 - **A message.** When Bob opens the chat, server B asks server A's outbox for what Alice sent after the last message it read there, at most once a minute, and stores what it lacks. So a message lost on the way shows the next time the chat is opened, once both servers are up.
+- **After a server was down.** Fedify stops delivering to a server once five deliveries to it have failed within ten minutes, and holds everything for it for the next 30 minutes, also when that server is back sooner. A message Alice sends meanwhile waits on server A, so Bob gets no live event and no push for it. He gets the message all the same by opening the chat: the catch-up above does not wait for the delivery. The numbers are Fedify's defaults, which Pletyvo does not change.
 - **A chat key.** A message whose key has not arrived is stored anyway. Server B asks for the key at once, and again each time a device asks for the chat's keys while one is missing.
 - **An `Accept`.** The outbox's answer also says whether the conversation is accepted, and a message from the person who received the request means the same.
 - **A file** stays on its sender's server until someone opens it. Then the reader's server fetches it with a signed request, checks its size against what the message announced, keeps its own copy and serves that. A browser never contacts the other server.

@@ -61,6 +61,7 @@ Before you start:
 - [ ] While `missingKeyIds` lists any, the messages under them can't be read yet: show "waiting for the key", and ask for the keys again later and on a `chat_key` event.
 - [ ] `decryptMessage` with the chat key the row names, its `clientId` and its `senderUri`. A row with no `ciphertext` is a deleted message. One that does not decrypt is shown as unreadable, never as text.
 - [ ] With a person on another server, `GET …/messages` without `before` and `GET …/keys` may take up to 5 seconds (the server asks theirs for what it missed). Show the chat from what is cached meanwhile.
+- [ ] While a chat with a person on another server is open, ask `GET …/messages?after={newest id}` about once a minute, and when the tab becomes visible again. After their server could not reach this one (five failed deliveries), it holds everything for it for 30 minutes, so no `message` event comes; asking is what brings those messages (the server looks for what it missed at most once a minute).
 - [ ] `POST /conversations/{id}/read` with `{ upTo }`; `GET /conversations/unread-count` answers `{ messages, requests }` for the two badges. Replace the mock badge.
 
 ## Sending
