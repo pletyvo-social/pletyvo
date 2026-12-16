@@ -86,9 +86,10 @@ export class MediaController {
 }
 
 /**
- * The files themselves, at `/media/{id}/{variant}` outside the API's
- * `/api/v1` (links to them aren't API calls). Not rate limited: a page with
- * many pictures loads them all at once.
+ * The files themselves, at `/media/{key}` outside the API's `/api/v1`
+ * (links to them aren't API calls): pictures, and the encrypted files of
+ * messages. Not rate limited: a page with many pictures loads them all at
+ * once.
  */
 @SkipThrottle()
 @Controller({ path: 'media', version: VERSION_NEUTRAL })
@@ -96,15 +97,15 @@ export class MediaFilesController {
   constructor(private readonly media: MediaService) {}
 
   @ApiRoute({
-    summary: 'A picture’s file',
+    summary: 'A stored file',
     description:
-      'The `url` or `smallUrl` of an `Image`, when the app serves its pictures itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, laid out as Mastodon’s: `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file, not its id. WebP, cacheable for good.',
+      'The `url` or `smallUrl` of an `Image`, or the `url` of an `AttachmentLink`, when the app serves its files itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, so only a link finds a file, not its id. A picture’s is laid out as Mastodon’s, `{kind}/{id in folders of three}/{variant}/{random token}.webp`: WebP, shown inline. An encrypted file of a message is at `e2ee/{64 random hex digits}`: ciphertext only its message’s two people can decrypt, answered as `application/octet-stream` to save, never shown. Both are cacheable for good.',
     access: 'public',
     rateLimited: false,
-    response: { description: 'The image.', contentType: 'image/webp' },
+    response: { description: 'The file.', contentType: 'image/webp' },
     errors: {
       [HttpStatus.NOT_FOUND]: {
-        MEDIA_NOT_FOUND: 'No such picture here.',
+        MEDIA_NOT_FOUND: 'No such file here.',
       },
     },
   })
@@ -114,7 +115,7 @@ export class MediaFilesController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile | undefined> {
-    // Nothing in a picture runs, even opened on its own.
+    // Nothing in a file runs, even opened on its own.
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     return this.media.file(key, req, res);
   }

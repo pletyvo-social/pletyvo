@@ -7,16 +7,23 @@ import {
   Param,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import { ApiRoute } from '../openapi/api-route.js';
 import {
+  ATTACHMENT_UPLOAD_THROTTLE,
   CONVERSATION_OPEN_THROTTLE,
   MESSAGE_SEND_THROTTLE,
 } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
+import {
+  AttachmentUpload,
+  type UploadedBytes,
+} from './attachment-upload.interceptor.js';
 import {
   NOT_AVAILABLE,
   PERSON_NOT_FOUND,
@@ -26,6 +33,7 @@ import {
 import {
   type AddKeyInput,
   addKeySchema,
+  attachmentIdParamSchema,
   conversationIdParamSchema,
   type ConversationListQuery,
   conversationListQuerySchema,
@@ -40,6 +48,8 @@ import {
   sendMessageSchema,
 } from './message.schemas.js';
 import {
+  type AttachmentLink,
+  attachmentLinkSchema,
   type ChatKeyList,
   chatKeyListSchema,
   type ChatKeyView,
@@ -48,6 +58,8 @@ import {
   conversationPageSchema,
   type ConversationView,
   conversationViewSchema,
+  type MessageAttachmentView,
+  messageAttachmentSchema,
   type MessagePage,
   messagePageSchema,
   type MessageView,
@@ -62,6 +74,11 @@ const CONVERSATION_NOT_FOUND = {
 };
 const REQUEST_NOT_YOURS = {
   FORBIDDEN: 'The user sent this request themselves.',
+};
+const FILES_REFUSED = {
+  MESSAGES_BLOCKED_BY_YOU: 'The user blocked the other person.',
+  CHAT_REQUEST_NO_FILES:
+    'The conversation is a request that still waits: files come once it is accepted.',
 };
 const SETUP_REQUIRED = {
   E2EE_SETUP_REQUIRED: 'The user hasn’t turned encrypted messages on.',
@@ -324,9 +341,76 @@ export class ConversationsController {
   }
 
   @ApiRoute({
+    summary: 'Upload an encrypted file',
+    description:
+      'A file the user’s device encrypted under a key of its own, for a message it is about to send: name its `id` in `attachmentIds` of that message within a day, or it is deleted. The file’s key, name and type go inside the message’s ciphertext; the server gets bytes it can’t read, and checks only their size and how they start.',
+    upload: {
+      field: 'file',
+      description:
+        'The encrypted file, as the device made it: up to 25 MiB of content.',
+    },
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The stored file.',
+      schema: messageAttachmentSchema,
+    },
+    errors: {
+      [HttpStatus.BAD_REQUEST]: { FILE_REQUIRED: 'No `file` field.' },
+      [HttpStatus.FORBIDDEN]: FILES_REFUSED,
+      [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND,
+      [HttpStatus.PAYLOAD_TOO_LARGE]: {
+        ATTACHMENT_TOO_LARGE: 'The encrypted file is over 26 220 812 bytes.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        ATTACHMENT_INVALID:
+          'Not an encrypted file: too short, or it doesn’t start as one does.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Throttle(ATTACHMENT_UPLOAD_THROTTLE)
+  @UseInterceptors(AttachmentUpload)
+  @Post(':id/attachments')
+  upload(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @UploadedFile() file: UploadedBytes | undefined,
+    @CurrentUser() user: User,
+  ): Promise<MessageAttachmentView> {
+    return this.messages.upload(user, id, file);
+  }
+
+  @ApiRoute({
+    summary: 'Where to download a file',
+    description:
+      'For a file of a message the user sees, or an upload of their own. The link needs nothing else, also no token: what it answers is ciphertext, under a random address. A file of a deleted message is gone.',
+    response: { description: 'The link.', schema: attachmentLinkSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        ATTACHMENT_NOT_FOUND:
+          'No such file in this conversation, or it is in no message the user sees.',
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        ATTACHMENT_UNAVAILABLE:
+          'The file is on the other person’s server, which didn’t hand it over.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get(':id/attachments/:attachmentId')
+  attachmentLink(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Param('attachmentId', { schema: attachmentIdParamSchema })
+    attachmentId: string,
+    @CurrentUser() user: User,
+  ): Promise<AttachmentLink> {
+    return this.messages.attachmentLink(user, id, attachmentId);
+  }
+
+  @ApiRoute({
     summary: 'Delete a message',
     description:
-      'For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it. Deleting it again changes nothing.',
+      'For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it; its files are deleted. Deleting it again changes nothing.',
     response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
     errors: {
       [HttpStatus.NOT_FOUND]: {

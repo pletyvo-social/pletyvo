@@ -5,6 +5,8 @@ import { ClockModule } from '../common/clock.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { MediaModule } from '../media/media.module.js';
+import { AttachmentsCleanup } from './attachments.cleanup.js';
 import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
 import { ConversationParticipant } from './conversation-participant.entity.js';
@@ -36,8 +38,9 @@ import { Message } from './message.entity.js';
     ActorsModule,
     ClockModule,
     InstanceModule,
+    MediaModule,
   ],
-  providers: [ConversationsService, ConversationListeners],
+  providers: [ConversationsService, ConversationListeners, AttachmentsCleanup],
   exports: [ConversationsService],
 })
 export class ConversationsModule {}

@@ -4,7 +4,11 @@ import * as sizes from './e2ee-sizes.js';
 // The server runs none of the package's code, so it keeps its own copy of
 // the sizes it checks. This is what keeps the two from drifting apart.
 describe('the sizes the server checks', () => {
-  const own = ['MAX_ATTACHMENT_BYTES', 'FILE_MAGIC_HEX'];
+  const own = [
+    'MAX_ATTACHMENT_BYTES',
+    'MIN_ATTACHMENT_BYTES',
+    'FILE_MAGIC_HEX',
+  ];
   const shared = Object.keys(sizes).filter((name) => !own.includes(name));
 
   it('are the ones the plan names', () => {
@@ -39,6 +43,11 @@ describe('the sizes the server checks', () => {
   it('the largest file is the largest the devices make', () => {
     expect(sizes.MAX_ATTACHMENT_BYTES).toBe(e2ee.MAX_ENCRYPTED_FILE_BYTES);
     expect(sizes.MAX_ATTACHMENT_BYTES).toBe(26220812);
+  });
+
+  it('the smallest file is an empty one, encrypted', () => {
+    expect(sizes.MIN_ATTACHMENT_BYTES).toBe(e2ee.encryptedFileSize(0));
+    expect(sizes.MIN_ATTACHMENT_BYTES).toBe(28);
   });
 
   it('a file starts with the bytes the devices write first', () => {

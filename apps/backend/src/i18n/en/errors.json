@@ -111,6 +111,8 @@
     "messageNotFound": "This message doesn't exist.",
     "profileNotFederated": "Your profile is hidden from other servers, so you can't write to people there.",
     "attachmentInvalid": "Some of these files don't exist, aren't yours, or are already in a message.",
+    "uploadInvalid": "This file wasn't encrypted the way messages need. Try sending it again.",
+    "fileRequired": "Attach the encrypted file in the \"file\" field.",
     "attachmentNotFound": "This file doesn't exist.",
     "attachmentTooLarge": "This file is too large: up to {max} MB.",
     "attachmentUnavailable": "This file can't be fetched from the other server right now. Try again later."

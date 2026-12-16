@@ -17,6 +17,7 @@ import { Media } from './media.entity.js';
 import type { UploadInput } from './media.schemas.js';
 import { MediaStorage, newStorageKey } from './media-storage.js';
 import type { ImageView, MediaView } from './media.views.js';
+import { opaqueKeySchema, OpaqueFiles } from './opaque-files.js';
 
 /** What the upload parser hands over: the bytes, in memory. */
 export interface UploadedImage {
@@ -35,6 +36,7 @@ export class MediaService {
   constructor(
     @InjectRepository(Media) private readonly media: Repository<Media>,
     private readonly storage: MediaStorage,
+    private readonly opaque: OpaqueFiles,
     private readonly activity: ActivityLog,
     private readonly clock: Clock,
   ) {}
@@ -141,9 +143,10 @@ export class MediaService {
   }
 
   /**
-   * Streams the file at `key` (`variantKeySchema`), as a web server over the
-   * storage would: whoever has the link may see the picture, and nobody
-   * finds one without it.
+   * Streams the file at `key` (`fileKeyParamSchema`), as a web server over
+   * the storage would: whoever has the link gets the file, and nobody finds
+   * one without it. A picture is shown; an encrypted file of a message is
+   * bytes to save.
    */
   async file(
     key: string,
@@ -151,7 +154,9 @@ export class MediaService {
     res: unknown,
   ): Promise<StreamableFile | undefined> {
     try {
-      return await this.storage.serve(key, req, res);
+      return opaqueKeySchema.safeParse(key).success
+        ? await this.opaque.serve(key, req, res)
+        : await this.storage.serve(key, req, res);
     } catch (error) {
       if (error instanceof NotFoundException) throw mediaNotFound();
       throw error;

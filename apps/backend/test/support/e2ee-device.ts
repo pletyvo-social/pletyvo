@@ -4,19 +4,23 @@ import {
   type AccountRecord,
   accountRecordFromJson,
   accountRecordToJson,
+  type AttachmentRef,
   buildAccountRecord,
   type ChatKeyEnvelope,
   classifyRecord,
   createChatKey,
+  decryptFile,
   decryptMessage,
   deriveAccountKeys,
   E2eeError,
+  encryptFile,
   encryptMessage,
   envelopeFromJson,
   envelopeToJson,
   equalBytes,
   formatRecoveryKey,
   fromBase64Url,
+  generateFileKey,
   generateRecoveryKey,
   generateRootSecret,
   type KeyHolder,
@@ -51,6 +55,30 @@ export interface ConversationView {
   createdAt: string;
 }
 
+/** A file of a message as the API answers it (`MessageAttachment`). */
+export interface AttachmentView {
+  /** The file on this server: what to ask it for. */
+  id: string;
+  /** The id the encrypted message names it by. */
+  ref: string;
+  /** Its encrypted size. */
+  size: number;
+}
+
+/** A file to send, as a person picks it. */
+export interface PlainFile {
+  name: string;
+  type: string;
+  bytes: Uint8Array;
+}
+
+/** An uploaded file, and how the message that takes it will name it. */
+export interface SealedFile {
+  /** The upload's id, for `attachmentIds`. */
+  id: string;
+  ref: AttachmentRef;
+}
+
 /** A message row as the API answers it (`Message`). */
 export interface MessageView {
   id: string;
@@ -60,7 +88,7 @@ export interface MessageView {
   clientId: string;
   keyId: string;
   ciphertext: string | null;
-  attachments: { id: string; ref: string; size: number }[];
+  attachments: AttachmentView[];
   createdAt: string;
   deletedAt: string | null;
 }
@@ -332,7 +360,8 @@ export class Device {
   /**
    * The request body of a send: `text` sealed under the conversation's
    * send key, which is made and posted first when none fits (`newKey`:
-   * even when one does).
+   * even when one does). `files` are uploads the message takes: their
+   * names and keys go inside the ciphertext, their ids beside it.
    */
   async seal(
     conversationId: string,
@@ -340,7 +369,8 @@ export class Device {
     {
       clientId = randomUUID(),
       newKey = false,
-    }: { clientId?: string; newKey?: boolean } = {},
+      files = [],
+    }: { clientId?: string; newKey?: boolean; files?: SealedFile[] } = {},
   ): Promise<SendBody> {
     const conversation = await this.conversation(conversationId);
     const { envelope, chatKey } = await this.sendKey(conversation, newKey);
@@ -349,7 +379,7 @@ export class Device {
       type: 'text',
       text,
       sentAt: new Date().toISOString(),
-      attachments: [],
+      attachments: files.map((file) => file.ref),
     };
     const ciphertext = await encryptMessage({
       chatKey,
@@ -362,8 +392,75 @@ export class Device {
       clientId,
       keyId: envelope.keyId,
       ciphertext: toBase64Url(ciphertext),
-      attachmentIds: [],
+      attachmentIds: files.map((file) => file.id),
     };
+  }
+
+  /**
+   * Encrypts a file under a key of its own and uploads the ciphertext for
+   * this conversation. The server gets neither the key nor the name: the
+   * message that takes the file carries them, encrypted.
+   */
+  async upload(conversationId: string, file: PlainFile): Promise<SealedFile> {
+    const key = generateFileKey();
+    const encrypted = await encryptFile(key, file.bytes);
+    const { body } = await this.t
+      .http()
+      .post(`${API}/conversations/${conversationId}/attachments`)
+      .set(this.person.auth)
+      .attach('file', Buffer.from(encrypted), 'file')
+      .expect(201);
+    const stored = body as AttachmentView;
+    return {
+      id: stored.id,
+      ref: {
+        id: stored.ref,
+        key: toBase64Url(key),
+        name: file.name,
+        type: file.type,
+        size: file.bytes.length,
+      },
+    };
+  }
+
+  /** Sends `text` with one file. */
+  async sendFile(
+    conversationId: string,
+    text: string,
+    file: PlainFile,
+  ): Promise<MessageView> {
+    return this.send(conversationId, text, {
+      files: [await this.upload(conversationId, file)],
+    });
+  }
+
+  /**
+   * A file of a message this device decrypted: asks for its link, fetches
+   * the ciphertext from where the link points, and decrypts it with the
+   * key the message carries.
+   */
+  async download(
+    conversationId: string,
+    view: MessageView,
+    ref: AttachmentRef,
+  ): Promise<Uint8Array> {
+    const file = view.attachments.find((each) => each.ref === ref.id);
+    if (!file) throw new Error('The message has no such file.');
+    const { body } = await this.get(
+      `/conversations/${conversationId}/attachments/${file.id}`,
+    ).expect(200);
+    const link = new URL((body as { url: string }).url);
+    const res = await this.t
+      .http()
+      .get(link.pathname)
+      .buffer(true)
+      .parse((stream, done) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    return decryptFile(fromBase64Url(ref.key), res.body as Buffer);
   }
 
   /**
@@ -374,7 +471,7 @@ export class Device {
   async send(
     conversationId: string,
     text: string,
-    options: { clientId?: string; newKey?: boolean } = {},
+    options: { clientId?: string; newKey?: boolean; files?: SealedFile[] } = {},
   ): Promise<MessageView> {
     const clientId = options.clientId ?? randomUUID();
     const attempt = async (): Promise<MessageView> => {

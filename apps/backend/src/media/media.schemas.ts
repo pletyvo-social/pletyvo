@@ -3,6 +3,7 @@ import { optionalPlainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import { MAX_ALT_TEXT_LENGTH, MEDIA_KINDS } from './media-options.js';
 import { variantKeySchema } from './media-storage.js';
+import { opaqueKeySchema } from './opaque-files.js';
 
 /** The form fields beside the file of `POST /media`. */
 export const uploadSchema = strictObject({
@@ -21,10 +22,10 @@ export type UploadInput = z.infer<typeof uploadSchema>;
 export const fileKeyParamSchema = z
   .preprocess(
     (segments) => (Array.isArray(segments) ? segments.join('/') : segments),
-    variantKeySchema,
+    z.union([variantKeySchema, opaqueKeySchema]),
   )
   .describe(
-    'The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp`.',
+    'The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `e2ee/{64 hex digits}` for an encrypted file of a message.',
   );
 
 /** A picture's id to attach, or `null` to take it away. */

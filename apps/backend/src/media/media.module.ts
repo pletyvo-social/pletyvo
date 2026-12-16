@@ -10,6 +10,7 @@ import { MediaController, MediaFilesController } from './media.controller.js';
 import { Media } from './media.entity.js';
 import { MediaService } from './media.service.js';
 import { createMediaDisk, MEDIA_DISK, MediaStorage } from './media-storage.js';
+import { OpaqueFiles } from './opaque-files.js';
 
 @Module({
   imports: [
@@ -42,7 +43,7 @@ import { createMediaDisk, MEDIA_DISK, MediaStorage } from './media-storage.js';
     ClockModule,
   ],
   controllers: [MediaController, MediaFilesController],
-  providers: [MediaService, MediaStorage, MediaCleanup],
-  exports: [MediaService],
+  providers: [MediaService, MediaStorage, OpaqueFiles, MediaCleanup],
+  exports: [MediaService, OpaqueFiles],
 })
 export class MediaModule {}

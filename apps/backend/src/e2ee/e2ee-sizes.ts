@@ -43,5 +43,7 @@ export const MESSAGE_MEDIA_TYPE = 'application/vnd.pletyvo.e2ee-message+json';
 
 /** The largest encrypted file: 25 MiB and what encrypting it adds. */
 export const MAX_ATTACHMENT_BYTES = 26220812;
+/** The smallest: an empty file's header (12) and one tag (16). */
+export const MIN_ATTACHMENT_BYTES = 28;
 /** The first bytes of every encrypted file: `PLTV`, then its version. */
 export const FILE_MAGIC_HEX = '504c545601';

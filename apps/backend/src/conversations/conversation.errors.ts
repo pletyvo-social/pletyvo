@@ -65,6 +65,21 @@ export const attachmentInvalid = () =>
     'errors.messages.attachmentInvalid',
   );
 
+/** An upload that is not what a device makes of a file. */
+export const uploadInvalid = () =>
+  new AppException(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    'ATTACHMENT_INVALID',
+    'errors.messages.uploadInvalid',
+  );
+
+export const uploadRequired = () =>
+  new AppException(
+    HttpStatus.BAD_REQUEST,
+    'FILE_REQUIRED',
+    'errors.messages.fileRequired',
+  );
+
 export const attachmentNotFound = () =>
   new AppException(
     HttpStatus.NOT_FOUND,

@@ -1,5 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { Test } from '@nestjs/testing';
@@ -9,11 +12,14 @@ import { ActorsService } from '../actors/actors.service.js';
 import { AppModule } from '../app.module.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
+import type { Env } from '../config/env.schema.js';
 import { E2eeAccount } from '../e2ee/e2ee-account.entity.js';
+import { FILE_MAGIC_HEX } from '../e2ee/e2ee-sizes.js';
 import { type EnvelopeInput, envelopeSchema } from '../e2ee/e2ee.schemas.js';
 import { MESSAGE_TOPICS } from '../federation/federation-outbox.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { OpaqueFiles } from '../media/opaque-files.js';
 import { Block } from './block.entity.js';
 import { ConversationParticipant } from './conversation-participant.entity.js';
 import { MESSAGE_EVENTS } from './conversation.events.js';
@@ -1541,6 +1547,95 @@ describe('ConversationsService (database)', () => {
       expect(
         await db.getRepository(Message).countBy({ conversationId: id }),
       ).toBe(1);
+    });
+
+    /** Whether the media disk has the file. */
+    const onDisk = (storageKey: string) =>
+      access(
+        join(
+          resolve(
+            app
+              .get<ConfigService<Env, true>>(ConfigService)
+              .get('MEDIA_DIR', { infer: true }),
+          ),
+          storageKey,
+        ),
+      ).then(
+        () => true,
+        () => false,
+      );
+    /** What a device uploads: it starts as an encrypted file does. */
+    const encrypted = () =>
+      Buffer.concat([Buffer.from(FILE_MAGIC_HEX, 'hex'), randomBytes(64)]);
+
+    it('a file is for who sees its message, and an upload for who made it', async () => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      const { id, keyId } = await chat(a, b);
+      const waiting = await conversations.upload(id, a, encrypted());
+      const seen = await conversations.upload(id, a, encrypted());
+      await say(id, a, keyId, { attachmentIds: [seen.id] });
+      // What a writes from here on stays with a.
+      await block(b, a);
+      const unseen = await conversations.upload(id, a, encrypted());
+      const { message } = await say(id, a, keyId, {
+        attachmentIds: [unseen.id],
+      });
+      expect(message.undelivered).toBe(true);
+
+      for (const file of [waiting, seen, unseen])
+        expect((await conversations.attachment(id, file.id, a.id)).id).toBe(
+          file.id,
+        );
+      const theirs = await conversations.attachment(id, seen.id, b.id);
+      expect(theirs.storageKey).toMatch(/^e2ee\/[0-9a-f]{64}$/);
+      expect(theirs.byteSize).toBe(69);
+      expect(await onDisk(theirs.storageKey!)).toBe(true);
+      for (const file of [waiting, unseen])
+        expect(await codeOf(conversations.attachment(id, file.id, b.id))).toBe(
+          '404 ATTACHMENT_NOT_FOUND',
+        );
+      expect(
+        await codeOf(
+          conversations.attachment(id, seen.id, (await person()).id),
+        ),
+      ).toBe('404 CONVERSATION_NOT_FOUND');
+    });
+
+    it('a deletion from another server deletes the message`s files, also one fetched from there', async () => {
+      const b = await person();
+      const elsewhere = await remotePerson();
+      await befriend(b, elsewhere);
+      const uri = `https://remote.example/e2ee/messages/${newId()}`;
+      const result = await deliver(b, elsewhere, {
+        uri,
+        attachments: [
+          { id: randomUUID(), size: 1000 },
+          { id: randomUUID(), size: 2000 },
+        ],
+      });
+      if (result.outcome !== 'stored') throw new Error(result.outcome);
+      const attachments = db.getRepository(MessageAttachment);
+      const [fetched] = await attachments.findBy({
+        messageId: result.message.id,
+      });
+      // As after someone asked for it: its ciphertext is here now.
+      const storageKey = await app.get(OpaqueFiles).put(randomBytes(1000));
+      await attachments.update({ id: fetched.id }, { storageKey });
+      expect(await onDisk(storageKey)).toBe(true);
+
+      expect(await conversations.removeRemote(uri, elsewhere.id)).toBe(true);
+
+      expect(await attachments.countBy({ messageId: result.message.id })).toBe(
+        0,
+      );
+      expect(await onDisk(storageKey)).toBe(false);
+      expect(
+        await codeOf(
+          conversations.attachment(result.conversation.id, fetched.id, b.id),
+        ),
+      ).toBe('404 ATTACHMENT_NOT_FOUND');
     });
 
     it('a repeated client id takes no file', async () => {

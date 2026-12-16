@@ -4,6 +4,7 @@ import { ConversationsModule } from '../conversations/conversations.module.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
 import { FederationModule } from '../federation/federation.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { BlocksController } from './blocks.controller.js';
 import { ConversationsController } from './conversations.controller.js';
@@ -24,6 +25,7 @@ import { MessagesService } from './messages.service.js';
     ProfilesModule,
     ActorsModule,
     InstanceModule,
+    MediaModule,
   ],
   controllers: [E2eeKeysController, ConversationsController, BlocksController],
   providers: [MessagePeople, MessagesService],

@@ -147,8 +147,8 @@ paths:
                 $ref: "#/components/schemas/Error"
   /media/{key}:
     get:
-      summary: A picture’s file
-      description: "The `url` or `smallUrl` of an `Image`, when the app serves its pictures itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, laid out as Mastodon’s: `{kind}/{id in folders of three}/{variant}/{random token}.webp`, so only a link finds a file, not its id. WebP, cacheable for good."
+      summary: A stored file
+      description: "The `url` or `smallUrl` of an `Image`, or the `url` of an `AttachmentLink`, when the app serves its files itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, so only a link finds a file, not its id. A picture’s is laid out as Mastodon’s, `{kind}/{id in folders of three}/{variant}/{random token}.webp`: WebP, shown inline. An encrypted file of a message is at `e2ee/{64 random hex digits}`: ciphertext only its message’s two people can decrypt, answered as `application/octet-stream` to save, never shown. Both are cacheable for good."
       operationId: mediaFilesFile
       tags:
         - MediaFiles
@@ -157,13 +157,16 @@ paths:
         - name: key
           required: true
           in: path
-          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp`."
+          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `e2ee/{64 hex digits}` for an encrypted file of a message."
           schema:
-            type: string
-            pattern: ^(avatars|covers|post_images)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+            anyOf:
+              - type: string
+                pattern: ^(avatars|covers|post_images)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+              - type: string
+                pattern: ^e2ee\/[0-9a-f]{64}$
       responses:
         "200":
-          description: The image.
+          description: The file.
           content:
             image/webp:
               schema:
@@ -176,7 +179,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `MEDIA_NOT_FOUND`: No such picture here."
+          description: "- `MEDIA_NOT_FOUND`: No such file here."
           content:
             application/json:
               schema:
@@ -4568,10 +4571,157 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/attachments:
+    post:
+      summary: Upload an encrypted file
+      description: "A file the user’s device encrypted under a key of its own, for a message it is about to send: name its `id` in `attachmentIds` of that message within a day, or it is deleted. The file’s key, name and type go inside the message’s ciphertext; the server gets bytes it can’t read, and checks only their size and how they start."
+      operationId: conversationsUpload
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "The encrypted file, as the device made it: up to 25 MiB of content."
+              required:
+                - file
+      responses:
+        "201":
+          description: The stored file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageAttachment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid multipart/form-data.
+            - `FILE_REQUIRED`: No `file` field.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `MESSAGES_BLOCKED_BY_YOU`: The user blocked the other person.
+            - `CHAT_REQUEST_NO_FILES`: The conversation is a request that still waits: files come once it is accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `ATTACHMENT_TOO_LARGE`: The encrypted file is over 26 220 812 bytes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `ATTACHMENT_INVALID`: Not an encrypted file: too short, or it doesn’t start as one does."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/attachments/{attachmentId}:
+    get:
+      summary: Where to download a file
+      description: "For a file of a message the user sees, or an upload of their own. The link needs nothing else, also no token: what it answers is ciphertext, under a random address. A file of a deleted message is gone."
+      operationId: conversationsAttachmentLink
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: attachmentId
+          required: true
+          in: path
+          description: "The file: the `id` of a `MessageAttachment`."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentLink"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `ATTACHMENT_NOT_FOUND`: No such file in this conversation, or it is in no message the user sees.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `ATTACHMENT_UNAVAILABLE`: The file is on the other person’s server, which didn’t hand it over."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/conversations/{id}/messages/{messageId}:
     delete:
       summary: Delete a message
-      description: For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it. Deleting it again changes nothing.
+      description: For both people; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it; its files are deleted. Deleting it again changes nothing.
       operationId: conversationsRemove
       tags:
         - Conversations
@@ -8007,24 +8157,7 @@ components:
         attachments:
           type: array
           items:
-            type: object
-            properties:
-              id:
-                type: string
-                format: uuid
-                description: "The file here: what to ask this server for."
-              ref:
-                type: string
-                format: uuid
-                description: "The id the encrypted message names it by: the file’s id on its sender’s server."
-              size:
-                type: integer
-                description: Its encrypted size, in bytes.
-            required:
-              - id
-              - ref
-              - size
-            additionalProperties: false
+            $ref: "#/components/schemas/MessageAttachment"
           description: Its encrypted files.
         createdAt:
           type: string
@@ -8044,6 +8177,39 @@ components:
         - attachments
         - createdAt
         - deletedAt
+      additionalProperties: false
+    MessageAttachment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: "The file here: what to ask this server for."
+        ref:
+          type: string
+          format: uuid
+          description: "The id the encrypted message names it by: the file’s id on its sender’s server."
+        size:
+          type: integer
+          description: Its encrypted size, in bytes.
+      required:
+        - id
+        - ref
+        - size
+      additionalProperties: false
+    AttachmentLink:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Where to download the ciphertext. Nothing but the link is needed, and nothing but the key in the message decrypts it.
+        size:
+          type: integer
+          description: Its encrypted size, in bytes.
+      required:
+        - url
+        - size
       additionalProperties: false
     BlockList:
       type: object

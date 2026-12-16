@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -9,7 +9,11 @@ import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
 import { newId, newIdAfter } from '../common/ids.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
-import { MAX_ATTACHMENT_BYTES } from '../e2ee/e2ee-sizes.js';
+import {
+  FILE_MAGIC_HEX,
+  MAX_ATTACHMENT_BYTES,
+  MIN_ATTACHMENT_BYTES,
+} from '../e2ee/e2ee-sizes.js';
 import {
   keyVersionStale,
   notAvailable,
@@ -23,6 +27,7 @@ import {
 } from '../federation/federation-outbox.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { OpaqueFiles } from '../media/opaque-files.js';
 import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
 import { MAX_ATTACHMENTS } from './conversation-options.js';
@@ -36,6 +41,8 @@ import {
 import { Conversation } from './conversation.entity.js';
 import {
   attachmentInvalid,
+  attachmentNotFound,
+  attachmentTooLarge,
   blockSelf,
   chatKeyInvalid,
   chatKeyUnknown,
@@ -44,6 +51,7 @@ import {
   messageNotFound,
   notYoursToAnswer,
   sendRefused,
+  uploadInvalid,
 } from './conversation.errors.js';
 import { MESSAGE_EVENTS, type MessageEvents } from './conversation.events.js';
 import { MessageAttachment } from './message-attachment.entity.js';
@@ -99,6 +107,8 @@ export type ReceiveResult =
 type Pending = {
   [Name in keyof MessageEvents]: [Name, MessageEvents[Name]];
 }[keyof MessageEvents][];
+
+const FILE_MAGIC = Buffer.from(FILE_MAGIC_HEX, 'hex');
 
 const pairOf = (actorId: string, otherActorId: string): [string, string] =>
   actorId < otherActorId ? [actorId, otherActorId] : [otherActorId, actorId];
@@ -175,9 +185,15 @@ interface ListRow {
  * What a person on another server must be told goes to the outbox in the
  * same transaction (src/federation/federation-outbox.ts). People of this
  * server are told by events after the commit (`conversation.events.ts`).
+ *
+ * A message's files are ciphertext in the media storage (`OpaqueFiles`),
+ * one row each. A file is written before its row and deleted after its
+ * row's deletion is committed, so a row never points at nothing.
  */
 @Injectable()
 export class ConversationsService {
+  private readonly logger = new Logger(ConversationsService.name);
+
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly accounts: E2eeAccounts,
@@ -188,6 +204,7 @@ export class ConversationsService {
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
     private readonly outbox: Outbox<EntityManager>,
+    private readonly files: OpaqueFiles,
   ) {}
 
   /**
@@ -942,6 +959,7 @@ export class ConversationsService {
   ): Promise<void> {
     const { other } = await this.find(conversationId, sender.id);
     let recorded = false;
+    let storageKeys: string[] = [];
     /** Whether the other person had it; null when it was deleted before. */
     const delivered = await this.db.transaction(async (manager) => {
       const mine = { id: messageId, conversationId, senderActorId: sender.id };
@@ -958,6 +976,7 @@ export class ConversationsService {
         if (await manager.existsBy(Message, mine)) return null;
         throw messageNotFound();
       }
+      storageKeys = await this.detach(manager, messageId);
       if (!row.undelivered && other.domain !== null) {
         await this.outbox.add(
           manager,
@@ -974,6 +993,7 @@ export class ConversationsService {
     });
     if (delivered === null) return;
 
+    await this.discard(storageKeys);
     if (recorded) this.outbox.notify();
     this.activity.record('message.deleted', {
       actorId: sender.id,
@@ -995,16 +1015,23 @@ export class ConversationsService {
    * deleted the message. Whether there was one of theirs to delete.
    */
   async removeRemote(uri: string, senderActorId: string): Promise<boolean> {
-    const emptied = await this.db
-      .createQueryBuilder()
-      .update(Message)
-      .set({ ciphertext: null, deletedAt: new Date(this.clock.now()) })
-      .where({ uri, senderActorId })
-      .andWhere('deleted_at IS NULL')
-      .returning('id, conversation_id')
-      .execute();
-    const [row] = emptied.raw as { id: string; conversation_id: string }[];
+    let storageKeys: string[] = [];
+    const row = await this.db.transaction(async (manager) => {
+      const emptied = await manager
+        .createQueryBuilder()
+        .update(Message)
+        .set({ ciphertext: null, deletedAt: new Date(this.clock.now()) })
+        .where({ uri, senderActorId })
+        .andWhere('deleted_at IS NULL')
+        .returning('id, conversation_id')
+        .execute();
+      const [found] = emptied.raw as { id: string; conversation_id: string }[];
+      // Those of its files this server fetched are deleted with it.
+      if (found) storageKeys = await this.detach(manager, found.id);
+      return found;
+    });
     if (!row) return false;
+    await this.discard(storageKeys);
     const people = await this.db
       .getRepository(ConversationParticipant)
       .findBy({ conversationId: row.conversation_id });
@@ -1097,6 +1124,88 @@ export class ConversationsService {
     return this.db
       .getRepository(Block)
       .existsBy({ blockerActorId, blockedActorId });
+  }
+
+  /**
+   * Keeps a file `uploader`, a person of this server, encrypted on their
+   * device for this conversation, until a message of theirs takes it
+   * (`send`) or a day passes (`AttachmentsCleanup`). Files go only into an
+   * accepted conversation, and not to someone the uploader blocked. The
+   * server can check its size and that it starts as an encrypted file
+   * does, nothing more.
+   */
+  async upload(
+    conversationId: string,
+    uploader: Actor,
+    bytes: Buffer,
+  ): Promise<MessageAttachment> {
+    const { conversation, other } = await this.find(
+      conversationId,
+      uploader.id,
+    );
+    if (!conversation.acceptedAt) throw sendRefused('request_no_files');
+    if (await this.isBlocked(uploader.id, other.id))
+      throw sendRefused('blocked_by_sender');
+    if (bytes.length > MAX_ATTACHMENT_BYTES) throw attachmentTooLarge();
+    if (
+      bytes.length < MIN_ATTACHMENT_BYTES ||
+      !bytes.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
+    )
+      throw uploadInvalid();
+
+    const attachments = this.db.getRepository(MessageAttachment);
+    const id = newId();
+    const storageKey = await this.files.put(bytes);
+    try {
+      await attachments.insert({
+        id,
+        conversationId,
+        uploaderActorId: uploader.id,
+        messageId: null,
+        storageKey,
+        byteSize: bytes.length,
+        remoteId: null,
+        // By the clock the cleanup counts its day with.
+        createdAt: new Date(this.clock.now()),
+      });
+    } catch (error) {
+      await this.discard([storageKey]);
+      throw error;
+    }
+    this.activity.record('attachment.uploaded', {
+      actorId: uploader.id,
+      conversationId,
+      attachmentId: id,
+    });
+    return attachments.findOneByOrFail({ id });
+  }
+
+  /**
+   * A file of the conversation the viewer may have: their own upload, or
+   * one in a message they see that is not deleted.
+   */
+  async attachment(
+    conversationId: string,
+    attachmentId: string,
+    viewerActorId: string,
+  ): Promise<MessageAttachment> {
+    await this.find(conversationId, viewerActorId);
+    const file = await this.db
+      .getRepository(MessageAttachment)
+      .createQueryBuilder('a')
+      .leftJoin(Message, 'm', 'm.id = a.message_id')
+      .where('a.id = :attachmentId AND a.conversation_id = :conversationId', {
+        attachmentId,
+        conversationId,
+      })
+      .andWhere(
+        `(a.uploader_actor_id = :viewer
+          OR (m.deleted_at IS NULL AND NOT m.undelivered))`,
+        { viewer: viewerActorId },
+      )
+      .getOne();
+    if (!file) throw attachmentNotFound();
+    return file;
   }
 
   /** The files of each of these messages that has any, by message id. */
@@ -1376,6 +1485,39 @@ export class ConversationsService {
       .where('conversation_id = :conversationId', { conversationId })
       .andWhere('actor_id IN (:...actorIds)', { actorIds })
       .execute();
+  }
+
+  /**
+   * Deletes the rows of a message's files. Answers the stored ones, to
+   * `discard()` once the transaction has committed.
+   */
+  private async detach(
+    manager: EntityManager,
+    messageId: string,
+  ): Promise<string[]> {
+    const { raw } = await manager
+      .createQueryBuilder()
+      .delete()
+      .from(MessageAttachment)
+      .where('message_id = :messageId', { messageId })
+      .returning('storage_key')
+      .execute();
+    return (raw as { storage_key: string | null }[]).flatMap(
+      (row) => row.storage_key ?? [],
+    );
+  }
+
+  /**
+   * Deletes stored files whose rows are gone. A failure leaves ciphertext
+   * nothing links to, never a link to nothing: logged, not thrown.
+   */
+  private async discard(storageKeys: readonly string[]): Promise<void> {
+    await this.files.delete(storageKeys).catch((error: unknown) => {
+      this.logger.error(
+        'Deleting the files of a message failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+    });
   }
 
   /** Stores an envelope unless its key id is taken. Whether it stored it. */

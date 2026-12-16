@@ -81,6 +81,33 @@ export const chatKeyListSchema = z
   .meta({ id: 'ChatKeyList' });
 export type ChatKeyList = z.infer<typeof chatKeyListSchema>;
 
+/** A file of a message: ciphertext in the server's storage. */
+export const messageAttachmentSchema = z
+  .object({
+    id: z.uuid().describe('The file here: what to ask this server for.'),
+    ref: z
+      .uuid()
+      .describe(
+        'The id the encrypted message names it by: the file’s id on its sender’s server.',
+      ),
+    size: z.number().int().describe('Its encrypted size, in bytes.'),
+  })
+  .meta({ id: 'MessageAttachment' });
+export type MessageAttachmentView = z.infer<typeof messageAttachmentSchema>;
+
+/** `GET /conversations/{id}/attachments/{attachmentId}`. */
+export const attachmentLinkSchema = z
+  .object({
+    url: z
+      .url()
+      .describe(
+        'Where to download the ciphertext. Nothing but the link is needed, and nothing but the key in the message decrypts it.',
+      ),
+    size: z.number().int().describe('Its encrypted size, in bytes.'),
+  })
+  .meta({ id: 'AttachmentLink' });
+export type AttachmentLink = z.infer<typeof attachmentLinkSchema>;
+
 /** A message: ciphertext, and what it is bound to. */
 export const messageViewSchema = z
   .object({
@@ -101,17 +128,7 @@ export const messageViewSchema = z
       .nullable()
       .describe('Null once its sender deleted it.'),
     attachments: z
-      .array(
-        z.object({
-          id: z.uuid().describe('The file here: what to ask this server for.'),
-          ref: z
-            .uuid()
-            .describe(
-              'The id the encrypted message names it by: the file’s id on its sender’s server.',
-            ),
-          size: z.number().int().describe('Its encrypted size, in bytes.'),
-        }),
-      )
+      .array(messageAttachmentSchema)
       .describe('Its encrypted files.'),
     createdAt: z.date(),
     deletedAt: z.date().nullable(),

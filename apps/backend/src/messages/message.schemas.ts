@@ -30,6 +30,11 @@ export const messageIdParamSchema = z
   .toLowerCase()
   .describe('The message.');
 
+export const attachmentIdParamSchema = z
+  .uuid()
+  .toLowerCase()
+  .describe('The file: the `id` of a `MessageAttachment`.');
+
 /** `POST /conversations`. */
 export const openConversationSchema = strictObject({
   handle: z

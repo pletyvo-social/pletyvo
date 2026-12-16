@@ -3,8 +3,10 @@ import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { ConversationKey } from '../conversations/conversation-key.entity.js';
 import {
+  attachmentUnavailable,
   blockSelf,
   conversationNotFound,
+  uploadRequired,
 } from '../conversations/conversation.errors.js';
 import {
   type ConversationRow,
@@ -16,6 +18,7 @@ import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { notAvailable, setupRequired } from '../e2ee/e2ee.errors.js';
 import type { TrustMarkInput } from '../e2ee/e2ee.schemas.js';
 import type { KeyRecordView } from '../e2ee/e2ee.views.js';
+import { OpaqueFiles } from '../media/opaque-files.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import { MessagePeople } from './message-people.js';
@@ -28,11 +31,13 @@ import type {
   SendMessageInput,
 } from './message.schemas.js';
 import type {
+  AttachmentLink,
   BlockList,
   ChatKeyList,
   ChatKeyView,
   ConversationPage,
   ConversationView,
+  MessageAttachmentView,
   MessagePage,
   MessageView,
   UnreadMessages,
@@ -51,6 +56,7 @@ export class MessagesService {
     private readonly people: MessagePeople,
     private readonly actors: ActorsService,
     private readonly profiles: ProfilesService,
+    private readonly files: OpaqueFiles,
   ) {}
 
   /**
@@ -245,6 +251,38 @@ export class MessagesService {
     };
   }
 
+  /** Keeps an encrypted file for a message the user is about to send. */
+  async upload(
+    user: User,
+    conversationId: string,
+    file: { buffer: Buffer } | undefined,
+  ): Promise<MessageAttachmentView> {
+    if (!file) throw uploadRequired();
+    return attachmentView(
+      await this.conversations.upload(
+        conversationId,
+        await this.self(user),
+        file.buffer,
+      ),
+    );
+  }
+
+  /** Where the user's device downloads a file of the conversation. */
+  async attachmentLink(
+    user: User,
+    conversationId: string,
+    attachmentId: string,
+  ): Promise<AttachmentLink> {
+    const file = await this.conversations.attachment(
+      conversationId,
+      attachmentId,
+      user.actorId,
+    );
+    // Still on its sender's server only.
+    if (file.storageKey === null) throw attachmentUnavailable();
+    return { url: this.files.link(file.storageKey), size: file.byteSize };
+  }
+
   async remove(
     user: User,
     conversationId: string,
@@ -334,13 +372,13 @@ export class MessagesService {
       clientId: message.clientId,
       keyId: message.keyId,
       ciphertext: message.ciphertext?.toString('base64url') ?? null,
-      attachments: files.map((file) => ({
-        id: file.id,
-        ref: file.remoteId ?? file.id,
-        size: file.byteSize,
-      })),
+      attachments: files.map(attachmentView),
       createdAt: message.createdAt,
       deletedAt: message.deletedAt,
     };
   }
+}
+
+function attachmentView(file: MessageAttachment): MessageAttachmentView {
+  return { id: file.id, ref: file.remoteId ?? file.id, size: file.byteSize };
 }
