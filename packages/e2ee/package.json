@@ -1,0 +1,26 @@
+{
+  "name": "@pletyvo/e2ee",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end encryption for Pletyvo messages: post-quantum keys, chat keys, messages and files. No UI, no storage, no network.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1"
+  },
+  "devDependencies": {
+    "oxlint": "^1.94.0",
+    "typescript": "^6.0.2",
+    "vitest": "^5.1.2"
+  }
+}
