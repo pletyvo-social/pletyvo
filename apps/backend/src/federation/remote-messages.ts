@@ -160,9 +160,12 @@ export class RemoteMessages {
    * Reads the chat key `keyId`, which a message of `remote` names, from
    * their server, in the name of `local`, the person of this server in
    * the conversation, and keeps it: an envelope `remote` made for the two
-   * of them. With it, the record of the key version it is signed under,
-   * unless that is here: devices check the envelope against it. Whether
-   * there was such an envelope. Throws when their server can't be reached.
+   * of them. Before it, the record of the key version it is signed under,
+   * unless that is here: a device checks the envelope against that record,
+   * and is told of a key the moment it is stored, so a key is never here
+   * without it. Whether the envelope is here now; false leaves the key one
+   * that is missing, to be asked for again. Throws when their server can't
+   * be reached.
    */
   async fetchKey(
     conversation: Conversation,
@@ -171,17 +174,14 @@ export class RemoteMessages {
     keyId: string,
   ): Promise<boolean> {
     const envelope = await this.remote.chatKey(local, remote, keyId);
-    if (
-      !envelope ||
-      !(await this.conversations.storeRemoteKey(conversation, remote, envelope))
-    )
-      return false;
+    if (!envelope) return false;
     const version = envelope.creatorKeyVersion;
     if (!(await this.accounts.version(remote.id, version))) {
       const record = await this.remote.keyRecord(local, remote, version);
-      if (record) await this.accounts.storeRemote(remote, record);
+      if (!record) return false;
+      await this.accounts.storeRemote(remote, record);
     }
-    return true;
+    return this.conversations.storeRemoteKey(conversation, remote, envelope);
   }
 
   /**

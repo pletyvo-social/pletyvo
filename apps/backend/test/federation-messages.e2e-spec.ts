@@ -1177,6 +1177,43 @@ describe('Encrypted messages between servers (e2e)', () => {
     );
 
     it(
+      'lists a chat key from another server only once it has its creator`s record: until then the key is one that is missing',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const old = await cy.sealedTo(alice.record, 'ще під першими');
+        cy.reset();
+        await befriendRemote(t, alice.person, cy.server);
+        const { id } = await alice.open(cy.person.handle);
+        // For now Cy's server answers no record of the first keys.
+        cy.keyRecordStatus = 404;
+
+        expect((await taken(cy, alice, old)).outcome).toBe('stored');
+        await eventually(() =>
+          expect(asks(cy.server)).toContainEqual(
+            asked(alice, '/e2ee/keys/remote?version=1'),
+          ),
+        );
+        // A device can't check an envelope without that record, and is
+        // told of a key the moment it is stored: so it is not stored yet.
+        const waiting = await chatKeys(alice, id);
+        expect(waiting.body.items).toEqual([]);
+        expect(waiting.body.missingKeyIds).toEqual([old.keyId]);
+
+        cy.keyRecordStatus = null;
+        const there = await chatKeys(alice, id);
+        expect(there.body.items).toMatchObject([
+          {
+            envelope: { keyId: old.keyId, creatorKeyVersion: 1 },
+            creatorRecord: { actor: cy.person.id, keyVersion: 1 },
+          },
+        ]);
+        expect(there.body.missingKeyIds).toEqual([]);
+      },
+      LONG,
+    );
+
+    it(
       'a stranger`s first message opens a request, pushed once; a sixth message and one with files are not kept',
       async () => {
         const cy = await someoneNew();
