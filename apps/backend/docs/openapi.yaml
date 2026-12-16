@@ -4042,6 +4042,110 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/accept:
+    post:
+      summary: Accept a request
+      description: "For who the request was sent to, also after they declined it: both then write freely. Answering a request accepts it too, and so does becoming friends. A conversation that is accepted already is answered as it is."
+      operationId: conversationsAccept
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The conversation, accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user sent this request themselves."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/decline:
+    post:
+      summary: Decline a request
+      description: For who the request was sent to. It leaves their lists with its messages, for good; who asked is not told, and nothing they send afterwards arrives. Only the user reopens it, by writing to them or accepting it after all. Declining it again changes nothing.
+      operationId: conversationsDecline
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Declined.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user sent this request themselves, or the conversation is accepted already."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/conversations/{id}/keys:
     get:
       summary: The chat keys of a conversation
@@ -4575,6 +4679,166 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/blocks:
+    get:
+      summary: The people the user blocked
+      description: The newest block first.
+      operationId: blocksList
+      tags:
+        - Blocks
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: People per page.
+          schema:
+            default: 50
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: A page of them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/blocks/{handle}:
+    put:
+      summary: Block someone
+      description: "Nothing about messages is taken from them any more: they can’t open a conversation with the user or read the user’s key record, and what they send in a conversation they have is kept for them alone, also after the block is taken back. They are not told. A request of theirs that waits for the user is declined. What both already have stays readable. Blocking them again changes nothing."
+      operationId: blocksBlock
+      tags:
+        - Blocks
+      security:
+        - bearer: []
+      parameters:
+        - name: handle
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Blocked.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
+            - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `BLOCK_SELF`: The handle is the user’s own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a block back
+      description: Things are as before the block, except that what the person sent meanwhile never arrives. Someone who isn’t blocked is answered the same.
+      operationId: blocksUnblock
+      tags:
+        - Blocks
+      security:
+        - bearer: []
+      parameters:
+        - name: handle
+          required: true
+          in: path
+          description: "The person: a username (`olena`) or handle (`@olena@example.org`)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "204":
+          description: Not blocked.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or nobody at that address on another server is known here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `BLOCK_SELF`: The handle is the user’s own."
           content:
             application/json:
               schema:
@@ -7780,6 +8044,36 @@ components:
         - attachments
         - createdAt
         - deletedAt
+      additionalProperties: false
+    BlockList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              actor:
+                description: Who is blocked.
+                allOf:
+                  - $ref: "#/components/schemas/ActorSummary"
+              createdAt:
+                description: Since when.
+                type: string
+                format: date-time
+            required:
+              - actor
+              - createdAt
+            additionalProperties: false
+          description: The newest block first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
       additionalProperties: false
     PostPage:
       type: object

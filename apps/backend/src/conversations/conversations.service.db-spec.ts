@@ -106,9 +106,11 @@ describe('ConversationsService (database)', () => {
     });
 
   const block = (blocker: Actor, blocked: Actor) =>
-    db
-      .getRepository(Block)
-      .insert({ blockerActorId: blocker.id, blockedActorId: blocked.id });
+    db.getRepository(Block).insert({
+      id: newId(),
+      blockerActorId: blocker.id,
+      blockedActorId: blocked.id,
+    });
 
   const text = (bytes: number) => randomBytes(bytes).toString('base64url');
 
@@ -1076,6 +1078,335 @@ describe('ConversationsService (database)', () => {
       expect(rows.every((row) => row.uploaderActorId === elsewhere.id)).toBe(
         true,
       );
+    });
+  });
+
+  describe('answering a request', () => {
+    /** `stranger` wrote to `b` twice; they are not friends. */
+    const waiting = async (stranger: Actor, b: Actor) => {
+      const { id, keyId } = await chat(stranger, b);
+      await say(id, stranger, keyId);
+      await say(id, stranger, keyId);
+      return { id, keyId };
+    };
+    const forbidden = '403 FORBIDDEN';
+
+    it('accept: only who was asked, and once is enough', async () => {
+      const stranger = await person();
+      const b = await person();
+      const { id } = await waiting(stranger, b);
+
+      expect(await codeOf(conversations.accept(id, stranger))).toBe(forbidden);
+      expect(await codeOf(conversations.accept(id, await person()))).toBe(
+        '404 CONVERSATION_NOT_FOUND',
+      );
+
+      const from = emitted.length;
+      const accepted = await conversations.accept(id, b);
+      expect(accepted.acceptedAt).toBeInstanceOf(Date);
+      expect(events(from, MESSAGE_EVENTS.accepted)).toEqual(
+        expect.arrayContaining([
+          { conversationId: id, actorId: stranger.id },
+          { conversationId: id, actorId: b.id },
+        ]),
+      );
+      // Again, by either of them: as it is, and nobody is told twice.
+      const again = emitted.length;
+      expect((await conversations.accept(id, b)).acceptedAt).toEqual(
+        accepted.acceptedAt,
+      );
+      expect((await conversations.accept(id, stranger)).id).toBe(id);
+      expect(events(again, MESSAGE_EVENTS.accepted)).toEqual([]);
+      expect(await conversations.unread(b.id)).toEqual({
+        messages: 2,
+        requests: 0,
+      });
+    });
+
+    it('accept tells the server of who asked from elsewhere', async () => {
+      const b = await person();
+      const stranger = await remotePerson();
+      const first = await deliver(b, stranger);
+      if (first.outcome !== 'stored') throw new Error(first.outcome);
+      const id = first.conversation.id;
+
+      const add = vi.spyOn(app.get(Outbox), 'add');
+      await conversations.accept(id, b);
+      await conversations.accept(id, b);
+      const recorded = add.mock.calls.map(([, outboxMessage]) => outboxMessage);
+      add.mockRestore();
+
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          topic: MESSAGE_TOPICS.accepted,
+          key: `conversation:${id}`,
+          payload: { conversationId: id },
+        }),
+      ]);
+    });
+
+    it('an answer says it itself: the message is all that is recorded', async () => {
+      const b = await person();
+      const stranger = await remotePerson();
+      const sent = envelope(stranger, b);
+      const first = await deliver(b, stranger, { keyId: sent.keyId });
+      if (first.outcome !== 'stored') throw new Error(first.outcome);
+      await conversations.storeRemoteKey(first.conversation, stranger, sent);
+
+      const add = vi.spyOn(app.get(Outbox), 'add');
+      await say(first.conversation.id, b, sent.keyId);
+      const recorded = add.mock.calls.map(([, outboxMessage]) => outboxMessage);
+      add.mockRestore();
+
+      expect(recorded).toEqual([
+        expect.objectContaining({ topic: MESSAGE_TOPICS.sent }),
+      ]);
+    });
+
+    it('decline: the request and its messages are gone for who declined, and stay for who asked', async () => {
+      const stranger = await person();
+      const b = await person();
+      const { id, keyId } = await waiting(stranger, b);
+      await conversations.markRead(
+        id,
+        b.id,
+        (await conversations.page(id, b.id, { limit: 1 })).items[0].id,
+      );
+
+      expect(await codeOf(conversations.decline(id, stranger))).toBe(forbidden);
+      const from = emitted.length;
+      await conversations.decline(id, b);
+      await conversations.decline(id, b);
+
+      const { conversation } = await conversations.find(id, b.id);
+      expect(conversation.declinedAt).toBeInstanceOf(Date);
+      expect(conversation.acceptedAt).toBeNull();
+      expect(await participant(id, b)).toMatchObject({
+        lastMessageId: null,
+        lastReadMessageId: null,
+      });
+      const rows = await db
+        .getRepository(Message)
+        .findBy({ conversationId: id });
+      expect(rows.map((row) => row.undelivered)).toEqual([true, true]);
+      expect((await conversations.page(id, b.id, { limit: 50 })).items).toEqual(
+        [],
+      );
+      expect(
+        (await conversations.page(id, stranger.id, { limit: 50 })).items,
+      ).toHaveLength(2);
+      // Who asked hears nothing.
+      expect(
+        emitted
+          .slice(from)
+          .filter((event) => event.payload.actorId === stranger.id),
+      ).toEqual([]);
+
+      // Their next message is theirs alone, and raises no request again.
+      const next = emitted.length;
+      const { message } = await say(id, stranger, keyId);
+      expect(message.undelivered).toBe(true);
+      expect(events(next, MESSAGE_EVENTS.requested)).toEqual([]);
+      expect(await conversations.unread(b.id)).toEqual({
+        messages: 0,
+        requests: 0,
+      });
+      // An accepted conversation is not declined.
+      await conversations.accept(id, b);
+      expect(await codeOf(conversations.decline(id, b))).toBe(forbidden);
+    });
+
+    it('decline: what came from another server is deleted, and what it sends later is never taken', async () => {
+      const b = await person();
+      const stranger = await remotePerson();
+      const first = await deliver(b, stranger, {
+        keyId: envelope(stranger, b).keyId,
+      });
+      if (first.outcome !== 'stored') throw new Error(first.outcome);
+      const id = first.conversation.id;
+      await deliver(b, stranger);
+
+      await conversations.decline(id, b);
+
+      expect(
+        await db.getRepository(Message).countBy({ conversationId: id }),
+      ).toBe(0);
+      expect(await deliver(b, stranger)).toEqual({ outcome: 'dropped' });
+      expect((await participant(id, b)).catchUpDiscard).toBe(false);
+
+      // Accepting it after all: what was sent meanwhile must not come later.
+      await conversations.accept(id, b);
+      expect((await participant(id, b)).catchUpDiscard).toBe(true);
+    });
+
+    it('writing to who was declined reopens it, and what they sent meanwhile is not fetched', async () => {
+      const b = await person();
+      const stranger = await remotePerson();
+      const sent = envelope(stranger, b);
+      const first = await deliver(b, stranger, { keyId: sent.keyId });
+      if (first.outcome !== 'stored') throw new Error(first.outcome);
+      const id = first.conversation.id;
+      await conversations.storeRemoteKey(first.conversation, stranger, sent);
+      await conversations.decline(id, b);
+
+      await say(id, b, sent.keyId);
+
+      const { conversation } = await conversations.find(id, b.id);
+      expect(conversation.acceptedAt).toBeInstanceOf(Date);
+      expect(conversation.declinedAt).toBeNull();
+      expect((await participant(id, b)).catchUpDiscard).toBe(true);
+      expect((await deliver(b, stranger)).outcome).toBe('stored');
+    });
+
+    it('accepting a request that was never declined leaves the catch-up as it is', async () => {
+      const b = await person();
+      const stranger = await remotePerson();
+      const first = await deliver(b, stranger);
+      if (first.outcome !== 'stored') throw new Error(first.outcome);
+
+      await conversations.accept(first.conversation.id, b);
+
+      expect((await participant(first.conversation.id, b)).catchUpDiscard).toBe(
+        false,
+      );
+    });
+
+    it('the other server says its person accepted the request a person here sent', async () => {
+      const a = await person();
+      const elsewhere = await remotePerson();
+      const { id, keyId } = await chat(a, elsewhere);
+      await say(id, a, keyId);
+      const stranger = await remotePerson();
+      const theirs = await deliver(a, stranger);
+      if (theirs.outcome !== 'stored') throw new Error(theirs.outcome);
+
+      // Not theirs to accept: they asked.
+      expect(
+        await conversations.acceptedByOther(
+          theirs.conversation.id,
+          stranger.id,
+        ),
+      ).toBe(false);
+      expect(await conversations.acceptedByOther(id, stranger.id)).toBe(false);
+
+      const from = emitted.length;
+      const add = vi.spyOn(app.get(Outbox), 'add');
+      expect(await conversations.acceptedByOther(id, elsewhere.id)).toBe(true);
+      expect(await conversations.acceptedByOther(id, elsewhere.id)).toBe(false);
+      expect(add).not.toHaveBeenCalled();
+      add.mockRestore();
+
+      expect(
+        (await conversations.find(id, a.id)).conversation.acceptedAt,
+      ).toBeInstanceOf(Date);
+      expect(events(from, MESSAGE_EVENTS.accepted)).toEqual([
+        { conversationId: id, actorId: a.id },
+      ]);
+    });
+
+    it('a new friendship accepts what waits between the two, also what was declined', async () => {
+      const stranger = await person();
+      const b = await person();
+      const { id } = await waiting(stranger, b);
+      await conversations.decline(id, b);
+
+      // Nothing between these two: nothing happens.
+      await conversations.acceptBetween(b.id, (await person()).id);
+      const from = emitted.length;
+      await conversations.acceptBetween(b.id, stranger.id);
+      await conversations.acceptBetween(stranger.id, b.id);
+
+      const { conversation } = await conversations.find(id, b.id);
+      expect(conversation.acceptedAt).toBeInstanceOf(Date);
+      expect(conversation.declinedAt).toBeNull();
+      expect(events(from, MESSAGE_EVENTS.accepted)).toHaveLength(2);
+    });
+  });
+
+  describe('block and unblock', () => {
+    it('keeps who blocked whom, once, and lists the newest first', async () => {
+      const a = await person();
+      const others = [await person(), await person(), await remotePerson()];
+
+      for (const other of others) await conversations.block(a, other);
+      await conversations.block(a, others[0]);
+
+      expect(await conversations.isBlocked(a.id, others[0].id)).toBe(true);
+      expect(await conversations.isBlocked(others[0].id, a.id)).toBe(false);
+      const first = await conversations.blocks(a.id, { limit: 2 });
+      expect(first.items.map((row) => row.blockedActorId)).toEqual([
+        others[2].id,
+        others[1].id,
+      ]);
+      expect(first.nextCursor).toBe(first.items[1].id);
+      const second = await conversations.blocks(a.id, {
+        limit: 2,
+        cursor: first.nextCursor!,
+      });
+      expect(second.items.map((row) => row.blockedActorId)).toEqual([
+        others[0].id,
+      ]);
+      expect(second.nextCursor).toBeNull();
+
+      await conversations.unblock(a, others[0]);
+      await conversations.unblock(a, others[0]);
+      expect(await conversations.isBlocked(a.id, others[0].id)).toBe(false);
+      expect(
+        (await conversations.blocks(others[0].id, { limit: 20 })).items,
+      ).toEqual([]);
+    });
+
+    it('declines a request that waits from who is blocked, and no other', async () => {
+      const stranger = await person();
+      const b = await person();
+      const friend = await person();
+      const asked = await person();
+      const silent = await person();
+      await befriend(b, friend);
+      const request = await chat(stranger, b);
+      await say(request.id, stranger, request.keyId);
+      const accepted = await chat(friend, b);
+      await say(accepted.id, friend, accepted.keyId);
+      // A request of b's own, and one that says nothing yet.
+      const mine = await chat(b, asked);
+      await say(mine.id, b, mine.keyId);
+      const empty = await chat(silent, b);
+
+      for (const other of [stranger, friend, asked, silent])
+        await conversations.block(b, other);
+
+      const state = async (id: string) =>
+        (await conversations.find(id, b.id)).conversation;
+      expect((await state(request.id)).declinedAt).toBeInstanceOf(Date);
+      expect((await participant(request.id, b)).lastMessageId).toBeNull();
+      expect(
+        (await conversations.page(request.id, b.id, { limit: 50 })).items,
+      ).toEqual([]);
+      for (const kept of [accepted, mine, empty])
+        expect((await state(kept.id)).declinedAt).toBeNull();
+      // The chat with the friend keeps what both have.
+      expect(
+        (await conversations.page(accepted.id, b.id, { limit: 50 })).items,
+      ).toHaveLength(1);
+      expect(await codeOf(conversations.block(b, b))).toBe('422 BLOCK_SELF');
+    });
+
+    it('after a block of someone elsewhere is taken back, what they sent meanwhile is not fetched', async () => {
+      const a = await person();
+      const elsewhere = await remotePerson();
+      await befriend(a, elsewhere);
+      const { id } = await chat(a, elsewhere);
+      const local = await chat(a, await person());
+
+      // Nothing was blocked: nothing was dropped.
+      await conversations.unblock(a, elsewhere);
+      expect((await participant(id, a)).catchUpDiscard).toBe(false);
+      await conversations.block(a, elsewhere);
+      expect((await participant(id, a)).catchUpDiscard).toBe(false);
+      await conversations.unblock(a, elsewhere);
+
+      expect((await participant(id, a)).catchUpDiscard).toBe(true);
+      expect((await participant(local.id, a)).catchUpDiscard).toBe(false);
     });
   });
 

@@ -132,6 +132,25 @@ export const messagePageSchema = z
   .meta({ id: 'MessagePage' });
 export type MessagePage = z.infer<typeof messagePageSchema>;
 
+/** `GET /blocks`. */
+export const blockListSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          actor: actorSummarySchema.describe('Who is blocked.'),
+          createdAt: z.date().describe('Since when.'),
+        }),
+      )
+      .describe('The newest block first.'),
+    nextCursor: z
+      .uuid()
+      .nullable()
+      .describe('Pass as `cursor` for the next page; null on the last.'),
+  })
+  .meta({ id: 'BlockList' });
+export type BlockList = z.infer<typeof blockListSchema>;
+
 /** `GET /conversations/unread-count`. */
 export const unreadMessagesSchema = z
   .object({

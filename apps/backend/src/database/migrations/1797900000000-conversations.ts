@@ -158,10 +158,12 @@ export class Conversations1797900000000 implements MigrationInterface {
 
     await queryRunner.query(`
       CREATE TABLE "blocks" (
+        "id" uuid NOT NULL,
         "blocker_actor_id" uuid NOT NULL,
         "blocked_actor_id" uuid NOT NULL,
         "created_at" timestamptz NOT NULL DEFAULT now(),
-        CONSTRAINT "blocks_pkey" PRIMARY KEY ("blocker_actor_id", "blocked_actor_id"),
+        CONSTRAINT "blocks_pkey" PRIMARY KEY ("id"),
+        CONSTRAINT "blocks_actor_pair_key" UNIQUE ("blocker_actor_id", "blocked_actor_id"),
         CONSTRAINT "blocks_self_check" CHECK ("blocker_actor_id" <> "blocked_actor_id"),
         CONSTRAINT "blocks_blocker_actor_id_fkey"
           FOREIGN KEY ("blocker_actor_id") REFERENCES "actors" ("id") ON DELETE CASCADE,

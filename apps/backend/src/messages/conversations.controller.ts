@@ -60,6 +60,9 @@ import { MessagesService } from './messages.service.js';
 const CONVERSATION_NOT_FOUND = {
   CONVERSATION_NOT_FOUND: 'No such conversation, or the user is not in it.',
 };
+const REQUEST_NOT_YOURS = {
+  FORBIDDEN: 'The user sent this request themselves.',
+};
 const SETUP_REQUIRED = {
   E2EE_SETUP_REQUIRED: 'The user hasn’t turned encrypted messages on.',
 };
@@ -155,6 +158,50 @@ export class ConversationsController {
     @CurrentUser() user: User,
   ): Promise<ConversationView> {
     return this.messages.one(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Accept a request',
+    description:
+      'For who the request was sent to, also after they declined it: both then write freely. Answering a request accepts it too, and so does becoming friends. A conversation that is accepted already is answered as it is.',
+    response: {
+      description: 'The conversation, accepted.',
+      schema: conversationViewSchema,
+    },
+    errors: {
+      [HttpStatus.FORBIDDEN]: REQUEST_NOT_YOURS,
+      [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/accept')
+  accept(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ConversationView> {
+    return this.messages.accept(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Decline a request',
+    description:
+      'For who the request was sent to. It leaves their lists with its messages, for good; who asked is not told, and nothing they send afterwards arrives. Only the user reopens it, by writing to them or accepting it after all. Declining it again changes nothing.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Declined.' },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN:
+          'The user sent this request themselves, or the conversation is accepted already.',
+      },
+      [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Post(':id/decline')
+  decline(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<void> {
+    return this.messages.decline(user, id);
   }
 
   @ApiRoute({

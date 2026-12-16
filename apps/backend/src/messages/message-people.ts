@@ -30,15 +30,17 @@ export class MessagePeople {
   ) {}
 
   /**
-   * The person at `handle`, never the user themselves. One here, by
-   * username or handle, whose profile the user may see. One on another
-   * server (`@name@host`) is asked of their server (`resolve`), or taken
-   * as already known here (`known`, with no wait on their server).
+   * The person at `handle`, never the user themselves (`self` is the
+   * refusal then). One here, by username or handle, whose profile the user
+   * may see. One on another server (`@name@host`) is asked of their server
+   * (`resolve`), or taken as already known here (`known`, with no wait on
+   * their server).
    */
   async find(
     user: User,
     handle: string,
     mode: 'resolve' | 'known',
+    self: () => AppException = conversationWithSelf,
   ): Promise<Actor> {
     const name = this.urls.localName(handle);
     if (name === null) {
@@ -53,7 +55,7 @@ export class MessagePeople {
     }
     const actor = await this.actors.findLocal(name);
     if (!actor || actor.type !== 'person') throw personNotFound();
-    if (actor.id === user.actorId) throw conversationWithSelf();
+    if (actor.id === user.actorId) throw self();
     if (!(await this.profiles.settingsIfVisible(actor.id, user)))
       throw personNotFound();
     return actor;

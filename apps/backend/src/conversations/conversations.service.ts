@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, In } from 'typeorm';
+import { DataSource, type EntityManager, In, IsNull, Not } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
@@ -17,6 +17,7 @@ import {
 } from '../e2ee/e2ee.errors.js';
 import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
 import {
+  conversationAccepted,
   messageDeleted,
   messageSent,
 } from '../federation/federation-outbox.js';
@@ -35,11 +36,13 @@ import {
 import { Conversation } from './conversation.entity.js';
 import {
   attachmentInvalid,
+  blockSelf,
   chatKeyInvalid,
   chatKeyUnknown,
   conversationNotFound,
   conversationWithSelf,
   messageNotFound,
+  notYoursToAnswer,
   sendRefused,
 } from './conversation.errors.js';
 import { MESSAGE_EVENTS, type MessageEvents } from './conversation.events.js';
@@ -383,10 +386,11 @@ export class ConversationsService {
     let recorded = false;
 
     const result = await this.db.transaction(async (manager) => {
-      const conversation = await this.lock(manager, { id: conversationId });
-      const local =
-        conversation && (await this.localPeople(manager, conversation));
-      if (!conversation || !local?.has(sender.id)) throw conversationNotFound();
+      const { conversation, local } = await this.lockFor(
+        manager,
+        conversationId,
+        sender.id,
+      );
 
       const repeat = await manager.findOneBy(Message, {
         conversationId,
@@ -471,13 +475,7 @@ export class ConversationsService {
       await this.moveLast(manager, conversationId, told, id);
       if (decision.accepts) {
         accepts = true;
-        await manager.update(
-          Conversation,
-          { id: conversationId },
-          { acceptedAt: new Date(this.clock.now()), declinedAt: null },
-        );
-        for (const actorId of local)
-          pending.push([MESSAGE_EVENTS.accepted, { conversationId, actorId }]);
+        await this.markAccepted(manager, conversation, local, pending);
       }
       if (decision.raisesRequest && otherIsLocal)
         pending.push([
@@ -673,6 +671,226 @@ export class ConversationsService {
 
     this.emit(pending);
     return result;
+  }
+
+  /**
+   * `viewer`, a person of this server, accepts the request the other
+   * person sent them, also one they declined before. One that is accepted
+   * already is answered as it is, to either of the two; who asked can't
+   * accept their own request.
+   */
+  async accept(conversationId: string, viewer: Actor): Promise<Conversation> {
+    const pending: Pending = [];
+    let recorded = false;
+    const { conversation, changed } = await this.db.transaction(
+      async (manager) => {
+        const { conversation, local } = await this.lockFor(
+          manager,
+          conversationId,
+          viewer.id,
+        );
+        if (conversation.acceptedAt) return { conversation, changed: false };
+        if (conversation.openedByActorId === viewer.id)
+          throw notYoursToAnswer();
+        await this.markAccepted(manager, conversation, local, pending);
+        // Last: recording it locks the conversation's key until the commit.
+        if (!local.has(conversation.openedByActorId)) {
+          await this.outbox.add(
+            manager,
+            conversationAccepted({ conversationId }),
+          );
+          recorded = true;
+        }
+        return { conversation, changed: true };
+      },
+    );
+    if (recorded) this.outbox.notify();
+    if (changed)
+      this.activity.record('conversation.accepted', {
+        actorId: viewer.id,
+        conversationId,
+      });
+    this.emit(pending);
+    return conversation;
+  }
+
+  /**
+   * `viewer`, a person of this server, turns down the request the other
+   * person sent them. The request and its messages are gone for them for
+   * good; who asked is not told, and nothing they send later arrives.
+   * Again changes nothing. An accepted conversation is not a request any
+   * more, and nobody declines their own.
+   */
+  async decline(conversationId: string, viewer: Actor): Promise<void> {
+    const declined = await this.db.transaction(async (manager) => {
+      const { conversation, local } = await this.lockFor(
+        manager,
+        conversationId,
+        viewer.id,
+      );
+      if (conversation.acceptedAt || conversation.openedByActorId === viewer.id)
+        throw notYoursToAnswer();
+      if (conversation.declinedAt) return false;
+      await this.markDeclined(manager, conversation, viewer.id, local);
+      return true;
+    });
+    if (declined)
+      this.activity.record('conversation.declined', {
+        actorId: viewer.id,
+        conversationId,
+      });
+  }
+
+  /**
+   * The server of `otherActorId`, the person on another server in the
+   * conversation, says they accepted the request a person of this server
+   * sent them. Whether there was such a request to accept.
+   */
+  async acceptedByOther(
+    conversationId: string,
+    otherActorId: string,
+  ): Promise<boolean> {
+    const pending: Pending = [];
+    const accepted = await this.db.transaction(async (manager) => {
+      const conversation = await this.lock(manager, { id: conversationId });
+      if (!conversation || conversation.acceptedAt) return false;
+      const local = await this.localPeople(manager, conversation);
+      // Theirs to accept: they are in it, from elsewhere, and didn't ask.
+      if (
+        (conversation.actorLowId !== otherActorId &&
+          conversation.actorHighId !== otherActorId) ||
+        conversation.openedByActorId === otherActorId ||
+        local.has(otherActorId)
+      )
+        return false;
+      await this.markAccepted(manager, conversation, local, pending);
+      return true;
+    });
+    this.emit(pending);
+    return accepted;
+  }
+
+  /**
+   * The two became friends: a request between them, also a declined one,
+   * is accepted. Each server does this for itself when it learns of the
+   * friendship, so the other one is not told.
+   */
+  async acceptBetween(actorId: string, otherActorId: string): Promise<void> {
+    const pending: Pending = [];
+    const [actorLowId, actorHighId] = pairOf(actorId, otherActorId);
+    await this.db.transaction(async (manager) => {
+      const conversation = await this.lock(manager, {
+        actorLowId,
+        actorHighId,
+      });
+      if (!conversation || conversation.acceptedAt) return;
+      const local = await this.localPeople(manager, conversation);
+      await this.markAccepted(manager, conversation, local, pending);
+    });
+    this.emit(pending);
+  }
+
+  /**
+   * `blocker`, a person of this server, blocks `blocked`: nothing about
+   * messages from them is taken any more, and they are not told. A request
+   * of theirs that waits for the blocker is declined. History both have
+   * stays. Again changes nothing.
+   */
+  async block(blocker: Actor, blocked: Actor): Promise<void> {
+    if (blocker.id === blocked.id) throw blockSelf();
+    const [actorLowId, actorHighId] = pairOf(blocker.id, blocked.id);
+    const added = await this.db.transaction(async (manager) => {
+      // Locked first: a message sent meanwhile is before the block or after it.
+      const conversation = await this.lock(manager, {
+        actorLowId,
+        actorHighId,
+      });
+      const inserted = await manager
+        .createQueryBuilder()
+        .insert()
+        .into(Block)
+        .values({
+          id: newId(),
+          blockerActorId: blocker.id,
+          blockedActorId: blocked.id,
+        })
+        .orIgnore()
+        .returning('id')
+        .execute();
+      if (
+        conversation &&
+        !conversation.acceptedAt &&
+        !conversation.declinedAt &&
+        conversation.openedByActorId === blocked.id
+      ) {
+        // Only a request the blocker has in their list: one that has said
+        // nothing yet is left as it is, for after the block.
+        const waits = await manager.existsBy(ConversationParticipant, {
+          conversationId: conversation.id,
+          actorId: blocker.id,
+          lastMessageId: Not(IsNull()),
+        });
+        if (waits)
+          await this.markDeclined(
+            manager,
+            conversation,
+            blocker.id,
+            await this.localPeople(manager, conversation),
+          );
+      }
+      return (inserted.raw as unknown[]).length > 0;
+    });
+    if (added) this.activity.record('block.added', { actorId: blocker.id });
+  }
+
+  /**
+   * Takes a block back: things are as they were before it. What the other
+   * person sent meanwhile never arrives, so when they are on another
+   * server the next catch-up only moves past it.
+   */
+  async unblock(blocker: Actor, blocked: Actor): Promise<void> {
+    const [actorLowId, actorHighId] = pairOf(blocker.id, blocked.id);
+    const removed = await this.db.transaction(async (manager) => {
+      const conversation = await this.lock(manager, {
+        actorLowId,
+        actorHighId,
+      });
+      const deleted = await manager.delete(Block, {
+        blockerActorId: blocker.id,
+        blockedActorId: blocked.id,
+      });
+      if (!deleted.affected) return false;
+      if (conversation && blocked.domain !== null)
+        await manager.update(
+          ConversationParticipant,
+          { conversationId: conversation.id, actorId: blocker.id },
+          { catchUpDiscard: true },
+        );
+      return true;
+    });
+    if (removed) this.activity.record('block.removed', { actorId: blocker.id });
+  }
+
+  /** Whom a person blocked, the newest block first. The cursor is a block's id. */
+  async blocks(
+    viewerActorId: string,
+    page: { cursor?: string; limit: number },
+  ): Promise<{ items: Block[]; nextCursor: string | null }> {
+    const builder = this.db
+      .getRepository(Block)
+      .createQueryBuilder('b')
+      .where('b.blocker_actor_id = :viewerActorId', { viewerActorId });
+    if (page.cursor !== undefined)
+      builder.andWhere('b.id < :cursor', { cursor: page.cursor });
+    const rows = await builder
+      .orderBy('b.id', 'DESC')
+      .limit(page.limit + 1)
+      .getMany();
+    const items = rows.slice(0, page.limit);
+    return {
+      items,
+      nextCursor: rows.length > page.limit ? (items.at(-1)?.id ?? null) : null,
+    };
   }
 
   byUri(uri: string): Promise<Message | null> {
@@ -1023,6 +1241,85 @@ export class ConversationsService {
       where,
       lock: { mode: 'for_no_key_update' },
     });
+  }
+
+  /**
+   * The conversation locked, for a change `actorId` makes to it as one of
+   * its people of this server; `local` is who of its two is of this server.
+   * Anyone else is answered as if it didn't exist.
+   */
+  private async lockFor(
+    manager: EntityManager,
+    conversationId: string,
+    actorId: string,
+  ): Promise<{ conversation: Conversation; local: Set<string> }> {
+    const conversation = await this.lock(manager, { id: conversationId });
+    const local =
+      conversation && (await this.localPeople(manager, conversation));
+    if (!conversation || !local?.has(actorId)) throw conversationNotFound();
+    return { conversation, local };
+  }
+
+  /**
+   * Accepts the locked conversation, and queues telling its people of this
+   * server. One that was declined dropped what the other person sent
+   * since: when they are on another server, the next catch-up must not
+   * bring it.
+   */
+  private async markAccepted(
+    manager: EntityManager,
+    conversation: Conversation,
+    local: ReadonlySet<string>,
+    pending: Pending,
+  ): Promise<void> {
+    const conversationId = conversation.id;
+    const reopened = conversation.declinedAt !== null;
+    const acceptedAt = new Date(this.clock.now());
+    await manager.update(
+      Conversation,
+      { id: conversationId },
+      { acceptedAt, declinedAt: null },
+    );
+    Object.assign(conversation, { acceptedAt, declinedAt: null });
+    // Of the two, only people of this server have a row.
+    if (reopened && local.size === 1)
+      await manager.update(
+        ConversationParticipant,
+        { conversationId },
+        { catchUpDiscard: true },
+      );
+    for (const actorId of local)
+      pending.push([MESSAGE_EVENTS.accepted, { conversationId, actorId }]);
+  }
+
+  /**
+   * Declines the locked request for `declinerActorId`, the person it was
+   * sent to: it leaves their lists, and its messages (all of them its
+   * opener's) are no longer theirs to see. An opener of this server keeps
+   * them, as theirs alone; what another server sent is deleted.
+   */
+  private async markDeclined(
+    manager: EntityManager,
+    conversation: Conversation,
+    declinerActorId: string,
+    local: ReadonlySet<string>,
+  ): Promise<void> {
+    const conversationId = conversation.id;
+    const declinedAt = new Date(this.clock.now());
+    await manager.update(Conversation, { id: conversationId }, { declinedAt });
+    Object.assign(conversation, { declinedAt });
+    await manager.update(
+      ConversationParticipant,
+      { conversationId, actorId: declinerActorId },
+      { lastMessageId: null, lastReadMessageId: null },
+    );
+    const theirs = {
+      conversationId,
+      senderActorId: conversation.openedByActorId,
+    };
+    if (local.has(conversation.openedByActorId))
+      await manager.update(Message, theirs, { undelivered: true });
+    else await manager.delete(Message, theirs);
   }
 
   /** Who of the conversation's two is of this server: those with a row of their own. */

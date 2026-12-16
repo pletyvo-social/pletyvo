@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { ConversationKey } from '../conversations/conversation-key.entity.js';
-import { conversationNotFound } from '../conversations/conversation.errors.js';
+import {
+  blockSelf,
+  conversationNotFound,
+} from '../conversations/conversation.errors.js';
 import {
   type ConversationRow,
   ConversationsService,
@@ -18,12 +21,14 @@ import type { User } from '../users/user.entity.js';
 import { MessagePeople } from './message-people.js';
 import type {
   AddKeyInput,
+  BlockListQuery,
   ConversationListQuery,
   MarkReadInput,
   MessagePageQuery,
   SendMessageInput,
 } from './message.schemas.js';
 import type {
+  BlockList,
   ChatKeyList,
   ChatKeyView,
   ConversationPage,
@@ -111,6 +116,46 @@ export class MessagesService {
       items: await this.views(page.items),
       nextCursor: page.nextCursor,
     };
+  }
+
+  /** Accepts the request someone sent the user. */
+  async accept(user: User, conversationId: string): Promise<ConversationView> {
+    await this.conversations.accept(conversationId, await this.self(user));
+    return this.one(user, conversationId);
+  }
+
+  /** Declines the request someone sent the user. */
+  async decline(user: User, conversationId: string): Promise<void> {
+    await this.conversations.decline(conversationId, await this.self(user));
+  }
+
+  async blocks(user: User, query: BlockListQuery): Promise<BlockList> {
+    const page = await this.conversations.blocks(user.actorId, query);
+    const summaries = await this.profiles.summaries(
+      page.items.map((block) => block.blockedActorId),
+    );
+    return {
+      items: page.items.flatMap((block) => {
+        const actor = summaries.get(block.blockedActorId);
+        return actor ? [{ actor, createdAt: block.createdAt }] : [];
+      }),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /**
+   * Blocks someone, also someone the user never talked to: a person on
+   * another server is asked of it once, to know who they are.
+   */
+  async block(user: User, handle: string): Promise<void> {
+    const person = await this.people.find(user, handle, 'resolve', blockSelf);
+    await this.conversations.block(await this.self(user), person);
+  }
+
+  /** Takes a block back. Whoever is blocked is known here already. */
+  async unblock(user: User, handle: string): Promise<void> {
+    const person = await this.people.find(user, handle, 'known', blockSelf);
+    await this.conversations.unblock(await this.self(user), person);
   }
 
   unread(user: User): Promise<UnreadMessages> {

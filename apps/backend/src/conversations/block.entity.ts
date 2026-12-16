@@ -1,11 +1,13 @@
 import {
   Check,
+  Column,
   CreateDateColumn,
   Entity,
   Index,
   JoinColumn,
   ManyToOne,
   PrimaryColumn,
+  Unique,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 
@@ -16,13 +18,15 @@ import { Actor } from '../actors/actor.entity.js';
  */
 @Entity('blocks')
 @Check('blocks_self_check', `"blocker_actor_id" <> "blocked_actor_id"`)
+@Unique('blocks_actor_pair_key', ['blockerActorId', 'blockedActorId'])
 // For the foreign key, and "did this person block me".
 @Index('blocks_blocked_actor_id_idx', ['blockedActorId'])
 export class Block {
-  @PrimaryColumn('uuid', {
-    name: 'blocker_actor_id',
-    primaryKeyConstraintName: 'blocks_pkey',
-  })
+  /** UUIDv7: the order of a person's list of blocks, and its cursor. */
+  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'blocks_pkey' })
+  id: string;
+
+  @Column('uuid', { name: 'blocker_actor_id' })
   blockerActorId: string;
 
   @ManyToOne(() => Actor, { onDelete: 'CASCADE' })
@@ -32,10 +36,7 @@ export class Block {
   })
   blocker?: Actor;
 
-  @PrimaryColumn('uuid', {
-    name: 'blocked_actor_id',
-    primaryKeyConstraintName: 'blocks_pkey',
-  })
+  @Column('uuid', { name: 'blocked_actor_id' })
   blockedActorId: string;
 
   @ManyToOne(() => Actor, { onDelete: 'CASCADE' })

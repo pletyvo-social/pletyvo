@@ -7,7 +7,6 @@ import {
 } from '@pletyvo/e2ee';
 import { DataSource } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
-import { Block } from '../src/conversations/block.entity.js';
 import { ConversationsService } from '../src/conversations/conversations.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
@@ -323,10 +322,10 @@ describe('Encrypted messages between people of one server (e2e)', () => {
         .expect(401);
 
       await keys(name(bob.person)).expect(200);
-      await db.getRepository(Block).insert({
-        blockerActorId: (await actorOf(bob.person)).id,
-        blockedActorId: (await actorOf(alice.person)).id,
-      });
+      await http()
+        .put(`/api/v1/blocks/${name(alice.person)}`)
+        .set(bob.person.auth)
+        .expect(204);
       // As if he had never turned messages on.
       const blocked = await keys(name(bob.person)).expect(404);
       expect(blocked.body).toMatchObject(none.body);

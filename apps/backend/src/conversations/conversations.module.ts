@@ -9,6 +9,7 @@ import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
 import { ConversationParticipant } from './conversation-participant.entity.js';
 import { Conversation } from './conversation.entity.js';
+import { ConversationListeners } from './conversation.listeners.js';
 import { ConversationsService } from './conversations.service.js';
 import { MessageAttachment } from './message-attachment.entity.js';
 import { Message } from './message.entity.js';
@@ -36,7 +37,7 @@ import { Message } from './message.entity.js';
     ClockModule,
     InstanceModule,
   ],
-  providers: [ConversationsService],
+  providers: [ConversationsService, ConversationListeners],
   exports: [ConversationsService],
 })
 export class ConversationsModule {}

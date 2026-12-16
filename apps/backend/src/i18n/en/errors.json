@@ -102,6 +102,7 @@
   "messages": {
     "conversationNotFound": "This conversation doesn't exist.",
     "withSelf": "You can't start a conversation with yourself.",
+    "blockSelf": "You can't block yourself.",
     "blockedByYou": "You blocked this person. Unblock them to write.",
     "requestLimit": "You can send up to {max} messages until this person answers.",
     "requestNoFiles": "You can send files once this person answers.",

@@ -18,6 +18,17 @@ export const conversationWithSelf = () =>
     'errors.messages.withSelf',
   );
 
+/** A request is answered by who it was sent to, while it is one. */
+export const notYoursToAnswer = () =>
+  new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'errors.http.forbidden');
+
+export const blockSelf = () =>
+  new AppException(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    'BLOCK_SELF',
+    'errors.messages.blockSelf',
+  );
+
 export const messageNotFound = () =>
   new AppException(
     HttpStatus.NOT_FOUND,

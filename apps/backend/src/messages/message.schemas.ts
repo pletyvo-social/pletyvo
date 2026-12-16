@@ -128,6 +128,23 @@ export const conversationListQuerySchema = z.object({
 });
 export type ConversationListQuery = z.infer<typeof conversationListQuerySchema>;
 
+/** `GET /blocks`. */
+export const blockListQuerySchema = z.object({
+  cursor: z
+    .uuid()
+    .toLowerCase()
+    .optional()
+    .describe('`nextCursor` from the previous page; leave out for the first.'),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(50)
+    .describe('People per page.'),
+});
+export type BlockListQuery = z.infer<typeof blockListQuerySchema>;
+
 /** `POST /conversations/{id}/read`. */
 export const markReadSchema = strictObject({
   upTo: z
