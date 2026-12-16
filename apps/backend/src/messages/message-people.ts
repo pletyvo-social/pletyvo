@@ -71,8 +71,19 @@ export class MessagePeople {
    * writes, or answer. Between two people of this server nothing is asked.
    */
   async mayReach(self: Actor, other: Actor): Promise<void> {
-    if (other.domain === null) return;
-    if (!(await this.profiles.settingsIfVisible(self.id, null)))
-      throw profileNotFederated();
+    if (!(await this.reaches(self, other))) throw profileNotFederated();
+  }
+
+  /**
+   * Whether `self`, a person of this server, is someone `other`'s server
+   * can see: what `mayReach()` refuses without, and what nothing is asked
+   * of that server without, since a request signed by someone it can't
+   * look up proves nothing to it.
+   */
+  async reaches(self: Actor, other: Actor): Promise<boolean> {
+    return (
+      other.domain === null ||
+      (await this.profiles.settingsIfVisible(self.id, null)) !== null
+    );
   }
 }

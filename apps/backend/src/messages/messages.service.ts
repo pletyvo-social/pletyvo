@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
+import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import type { ConversationKey } from '../conversations/conversation-key.entity.js';
 import {
@@ -9,6 +10,7 @@ import {
   conversationNotFound,
   uploadRequired,
 } from '../conversations/conversation.errors.js';
+import type { Conversation } from '../conversations/conversation.entity.js';
 import {
   type ConversationRow,
   ConversationsService,
@@ -23,10 +25,13 @@ import type {
   TrustMarkInput,
 } from '../e2ee/e2ee.schemas.js';
 import type { KeyRecordView } from '../e2ee/e2ee.views.js';
+import { logFailure } from '../federation/federation-logging.js';
 import { RemoteE2ee } from '../federation/remote-e2ee.js';
+import { RemoteMessages } from '../federation/remote-messages.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
+import { CatchUp } from './catch-up.js';
 import { MessagePeople } from './message-people.js';
 import type {
   AddKeyInput,
@@ -57,14 +62,27 @@ import type {
 const REMOTE_RECORD_FRESH_MS = 5 * 60_000;
 
 /**
+ * How long a request of the user's waits for what another server is asked
+ * on the way (what it missed, chat keys that are not here): the asking
+ * goes on after that, and the answer has what was there in time.
+ */
+const REMOTE_WAIT_MS = 5000;
+
+/** Chat keys that are not here, asked of the other server in one request for the keys. */
+const MISSING_KEYS_ASKED = 5;
+
+/**
  * The client API of encrypted messages: who the signed-in user is and may
  * reach, and what they are answered. The rules of conversations
- * themselves are ConversationsService's; the keys are E2eeAccounts'. The
- * key record of a person on another server is read from that server here
- * (RemoteE2ee), in the user's name, and kept.
+ * themselves are ConversationsService's; the keys are E2eeAccounts'. What
+ * is on the server of a person elsewhere is read from it here, in the
+ * user's name, and kept: their key record (RemoteE2ee), what they sent
+ * and this server missed (CatchUp), chat keys and files.
  */
 @Injectable()
 export class MessagesService {
+  private readonly logger = new Logger('Messages');
+
   constructor(
     private readonly conversations: ConversationsService,
     private readonly accounts: E2eeAccounts,
@@ -74,6 +92,8 @@ export class MessagesService {
     private readonly files: OpaqueFiles,
     private readonly remote: RemoteE2ee,
     private readonly clock: Clock,
+    private readonly catchUp: CatchUp,
+    private readonly remoteMessages: RemoteMessages,
   ) {}
 
   /**
@@ -146,9 +166,16 @@ export class MessagesService {
     };
   }
 
-  /** Accepts the request someone sent the user. */
+  /**
+   * Accepts the request someone sent the user. From another server, what
+   * they sent while it was declined is moved past right away, and what
+   * was missed otherwise is asked for, without the answer waiting.
+   */
   async accept(user: User, conversationId: string): Promise<ConversationView> {
-    await this.conversations.accept(conversationId, await this.self(user));
+    const self = await this.self(user);
+    const conversation = await this.conversations.accept(conversationId, self);
+    const { other } = await this.conversations.find(conversationId, self.id);
+    if (other.domain !== null) void this.catchUp.run(conversation, self, other);
     return this.one(user, conversationId);
   }
 
@@ -180,10 +207,18 @@ export class MessagesService {
     await this.conversations.block(await this.self(user), person);
   }
 
-  /** Takes a block back. Whoever is blocked is known here already. */
+  /**
+   * Takes a block back. Whoever is blocked is known here already. What
+   * someone on another server sent meanwhile is moved past right away,
+   * without the answer waiting.
+   */
   async unblock(user: User, handle: string): Promise<void> {
     const person = await this.people.find(user, handle, 'known', blockSelf);
-    await this.conversations.unblock(await this.self(user), person);
+    const self = await this.self(user);
+    await this.conversations.unblock(self, person);
+    if (person.domain === null) return;
+    const conversation = await this.conversations.between(self.id, person.id);
+    if (conversation) void this.catchUp.run(conversation, self, person);
   }
 
   unread(user: User): Promise<UnreadMessages> {
@@ -194,14 +229,21 @@ export class MessagesService {
    * The conversation's chat keys, each with its creator's record of the
    * version it is signed under, and the user's marks about the other
    * person. It needs only that the user is in the conversation, so
-   * history stays checkable after a block or new keys.
+   * history stays checkable after a block or new keys. Keys that
+   * messages from another server name and that are not here are asked of
+   * that server first (`fetchMissingKeys()`).
    */
   async keys(user: User, conversationId: string): Promise<ChatKeyList> {
-    const { other } = await this.conversations.find(
+    const { conversation, other } = await this.conversations.find(
       conversationId,
       user.actorId,
     );
     const self = await this.self(user);
+    if (other.domain !== null)
+      await within(
+        REMOTE_WAIT_MS,
+        this.fetchMissingKeys(conversation, self, other),
+      );
     const [keys, marks, missingKeyIds] = await Promise.all([
       this.conversations.keys(conversationId),
       this.accounts.marksAbout(self.id, other.id),
@@ -242,7 +284,13 @@ export class MessagesService {
     query: MessagePageQuery,
   ): Promise<MessagePage> {
     const self = await this.self(user);
-    const { other } = await this.conversations.find(conversationId, self.id);
+    const { conversation, other } = await this.conversations.find(
+      conversationId,
+      self.id,
+    );
+    // Opening the chat, or looking for what is new; not loading upwards.
+    if (other.domain !== null && query.before === undefined)
+      await within(REMOTE_WAIT_MS, this.catchUp.run(conversation, self, other));
     const { items, hasMore } = await this.conversations.page(
       conversationId,
       self.id,
@@ -295,7 +343,11 @@ export class MessagesService {
     );
   }
 
-  /** Where the user's device downloads a file of the conversation. */
+  /**
+   * Where the user's device downloads a file of the conversation: always
+   * from this server. A file that is still on its sender's server only
+   * is fetched from there first, and kept.
+   */
   async attachmentLink(
     user: User,
     conversationId: string,
@@ -306,9 +358,9 @@ export class MessagesService {
       attachmentId,
       user.actorId,
     );
-    // Still on its sender's server only.
-    if (file.storageKey === null) throw attachmentUnavailable();
-    return { url: this.files.link(file.storageKey), size: file.byteSize };
+    const storageKey =
+      file.storageKey ?? (await this.fetchFile(user, conversationId, file));
+    return { url: this.files.link(storageKey), size: file.byteSize };
   }
 
   async remove(
@@ -335,6 +387,71 @@ export class MessagesService {
     const actor = await this.actors.findById(user.actorId);
     if (!actor) throw conversationNotFound();
     return actor;
+  }
+
+  /**
+   * Asks the server of `other` for chat keys that messages of theirs
+   * name and that are not here, a few at a time: one may come late, or
+   * be lost with a request that failed. Stops at the first that server
+   * does not answer. Never throws.
+   */
+  private async fetchMissingKeys(
+    conversation: Conversation,
+    self: Actor,
+    other: Actor,
+  ): Promise<void> {
+    try {
+      // Nothing is asked in the name of someone other servers can't see.
+      if (!(await this.people.reaches(self, other))) return;
+      const missing = await this.conversations.missingKeyIds(conversation.id);
+      for (const keyId of missing.slice(0, MISSING_KEYS_ASKED))
+        await this.remoteMessages.fetchKey(conversation, self, other, keyId);
+    } catch (error) {
+      // A server that can't be reached is asked again with the next request.
+      if (!(error instanceof AppException))
+        logFailure(this.logger, 'Fetching chat keys failed', error);
+    }
+  }
+
+  /**
+   * This server's copy of a file that is on its sender's server: asked
+   * for there in the user's name, checked against the size its message
+   * announced, stored, and its place kept. When two requests fetch the
+   * same file, the copy of the second is deleted again.
+   */
+  private async fetchFile(
+    user: User,
+    conversationId: string,
+    file: MessageAttachment,
+  ): Promise<string> {
+    const self = await this.self(user);
+    const { other } = await this.conversations.find(conversationId, self.id);
+    if (
+      file.remoteId === null ||
+      file.uploaderActorId !== other.id ||
+      !(await this.people.reaches(self, other))
+    )
+      throw attachmentUnavailable();
+    let bytes: Buffer | null;
+    try {
+      bytes = await this.remote.file(self, other, file.remoteId, file.byteSize);
+    } catch (error) {
+      if (error instanceof AppException) throw attachmentUnavailable();
+      throw error;
+    }
+    if (!bytes) throw attachmentUnavailable();
+    const storageKey = await this.files.put(bytes);
+    if (await this.conversations.keepFetched(file.id, storageKey))
+      return storageKey;
+    // Another request was first, or the message went meanwhile.
+    await this.files.delete([storageKey]);
+    const kept = await this.conversations.attachment(
+      conversationId,
+      file.id,
+      self.id,
+    );
+    if (kept.storageKey === null) throw attachmentUnavailable();
+    return kept.storageKey;
   }
 
   /**
@@ -443,6 +560,19 @@ export class MessagesService {
       deletedAt: message.deletedAt,
     };
   }
+}
+
+/**
+ * Waits for `work`, which never rejects, for `ms` at most: after that it
+ * goes on by itself.
+ */
+async function within(ms: number, work: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  await Promise.race([work, late]);
+  clearTimeout(timer);
 }
 
 function attachmentView(file: MessageAttachment): MessageAttachmentView {

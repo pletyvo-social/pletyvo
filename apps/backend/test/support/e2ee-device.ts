@@ -518,10 +518,12 @@ export class Device {
     query: { before?: string; after?: string; limit?: number } = {},
   ): Promise<{ view: MessageView; payload: TextPayload | null }[]> {
     const conversation = await this.conversation(conversationId);
-    const keys = await this.chatKeys(conversation);
+    // The page first: opening a chat with someone on another server may
+    // bring messages, and with them chat keys, that were not here before.
     const { body } = await this.get(`/conversations/${conversationId}/messages`)
       .query(query)
       .expect(200);
+    const keys = await this.chatKeys(conversation);
     const rows: { view: MessageView; payload: TextPayload | null }[] = [];
     for (const view of body.items as MessageView[]) {
       const key = keys.get(view.keyId);

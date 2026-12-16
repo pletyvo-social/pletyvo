@@ -947,9 +947,13 @@ describe('ConversationsService (database)', () => {
       ]);
 
       const from = emitted.length;
-      await conversations.storeRemoteKey(conversation, elsewhere, sent);
+      expect(
+        await conversations.storeRemoteKey(conversation, elsewhere, sent),
+      ).toBe(true);
       // Fetched twice: still one.
-      await conversations.storeRemoteKey(conversation, elsewhere, sent);
+      expect(
+        await conversations.storeRemoteKey(conversation, elsewhere, sent),
+      ).toBe(true);
 
       expect(await conversations.missingKeyIds(conversation.id)).toEqual([]);
       const keys = await conversations.keys(conversation.id);
@@ -962,11 +966,13 @@ describe('ConversationsService (database)', () => {
         { conversationId: conversation.id, keyId: sent.keyId, actorId: b.id },
       ]);
       // An envelope for other people is not this conversation's.
-      await conversations.storeRemoteKey(
-        conversation,
-        elsewhere,
-        envelope(elsewhere, await person()),
-      );
+      expect(
+        await conversations.storeRemoteKey(
+          conversation,
+          elsewhere,
+          envelope(elsewhere, await person()),
+        ),
+      ).toBe(false);
       expect(await conversations.keys(conversation.id)).toHaveLength(1);
     });
 
@@ -1055,7 +1061,53 @@ describe('ConversationsService (database)', () => {
       expect(await deliver(b, blocked)).toEqual({ outcome: 'dropped' });
       expect(await deliver(b, declined)).toEqual({ outcome: 'dropped' });
       expect(emitted.slice(from)).toEqual([]);
-      expect(await conversations.between(b.id, blocked.id)).toBeNull();
+      expect(
+        await db.getRepository(Message).countBy({ senderActorId: blocked.id }),
+      ).toBe(0);
+    });
+
+    it('a first message dropped for a block leaves an empty conversation, in no list, for the unblock to mark', async () => {
+      const b = await person();
+      const friend = await remotePerson();
+      const stranger = await remotePerson();
+      await befriend(b, friend);
+      await block(b, friend);
+      await block(b, stranger);
+
+      expect(await deliver(b, friend)).toEqual({ outcome: 'dropped' });
+      expect(await deliver(b, stranger)).toEqual({ outcome: 'dropped' });
+
+      const withFriend = await conversations.between(b.id, friend.id);
+      const withStranger = await conversations.between(b.id, stranger.id);
+      expect(withFriend).toMatchObject({
+        openedByActorId: friend.id,
+        acceptedAt: expect.any(Date),
+      });
+      expect(withStranger).toMatchObject({
+        openedByActorId: stranger.id,
+        acceptedAt: null,
+        declinedAt: null,
+      });
+      for (const list of ['chats', 'requests'] as const)
+        expect(
+          (await conversations.list(b.id, list, { limit: 20 })).items,
+        ).toEqual([]);
+      expect(await conversations.unread(b.id)).toEqual({
+        messages: 0,
+        requests: 0,
+      });
+
+      // What they sent then is not to arrive after the unblock either.
+      await conversations.unblock(b, stranger);
+      expect((await participant(withStranger!.id, b)).catchUpDiscard).toBe(
+        true,
+      );
+      // And what comes after it is a request as any other.
+      const after = await deliver(b, stranger);
+      expect(after).toMatchObject({
+        outcome: 'stored',
+        conversation: { id: withStranger!.id },
+      });
     });
 
     it('keeps a row for each file a message announces, to fetch when asked for', async () => {
@@ -1416,6 +1468,122 @@ describe('ConversationsService (database)', () => {
     });
   });
 
+  describe('catch-up', () => {
+    const MINUTE = 60_000;
+    /** `a`, here, in a chat with a friend on another server. */
+    const withRemote = async () => {
+      const a = await person();
+      const elsewhere = await remotePerson();
+      await befriend(a, elsewhere);
+      const { id } = await chat(a, elsewhere);
+      return { a, elsewhere, id };
+    };
+    const askedAgo = (id: string, a: Actor, ms: number) =>
+      db
+        .getRepository(ConversationParticipant)
+        .update(
+          { conversationId: id, actorId: a.id },
+          { catchUpAskedAt: new Date(Date.now() - ms) },
+        );
+
+    it('begins once in the time given, from where the last run stopped', async () => {
+      const { a, id } = await withRemote();
+
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toEqual({
+        cursor: null,
+        discard: false,
+      });
+      expect((await participant(id, a)).catchUpAskedAt).toEqual(
+        expect.any(Date),
+      );
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toBeNull();
+
+      await askedAgo(id, a, MINUTE - 5000);
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toBeNull();
+      await askedAgo(id, a, MINUTE + 1000);
+      await db
+        .getRepository(ConversationParticipant)
+        .update({ conversationId: id, actorId: a.id }, { catchUpCursor: 'c1' });
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toEqual({
+        cursor: 'c1',
+        discard: false,
+      });
+    });
+
+    it('does not wait when what was sent meanwhile is to be moved past', async () => {
+      const { a, elsewhere, id } = await withRemote();
+      await conversations.beginCatchUp(id, a.id, MINUTE);
+      await conversations.block(a, elsewhere);
+      await conversations.unblock(a, elsewhere);
+
+      const begun = { cursor: null, discard: true };
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toEqual(begun);
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toEqual(begun);
+    });
+
+    it('never begins while the person blocks the other one, for a request they declined, or for anyone else', async () => {
+      const { a, elsewhere, id } = await withRemote();
+      const outsider = await person();
+      const b = await person();
+      const stranger = await remotePerson();
+      const request = await deliver(b, stranger);
+      if (request.outcome !== 'stored') throw new Error(request.outcome);
+      await conversations.decline(request.conversation.id, b);
+
+      await conversations.block(a, elsewhere);
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).toBeNull();
+      expect(
+        await conversations.beginCatchUp(request.conversation.id, b.id, MINUTE),
+      ).toBeNull();
+      expect(
+        await conversations.beginCatchUp(id, outsider.id, MINUTE),
+      ).toBeNull();
+      expect((await participant(id, a)).catchUpAskedAt).toBeNull();
+
+      // That the other person blocks them is never a reason here.
+      await conversations.unblock(a, elsewhere);
+      await block(elsewhere, a);
+      expect(await conversations.beginCatchUp(id, a.id, MINUTE)).not.toBeNull();
+    });
+
+    it('moves the cursor only from where the run read it, in the mode it began in', async () => {
+      const { a, elsewhere, id } = await withRemote();
+      const move = (
+        from: string | null,
+        to: string | null,
+        more: { discard?: boolean; finished?: boolean } = {},
+      ) =>
+        conversations.moveCatchUp(id, a.id, {
+          from,
+          to,
+          discard: false,
+          finished: false,
+          ...more,
+        });
+
+      expect(await move(null, 'c1')).toBe(true);
+      // Another run was here first.
+      expect(await move(null, 'c2')).toBe(false);
+      expect(await move('c1', 'c2')).toBe(true);
+      expect((await participant(id, a)).catchUpCursor).toBe('c2');
+
+      // A block was taken back meanwhile: a run that stores stops.
+      await conversations.block(a, elsewhere);
+      await conversations.unblock(a, elsewhere);
+      expect(await move('c2', 'c3')).toBe(false);
+      expect(await move('c2', 'c3', { discard: true })).toBe(true);
+      expect((await participant(id, a)).catchUpDiscard).toBe(true);
+      // At the end, with nothing new to move past, it is over.
+      expect(await move('c3', 'c3', { discard: true, finished: true })).toBe(
+        true,
+      );
+      expect(await participant(id, a)).toMatchObject({
+        catchUpCursor: 'c3',
+        catchUpDiscard: false,
+      });
+    });
+  });
+
   describe('remove', () => {
     it('empties the row for both people, and only its sender may', async () => {
       const a = await person();
@@ -1636,6 +1804,33 @@ describe('ConversationsService (database)', () => {
           conversations.attachment(result.conversation.id, fetched.id, b.id),
         ),
       ).toBe('404 ATTACHMENT_NOT_FOUND');
+    });
+
+    it('keeps this server`s copy of a file from another server once', async () => {
+      const b = await person();
+      const elsewhere = await remotePerson();
+      await befriend(b, elsewhere);
+      const result = await deliver(b, elsewhere, {
+        attachments: [{ id: randomUUID(), size: 1000 }],
+      });
+      if (result.outcome !== 'stored') throw new Error(result.outcome);
+      const { id } = await db
+        .getRepository(MessageAttachment)
+        .findOneByOrFail({ messageId: result.message.id });
+      const first = `e2ee/${randomBytes(32).toString('hex')}`;
+      const second = `e2ee/${randomBytes(32).toString('hex')}`;
+
+      expect(await conversations.keepFetched(id, first)).toBe(true);
+      // Another request fetched it too: its copy is one too many.
+      expect(await conversations.keepFetched(id, second)).toBe(false);
+      expect(await conversations.keepFetched(newId(), second)).toBe(false);
+
+      const file = await conversations.attachment(
+        result.conversation.id,
+        id,
+        b.id,
+      );
+      expect(file.storageKey).toBe(first);
     });
 
     it('a repeated client id takes no file', async () => {

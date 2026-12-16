@@ -60,6 +60,14 @@ nothing answers there. A message travels as a `Create` of a `ChatMessage`
 whose `mediaType` is `application/vnd.pletyvo.e2ee-message+json`, to the
 other person's own inbox, never a shared one (`MessageFederation`).
 
+One that arrives is taken when its id is on its sender's server, it is
+attributed to who sent it, and it is for one person here alone
+(`RemoteMessages`). An `Accept` and a `Delete` name a message by that id:
+the first says the request it opened was accepted, the second takes it
+back. What a delivery lost is read from the other server's outbox when the
+chat is next opened (`CatchUp`), and a file is fetched from its sender's
+server when a device first asks for it.
+
 The last four are what one server asks another, in the name of its own
 person (`RemoteE2ee`). They are answered by Nest
 (`E2eeFederationController` in `src/federation/`), not by Fedify, and only

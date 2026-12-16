@@ -340,31 +340,32 @@ export class ConversationsService {
   /**
    * Keeps an envelope read from the server of `creator`, the person on
    * another server in this conversation. One that isn't theirs for these
-   * two people is ignored; so is one already here. Key versions aren't
-   * compared: that server may know newer ones than this one has read, and
-   * devices verify the envelope anyway.
+   * two people is ignored (false); one already here stays as it is. Key
+   * versions aren't compared: that server may know newer ones than this
+   * one has read, and devices verify the envelope anyway.
    */
   async storeRemoteKey(
     conversation: Conversation,
     creator: Actor,
     envelope: EnvelopeInput,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (
       creator.id !== conversation.actorLowId &&
       creator.id !== conversation.actorHighId
     )
-      return;
+      return false;
     const other = await this.actors.findById(otherOf(conversation, creator.id));
-    if (!other) return;
+    if (!other) return false;
     const members = [creator.uri, other.uri].sort();
     if (
       envelope.creator !== creator.uri ||
       envelope.wraps[0].member !== members[0] ||
       envelope.wraps[1].member !== members[1]
     )
-      return;
+      return false;
     if (await this.insertKey(conversation.id, creator.id, envelope))
       await this.tellOfKey(conversation.id, envelope.keyId);
+    return true;
   }
 
   /** The conversation's chat keys, oldest first. */
@@ -613,7 +614,10 @@ export class ConversationsService {
         const pair = { actorLowId, actorHighId };
         let conversation = await this.lock(manager, pair);
         if (!conversation) {
-          // What is dropped anyway opens nothing.
+          // What is dropped anyway opens nothing. But for a block: the
+          // conversation is made, empty and in no list, so that taking
+          // the block back has one to mark (`unblock()`), and what was
+          // sent meanwhile is moved past, not fetched.
           const first = receiveDecision({
             exists: false,
             accepted: friends,
@@ -623,7 +627,8 @@ export class ConversationsService {
             senderMessageCount: 0,
             hasAttachments,
           });
-          if (first === 'drop') return { outcome: 'dropped' };
+          if (first === 'drop' && !recipientBlockedSender)
+            return { outcome: 'dropped' };
           await this.create(manager, {
             opener: sender,
             other: recipient,
@@ -817,6 +822,96 @@ export class ConversationsService {
     });
     this.emit(pending);
     return accepted;
+  }
+
+  /**
+   * Takes the turn to ask the other person's server what it sent
+   * `actorId`, a person of this server, and may not have delivered: one
+   * turn in `everyMs` for a conversation, none for a request they
+   * declined, none while they block the other person. Answers where the
+   * last run stopped, and whether this one only moves past what was sent
+   * (after an unblock, or a declined request reopened), which is not
+   * held back by the wait. Null when it is not their turn.
+   */
+  async beginCatchUp(
+    conversationId: string,
+    actorId: string,
+    everyMs: number,
+  ): Promise<{ cursor: string | null; discard: boolean } | null> {
+    const now = this.clock.now();
+    const begun = await this.db
+      .createQueryBuilder()
+      .update(ConversationParticipant)
+      .set({ catchUpAskedAt: new Date(now) })
+      .where('conversation_id = :conversationId AND actor_id = :actorId', {
+        conversationId,
+        actorId,
+      })
+      .andWhere(
+        `(catch_up_discard OR catch_up_asked_at IS NULL
+          OR catch_up_asked_at <= :before)`,
+        { before: new Date(now - everyMs) },
+      )
+      .andWhere(
+        `NOT EXISTS (SELECT 1 FROM conversations c
+          WHERE c.id = :conversationId AND c.declined_at IS NOT NULL)`,
+      )
+      .andWhere(
+        `NOT EXISTS (SELECT 1 FROM blocks b
+          JOIN conversations c ON c.id = :conversationId
+          WHERE b.blocker_actor_id = :actorId
+            AND b.blocked_actor_id IN (c.actor_low_id, c.actor_high_id))`,
+      )
+      .returning('catch_up_cursor, catch_up_discard')
+      .execute();
+    const [row] = begun.raw as {
+      catch_up_cursor: string | null;
+      catch_up_discard: boolean;
+    }[];
+    return row
+      ? { cursor: row.catch_up_cursor, discard: row.catch_up_discard }
+      : null;
+  }
+
+  /**
+   * Keeps where a catch-up run got to: `to`, if the cursor is still at
+   * `from`, where the run read it, and the conversation still in the
+   * mode the run began in (`discard`). A run that only moved past what
+   * was sent and is `finished` ends that mode. False when another run
+   * moved the cursor, or an unblock changed the mode: this run stops, so
+   * that it neither moves the cursor back nor stores what is to be moved
+   * past.
+   */
+  async moveCatchUp(
+    conversationId: string,
+    actorId: string,
+    {
+      from,
+      to,
+      discard,
+      finished,
+    }: {
+      from: string | null;
+      to: string | null;
+      discard: boolean;
+      finished: boolean;
+    },
+  ): Promise<boolean> {
+    const moved = await this.db
+      .createQueryBuilder()
+      .update(ConversationParticipant)
+      .set({
+        catchUpCursor: to,
+        ...(discard && finished ? { catchUpDiscard: false } : {}),
+      })
+      .where('conversation_id = :conversationId AND actor_id = :actorId', {
+        conversationId,
+        actorId,
+      })
+      .andWhere('catch_up_cursor IS NOT DISTINCT FROM :from', { from })
+      .andWhere('catch_up_discard = :discard', { discard })
+      .execute();
+    return (moved.affected ?? 0) > 0;
   }
 
   /**
@@ -1264,6 +1359,22 @@ export class ConversationsService {
       .getOne();
     if (!file) throw attachmentNotFound();
     return file;
+  }
+
+  /**
+   * Keeps where this server stored its copy of a file that was on its
+   * sender's server only, fetched for a device that asked. False when it
+   * has a copy already (another request was first) or is gone with its
+   * message: the caller's copy is then one too many.
+   */
+  async keepFetched(
+    attachmentId: string,
+    storageKey: string,
+  ): Promise<boolean> {
+    const kept = await this.db
+      .getRepository(MessageAttachment)
+      .update({ id: attachmentId, storageKey: IsNull() }, { storageKey });
+    return (kept.affected ?? 0) > 0;
   }
 
   /**

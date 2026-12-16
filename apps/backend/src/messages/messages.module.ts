@@ -8,6 +8,7 @@ import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { BlocksController } from './blocks.controller.js';
+import { CatchUp } from './catch-up.js';
 import { ConversationsController } from './conversations.controller.js';
 import { E2eeKeysController } from './e2ee-keys.controller.js';
 import { MessagePeople } from './message-people.js';
@@ -30,6 +31,6 @@ import { MessagesService } from './messages.service.js';
     MediaModule,
   ],
   controllers: [E2eeKeysController, ConversationsController, BlocksController],
-  providers: [MessagePeople, MessagesService],
+  providers: [MessagePeople, CatchUp, MessagesService],
 })
 export class MessagesModule {}

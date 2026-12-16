@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import type { OutboxHandlerContext } from '@nestjs/outbox';
 import {
@@ -11,18 +14,36 @@ import {
   fromBase64Url,
   verifyAccountRecord,
 } from '@pletyvo/e2ee';
+import type { Queue } from 'bullmq';
 import { ActorsService } from '../src/actors/actors.service.js';
+import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import type { Env } from '../src/config/env.schema.js';
-import { ConversationsService } from '../src/conversations/conversations.service.js';
+import {
+  ConversationsService,
+  type ReceiveResult,
+} from '../src/conversations/conversations.service.js';
+import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { MessageFederation } from '../src/federation/message-federation.js';
+import { RemoteMessages } from '../src/federation/remote-messages.js';
+import { PUSH_QUEUE } from '../src/notifications/push-subscriptions.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { Device, type MessageView } from './support/e2ee-device.js';
+import { EventReader } from './support/event-reader.js';
+import { FakeBrowser, FakePushService, TEST_VAPID } from './support/push.js';
 import {
+  actorUri,
   befriendRemote,
+  deliver,
+  remoteActivity,
   remoteHandle,
   signedGet,
+  until,
 } from './support/remote-friends.js';
-import { RemotePletyvo } from './support/remote-pletyvo.js';
+import {
+  MESSAGE_MEDIA_TYPE,
+  RemotePletyvo,
+  type SealedMessage,
+} from './support/remote-pletyvo.js';
 import { type Received, RemoteServer } from './support/remote-server.js';
 
 let groups = 0;
@@ -35,6 +56,8 @@ describe('Encrypted messages between servers (e2e)', () => {
   let t: TestApp;
   let domain: string;
   let base: string;
+  /** Where the app listens, for what reads a stream from it. */
+  let live: string;
   /** A friend's server, and one of someone nobody here knows. */
   let remote: RemoteServer;
   let elsewhere: RemoteServer;
@@ -42,9 +65,18 @@ describe('Encrypted messages between servers (e2e)', () => {
   let stranger: RemotePletyvo;
   /** Every other server a test started. */
   const servers: RemoteServer[] = [];
+  const pushService = new FakePushService();
+  const readers: EventReader[] = [];
+  let browsers = 0;
 
   beforeAll(async () => {
-    t = await createTestApp();
+    await pushService.start();
+    t = await createTestApp({ vapid: TEST_VAPID });
+    await t.app.listen(0, '127.0.0.1');
+    const { port } = (
+      t.app.getHttpServer() as unknown as Server
+    ).address() as AddressInfo;
+    live = `http://127.0.0.1:${port}`;
     const config: ConfigService<Env, true> = t.app.get(ConfigService);
     domain = config.get('INSTANCE_DOMAIN', { infer: true });
     base = config.get('INSTANCE_URL', { infer: true });
@@ -55,7 +87,9 @@ describe('Encrypted messages between servers (e2e)', () => {
   });
 
   afterAll(async () => {
+    await Promise.all(readers.map((reader) => reader.close()));
     await t.app.close();
+    await pushService.stop();
     await Promise.all(servers.map((each) => each.stop()));
   });
 
@@ -122,6 +156,26 @@ describe('Encrypted messages between servers (e2e)', () => {
   };
   const readByBo = (from: Device, message: MessageView) =>
     readBy(bo, from, message);
+  /** A person on another Pletyvo server nobody here has asked anything of. */
+  const someoneNew = async () => new RemotePletyvo(await server());
+  /** What the app asked that server's `/e2ee/*` addresses, in order. */
+  const asks = (of: RemoteServer) =>
+    of.gets.filter((get) => get.path.startsWith('/e2ee/'));
+  /** The key the app signs with for a person here. */
+  const keyOf = (of: Device) => `${of.actor}#main-key`;
+  const uriOf = (message: MessageView) => `${base}/e2ee/messages/${message.id}`;
+  /** The activity with that id, once an inbox of the server got it. */
+  const arrival = async (at: RemoteServer, id: string) => {
+    await at.waitFor((activity) => activity.id === id);
+    return at.posts.find((post) => post.activity.id === id)!;
+  };
+  /** Other servers see nothing of the person from here on. */
+  const hide = (who: Device) =>
+    http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(who.person.auth)
+      .send({ profileVisibility: 'signed_in' })
+      .expect(200);
 
   describe('what this server answers another', () => {
     it('a person`s key record, to a signed request of someone they have not blocked', async () => {
@@ -406,21 +460,6 @@ describe('Encrypted messages between servers (e2e)', () => {
   });
 
   describe('writing to another server', () => {
-    const MEDIA_TYPE = 'application/vnd.pletyvo.e2ee-message+json';
-    /** A person on another Pletyvo server nobody here has asked anything of. */
-    const someoneNew = async () => new RemotePletyvo(await server());
-    /** What the app asked that server's `/e2ee/*` addresses, in order. */
-    const asks = (of: RemoteServer) =>
-      of.gets.filter((get) => get.path.startsWith('/e2ee/'));
-    /** The key the app signs with for a person here. */
-    const keyOf = (of: Device) => `${of.actor}#main-key`;
-    const uriOf = (message: MessageView) =>
-      `${base}/e2ee/messages/${message.id}`;
-    /** The activity with that id, once an inbox of the server got it. */
-    const arrival = async (at: RemoteServer, id: string) => {
-      await at.waitFor((activity) => activity.id === id);
-      return at.posts.find((post) => post.activity.id === id)!;
-    };
     /** The ids of what the person's actor sent that server, in order. */
     const sentBy = (from: Device, at: RemoteServer) =>
       at.posts
@@ -439,12 +478,6 @@ describe('Encrypted messages between servers (e2e)', () => {
         > & { attachments: { id: string; size: number }[] },
       };
     };
-    const hide = (who: Device) =>
-      http()
-        .patch('/api/v1/profiles/me/settings')
-        .set(who.person.auth)
-        .send({ profileVisibility: 'signed_in' })
-        .expect(200);
     const remove = (by: Device, conversationId: string, message: MessageView) =>
       http()
         .delete(
@@ -532,7 +565,7 @@ describe('Encrypted messages between servers (e2e)', () => {
         id: uriOf(sent),
         type: 'ChatMessage',
         attributedTo: alice.actor,
-        mediaType: MEDIA_TYPE,
+        mediaType: MESSAGE_MEDIA_TYPE,
       });
       expect(new Date(object.published as string)).toEqual(
         new Date(sent.createdAt),
@@ -823,5 +856,957 @@ describe('Encrypted messages between servers (e2e)', () => {
         `${uriOf(next)}#create`,
       ]);
     });
+  });
+
+  describe('from another server', () => {
+    /** Tests here deliver, wait and read several times over. */
+    const LONG = 30_000;
+    /** What stores a message, and the inbox listener that hands it one. */
+    let receive: ReturnType<typeof watchReceive>;
+    let created: ReturnType<typeof watchCreated>;
+    const watchReceive = () =>
+      vi.spyOn(t.app.get(ConversationsService), 'receive');
+    const watchCreated = () => vi.spyOn(t.app.get(RemoteMessages), 'created');
+
+    beforeEach(() => {
+      receive = watchReceive();
+      created = watchCreated();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const eventually = <T>(check: () => T | Promise<T>) =>
+      vi.waitFor(check, { timeout: 4000, interval: 50 });
+    const inboxOf = (of: Device) => `/users/${name(of)}/inbox`;
+    /** The activity, signed by its person's server, POSTed to an inbox here. */
+    const push = async (
+      from: RemotePletyvo,
+      activity: object,
+      inbox = '/inbox',
+    ) => expect(await deliver(t, from.server, inbox, activity)).toBe(202);
+    /**
+     * `from` writes `text` to the person and their server delivers it:
+     * the message, and what this server made of it (with the conversation
+     * it is in, when it was stored).
+     */
+    const arrives = async (
+      from: RemotePletyvo,
+      to: Device,
+      text: string,
+      options: Parameters<RemotePletyvo['sealedTo']>[2] = {},
+    ) => {
+      const sealed = await from.sealedTo(to.record, text, options);
+      return { sealed, ...(await taken(from, to, sealed)) };
+    };
+    /**
+     * Delivers a message already sealed, and waits until the listener is
+     * done with it: what this server made of it (`ignored` when it was
+     * never taken for a message to store).
+     */
+    const taken = async (
+      from: RemotePletyvo,
+      to: Device,
+      sealed: SealedMessage,
+      activity: object = from.message(sealed, to.actor),
+    ) => {
+      const before = created.mock.results.length;
+      const stored = receive.mock.results.length;
+      await push(from, activity, inboxOf(to));
+      await eventually(() =>
+        expect(created.mock.results.length).toBeGreaterThan(before),
+      );
+      await created.mock.results[before].value;
+      const result = receive.mock.results.at(stored);
+      const made = result ? ((await result.value) as ReceiveResult) : null;
+      return {
+        outcome: made?.outcome ?? ('ignored' as const),
+        id: made?.outcome === 'stored' ? made.conversation.id : '',
+      };
+    };
+    /** What the person's device reads in the conversation, oldest first. */
+    const texts = async (of: Device, id: string) =>
+      (await of.read(id)).map((row) => row.payload?.text ?? null).reverse();
+    const stateOf = async (of: Device, id: string) =>
+      (
+        await http()
+          .get(`/api/v1/conversations/${id}`)
+          .set(of.person.auth)
+          .expect(200)
+      ).body.state as string;
+    const chatKeys = (of: Device, id: string) =>
+      http()
+        .get(`/api/v1/conversations/${id}/keys`)
+        .set(of.person.auth)
+        .expect(200);
+    const fileLink = (of: Device, id: string, attachmentId: string) =>
+      http()
+        .get(`/api/v1/conversations/${id}/attachments/${attachmentId}`)
+        .set(of.person.auth);
+    /** A GET of a chat key, a page of the outbox or a file, in the person's name. */
+    const asked = (of: Device, path: string) => ({
+      path,
+      signedBy: keyOf(of),
+    });
+    const outboxAsk = (of: Device, after?: SealedMessage) =>
+      asked(
+        of,
+        `/e2ee/outbox/remote?limit=100${after ? `&after=${after.uri.slice(after.uri.lastIndexOf('/') + 1)}` : ''}`,
+      );
+    const keyAsk = (of: Device, sealed: SealedMessage) =>
+      asked(of, `/e2ee/chat-keys/${sealed.keyId}`);
+    /** A tab of the person's, listening. */
+    const tab = async (of: Device) => {
+      const reader = await EventReader.open(live, of.person.access);
+      readers.push(reader);
+      expect(reader.response.status).toBe(200);
+      return reader;
+    };
+    const next = (stream: EventReader, event: string) =>
+      stream.next((each) => each.event === event);
+    /** A browser of the person's that takes push. */
+    const browser = async (of: Device) => {
+      browsers += 1;
+      const taking = new FakeBrowser(`${pushService.base}/push/${browsers}`);
+      await http()
+        .post('/api/v1/auth/push-subscription')
+        .set(of.person.auth)
+        .set('Origin', t.origin)
+        .set('Cookie', `${t.app.get(RefreshCookie).name}=${of.person.refresh}`)
+        .send(taking.subscription())
+        .expect(204);
+      return taking;
+    };
+    /** What the browser was pushed so far, as it reads it. */
+    const pushed = (to: FakeBrowser) =>
+      pushService
+        .to(new URL(to.endpoint).pathname)
+        .map(({ body }) => to.decrypt(body) as Record<string, unknown>);
+    /**
+     * Someone new asks the person to be friends, and that push has reached
+     * their browser with nothing left in the queue: what a message before
+     * it would have pushed is there by now too.
+     */
+    const afterAnotherPush = async (whom: Device, to: FakeBrowser) => {
+      const before = pushed(to).filter(
+        (each) => each.type === 'friend_request',
+      ).length;
+      const asker = await registerUser(t);
+      await http()
+        .post('/api/v1/friends/requests')
+        .set(asker.auth)
+        .send({ address: name(whom) })
+        .expect(200);
+      const queue: Queue = t.app.get(getQueueToken(PUSH_QUEUE));
+      await eventually(async () => {
+        expect(
+          pushed(to).filter((each) => each.type === 'friend_request'),
+        ).toHaveLength(before + 1);
+        const counts = await queue.getJobCounts('waiting', 'active', 'delayed');
+        expect(counts).toEqual({ waiting: 0, active: 0, delayed: 0 });
+      });
+    };
+    const unblock = (by: Device, who: RemotePletyvo) =>
+      http()
+        .delete(`/api/v1/blocks/${who.person.handle}`)
+        .set(by.person.auth)
+        .expect(204);
+    const textFile = (name: string, text: string) => ({
+      name,
+      type: 'text/plain',
+      bytes: new TextEncoder().encode(text),
+    });
+
+    it(
+      'stores a friend`s message, fetches its chat key from their server, and tells her tabs and browser',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const hers = await tab(alice);
+        const phone = await browser(alice);
+        const before = asks(remote).length;
+
+        const sealed = await bo.sealedTo(alice.record, 'Привіт, Алісо 👋');
+        await push(bo, bo.message(sealed, alice.actor), inboxOf(alice));
+
+        expect(await next(hers, 'message')).toEqual({
+          event: 'message',
+          data: { conversationId: id, messageId: expect.any(String) },
+        });
+        expect(await next(hers, 'chat_key')).toEqual({
+          event: 'chat_key',
+          data: { conversationId: id, keyId: sealed.keyId },
+        });
+        // Asked of Bo's server in her name; his record is here already.
+        expect(asks(remote).slice(before)).toEqual([keyAsk(alice, sealed)]);
+
+        const rows = await alice.read(id);
+        expect(rows.map((row) => row.payload?.text)).toEqual([
+          'Привіт, Алісо 👋',
+        ]);
+        expect(rows[0].view).toMatchObject({
+          mine: false,
+          senderUri: bo.person.id,
+          clientId: sealed.clientId,
+          keyId: sealed.keyId,
+          ciphertext: sealed.ciphertext,
+          attachments: [],
+          deletedAt: null,
+        });
+        const [told] = await eventually(() => {
+          const got = pushed(phone);
+          expect(got).toHaveLength(1);
+          return got;
+        });
+        expect(told).toMatchObject({
+          id,
+          type: 'message',
+          title: 'Remote Person',
+          // In her language: a new account's is Ukrainian.
+          body: 'Нове повідомлення',
+          url: `/messages/${id}`,
+        });
+        expect(JSON.stringify(told)).not.toContain(sealed.ciphertext);
+      },
+      LONG,
+    );
+
+    it(
+      'stores a message once, however often it comes',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const sealed = await bo.sealedTo(alice.record, 'раз');
+        const activity = bo.message(sealed, alice.actor);
+
+        expect((await taken(bo, alice, sealed, activity)).outcome).toBe(
+          'stored',
+        );
+        // The same activity again, and the same message in another one.
+        await push(bo, activity, inboxOf(alice));
+        const again = { ...activity, id: `${sealed.uri}#again` };
+        expect((await taken(bo, alice, sealed, again)).outcome).toBe(
+          'duplicate',
+        );
+
+        expect(await texts(alice, id)).toEqual(['раз']);
+      },
+      LONG,
+    );
+
+    it(
+      'keeps a message whose chat key is not here yet, and reads it once the key can be fetched',
+      async () => {
+        const { alice, id } = await friendOfBo();
+
+        // Bo's server does not have the envelope yet: a 404.
+        const got = await arrives(bo, alice, 'ключ запізнився', {
+          served: false,
+        });
+        expect(got.outcome).toBe('stored');
+        await eventually(() =>
+          expect(asks(remote)).toContainEqual(keyAsk(alice, got.sealed)),
+        );
+
+        const missing = await chatKeys(alice, id);
+        expect(missing.body).toMatchObject({
+          items: [],
+          missingKeyIds: [got.sealed.keyId],
+        });
+        const [row] = await alice.read(id);
+        expect(row.view).toMatchObject({
+          keyId: got.sealed.keyId,
+          ciphertext: got.sealed.ciphertext,
+        });
+        expect(row.payload).toBeNull();
+
+        // Nor when that server fails: her own keys are answered anyway.
+        remote.serve(`/e2ee/chat-keys/${got.sealed.keyId}`, 503);
+        expect((await chatKeys(alice, id)).body.missingKeyIds).toEqual([
+          got.sealed.keyId,
+        ]);
+
+        bo.serveChatKey(got.sealed.key.envelope);
+        const healed = await chatKeys(alice, id);
+        expect(healed.body.missingKeyIds).toEqual([]);
+        expect(healed.body.items).toMatchObject([
+          {
+            envelope: { keyId: got.sealed.keyId, creator: bo.person.id },
+            creatorRecord: { actor: bo.person.id, keyVersion: 1 },
+          },
+        ]);
+        expect(await texts(alice, id)).toEqual(['ключ запізнився']);
+      },
+      LONG,
+    );
+
+    it(
+      'fetches with a chat key the record of the key version it is signed under, when it has none',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        // Written under Cy's first keys, before they started over.
+        const old = await cy.sealedTo(alice.record, 'ще під першими');
+        cy.reset();
+        // Her server learns of Cy's second record alone.
+        await befriendRemote(t, alice.person, cy.server);
+        const { id } = await alice.open(cy.person.handle);
+
+        expect((await taken(cy, alice, old)).outcome).toBe('stored');
+
+        await eventually(() =>
+          expect(asks(cy.server)).toContainEqual(
+            asked(alice, '/e2ee/keys/remote?version=1'),
+          ),
+        );
+        await eventually(async () =>
+          expect((await chatKeys(alice, id)).body.items).toMatchObject([
+            {
+              envelope: { keyId: old.keyId, creatorKeyVersion: 1 },
+              creatorRecord: { actor: cy.person.id, keyVersion: 1 },
+            },
+          ]),
+        );
+        // What Cy has now is still their current one.
+        const current = await http()
+          .get(`/api/v1/e2ee/keys/${cy.person.handle}`)
+          .set(alice.person.auth)
+          .expect(200);
+        expect(current.body.record.keyVersion).toBe(2);
+      },
+      LONG,
+    );
+
+    it(
+      'a stranger`s first message opens a request, pushed once; a sixth message and one with files are not kept',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const hers = await tab(alice);
+        const phone = await browser(alice);
+
+        const first = await arrives(cy, alice, 'добрий день');
+        expect(first.outcome).toBe('stored');
+        const { id } = first;
+        const key = first.sealed.key;
+
+        expect(await next(hers, 'chat_request')).toEqual({
+          event: 'chat_request',
+          data: { conversationId: id },
+        });
+        const requests = await http()
+          .get('/api/v1/conversations?list=requests')
+          .set(alice.person.auth)
+          .expect(200);
+        expect(requests.body.items).toMatchObject([
+          {
+            id,
+            state: 'request_received',
+            with: { handle: cy.person.handle },
+          },
+        ]);
+        const [told] = await eventually(() => {
+          const got = pushed(phone);
+          expect(got).toHaveLength(1);
+          return got;
+        });
+        expect(told).toMatchObject({
+          id,
+          type: 'message',
+          body: 'Хоче вам написати',
+          url: `/messages/${id}`,
+        });
+
+        const withFile = await arrives(cy, alice, 'і файл', {
+          key,
+          files: [textFile('a.txt', 'вміст')],
+        });
+        expect(withFile.outcome).toBe('dropped');
+        for (const text of ['два', 'три', 'чотири', 'пʼять'])
+          expect((await arrives(cy, alice, text, { key })).outcome).toBe(
+            'stored',
+          );
+        expect((await arrives(cy, alice, 'шосте', { key })).outcome).toBe(
+          'dropped',
+        );
+
+        expect(await texts(alice, id)).toEqual([
+          'добрий день',
+          'два',
+          'три',
+          'чотири',
+          'пʼять',
+        ]);
+        // The request was pushed, and none of what followed.
+        await afterAnotherPush(alice, phone);
+        expect(pushed(phone).map((each) => each.type)).toEqual([
+          'message',
+          'friend_request',
+        ]);
+      },
+      LONG,
+    );
+
+    it(
+      'once she accepts, their server is told, and files and more messages are kept',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const first = await arrives(cy, alice, 'можна?');
+        const { id } = first;
+        const key = first.sealed.key;
+
+        await http()
+          .post(`/api/v1/conversations/${id}/accept`)
+          .set(alice.person.auth)
+          .expect(200);
+        const post = await arrival(
+          cy.server,
+          `${base}/e2ee/conversations/${id}#accept`,
+        );
+        expect(post.activity).toMatchObject({
+          type: 'Accept',
+          actor: alice.actor,
+          object: first.sealed.uri,
+        });
+
+        const bytes = new TextEncoder().encode('список');
+        const more = await arrives(cy, alice, 'ось список', {
+          key,
+          files: [{ name: 'список.txt', type: 'text/plain', bytes }],
+        });
+        expect(more.outcome).toBe('stored');
+        for (const text of ['3', '4', '5', '6', '7'])
+          expect((await arrives(cy, alice, text, { key })).outcome).toBe(
+            'stored',
+          );
+        expect(await texts(alice, id)).toHaveLength(7);
+      },
+      LONG,
+    );
+
+    it(
+      'an Accept from the person she asked makes her request a chat, and tells her tabs',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const { id, state } = await alice.open(cy.person.handle);
+        expect(state).toBe('request_sent');
+        const sent = await alice.send(id, 'можна вам написати?');
+        await arrival(cy.server, `${uriOf(sent)}#create`);
+        const hers = await tab(alice);
+        const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+
+        // Somebody else on their server has nothing to accept.
+        expect(
+          await deliver(
+            t,
+            cy.server,
+            inboxOf(alice),
+            {
+              ...remoteActivity(cy.server, 'Accept', uriOf(sent)),
+              actor: cy.server.neighbourId,
+            },
+            cy.server.neighbourKeyId,
+          ),
+        ).toBe(202);
+        await until(async () => ignored.mock.calls.length >= 1);
+        expect(await stateOf(alice, id)).toBe('request_sent');
+
+        await push(
+          cy,
+          remoteActivity(cy.server, 'Accept', uriOf(sent)),
+          inboxOf(alice),
+        );
+        expect(await next(hers, 'chat_accepted')).toEqual({
+          event: 'chat_accepted',
+          data: { conversationId: id },
+        });
+        expect(await stateOf(alice, id)).toBe('accepted');
+      },
+      LONG,
+    );
+
+    it(
+      'their answer accepts her request too, when no Accept came',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const { id } = await alice.open(cy.person.handle);
+        await alice.send(id, 'можна?');
+        const hers = await tab(alice);
+
+        const answer = await arrives(cy, alice, 'так, пишіть');
+
+        expect(answer).toMatchObject({ outcome: 'stored', id });
+        expect(await next(hers, 'chat_accepted')).toEqual({
+          event: 'chat_accepted',
+          data: { conversationId: id },
+        });
+        expect(await stateOf(alice, id)).toBe('accepted');
+        expect(await texts(alice, id)).toEqual(['можна?', 'так, пишіть']);
+      },
+      LONG,
+    );
+
+    it(
+      'opening a chat brings what their server never delivered, once a minute at most',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const one = await cy.sealedTo(alice.record, 'раз');
+        const { key } = one;
+        const lost = [
+          one,
+          await cy.sealedTo(alice.record, 'два', { key }),
+          await cy.sealedTo(alice.record, 'три', { key }),
+        ];
+        cy.serveOutbox(lost);
+        const before = asks(cy.server).length;
+        const since = () => asks(cy.server).slice(before);
+
+        expect(await texts(alice, id)).toEqual(['раз', 'два', 'три']);
+        expect(since()).toEqual([outboxAsk(alice), keyAsk(alice, one)]);
+        expect(receive).toHaveBeenCalledTimes(3);
+
+        // Half a minute later there is more, and nothing is asked.
+        const four = await cy.sealedTo(alice.record, 'чотири', { key });
+        cy.serveOutbox([...lost, four]);
+        t.clock.advance(30_000);
+        expect(await texts(alice, id)).toHaveLength(3);
+        expect(since()).toHaveLength(2);
+
+        // Nor ever for an older page: that is not opening the chat.
+        t.clock.advance(31_000);
+        const [newest] = await alice.read(id, { limit: 1 });
+        await alice.read(id, { before: newest.view.id });
+        expect(since()).toHaveLength(3);
+        // The page before that one, the newest, was asked from where it stopped.
+        expect(since()[2]).toEqual(outboxAsk(alice, lost[2]));
+        expect(await texts(alice, id)).toEqual(['раз', 'два', 'три', 'чотири']);
+      },
+      LONG,
+    );
+
+    it(
+      'reads a long outbox page by page',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const first = await cy.sealedTo(alice.record, 'повідомлення 1');
+        const { key } = first;
+        const sent = [first];
+        for (let n = 2; n <= 101; n += 1)
+          sent.push(
+            await cy.sealedTo(alice.record, `повідомлення ${n}`, { key }),
+          );
+        cy.serveOutbox(sent);
+        const before = asks(cy.server).length;
+
+        const newest = await alice.read(id, { limit: 2 });
+
+        expect(newest.map((row) => row.payload?.text)).toEqual([
+          'повідомлення 101',
+          'повідомлення 100',
+        ]);
+        expect(asks(cy.server).slice(before)).toEqual([
+          outboxAsk(alice),
+          keyAsk(alice, first),
+          outboxAsk(alice, sent[99]),
+        ]);
+        expect(receive).toHaveBeenCalledTimes(101);
+      },
+      LONG,
+    );
+
+    it(
+      'an outbox that says the conversation is accepted there accepts her waiting request',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const { id } = await alice.open(cy.person.handle);
+        await alice.send(id, 'можна?');
+        const hers = await tab(alice);
+
+        cy.serveOutbox([], false);
+        await alice.read(id);
+        expect(await stateOf(alice, id)).toBe('request_sent');
+
+        cy.serveOutbox([], true);
+        t.clock.advance(61_000);
+        await alice.read(id);
+        expect(await next(hers, 'chat_accepted')).toEqual({
+          event: 'chat_accepted',
+          data: { conversationId: id },
+        });
+        expect(await stateOf(alice, id)).toBe('accepted');
+      },
+      LONG,
+    );
+
+    it(
+      'an outbox that lists a message as deleted empties the one stored here',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const stays = await arrives(cy, alice, 'залишиться');
+        const goes = await arrives(cy, alice, 'зникне', {
+          key: stays.sealed.key,
+        });
+        // Also one this server never had: nothing to empty, nothing kept.
+        const unseen = await cy.sealedTo(alice.record, 'не дійшло', {
+          key: stays.sealed.key,
+        });
+
+        cy.serveOutbox([
+          stays.sealed,
+          { ...goes.sealed, deleted: true },
+          { ...unseen, deleted: true },
+        ]);
+        const rows = (await alice.read(id)).reverse();
+
+        expect(rows.map((row) => row.payload?.text ?? null)).toEqual([
+          'залишиться',
+          null,
+        ]);
+        expect(rows[1].view).toMatchObject({
+          clientId: goes.sealed.clientId,
+          ciphertext: null,
+          deletedAt: expect.any(String),
+        });
+      },
+      LONG,
+    );
+
+    it(
+      'takes nothing from someone she blocked, also once the block is taken back',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const first = await arrives(cy, alice, 'до');
+        const { key } = first.sealed;
+
+        await block(alice, cy);
+        const before = asks(cy.server).length;
+        const since = () => asks(cy.server).slice(before);
+        const during = await arrives(cy, alice, 'під час', { key });
+        expect(during.outcome).toBe('dropped');
+        const unsent = await cy.sealedTo(alice.record, 'і ще', { key });
+        cy.serveOutbox([first.sealed, during.sealed, unsent]);
+        // Opening the chat asks their server nothing while the block holds.
+        expect(await texts(alice, id)).toEqual(['до']);
+        expect(since()).toEqual([]);
+
+        await unblock(alice, cy);
+        // Which moves past what was sent meanwhile, and keeps none of it.
+        await eventually(() =>
+          expect(since()).toContainEqual(outboxAsk(alice)),
+        );
+        expect(await texts(alice, id)).toEqual(['до']);
+
+        const after = await arrives(cy, alice, 'після', { key });
+        expect(after.outcome).toBe('stored');
+        const late = await cy.sealedTo(alice.record, 'і загублене', { key });
+        cy.serveOutbox([
+          first.sealed,
+          during.sealed,
+          unsent,
+          after.sealed,
+          late,
+        ]);
+        t.clock.advance(61_000);
+        expect(await texts(alice, id)).toEqual(['до', 'після', 'і загублене']);
+        expect(since().at(-1)).toEqual(outboxAsk(alice, unsent));
+      },
+      LONG,
+    );
+
+    it(
+      'what someone sent while blocked never arrives, also when she had no conversation with them',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        await block(alice, cy);
+
+        const during = await arrives(cy, alice, 'під час блоку');
+        expect(during.outcome).toBe('dropped');
+        cy.serveOutbox([during.sealed]);
+        const requests = () =>
+          http()
+            .get('/api/v1/conversations?list=requests')
+            .set(alice.person.auth)
+            .expect(200);
+        expect((await requests()).body.items).toEqual([]);
+
+        await unblock(alice, cy);
+        await eventually(() =>
+          expect(asks(cy.server)).toContainEqual(outboxAsk(alice)),
+        );
+        const after = await arrives(cy, alice, 'після', {
+          key: during.sealed.key,
+        });
+        expect(after.outcome).toBe('stored');
+        cy.serveOutbox([during.sealed, after.sealed]);
+
+        expect((await requests()).body.items).toMatchObject([
+          { id: after.id, state: 'request_received' },
+        ]);
+        t.clock.advance(61_000);
+        expect(await texts(alice, after.id)).toEqual(['після']);
+      },
+      LONG,
+    );
+
+    it(
+      'what was sent to a request she declined never arrives, also once she reopens it by writing',
+      async () => {
+        const cy = await someoneNew();
+        const alice = await device();
+        const first = await arrives(cy, alice, 'можна?');
+        const { id } = first;
+        const { key } = first.sealed;
+        expect(await texts(alice, id)).toEqual(['можна?']);
+
+        await http()
+          .post(`/api/v1/conversations/${id}/decline`)
+          .set(alice.person.auth)
+          .expect(204);
+        const during = await arrives(cy, alice, 'агов?', { key });
+        expect(during.outcome).toBe('dropped');
+        cy.serveOutbox([first.sealed, during.sealed]);
+        t.clock.advance(61_000);
+        const before = asks(cy.server).length;
+        // Nothing is asked for a request she declined.
+        expect(await texts(alice, id)).toEqual([]);
+        expect(
+          asks(cy.server)
+            .slice(before)
+            .filter((ask) => ask.path.startsWith('/e2ee/outbox/')),
+        ).toEqual([]);
+
+        await alice.send(id, 'добре, пишіть');
+        expect(await stateOf(alice, id)).toBe('accepted');
+        expect(await texts(alice, id)).toEqual(['добре, пишіть']);
+
+        const after = await arrives(cy, alice, 'дякую', { key });
+        expect(after.outcome).toBe('stored');
+        const late = await cy.sealedTo(alice.record, 'і загублене', { key });
+        cy.serveOutbox([first.sealed, during.sealed, after.sealed, late]);
+        t.clock.advance(61_000);
+        expect(await texts(alice, id)).toEqual([
+          'добре, пишіть',
+          'дякую',
+          'і загублене',
+        ]);
+      },
+      LONG,
+    );
+
+    it(
+      'a Delete from its sender empties a message; one from somebody else changes nothing',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const got = await arrives(bo, alice, 'не те');
+        expect(await texts(alice, id)).toEqual(['не те']);
+        const hers = await tab(alice);
+        const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+
+        expect(
+          await deliver(
+            t,
+            remote,
+            inboxOf(alice),
+            {
+              ...remoteActivity(remote, 'Delete', got.sealed.uri),
+              actor: remote.neighbourId,
+            },
+            remote.neighbourKeyId,
+          ),
+        ).toBe(202);
+        await until(async () => ignored.mock.calls.length >= 1);
+        expect(await texts(alice, id)).toEqual(['не те']);
+
+        await push(
+          bo,
+          remoteActivity(remote, 'Delete', got.sealed.uri),
+          inboxOf(alice),
+        );
+        expect(await next(hers, 'message_deleted')).toEqual({
+          event: 'message_deleted',
+          data: { conversationId: id, messageId: expect.any(String) },
+        });
+        const [row] = await alice.read(id);
+        expect(row.view).toMatchObject({
+          clientId: got.sealed.clientId,
+          ciphertext: null,
+          deletedAt: expect.any(String),
+        });
+        expect(row.payload).toBeNull();
+      },
+      LONG,
+    );
+
+    it(
+      'fetches a file from their server when her device first asks for it, and serves its own copy from then on',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const bytes = new TextEncoder().encode('план на суботу'.repeat(500));
+        const got = await arrives(cy, alice, 'ось план', {
+          files: [{ name: 'план.txt', type: 'text/plain', bytes }],
+        });
+        const [announced] = got.sealed.attachments;
+
+        const [row] = await alice.read(id);
+        expect(row.view.attachments).toEqual([
+          { id: expect.any(String), ref: announced.id, size: announced.size },
+        ]);
+        const [file] = row.view.attachments;
+        const [ref] = row.payload!.attachments;
+        expect(ref).toMatchObject({ id: announced.id, name: 'план.txt' });
+        const before = asks(cy.server).length;
+        const since = () => asks(cy.server).slice(before);
+        // Nothing of it is fetched until someone asks.
+        expect(asks(cy.server)).not.toContainEqual(
+          asked(alice, `/e2ee/files/${announced.id}`),
+        );
+
+        expect(await alice.download(id, row.view, ref)).toEqual(bytes);
+        expect(since()).toEqual([asked(alice, `/e2ee/files/${announced.id}`)]);
+
+        const link = await fileLink(alice, id, file.id).expect(200);
+        expect(link.body).toEqual({
+          url: expect.stringMatching(/\/e2ee\/[0-9a-f]{64}$/),
+          size: announced.size,
+        });
+        expect(new URL(link.body.url as string).origin).not.toBe(
+          cy.server.origin,
+        );
+        expect(await alice.download(id, row.view, ref)).toEqual(bytes);
+        expect(since()).toHaveLength(1);
+      },
+      LONG,
+    );
+
+    it(
+      'hands out no file that is not what its message announced, or that their server does not give',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const { key } = await cy.sealedTo(alice.record, 'ключ');
+        const announce = async (change: (size: number) => number) => {
+          const sealed = await cy.sealedTo(alice.record, 'файл', {
+            key,
+            files: [textFile('a.txt', 'вміст файлу')],
+          });
+          const [file] = sealed.attachments;
+          sealed.attachments[0] = { ...file, size: change(file.size) };
+          expect((await taken(cy, alice, sealed)).outcome).toBe('stored');
+          return sealed;
+        };
+        const longer = await announce((size) => size + 1);
+        const shorter = await announce((size) => size - 1);
+        const gone = await announce((size) => size);
+        cy.server.serve(`/e2ee/files/${gone.attachments[0].id}`, 404);
+        const failing = await announce((size) => size);
+        cy.server.serve(`/e2ee/files/${failing.attachments[0].id}`, 503);
+
+        const rows = await alice.read(id);
+        expect(rows).toHaveLength(4);
+        for (const sealed of [longer, shorter, gone, failing]) {
+          const row = rows.find(
+            (each) => each.view.clientId === sealed.clientId,
+          )!;
+          const refused = await fileLink(
+            alice,
+            id,
+            row.view.attachments[0].id,
+          ).expect(502);
+          expect(refused.body.errorCode).toBe('ATTACHMENT_UNAVAILABLE');
+        }
+      },
+      LONG,
+    );
+
+    it(
+      'ignores on purpose what is no message for one person here who can take it',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const carol = await device();
+        const hidden = await device();
+        await hide(hidden);
+        const without = await registerUser(t);
+        const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+        const failed = vi.spyOn(t.app.get(InboxHandlers), 'failed');
+        const sealed = () => bo.sealedTo(alice.record, 'ні');
+        const changed = async (changes: Record<string, unknown>) =>
+          bo.message(await sealed(), alice.actor, changes);
+
+        const refused = [
+          await changed({ mediaType: 'text/plain' }),
+          await changed({ to: [alice.actor, carol.actor] }),
+          await changed({ cc: 'https://www.w3.org/ns/activitystreams#Public' }),
+          await changed({ attributedTo: remote.neighbourId }),
+          await changed({ id: `${elsewhere.origin}/e2ee/messages/1` }),
+          await changed({ content: '{"v":2}' }),
+          bo.message(await bo.sealedTo(hidden.record, 'ні'), hidden.actor),
+          bo.message(await sealed(), actorUri(t, without)),
+        ];
+        for (const activity of refused) await push(bo, activity);
+        await until(async () => ignored.mock.calls.length >= refused.length);
+
+        // One that is: so those were looked at, and turned away.
+        expect((await arrives(bo, alice, 'а це так')).outcome).toBe('stored');
+        expect(receive).toHaveBeenCalledTimes(1);
+        expect(failed).not.toHaveBeenCalled();
+        expect(await texts(alice, id)).toEqual(['а це так']);
+        for (const person of [hidden.person, without])
+          for (const list of ['chats', 'requests']) {
+            const res = await http()
+              .get(`/api/v1/conversations?list=${list}`)
+              .set(person.auth)
+              .expect(200);
+            expect(res.body.items).toEqual([]);
+          }
+      },
+      LONG,
+    );
+
+    it(
+      'asks other servers nothing in the name of a person who hid their profile since, and takes nothing for them',
+      async () => {
+        const cy = await someoneNew();
+        const { alice, id } = await friendOf(cy);
+        const got = await arrives(cy, alice, 'з файлом', {
+          files: [textFile('a.txt', 'вміст')],
+          served: false,
+        });
+        await eventually(() =>
+          expect(asks(cy.server)).toContainEqual(keyAsk(alice, got.sealed)),
+        );
+        cy.serveChatKey(got.sealed.key.envelope);
+        const unsent = await cy.sealedTo(alice.record, 'не дійшло', {
+          key: got.sealed.key,
+        });
+        cy.serveOutbox([got.sealed, unsent]);
+
+        await hide(alice);
+        const before = asks(cy.server).length;
+        const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+        await push(cy, cy.message(unsent, alice.actor));
+        await until(async () => ignored.mock.calls.length >= 1);
+
+        const rows = await alice.read(id);
+        expect(rows.map((row) => row.payload)).toEqual([null]);
+        const refused = await fileLink(
+          alice,
+          id,
+          rows[0].view.attachments[0].id,
+        ).expect(502);
+        expect(refused.body.errorCode).toBe('ATTACHMENT_UNAVAILABLE');
+        expect(asks(cy.server).slice(before)).toEqual([]);
+        expect(receive).toHaveBeenCalledTimes(1);
+      },
+      LONG,
+    );
   });
 });

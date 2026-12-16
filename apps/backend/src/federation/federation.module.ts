@@ -41,6 +41,7 @@ import { MessageFederation } from './message-federation.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
+import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { RemotePosts } from './remote-posts.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -115,7 +116,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     SignedFetch,
     RemoteE2ee,
     MessageFederation,
+    RemoteMessages,
   ],
-  exports: [FederationService, RemoteActors, RemoteE2ee],
+  exports: [FederationService, RemoteActors, RemoteE2ee, RemoteMessages],
 })
 export class FederationModule {}
