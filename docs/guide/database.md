@@ -27,7 +27,7 @@ People and groups share one namespace on a server (`actors_username_domain_key`,
 
 ## Diagrams
 
-Every table with its columns, keys and the foreign keys between them, split into four diagrams by area. `PK` is the primary key, `FK` a foreign key, `UK` a unique column; a dashed line is a link by value without a foreign key. In the last three diagrams `actors` shows only its main columns, and `media` in the second only its key.
+Every table with its columns, keys and the foreign keys between them, split into diagrams by area. `PK` is the primary key, `FK` a foreign key, `UK` a unique column; a dashed line is a link by value without a foreign key. In every diagram but the first `actors` shows only its main columns, and `media` in the second only its key.
 
 ### Actors and accounts
 
@@ -251,6 +251,104 @@ erDiagram
   }
 ```
 
+### Encrypted messages
+
+Private messages are encrypted on people's devices, so these tables hold nothing the server can read: public keys, sealed secrets, ciphertext and who talks to whom ([what that protects](./encrypted-messages)).
+
+```mermaid
+erDiagram
+  actors ||--o{ e2ee_accounts : "actor_id"
+  actors ||--o{ e2ee_trust_marks : "owner_actor_id, subject_actor_id"
+  actors ||--o{ conversations : "actor_low_id, actor_high_id"
+  actors ||--o{ blocks : "blocker_actor_id, blocked_actor_id"
+  conversations ||--o{ conversation_participants : "conversation_id"
+  conversations ||--o{ conversation_keys : "conversation_id"
+  conversations ||--o{ messages : "conversation_id"
+  conversations ||--o{ message_attachments : "conversation_id"
+  messages ||--o{ message_attachments : "message_id"
+  conversation_keys ||..o{ messages : "key_id"
+  messages ||..o{ conversation_participants : "last_message_id, last_read_message_id"
+  actors {
+    uuid id PK
+    text username
+    text domain "NULL = local"
+    text uri UK
+  }
+  e2ee_accounts {
+    uuid actor_id PK, FK
+    integer key_version PK
+    bytea signing_key "1984 bytes"
+    bytea encryption_key "1216 bytes"
+    bytea signature "3373 bytes"
+    boolean current "one per actor"
+    bytea recovery_salt "local, current"
+    bytea recovery_bundle "local, current"
+    timestamptz fetched_at "remote"
+    timestamptz created_at
+  }
+  e2ee_trust_marks {
+    uuid owner_actor_id PK, FK
+    uuid subject_actor_id PK, FK
+    integer key_version PK
+    bytea mark "32 bytes"
+    timestamptz created_at
+  }
+  conversations {
+    uuid id PK
+    uuid actor_low_id FK
+    uuid actor_high_id FK
+    uuid opened_by_actor_id FK
+    timestamptz accepted_at
+    timestamptz declined_at
+    timestamptz created_at
+  }
+  conversation_participants {
+    uuid conversation_id PK, FK
+    uuid actor_id PK, FK
+    uuid last_message_id
+    uuid last_read_message_id
+    text catch_up_cursor
+    timestamptz catch_up_asked_at
+    boolean catch_up_discard
+  }
+  conversation_keys {
+    uuid id PK
+    uuid conversation_id FK
+    uuid creator_actor_id FK
+    integer creator_key_version
+    jsonb envelope
+    timestamptz created_at
+  }
+  messages {
+    uuid id PK
+    uuid conversation_id FK
+    uuid sender_actor_id FK
+    uuid client_id
+    uuid key_id
+    bytea ciphertext "NULL once deleted"
+    text uri UK
+    boolean undelivered
+    timestamptz created_at
+    timestamptz deleted_at
+  }
+  message_attachments {
+    uuid id PK
+    uuid conversation_id FK
+    uuid uploader_actor_id FK
+    uuid message_id FK
+    text storage_key UK
+    integer byte_size
+    uuid remote_id
+    timestamptz created_at
+  }
+  blocks {
+    uuid id PK
+    uuid blocker_actor_id FK
+    uuid blocked_actor_id FK
+    timestamptz created_at
+  }
+```
+
 ## Tables
 
 ### `actors` and `actor_keys`
@@ -320,6 +418,36 @@ One row per uploaded or remote picture: `owner_actor_id`, `kind` (`avatar`, `cov
 
 Who follows whom, between any two actors, local or remote: `status` is `pending` or `accepted`, and `uri` is the id of the `Follow` activity, so an `Undo` can find it. An actor can't follow itself.
 
+### `e2ee_accounts` and `e2ee_trust_marks`
+
+`e2ee_accounts` holds people's key records for encrypted messages, for people here and on other servers alike: one row per person and key version, with the signing key (Ed25519 and ML-DSA-65), the encryption key (ML-KEM-768 with X25519) and the record's signature, exactly as the person's device made them. One version per person is `current` (`e2ee_accounts_current_key`). No version is ever removed: chat keys were signed under old ones and must stay checkable.
+
+A local person's current row also holds `recovery_salt` and `recovery_bundle`: their root secret, sealed on their device under their recovery key. The server can't open it. A row of a person on another server has `fetched_at` instead and never a bundle.
+
+`e2ee_trust_marks` is what a local person's devices remember of someone's keys: for `subject_actor_id` and a `key_version`, a 32-byte mark only the owner's devices can make or check. Starting over with new keys deletes the owner's marks, which were made under the old root secret.
+
+### `conversations` and `conversation_participants`
+
+A conversation is two actors, stored in a fixed order (`actor_low_id < actor_high_id`, unique), with who opened it. `accepted_at` makes it a chat, `declined_at` a declined request, and neither a request that waits. When both people are on this server they share the row, its keys and its messages. When one is elsewhere, each server keeps its own copy.
+
+`conversation_participants` has one row per local person in a conversation: `last_message_id` (the last message they see, which orders their list; a conversation with none is in no list) and `last_read_message_id`. With a person on another server it also keeps how far the catch-up has read that server's outbox (`catch_up_cursor`), when it last asked (`catch_up_asked_at`), and whether the next run only moves past what was sent meanwhile (`catch_up_discard`, set when a block is taken back or a declined request reopened).
+
+### `conversation_keys`, `messages` and `message_attachments`
+
+`conversation_keys` keeps chat key envelopes as devices made them (`envelope`, JSON of at most 16 KiB): the key wrapped to both people and signed by its creator, under the creator's `creator_key_version`. Its `id` is the key id messages name. A conversation gets a new one when either person starts over with new keys; the old ones stay, for the history.
+
+`messages` has one row per message. The `id` gives the order and the paging. `client_id` is the id the sender's device gave it: unique per conversation and sender, so a repeated send answers the same row. `key_id` has no foreign key, because between servers a message may arrive before its chat key. `ciphertext` is at most 32768 bytes; `uri` is the message's permanent id between servers, unique, so a second delivery is dropped. `undelivered` marks a message sent while its receiver had blocked the sender or declined the request: only its sender ever sees it. A deleted message keeps its row with `deleted_at` set and no ciphertext, so a device that was away learns of the deletion.
+
+`message_attachments` has one row per encrypted file: uploaded here, or announced by a message from another server. `message_id` is empty until a message takes the upload, and uploads that none took within a day are deleted every hour. `storage_key` is where this server keeps the ciphertext (`e2ee/` and 64 random hex characters); it is empty for a file still on its sender's server only, which is fetched when someone first opens it (`remote_id` is its id there). `byte_size` is the encrypted size.
+
+### `blocks`
+
+Who blocked whom, and when. In this version a block stops messages only.
+
+::: warning Removing an account
+Every actor column of these tables is `ON DELETE CASCADE`, but the rows only point at the encrypted files in the storage. Nothing deletes an actor today. Whatever removes an account later must first delete the stored files of that actor's conversations (`message_attachments.storage_key`, with `OpaqueFiles.delete()`), or they stay in the storage with nothing left that names them.
+:::
+
 ## Migrations
 
 | Migration | Adds |
@@ -333,6 +461,9 @@ Who follows whom, between any two actors, local or remote: `status` is `pending`
 | `Media` | `media`, and the foreign keys to it from `post_media` and `profile_appearance` |
 | `Follows` | `follows` |
 | `PhotoAlbums` | `photo_albums`, `album_photos` |
+| `E2eeAccounts` | `e2ee_accounts`, `e2ee_trust_marks` |
+| `Conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks` |
+| `MuteMessagePushes` | `message` among the pushes a person can turn off (`notification_settings.muted_types`) |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

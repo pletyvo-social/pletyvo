@@ -8,6 +8,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 
 - `apps/backend`: NestJS + TypeORM (PostgreSQL) + Redis/BullMQ. Its rules and commands are in `apps/backend/AGENTS.md`, which you must read and follow for backend work.
 - `apps/frontend`: React + Vite PWA (`src/sw.ts`), i18next. Conventions (themes as CSS variables, i18n, PWA) are in `apps/frontend/README.md`.
+- `packages/e2ee`: `@pletyvo/e2ee`, the encryption of private messages as plain functions over bytes (post-quantum hybrids on noble). For devices: the backend uses it in tests only and never runs it. Its byte formats are pinned by `src/vectors.json`.
 - `docs`: VitePress site. `docs/guide/architecture.md` maps the backend modules; `docs/self-hosting/` is the operator guide.
 
 ## Architecture
@@ -15,7 +16,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 - One backend process serves two faces: the client API under `/api/v1/*` (Nest controllers, bearer token + HttpOnly refresh cookie, contract in `apps/backend/docs/openapi.yaml`), and federation at root paths (`/users/:name`, `/inbox`, `/.well-known/*`, ...) answered by Fedify middleware mounted before Nest's body parsers.
 - Outgoing federation goes through a transactional outbox (`@nestjs/outbox`) in the same database.
 - Backend domain modules follow the pattern `*.entity.ts` / `*.schemas.ts` (Zod input) / `*.views.ts` (Zod output) / `*.controller.ts` / `*.service.ts`.
-- The frontend calls the API through `src/lib/api.ts` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Only messages still use mock data (`src/mocks/data.ts`).
+- The frontend calls the API through `src/lib/api.ts` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Only messages still use mock data (`src/mocks/data.ts`): their backend is built, and `apps/frontend/TODO.md` lists what the screens need.
 
 ## Commands
 
@@ -32,6 +33,8 @@ pnpm --filter backend test                    # unit, *.spec.ts, no DB
 pnpm --filter backend test:e2e                # test/*.e2e-spec.ts + *.db-spec.ts, needs db:up
 pnpm --filter backend typecheck               # also checks spec files
 pnpm --filter backend openapi                 # regenerate openapi.yaml after route changes
+
+pnpm --filter @pletyvo/e2ee test              # also typecheck, lint
 
 # single test file
 pnpm --filter backend exec vitest run src/common/activity-log.spec.ts

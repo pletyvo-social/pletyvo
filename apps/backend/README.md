@@ -72,6 +72,12 @@ The HTTP API is described in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.0
 
 ActivityPub, WebFinger and NodeInfo are served by [Fedify](https://fedify.dev) at the instance's root, at the addresses in [docs/urls.md](docs/urls.md), outside the client API. Other servers see what an anonymous visitor sees, less what stays on a wall: every group, people whose profile is open to everyone, and the `public` posts of those people only. Of a person whose profile is for signed-in people only, other servers get just an actor with their keys, inbox and the address of a followers collection that is not served, and WebFinger doesn't find them by name: only what ends what they started still goes out, and can be checked there (the `Undo` of their `Follow` or `Like`, a `Reject`, the `Delete` of their posts and comments). A `public` post on a group's wall by someone whose profile is for signed-in people is shown to anonymous visitors of the web app, but never federated. Remote people can follow the local people and groups other servers see (accepted at once), and get their new public posts. Fedify keeps its cache and its queue of activities to deliver in Redis (`REDIS_URL`); the queue runs in the app's process.
 
+## Encrypted messages
+
+Private messages are encrypted on people's devices with [`@pletyvo/e2ee`](../../packages/e2ee), and the backend stores and passes on what it can't read: key records (`src/e2ee`), conversations, chat keys, ciphertext and encrypted files (`src/conversations`), the client API (`src/messages`), and what two Pletyvo servers exchange (`src/federation`). The backend never runs that encryption: the package is a dev dependency, used by the tests and absent from the Docker image, and `test/support/e2ee-device.ts` is the reference client a web app can follow. Messages add no environment variables; their limits are constants (`src/e2ee/e2ee-sizes.ts`, `src/conversations/conversation-options.ts`).
+
+How the pieces fit is in [the architecture guide](../../docs/guide/architecture.md#encrypted-messages), and what the encryption does and doesn't protect in [Encrypted messages](../../docs/guide/encrypted-messages.md).
+
 ## Tests and lint
 
 ```bash

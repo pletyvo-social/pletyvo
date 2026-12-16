@@ -70,9 +70,87 @@ sequenceDiagram
 
 Where this lives in the code: [Module architecture](./architecture#how-a-post-reaches-other-servers). To try it on your machine, start [two servers for development](./federation-dev).
 
+## Private messages
+
+Private messages go between Pletyvo servers only, and they are [end-to-end encrypted](./encrypted-messages): the two servers pass on bytes neither can read.
+
+```mermaid
+sequenceDiagram
+  actor Alice
+  participant A as Server A
+  participant B as Server B
+  actor Bob
+
+  Alice->>A: look up @bob@b.example
+  A->>B: signed GET: Bob's key record
+  B-->>A: his public keys (Bob has not blocked Alice)
+  Note over Alice: check the record, make a chat key,<br/>wrap it to Bob and to herself, sign it
+  Alice->>A: the chat key envelope, then the encrypted message
+  A->>B: Create (ChatMessage) to Bob's inbox
+  B->>A: signed GET: the chat key the message names
+  A-->>B: the envelope
+  B->>Bob: live event and push: "New message"
+  Note over Bob: check the envelope, open his wrap, decrypt
+```
+
+### What is sent
+
+A message travels as a `Create` of a `ChatMessage`, to the other person's own inbox and never to a shared one:
+
+```json
+{
+  "type": "Create",
+  "id": "https://a.example/e2ee/messages/019b2f6e-…#create",
+  "actor": "https://a.example/users/alice",
+  "to": "https://b.example/users/bob",
+  "object": {
+    "type": "ChatMessage",
+    "id": "https://a.example/e2ee/messages/019b2f6e-…",
+    "attributedTo": "https://a.example/users/alice",
+    "to": "https://b.example/users/bob",
+    "mediaType": "application/vnd.pletyvo.e2ee-message+json",
+    "content": "{\"v\":1,\"clientId\":\"…\",\"keyId\":\"…\",\"ciphertext\":\"…\",\"attachments\":[{\"id\":\"…\",\"size\":65564}]}",
+    "published": "2026-12-16T10:00:00Z"
+  }
+}
+```
+
+`content` is JSON as text: the format version, the id the sender's device gave the message, the id of the chat key it is encrypted under, the ciphertext (base64url, at most 32 KiB) and, for each file, its id on the sender's server and its encrypted size. Nothing else about the message leaves the server: no text, no file name, no key.
+
+Server B takes the message when its id is on its sender's server, it is attributed to who sent it, and it is addressed to one person there alone. Then the rules are the same as between two people of one server: a friend's message lands in the chat, a stranger's first one opens a request (at most 5 messages, no files), and one from someone Bob blocked, or whose request he declined, is dropped. Server A is told of none of that.
+
+Two more activities name a message by its id. An `Accept` says that the request the message opened was accepted. A `Delete` from its sender takes the message back, and both servers delete its ciphertext and files.
+
+### What one server asks another
+
+Besides the inbox, each server answers four addresses, only to a `GET` signed by an actor of another server, and with `404` for whatever that actor may not have, whatever the reason:
+
+| Address | Answers | To whom |
+| --- | --- | --- |
+| `/e2ee/keys/{username}` | A person's key record: public keys and their signature | The current version: any signed actor the person has not blocked. An older one (`?version=`): the other person of a conversation that has a chat key signed under it |
+| `/e2ee/chat-keys/{keyId}` | A chat key envelope | The other person of its conversation |
+| `/e2ee/outbox/{username}` | What the person sent to whoever asks, oldest first, in pages | The other person of that conversation |
+| `/e2ee/files/{id}` | An encrypted file of a message | The other person of that conversation |
+
+A server asks in the name of its own person, and only when that person's profile is one other servers can see. Software that is not Pletyvo has none of these addresses. That is what keeps messages between Pletyvo servers: without a key record no chat key can be made, so nothing is ever sent.
+
+### When a delivery is lost
+
+- **A message.** When Bob opens the chat, server B asks server A's outbox for what Alice sent after the last message it read there, at most once a minute, and stores what it lacks. So a message lost on the way shows the next time the chat is opened, once both servers are up.
+- **A chat key.** A message whose key has not arrived is stored anyway. Server B asks for the key at once, and again each time a device asks for the chat's keys while one is missing.
+- **An `Accept`.** The outbox's answer also says whether the conversation is accepted, and a message from the person who received the request means the same.
+- **A file** stays on its sender's server until someone opens it. Then the reader's server fetches it with a signed request, checks its size against what the message announced, keeps its own copy and serves that. A browser never contacts the other server.
+
+What is not healed:
+
+- **A lost `Delete`.** The catch-up only moves forward, so a deletion that never arrived leaves the ciphertext on the other server.
+- **What was sent during a block or a declined request.** After Bob unblocks Alice, or writes to her after declining, server B first moves past everything she sent meanwhile without storing it. Those messages never arrive. A message she sends right after the unblock is lost with them if its delivery fails before that first pass.
+- **Order.** Messages of one chat leave in the order they were sent. If a delivery is retried, a later one may arrive first, and the receiving server orders by arrival. The real time is inside the encrypted message.
+
 ## Not built yet
 
-- Groups on other servers, photo albums, profile pages and messages across servers. (People elsewhere can already follow a public group here and get its posts.)
+- Groups on other servers, photo albums and profile pages across servers. (People elsewhere can already follow a public group here and get its posts.)
+- Private messages with other fediverse software. They go between Pletyvo servers only, on purpose.
 - Passing replies on to the other servers that have the post.
 - A limit or block list for replies from other servers under public posts.
 - A retry for a comment on a friends-only post when that post's server is down.

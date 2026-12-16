@@ -9,12 +9,12 @@
 | | API для клієнта | Федерація |
 | --- | --- | --- |
 | Хто звертається | Вебзастосунок Плетива | Інші сервери (Плетиво, Mastodon, ...) |
-| Де | `/api/v1/...` (версіонування в URI) | Корінь: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1` |
+| Де | `/api/v1/...` (версіонування в URI) | Корінь: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*` |
 | Хто обробляє | Контролери Nest | [Fedify](https://fedify.dev), підключений як middleware перед body parser'ами Nest |
 | Автентифікація | Bearer access-токен, refresh-токен у HttpOnly cookie | HTTP Signatures та Object Integrity Proofs, перевіряє Fedify |
 | Формат | JSON, описаний у `docs/openapi.yaml` | ActivityStreams JSON-LD |
 
-Тож `/posts/:id` — постійний федеративний ідентифікатор поста, а `/api/v1/posts/:id` — той самий пост для вебзастосунку. Контролери поза API (сторінки федерації, файли медіа) позначені `VERSION_NEUTRAL`, щоб лишатися в корені. Повний перелік федеративних адрес — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
+Тож `/posts/:id` — постійний федеративний ідентифікатор поста, а `/api/v1/posts/:id` — той самий пост для вебзастосунку. Контролери поза API (сторінки федерації, файли медіа й адреси `/e2ee/*`, за якими один сервер Плетива питає в іншого про [зашифровані повідомлення](#зашифровані-повідомлення) і де Nest перевіряє підпис запиту через Fedify) позначені `VERSION_NEUTRAL`, щоб лишатися в корені. Повний перелік федеративних адрес — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
 
 ## Модулі
 
@@ -31,9 +31,16 @@ flowchart TD
   Profiles --> Media[MediaModule]
   Actors --> Instance[InstanceModule]
   Media --> Instance
+  Messages[MessagesModule] --> Federation
+  Messages --> Conversations[ConversationsModule]
+  Federation --> Conversations
+  Conversations --> E2ee[E2eeModule]
+  Conversations --> Follows
+  Conversations --> Media
+  E2ee --> Actors
 ```
 
-Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: ніхто не імпортує `PostsModule` чи `FederationModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
+Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: жоден модуль не імпортує того, хто імпортує його, ніхто не імпортує `MessagesModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
 
 ### Інфраструктура
 
@@ -65,7 +72,10 @@ flowchart TD
 | `PostsModule` | `src/posts` | `posts`, `post_media`: стіни, пости, стрічка, з `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
 | `MediaModule` | `src/media` | `media`: завантаження, перекодування у WebP, локальне або S3-сховище, прибирання невикористаних файлів | `/media` і файли на `/media/*` |
 | `FollowsModule` | `src/follows` | `follows`: хто на кого підписаний, локально чи віддалено | поки немає |
-| `FederationModule` | `src/federation` | Fedify: актори, outbox'и, пости, inbox'и (`Follow`, `Undo`), WebFinger, NodeInfo, доставка | кореневі шляхи |
+| `FederationModule` | `src/federation` | Fedify: актори, outbox'и, пости, inbox'и (`Follow`, `Undo`), WebFinger, NodeInfo, доставка; зашифровані повідомлення до інших серверів Плетива та від них | кореневі шляхи |
+| `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: записи ключів людей для зашифрованих повідомлень і те, що пристрої людини пам'ятають про чужі ключі | `/e2ee/account*` |
+| `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: шифротекст, запити на розмову й блокування, прибирання невикористаних завантажень | немає |
+| `MessagesModule` | `src/messages` | Нічим власним: API зашифрованих повідомлень для клієнта | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 
 ## Домовленості всередині модуля
 
@@ -132,6 +142,24 @@ sequenceDiagram
 - **Перезапуски.** Те, що закомічено, але не передано, передається після перезапуску. Під час зупинки relay перестає брати нові повідомлення, дає завершитися розпочатим передачам і відпускає решту. Доставка — щонайменше один раз: передача, що вдалася, але не була позначена як виконана, повторюється з тими самими ідентифікаторами активностей (ідентифікатори `Accept`, `Reject` і `Undo` утворено з ідентифікатора повідомлення), і інші сервери вдруге її відкидають.
 
 Сповіщення та інші слухачі в процесі застосунку й далі отримують події (`@nestjs/event-emitter`), надіслані після коміту.
+
+## Зашифровані повідомлення
+
+Приватні повідомлення шифруються на пристроях людей ([що це захищає і чого ні](./encrypted-messages)). Бекенд ніколи не виконує шифрування. Він зберігає й передає те, що створюють пристрої, і перевіряє лише форму та розміри (Zod, точні розміри — у `src/e2ee/e2ee-sizes.ts`): усе інше перевіряють пристрої, бо сервер — це сторона, якій вони не довіряють.
+
+| Шар | Де | Що він знає |
+| --- | --- | --- |
+| `@pletyvo/e2ee` | `packages/e2ee` | Саме шифрування, як прості функції над байтами: ключі й записи ключів, ключ відновлення, позначки довіри, ключі розмов, повідомлення, файли. Той самий код працює в браузері та в Node. Бекенд має його як dev-залежність, лише для тестів (`test/support/e2ee-device.ts` — еталонний клієнт), тож у продакшн-образі його немає. Тест порівнює розміри бекенду з константами пакета. |
+| `E2eeModule` | `src/e2ee` | Записи ключів, кожну їхню версію, і позначки довіри. Нічого про розмови чи інші сервери. |
+| `ConversationsModule` | `src/conversations` | Розмови, конверти ключів розмов, рядки повідомлень, файли й блокування, з усіма правилами про те, хто кому може писати (`conversation-rules.ts`). Він не має маршрутів і не знає, як дістатися іншого сервера: те, що тому треба повідомити, — це повідомлення в outbox (`message.sent`, `message.deleted`, `conversation.accepted`, по одному на розмову). |
+| Частини федерації | `src/federation` | `MessageFederation` будує й надсилає `Create`, `Accept` і `Delete`. `RemoteMessages` приймає ті, що надходять. `E2eeFederationController` відповідає на чотири підписані `GET` (записи ключів, ключі розмов, outbox надісланих повідомлень, файли), а `RemoteE2ee` питає їх в іншого сервера. |
+| `MessagesModule` | `src/messages` | API для клієнта. Це єдине місце, що питає в іншого сервера щось від імені людини: запис ключів, ключ розмови, якого бракує, файл і те, що загубила доставка (`CatchUp`). |
+
+Шари повторюють `follows`, `federation` і `friends`: правила внизу, федерація посередині, API для клієнта зверху.
+
+Те, що стається в розмові, надсилається як події після коміту, по одній на кожну місцеву людину. `MessageListeners` у `src/notifications` перетворює їх на події в потоці, який вебзастосунок уже тримає (`message`, `message_deleted`, `chat_key`, `chat_request`, `chat_accepted`, `messages_read`), і на push, який каже, хто написав, але ніколи — що саме.
+
+Зашифровані файли зберігає `OpaqueFiles` (`src/media`) у `e2ee/`, під випадковою назвою без типу, і їх ніколи не обробляють. Як спілкуються два сервери — у розділі [Як спілкуються два сервери](./federation#приватні-повідомлення), адреси — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md), таблиці — у [Схемі бази даних](./database#зашифровані-повідомлення).
 
 ## Куди додавати нове
 

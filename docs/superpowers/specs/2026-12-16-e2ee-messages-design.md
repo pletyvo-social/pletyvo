@@ -236,7 +236,7 @@ Keys:
 
 | Route | Does |
 | --- | --- |
-| `GET /e2ee/account` | The person's own key record and their recovery salt and bundle. `404 E2EE_NOT_SET_UP` before setup. |
+| `GET /e2ee/account` | The person's own actor URI, their key record and their recovery salt and bundle. Always `200`: the record and the recovery are `null` before setup. (Settled while building: a device must know its own actor URI to sign its first record, and no other route says it. `404 E2EE_NOT_SET_UP` is what `PUT /e2ee/account/recovery` answers before setup.) |
 | `PUT /e2ee/account` | First setup, or a reset. Takes the key record and the recovery bundle. A reset must name the current key version, so two devices cannot both "set up" and overwrite each other (`409`). |
 | `PUT /e2ee/account/recovery` | Replaces the recovery salt and bundle (a changed recovery key). |
 | `GET /e2ee/keys/{handle}` | Someone's current account key record, local or on another Pletyvo server, with the person's own trust mark for it when there is one. `404` when they have not turned messages on, their server does not offer it, or they blocked the person asking. |
@@ -248,6 +248,7 @@ Conversations and messages:
 | --- | --- |
 | `GET /conversations` | The person's conversations, newest activity first, paged: the other person's summary, the state (accepted, a request they received, a request they sent), last message id and time, unread count. Accepted chats and received requests are asked for separately. |
 | `POST /conversations` | Opens (or returns) the conversation with someone, by handle: accepted between friends, a request otherwise. |
+| `GET /conversations/{id}` | One conversation of the person's. (Added while building: a link or a push opens a conversation by id, and the lists leave out one with no message yet.) |
 | `POST /conversations/{id}/accept`, `POST /conversations/{id}/decline` | Answers a request the person received. |
 | `GET /blocks`, `PUT /blocks/{handle}`, `DELETE /blocks/{handle}` | The people the person blocked; blocking and unblocking. |
 | `POST /conversations/{id}/attachments` | Uploads one encrypted file for this conversation. Answers its attachment id. |

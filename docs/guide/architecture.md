@@ -9,12 +9,12 @@ The same process answers two kinds of clients:
 | | Client API | Federation |
 | --- | --- | --- |
 | Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
-| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1` |
+| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*` |
 | Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
 | Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
 | Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
 
-So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is the same post for the web app. Controllers outside the API (federation pages, media files) are marked `VERSION_NEUTRAL` to stay at the root. The full list of federated addresses is in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
+So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is the same post for the web app. Controllers outside the API (federation pages, media files, and the `/e2ee/*` addresses one Pletyvo server asks another for [encrypted messages](#encrypted-messages), where Nest checks the request's signature with Fedify) are marked `VERSION_NEUTRAL` to stay at the root. The full list of federated addresses is in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
 
 ## Modules
 
@@ -31,9 +31,16 @@ flowchart TD
   Profiles --> Media[MediaModule]
   Actors --> Instance[InstanceModule]
   Media --> Instance
+  Messages[MessagesModule] --> Federation
+  Messages --> Conversations[ConversationsModule]
+  Federation --> Conversations
+  Conversations --> E2ee[E2eeModule]
+  Conversations --> Follows
+  Conversations --> Media
+  E2ee --> Actors
 ```
 
-The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: nothing imports `PostsModule` or `FederationModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
+The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: no module imports one that imports it, nothing imports `MessagesModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
 
 ### Infrastructure
 
@@ -66,7 +73,10 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `PostsModule` | `src/posts` | `posts`, `post_media`: walls, posts, the feed, with `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
 | `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP, local or S3 storage, cleanup of unused files | `/media`, and files at `/media/*` |
 | `FollowsModule` | `src/follows` | `follows`: who follows whom, local or remote | none yet |
-| `FederationModule` | `src/federation` | Fedify: actors, outboxes, posts, inboxes (`Follow`, `Undo`), WebFinger, NodeInfo, delivery | root paths |
+| `FederationModule` | `src/federation` | Fedify: actors, outboxes, posts, inboxes (`Follow`, `Undo`), WebFinger, NodeInfo, delivery; encrypted messages to and from other Pletyvo servers | root paths |
+| `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: people's key records for encrypted messages, and what a person's devices remember of other people's keys | `/e2ee/account*` |
+| `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: ciphertext, chat requests and blocks, cleanup of unused uploads | none |
+| `MessagesModule` | `src/messages` | Nothing of its own: the client API of encrypted messages | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 
 ## Conventions inside a module
 
@@ -141,6 +151,24 @@ A persona is someone's profile in one group, with its own name, avatar and bio: 
 A post or comment has one author: a person, a persona or the group itself. The group is for its moderators and up, and for its other members too when the group turns on `members_write_as_group`: off by default, and only admins turn it on. Turned off, members neither write as the group nor change what they wrote as it. `PostAs` decides it from the request's `as`, in the transaction that writes. When the author isn't the person who wrote it, `posts.posted_by_actor_id` keeps who did. It never leaves the server: the API shows it as `writtenBy` only to who may know (`PersonaPolicy.seeOwner`, or a group's moderators for what the group wrote), and notifications for what is done to such a post go to that person. A persona has no wall, profile or friends, and needs its owner's active membership to write: a ban covers it, leaving hides it until they're back. Deleting one ends it for its owner (nobody writes as it again) and keeps what it wrote under its name, or, with `withPosts`, deletes all of that too, its name and avatar with it.
 
 A group's `pinned_post_id` is one post written as the group: its wall leads its first page with it. Only moderators and up pin, whoever wrote the post.
+
+## Encrypted messages
+
+Private messages are encrypted on people's devices ([what that protects, and what it doesn't](./encrypted-messages)). The backend never runs the encryption. It stores and passes on what devices produce, and checks shapes and sizes only (Zod, with the exact sizes in `src/e2ee/e2ee-sizes.ts`): the devices verify everything else, because the server is the party they don't trust.
+
+| Layer | Where | What it knows |
+| --- | --- | --- |
+| `@pletyvo/e2ee` | `packages/e2ee` | The encryption, as plain functions over bytes: keys and key records, the recovery key, trust marks, chat keys, messages, files. The same code runs in a browser and in Node. The backend has it as a dev dependency, for its tests alone (`test/support/e2ee-device.ts` is the reference client), so the production image holds none of it. A test compares the backend's sizes with the package's constants. |
+| `E2eeModule` | `src/e2ee` | Key records, every version of them, and trust marks. Nothing of conversations or of other servers. |
+| `ConversationsModule` | `src/conversations` | Conversations, chat key envelopes, message rows, files and blocks, with every rule about who may write to whom (`conversation-rules.ts`). It has no routes and doesn't know how another server is reached: what one must be told is a message in the outbox (`message.sent`, `message.deleted`, `conversation.accepted`, one at a time per conversation). |
+| The federation pieces | `src/federation` | `MessageFederation` builds and sends the `Create`, `Accept` and `Delete`. `RemoteMessages` takes the ones that arrive. `E2eeFederationController` answers the four signed `GET`s (key records, chat keys, the outbox of sent messages, files), and `RemoteE2ee` asks them of another server. |
+| `MessagesModule` | `src/messages` | The client API. It is the only place that asks another server for something in a person's name: a key record, a chat key that is missing, a file, and what a delivery lost (`CatchUp`). |
+
+The layers follow `follows`, `federation` and `friends`: rules below, federation in the middle, the client API on top.
+
+What happens in a conversation is emitted as events after the commit, one per local person. `MessageListeners` in `src/notifications` turns them into events on the stream the web app already holds (`message`, `message_deleted`, `chat_key`, `chat_request`, `chat_accepted`, `messages_read`) and into a push that says who wrote and never what.
+
+Encrypted files are stored by `OpaqueFiles` (`src/media`) under `e2ee/`, at a random name with no type, and are never processed. How the two servers talk is in [How two servers talk](./federation#private-messages), the addresses in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md), and the tables in [Database schema](./database#encrypted-messages).
 
 ## Where new features go
 
