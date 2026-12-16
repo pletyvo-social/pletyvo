@@ -1,0 +1,328 @@
+import type { AccountRecord } from '@pletyvo/e2ee'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api'
+import { type Device, KeysChangedError } from '../e2ee/device'
+import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
+import { emitMessageEvent } from './events'
+import { type SealedFile, sealAndUpload } from './files'
+import { previewsNow } from './previews'
+import { clearSession } from '../session'
+import { setShownConversation, threadOf } from './thread'
+
+vi.mock('./api', () => ({
+  conversationById: vi.fn(),
+  messagesOf: vi.fn(),
+  markRead: vi.fn(async () => undefined),
+  deleteMessage: vi.fn(async () => undefined),
+  acceptConversation: vi.fn(),
+  declineConversation: vi.fn(),
+  block: vi.fn(),
+  unblock: vi.fn(),
+  unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })),
+}))
+vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
+vi.mock('./files', async (importOriginal) => ({ ...(await importOriginal<typeof import('./files')>()), sealAndUpload: vi.fn() }))
+
+const TARAS = 'https://b.example/users/taras'
+const OLENA = 'https://a.example/users/olena'
+
+const conversation: Conversation = {
+  id: 'c1',
+  with: { id: 't', type: 'person', username: 'taras', handle: '@taras@b.example', displayName: 'Тарас', verified: false, url: TARAS, avatar: null, persona: null },
+  state: 'accepted',
+  blockedByMe: false,
+  lastMessageId: '02',
+  lastMessageAt: null,
+  unreadCount: 1,
+  createdAt: '2026-12-16T10:00:00Z',
+}
+
+const row = (id: string, mine: boolean): MessageRow => ({
+  id,
+  conversationId: 'c1',
+  senderUri: mine ? OLENA : TARAS,
+  mine,
+  clientId: `client-${id}`,
+  keyId: 'k1',
+  ciphertext: `sealed-${id}`,
+  attachments: [],
+  createdAt: '2026-12-16T10:00:00Z',
+  deletedAt: null,
+})
+
+const changedRecord = { actor: TARAS, keyVersion: 2 } as AccountRecord
+
+function fakeDevice(calls: string[]) {
+  let changed = false
+  return {
+    actor: OLENA,
+    lookup: vi.fn(async () => {
+      calls.push('lookup')
+      return { record: changed ? changedRecord : ({ actor: TARAS, keyVersion: 1 } as AccountRecord), standing: 'trusted' }
+    }),
+    chatKeys: vi.fn(async () => {
+      calls.push('keys')
+      return { keys: new Map(), missingKeyIds: new Set<string>(), unverifiedKeyIds: new Set<string>(), changed: null }
+    }),
+    read: vi.fn(async (_c: Conversation, r: MessageRow) => ({ status: 'ok', payload: { v: 1, type: 'text', text: `text of ${r.id}`, sentAt: '', attachments: [] } })),
+    trust: vi.fn(async () => {
+      changed = false
+    }),
+    send: vi.fn(),
+    keysChange: () => {
+      changed = true
+    },
+  }
+}
+
+const texts = (state: ReturnType<ReturnType<typeof threadOf>['snapshot']>) =>
+  state.messages.map((m) => (m.kind === 'row' ? (m.readout.status === 'ok' ? m.readout.payload.text : m.readout.status) : `outgoing:${m.outgoing.state}`))
+
+let calls: string[]
+
+beforeEach(() => {
+  calls = []
+  vi.mocked(conversationById).mockResolvedValue(conversation)
+  vi.mocked(messagesOf).mockImplementation(async (_id, query) => {
+    calls.push(`messages${query?.after ? ` after ${query.after}` : ''}`)
+    return { items: query?.after ? [] : [row('02', false), row('01', true)], hasMore: false }
+  })
+})
+
+describe('Thread', () => {
+  it("reads the other person's record, then the messages, then the chat keys, and shows them oldest first", async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c1', device as unknown as Device)
+    await thread.open()
+    expect(calls).toEqual(['lookup', 'messages', 'keys'])
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02'])
+    await thread.markRead()
+    expect(markRead).toHaveBeenCalledWith('c1', '02')
+  })
+
+  it("stops a send when the other person's keys changed, and sends it again, same client id, once accepted", async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c2', device as unknown as Device)
+    await thread.open()
+    device.send.mockRejectedValueOnce(new KeysChangedError(changedRecord)).mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'hello', sentAt: '', attachments: [] },
+    }))
+    thread.send('hello', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'outgoing:failed']))
+    expect(thread.snapshot().changed).toBe(changedRecord)
+    await thread.acceptChangedKeys()
+    expect(device.trust).toHaveBeenCalledWith('@taras@b.example', changedRecord)
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'hello']))
+    const [first, second] = device.send.mock.calls.map((call) => (call[1] as { clientId: string }).clientId)
+    expect(second).toBe(first)
+  })
+
+  it('keeps a refused message with its reason, for a retry', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c3', device as unknown as Device)
+    await thread.open()
+    device.send.mockRejectedValue(new ApiError(403, 'CHAT_REQUEST_LIMIT', 'Wait'))
+    thread.send('sixth', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('outgoing:failed'))
+    const failed = thread.snapshot().messages.at(-1)
+    expect(failed?.kind === 'outgoing' && (failed.outgoing.error as ApiError).code).toBe('CHAT_REQUEST_LIMIT')
+  })
+
+  it('follows live events: a new message, a deleted one', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c4', device as unknown as Device)
+    await thread.open()
+    emitMessageEvent({ event: 'message', conversationId: 'c4', messageId: '03' })
+    await vi.waitFor(() => expect(calls).toContain('messages after 02'))
+    emitMessageEvent({ event: 'message_deleted', conversationId: 'c4', messageId: '01' })
+    expect(texts(thread.snapshot())).toEqual(['deleted', 'text of 02'])
+    await thread.remove('02')
+    expect(deleteMessage).toHaveBeenCalledWith('c4', '02')
+    expect(texts(thread.snapshot())).toEqual(['deleted', 'deleted'])
+  })
+
+  const takenBack = (id: string): MessageRow => ({ ...row(id, false), ciphertext: null, deletedAt: '2026-12-16T11:00:00Z' })
+
+  it('shows a message as deleted once the chat is read again, though no event said it was taken back', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c5', device as unknown as Device)
+    await thread.open()
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02'])
+    // Its sender took it back while this tab had no stream.
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after ? [] : [takenBack('02'), row('01', true)],
+      hasMore: false,
+    }))
+    await thread.open()
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted'])
+  })
+
+  it('reads the chat on screen again when the stream comes back: what was taken back meanwhile is emptied', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c6', device as unknown as Device)
+    await thread.open()
+    setShownConversation('c6')
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after ? [] : [takenBack('02'), row('01', true)],
+      hasMore: false,
+    }))
+    emitMessageEvent({ event: 'resync' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted']))
+    setShownConversation(null)
+  })
+
+  it('opened again with more come meanwhile than a page, shows the newest page, the rest as older', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c7', device as unknown as Device)
+    await thread.open()
+    // 50 came while the chat was not on screen, and no event said so.
+    const newest = Array.from({ length: 30 }, (_, i) => row(`${53 - i}`, false))
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.before ? [row('23', false)] : newest,
+      hasMore: !query?.before,
+    }))
+    await thread.open()
+    // Nothing between 02 and 24 is shown as if it were all there was.
+    expect(texts(thread.snapshot())[0]).toBe('text of 24')
+    expect(thread.snapshot().hasOlder).toBe(true)
+    await thread.loadOlder()
+    expect(messagesOf).toHaveBeenLastCalledWith('c7', { before: '24', limit: 30 })
+  })
+
+  it('keeps a message shown as taken back when it was taken back while being read', async () => {
+    const device = fakeDevice(calls)
+    let finish!: () => void
+    device.read.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      return { status: 'ok', payload: { v: 1, type: 'text', text: 'text of 02', sentAt: '', attachments: [] } }
+    })
+    const thread = threadOf('c10', device as unknown as Device)
+    const opening = thread.open()
+    await vi.waitFor(() => expect(device.read).toHaveBeenCalled())
+
+    // The page came newest first: 02 is read first.
+    thread.messageDeleted('02')
+    finish()
+    await opening
+
+    expect(texts(thread.snapshot())).toEqual(['text of 01', 'deleted'])
+  })
+
+  it('shows as taken back a message whose retry answers it was, though it was written here', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c11', device as unknown as Device)
+    await thread.open()
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId, ciphertext: null, deletedAt: '2026-12-16T11:00:00Z' },
+      payload: { v: 1, type: 'text', text: 'taken back elsewhere', sentAt: '', attachments: [] },
+    }))
+
+    thread.send('taken back elsewhere', [])
+
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'deleted']))
+  })
+
+  it("marks read the other person's message stored just before the person's own, which came after it", async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c12', device as unknown as Device)
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after === '02' ? [row('03', false), row('04', true)] : query?.after ? [] : [row('02', false), row('01', true)],
+      hasMore: false,
+    }))
+    await thread.open()
+    await thread.markRead()
+    // Their 03 is stored, then her 04, which her tab has first.
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('04', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'text of 04', sentAt: '', attachments: [] },
+    }))
+    thread.send('text of 04', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('text of 04'))
+    // As ThreadView does each time the messages shown change: her 04 is
+    // newest, and nothing of theirs is unread yet.
+    await thread.markRead()
+
+    emitMessageEvent({ event: 'message', conversationId: 'c12', messageId: '03' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'text of 03', 'text of 04']))
+    await thread.markRead()
+
+    expect(markRead).toHaveBeenLastCalledWith('c12', '04')
+  })
+
+  it("marks read the other person's message that came after the person's own, in a chat where nothing was marked yet", async () => {
+    vi.mocked(markRead).mockClear()
+    vi.mocked(conversationById).mockResolvedValue({ ...conversation, lastMessageId: '01', unreadCount: 0 })
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after === '01' ? [row('02', false), row('03', true)] : query?.after ? [] : [row('01', true)],
+      hasMore: false,
+    }))
+    const device = fakeDevice(calls)
+    const thread = threadOf('c13', device as unknown as Device)
+    await thread.open()
+    await thread.markRead()
+    // Their 02 is stored, then her 03, which her tab has first.
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'text of 03', sentAt: '', attachments: [] },
+    }))
+    thread.send('text of 03', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('text of 03'))
+    await thread.markRead()
+    // Nothing of theirs was here to mark.
+    expect(markRead).not.toHaveBeenCalled()
+
+    emitMessageEvent({ event: 'message', conversationId: 'c13', messageId: '02' })
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toEqual(['text of 01', 'text of 02', 'text of 03']))
+    await thread.markRead()
+
+    expect(markRead).toHaveBeenLastCalledWith('c13', '03')
+  })
+
+  it('keeps no preview of what a chat reads after a sign-out', async () => {
+    const device = fakeDevice(calls)
+    let finish!: () => void
+    device.chatKeys.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      return { keys: new Map(), missingKeyIds: new Set<string>(), unverifiedKeyIds: new Set<string>(), changed: null }
+    })
+    const thread = threadOf('c9', device as unknown as Device)
+    const opening = thread.open()
+    await vi.waitFor(() => expect(calls).toContain('messages'))
+
+    clearSession('signedOut')
+    finish()
+    await opening
+
+    expect(previewsNow().get('c9')).toBeUndefined()
+  })
+
+  it('uploads the files again when a retry comes after the server let the first uploads go', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('c8', device as unknown as Device)
+    await thread.open()
+    let uploads = 0
+    vi.mocked(sealAndUpload).mockImplementation(async () => {
+      uploads += 1
+      return { id: `upload-${uploads}`, ref: { id: `ref-${uploads}` } } as SealedFile
+    })
+    device.send
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      // A day later, uploads no message took are deleted.
+      .mockRejectedValueOnce(new ApiError(422, 'ATTACHMENT_INVALID', 'Unknown attachment'))
+      .mockImplementation(async (_c, body: { clientId: string }) => ({
+        row: { ...row('03', true), clientId: body.clientId },
+        payload: { v: 1, type: 'text', text: 'photo', sentAt: '', attachments: [] },
+      }))
+    thread.send('photo', [new File(['x'], 'notes.txt', { type: 'text/plain' })])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('outgoing:failed'))
+    const failed = thread.snapshot().messages.at(-1)
+    if (failed?.kind !== 'outgoing') throw new Error('no failed message')
+
+    thread.retry(failed.outgoing.clientId)
+
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('photo'))
+    const sent = device.send.mock.calls.map((call) => (call[1] as { attachmentIds: string[] }).attachmentIds)
+    expect(sent).toEqual([['upload-1'], ['upload-1'], ['upload-2']])
+  })
+})

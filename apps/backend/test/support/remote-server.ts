@@ -1,22 +1,51 @@
 import { once } from 'node:events';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { exportSpki, generateCryptoKeyPair, signRequest } from '@fedify/fedify';
 
 /** An activity a remote inbox received, as JSON. */
 export type Received = Record<string, unknown> & { type: string };
 
+/** The key id an HTTP Signature names (draft-cavage or RFC 9421), if any. */
+function signerOf(headers: IncomingHttpHeaders): string | null {
+  const signature = [headers['signature-input'], headers.signature]
+    .flat()
+    .join(',');
+  return /keyid="([^"]+)"/i.exec(signature)?.[1] ?? null;
+}
+
 /**
  * Another ActivityPub server, as small as the tests need: one actor
  * (`/actor`, with its RSA key), a second person beside it (`/neighbour`,
- * with the same key under its own id), and their inbox, which keeps what
- * it receives. It runs on localhost, which only the test app may reach
+ * with the same key under its own id), and their inboxes (each person's
+ * own, and the one they share, `/inbox`), which keep what they receive. It
+ * runs on localhost, which only the test app may reach
  * (`allowPrivateAddress`).
  */
 export class RemoteServer {
   readonly received: Received[] = [];
+  /**
+   * Every activity an inbox received, as `received` has them, with the
+   * inbox it came to (a path) and the key id of the request's HTTP
+   * Signature (null when unsigned).
+   */
+  readonly posts: {
+    path: string;
+    signedBy: string | null;
+    activity: Received;
+  }[] = [];
+  /**
+   * Every GET it was asked, answered or not: the path with its query, and
+   * the key id of the request's HTTP Signature (null when unsigned).
+   */
+  readonly gets: { path: string; signedBy: string | null }[] = [];
   /** What GETs of a path answer (`serve()`). */
   private readonly documents = new Map<string, (number | object)[]>();
+  /** What GETs of a path answer whatever their query (`serveWith()`, `serveBytes()`). */
+  private readonly computed = new Map<
+    string,
+    (url: URL) => number | object | Uint8Array
+  >();
   private server!: Server;
   private keys!: CryptoKeyPair;
   private publicKeyPem!: string;
@@ -27,6 +56,8 @@ export class RemoteServer {
     remote.keys = await generateCryptoKeyPair('RSASSA-PKCS1-v1_5');
     remote.publicKeyPem = await exportSpki(remote.keys.publicKey);
     remote.server = createServer((req, res) => {
+      if (req.method === 'GET')
+        remote.gets.push({ path: req.url!, signedBy: signerOf(req.headers) });
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
         res.end(JSON.stringify(remote.actorDocument()));
@@ -72,13 +103,31 @@ export class RemoteServer {
         res.end(JSON.stringify(answer));
         return;
       }
-      if (req.method === 'POST' && req.url === '/inbox') {
+      const compute =
+        req.method === 'GET' && remote.computed.get(asked.pathname);
+      if (compute) {
+        const answer = compute(asked);
+        if (typeof answer === 'number') {
+          res.writeHead(answer).end();
+        } else if (answer instanceof Uint8Array) {
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+          res.end(answer);
+        } else {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(answer));
+        }
+        return;
+      }
+      if (req.method === 'POST' && asked.pathname.endsWith('/inbox')) {
+        const signedBy = signerOf(req.headers);
         const chunks: Buffer[] = [];
         req.on('data', (chunk: Buffer) => chunks.push(chunk));
         req.on('end', () => {
-          remote.received.push(
-            JSON.parse(Buffer.concat(chunks).toString('utf8')) as Received,
-          );
+          const activity = JSON.parse(
+            Buffer.concat(chunks).toString('utf8'),
+          ) as Received;
+          remote.received.push(activity);
+          remote.posts.push({ path: asked.pathname, signedBy, activity });
           res.writeHead(202).end();
         });
         return;
@@ -122,6 +171,19 @@ export class RemoteServer {
     this.documents.set(path, answers);
   }
 
+  /**
+   * GETs of `path`, whatever their query, answer what `answer` makes of
+   * the address asked: a status code, or JSON (200).
+   */
+  serveWith(path: string, answer: (url: URL) => number | object): void {
+    this.computed.set(path, answer);
+  }
+
+  /** GETs of `path` answer these bytes, as a file. */
+  serveBytes(path: string, bytes: Uint8Array): void {
+    this.computed.set(path, () => bytes);
+  }
+
   async stop(): Promise<void> {
     this.server.closeAllConnections();
     await new Promise((resolve) => this.server.close(resolve));
@@ -155,14 +217,17 @@ export class RemoteServer {
 
   /**
    * The headers of a GET of `url` (on the test app, as `INSTANCE_URL`
-   * names it) signed by this actor, as a server fetches what isn't for
-   * everyone (authorized fetch).
+   * names it) signed by this actor (or the one whose key `keyId` is), as
+   * a server fetches what isn't for everyone (authorized fetch).
    */
-  async signGet(url: string): Promise<Record<string, string>> {
+  async signGet(
+    url: string,
+    keyId = this.keyId,
+  ): Promise<Record<string, string>> {
     const signed = await signRequest(
       new Request(url, { headers: { Accept: 'application/activity+json' } }),
       this.keys.privateKey,
-      new URL(this.keyId),
+      new URL(keyId),
       { spec: 'draft-cavage-http-signatures-12' },
     );
     return Object.fromEntries(signed.headers);
@@ -181,6 +246,11 @@ export class RemoteServer {
         throw new Error('The remote inbox received no such activity');
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+  }
+
+  /** The actor's own inbox: a path of this server. */
+  get inboxPath(): string {
+    return '/actor/inbox';
   }
 
   /**
@@ -221,7 +291,7 @@ export class RemoteServer {
       type: 'Person',
       preferredUsername: name,
       name: name === 'remote' ? 'Remote Person' : 'Neighbour Person',
-      inbox: `${this.origin}/inbox`,
+      inbox: `${id}/inbox`,
       followers,
       endpoints: { sharedInbox: `${this.origin}/inbox` },
       publicKey: { id: keyId, owner: id, publicKeyPem: this.publicKeyPem },

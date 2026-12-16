@@ -7,6 +7,14 @@ import {
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+/** A throwaway VAPID pair, made for the tests only. */
+export const TEST_VAPID = {
+  publicKey:
+    'BPFUBKQ0H9-ph7CxLe2K0hLna9i9CkJzzvOL1G0tGK_24oDp_3PuFnX3aNo5RgdePLDhb3_e-vc9kSL2FDcFO_8',
+  privateKey: 'ZPVAiWnyjKnU90wkuw6QAWiEJP965LmZmP-AZOvFbeA',
+  subject: 'mailto:admin@example.org',
+};
+
 /** What the fake push service got: the request's headers and its body. */
 export interface PushRequest {
   path: string;

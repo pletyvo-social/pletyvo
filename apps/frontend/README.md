@@ -8,7 +8,8 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 - `src/app/` — app shell: header, side menu (desktop), bottom menu (below 900px).
 - `src/pages/` — feed, profile with wall, photos and albums, group (posting as yourself, a group profile or the group), group profiles and their pages, groups, settings.
 - `src/components/` — shared UI: `Card`, `Button`, `Avatar`, `PostCard`, `Composer`, …
-- `src/mocks/data.ts` — mock data until the backend exists.
+- `src/lib/e2ee/` — the device's keys for encrypted messages: the root secret in IndexedDB, setup, recovery, other people's keys.
+- `src/lib/messages/` — conversations, threads, files and live events of encrypted messages; `src/pages/messages/` their screens.
 - `src/theme/` — colour themes.
 - `src/i18n/` — translations (`uk`, `en`).
 

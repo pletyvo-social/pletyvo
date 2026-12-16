@@ -55,6 +55,25 @@ export type ActivityEvent =
   | 'album.photos_added'
   | 'album.photo_updated'
   | 'album.photo_removed'
+  // A person turned encrypted messages on, started over with new keys, or
+  // sealed their root secret under a new recovery key.
+  | 'e2ee.set_up'
+  | 'e2ee.reset'
+  | 'e2ee.recovery_changed'
+  // Encrypted messages (`conversationId`, `messageId`, `attachmentId`; never
+  // who a conversation is with, nor anything of what was sent). A person
+  // opened a conversation, accepted or declined a request, added a chat
+  // key, sent or deleted a message, uploaded an encrypted file.
+  | 'conversation.opened'
+  | 'conversation.accepted'
+  | 'conversation.declined'
+  | 'conversation.key_added'
+  | 'message.sent'
+  | 'message.deleted'
+  | 'attachment.uploaded'
+  // A person blocked someone, or took the block back.
+  | 'block.added'
+  | 'block.removed'
   | 'notification.settings_updated'
   | 'notification.read'
   | 'notification.read_all'
@@ -110,6 +129,10 @@ export interface ActivityIds {
   commentId?: string;
   mediaId?: string;
   albumId?: string;
+  conversationId?: string;
+  messageId?: string;
+  /** An encrypted file of a message. */
+  attachmentId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
 }
@@ -148,6 +171,9 @@ const ACTIVITY_ID_KEYS = [
   'commentId',
   'mediaId',
   'albumId',
+  'conversationId',
+  'messageId',
+  'attachmentId',
   'sessionId',
 ] as const satisfies readonly (keyof ActivityIds)[];
 

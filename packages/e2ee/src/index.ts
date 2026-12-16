@@ -1,0 +1,68 @@
+export * from './constants.js';
+export { E2eeError, type E2eeErrorCode } from './errors.js';
+export {
+  concat,
+  encodeFields,
+  equalBytes,
+  fromBase64Url,
+  randomBytes,
+  toBase64Url,
+  u32be,
+  u64be,
+  utf8,
+  uuidBytes,
+} from './bytes.js';
+export { hkdf, open, seal } from './aead.js';
+export {
+  formatRecoveryKey,
+  generateRecoveryKey,
+  parseRecoveryKey,
+} from './recovery-key.js';
+export {
+  type AccountKeys,
+  type AccountRecord,
+  type AccountRecordJson,
+  accountRecordFromJson,
+  accountRecordToJson,
+  buildAccountRecord,
+  deriveAccountKeys,
+  generateRootSecret,
+  hybridSign,
+  hybridVerify,
+  verifyAccountRecord,
+} from './account.js';
+export { type SealedRoot, openRoot, sealRoot } from './recovery.js';
+export {
+  type RecordStanding,
+  type TrustMark,
+  classifyRecord,
+  makeTrustMark,
+} from './trust.js';
+export { safetyCode } from './safety-code.js';
+export {
+  type ChatKeyEnvelope,
+  type ChatKeyEnvelopeJson,
+  type ChatKeyWrap,
+  type ChatKeyWrapJson,
+  type KeyHolder,
+  createChatKey,
+  envelopeFromJson,
+  envelopeToJson,
+  openChatKey,
+  pickSendKey,
+} from './chat-key.js';
+export {
+  type AttachmentRef,
+  type MessageContext,
+  type TextPayload,
+  decryptMessage,
+  encryptMessage,
+} from './message.js';
+export {
+  decryptFile,
+  decryptFileStream,
+  encryptFile,
+  encryptFileStream,
+  encryptedFileSize,
+  generateFileKey,
+} from './file.js';

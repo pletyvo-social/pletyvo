@@ -26,6 +26,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global --no-fund --no-audit \
       "$(node -p "require('./package.json').packageManager")"
 COPY apps/backend/package.json apps/backend/
+# A workspace dependency of the tests (never in the image): the frozen
+# lockfile names it, so its manifest has to be there for the install.
+COPY packages/e2ee/package.json packages/e2ee/
 # Dependencies first, so a source change doesn't download them again.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store \
     pnpm install --frozen-lockfile --filter backend... --store-dir /pnpm-store

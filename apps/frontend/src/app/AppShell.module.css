@@ -261,4 +261,13 @@
     padding-left: 0;
     padding-right: 0;
   }
+
+  /* An open conversation's header stands in for the app's (the design's phone chat). */
+  .shell[data-chat] .header {
+    display: none;
+  }
+
+  .shell[data-chat] .body {
+    padding-top: 0;
+  }
 }

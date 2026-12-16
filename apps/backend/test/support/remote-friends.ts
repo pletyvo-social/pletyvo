@@ -44,16 +44,19 @@ export async function deliver(
 
 /**
  * GETs `path` (an ActivityPub document of the app) as the remote server
- * does what isn't for everyone: signed by its actor (authorized fetch).
+ * does what isn't for everyone: signed by its actor, or the one whose key
+ * `keyId` is (authorized fetch).
  */
 export async function signedGet(
   t: TestApp,
   remote: RemoteServer,
   path: string,
+  keyId?: string,
 ): Promise<Response> {
   const env = config(t);
   const headers = await remote.signGet(
     `${env.get('INSTANCE_URL', { infer: true })}${path}`,
+    keyId,
   );
   return t
     .http()

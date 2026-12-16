@@ -1,0 +1,54 @@
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
+import { LoadState } from '../components/LoadState'
+import { loadE2ee, useE2ee } from '../lib/e2ee/account'
+import type { Device } from '../lib/e2ee/device'
+import { ConversationList } from './messages/ConversationList'
+import { messagingErrorText } from './messages/errors'
+import styles from './messages/Messages.module.css'
+import page from './Page.module.css'
+import { ConfirmElsewhere, RecoveryEntry, RecoveryKeyCard, TurnOnMessages } from './messages/Setup'
+import { ThreadView } from './messages/ThreadView'
+
+/**
+ * `/messages` and `/messages/:id`: encrypted conversations. Until messages
+ * are on, and open on this device, the steps that get them there.
+ */
+export function MessagesPage() {
+  const { id } = useParams()
+  const e2ee = useE2ee()
+  const step = (content: ReactNode) => <main className={page.stack}>{content}</main>
+  switch (e2ee.status) {
+    case 'loading':
+      return step(<LoadState failed={false} onRetry={() => void loadE2ee()} />)
+    case 'failed':
+      return step(<LoadState failed message={messagingErrorText(e2ee.error)} onRetry={() => void loadE2ee()} />)
+    case 'off':
+      return step(<TurnOnMessages />)
+    case 'confirm':
+      return step(<RecoveryKeyCard state={e2ee} />)
+    case 'confirmElsewhere':
+      return step(<ConfirmElsewhere />)
+    case 'locked':
+      return step(<RecoveryEntry state={e2ee} />)
+    case 'ready':
+      return <Messenger device={e2ee.device} conversationId={id} />
+  }
+}
+
+function Messenger({ device, conversationId }: { device: Device; conversationId?: string }) {
+  const { t } = useTranslation()
+  return (
+    <main className={styles.messenger} data-open={conversationId ? '' : undefined}>
+      <ConversationList device={device} selected={conversationId} />
+      {conversationId ? (
+        <ThreadView key={conversationId} device={device} id={conversationId} />
+      ) : (
+        <div className={styles.pick}>
+          <p>{t('messages.thread.pick')}</p>
+        </div>
+      )}
+    </main>
+  )
+}

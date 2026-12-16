@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { FetchError, type InboxContext } from '@fedify/fedify';
+import { type Context, FetchError, type InboxContext } from '@fedify/fedify';
 import {
   type Accept,
   type Activity,
+  type Actor as ApActor,
   Follow,
   getTypeId,
   isActor,
@@ -16,7 +17,10 @@ import {
 } from '@fedify/vocab';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
-import { ActorsService } from '../actors/actors.service.js';
+import {
+  ActorsService,
+  type RemoteActorInput,
+} from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { FollowsService } from '../follows/follows.service.js';
@@ -364,6 +368,36 @@ export class InboxHandlers {
         actorId: removed.actor_id,
       } satisfies LikeEvent);
     }
+  }
+
+  /**
+   * Who sent the activity, fetched with `documentLoader`: a person on
+   * another server, or null (logged). Stored (`upsertRemote()`) by the
+   * caller, once what they sent is taken.
+   */
+  async sender(
+    activity: Activity,
+    documentLoader: Context<void>['documentLoader'],
+  ): Promise<{ actor: ApActor; input: RemoteActorInput } | null> {
+    const actor = await activity.getActor({ documentLoader });
+    if (!isActor(actor) || actor.id?.href !== activity.actorId?.href) {
+      this.ignore(activity, 'its actor is unknown');
+      return null;
+    }
+    const input = await toRemoteActor(
+      actor,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
+    if (
+      !input ||
+      input.domain === this.urls.domain ||
+      input.type !== 'person'
+    ) {
+      this.ignore(activity, 'its actor is unusable');
+      return null;
+    }
+    return { actor, input };
   }
 
   /** Any activity no listener above takes. */

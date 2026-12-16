@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { refreshSession } from './api'
+import { emitMessageEvent, parseMessageEvent } from './messages/events'
+import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
 import { accessToken } from './session'
 
@@ -86,8 +88,10 @@ export function startLiveNotifications(): () => void {
       connected = true
       opened = Date.now()
       // What came or went while there was no stream: the count, and the
-      // bell's lines if it holds them.
+      // bell's lines if it holds them, and the conversations shown.
       void notificationsChanged()
+      emitMessageEvent({ event: 'resync' })
+      void refreshUnreadMessages()
       await read(res.body)
     } catch {
       if (controller.signal.aborted) return
@@ -114,6 +118,10 @@ export function startLiveNotifications(): () => void {
         if (event === 'notification' || event === 'removed') void notificationsChanged()
         else if (event === 'read') void readElsewhere(JSON.parse(data) as { id?: string; upTo?: string })
         else if (event === 'dismissed') void dismissedElsewhere((JSON.parse(data) as { id: string }).id)
+        else {
+          const message = parseMessageEvent(event, data)
+          if (message) emitMessageEvent(message)
+        }
       }
     }
   }
@@ -128,6 +136,7 @@ export function startLiveNotifications(): () => void {
   function onVisibility() {
     if (visible()) {
       void refreshCount()
+      void refreshUnreadMessages()
       void connect()
     } else {
       disconnect()
@@ -136,10 +145,16 @@ export function startLiveNotifications(): () => void {
 
   // The lines too, not only the count: a bell left open would keep old ones as the count grows.
   const poll = setInterval(() => {
-    if (visible() && !connected) void notificationsChanged()
+    if (visible() && !connected) {
+      void notificationsChanged()
+      // The conversations and the chat on screen are read again, the
+      // message badges with them: nothing else says what came.
+      emitMessageEvent({ event: 'resync' })
+    }
   }, POLL_MS)
   document.addEventListener('visibilitychange', onVisibility)
   void refreshCount()
+  void refreshUnreadMessages()
   void connect()
 
   return () => {

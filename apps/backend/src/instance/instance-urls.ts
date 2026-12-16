@@ -102,6 +102,42 @@ export class InstanceUrls {
   }
 
   /**
+   * A message's permanent id between servers: `{base}/e2ee/messages/{id}`.
+   * Encrypted messages go between Pletyvo servers only (docs/urls.md).
+   */
+  message(id: string): string {
+    return `${this.base}/e2ee/messages/${idSchema.parse(id)}`;
+  }
+
+  /**
+   * The id of the `Accept` that tells another server a chat request of
+   * its person was accepted: `{base}/e2ee/conversations/{id}#accept`.
+   */
+  conversationAccept(conversationId: string): string {
+    return `${this.base}/e2ee/conversations/${idSchema.parse(conversationId)}#accept`;
+  }
+
+  /** Where another server reads the person's public key record. */
+  e2eeKeys(name: string): string {
+    return `${this.base}/e2ee/keys/${checkName(name)}`;
+  }
+
+  /** Where another server reads a chat key envelope, by its key id. */
+  e2eeChatKey(keyId: string): string {
+    return `${this.base}/e2ee/chat-keys/${idSchema.parse(keyId)}`;
+  }
+
+  /** Where another server asks for the messages the person sent its own. */
+  e2eeOutbox(name: string): string {
+    return `${this.base}/e2ee/outbox/${checkName(name)}`;
+  }
+
+  /** Where another server fetches an encrypted file of a message. */
+  e2eeFile(attachmentId: string): string {
+    return `${this.base}/e2ee/files/${idSchema.parse(attachmentId)}`;
+  }
+
+  /**
    * Where the app itself serves a stored file: `{base}/media/{key}`, the
    * key as `variantKey()` makes it. Not canonical (docs/urls.md): with
    * MEDIA_PUBLIC_URL, links point there.

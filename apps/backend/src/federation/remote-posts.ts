@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { InboxContext } from '@fedify/fedify';
@@ -19,20 +19,14 @@ import {
 } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { newId } from '../common/ids.js';
-import { InstanceUrls } from '../instance/instance-urls.js';
 import { deletePost } from '../posts/delete-post.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import type { PostVisibility } from '../posts/post-options.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
-import {
-  FEDERATION_SETTINGS,
-  type FederationSettings,
-} from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
-import { toRemoteActor } from './remote-actor.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 
 /**
@@ -65,12 +59,9 @@ export class RemotePosts {
     @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
     private readonly actors: ActorsService,
     private readonly federatedPosts: FederatedPosts,
-    private readonly urls: InstanceUrls,
     private readonly inbox: InboxHandlers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
-    @Inject(FEDERATION_SETTINGS)
-    private readonly settings: FederationSettings,
   ) {}
 
   /**
@@ -506,31 +497,11 @@ export class RemotePosts {
    * Who sent the Create, fetched: a person on another server, or null
    * (logged). Stored (`upsertRemote()`) once what they sent is taken.
    */
-  private async senderOf(
+  private senderOf(
     ctx: InboxContext<void>,
     create: Create,
   ): Promise<{ actor: ApActor; input: RemoteActorInput } | null> {
-    const actor = await create.getActor({
-      documentLoader: ctx.documentLoader,
-    });
-    if (!isActor(actor) || actor.id?.href !== create.actorId?.href) {
-      this.inbox.ignore(create, 'its actor is unknown');
-      return null;
-    }
-    const input = await toRemoteActor(
-      actor,
-      ctx.documentLoader,
-      this.settings.allowInsecure,
-    );
-    if (
-      !input ||
-      input.domain === this.urls.domain ||
-      input.type !== 'person'
-    ) {
-      this.inbox.ignore(create, 'its actor is unusable');
-      return null;
-    }
-    return { actor, input };
+    return this.inbox.sender(create, ctx.documentLoader);
   }
 
   /**

@@ -25,6 +25,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteMessages } from './remote-messages.js';
 import { RemotePosts } from './remote-posts.js';
 import { SOFTWARE } from './software.js';
 
@@ -48,6 +49,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly posts: FederatedPosts,
     private readonly inbox: InboxHandlers,
     private readonly remotePosts: RemotePosts,
+    private readonly remoteMessages: RemoteMessages,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
@@ -108,7 +110,12 @@ export class FederationRoutes implements OnModuleInit {
     federation
       .setInboxListeners('/{+identifier}/inbox', '/inbox')
       .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
-      .on(Accept, (ctx, accept) => this.inbox.accept(ctx, accept))
+      // An encrypted message (RemoteMessages) first, here and below: what
+      // is none goes on to what it was before there were any.
+      .on(Accept, async (ctx, accept) => {
+        if (!(await this.remoteMessages.accepted(ctx, accept)))
+          await this.inbox.accept(ctx, accept);
+      })
       .on(Reject, (ctx, reject) => this.inbox.reject(ctx, reject))
       // Subtypes of the two above, which would reach their listeners: a
       // tentative answer is no answer yet.
@@ -117,9 +124,15 @@ export class FederationRoutes implements OnModuleInit {
       .on(Like, (ctx, like) => this.inbox.like(ctx, like))
       .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
       // Posts of people on other servers.
-      .on(Create, (ctx, create) => this.remotePosts.created(ctx, create))
+      .on(Create, async (ctx, create) => {
+        if (!(await this.remoteMessages.created(ctx, create)))
+          await this.remotePosts.created(ctx, create);
+      })
       .on(Update, (ctx, update) => this.remotePosts.updated(ctx, update))
-      .on(Delete, (ctx, activity) => this.remotePosts.deleted(ctx, activity))
+      .on(Delete, async (ctx, activity) => {
+        if (!(await this.remoteMessages.deleted(ctx, activity)))
+          await this.remotePosts.deleted(ctx, activity);
+      })
       .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
       .onError((_ctx, error) => this.inbox.failed(error));
 

@@ -16,6 +16,14 @@ const notFound = () =>
     'errors.search.notFound',
   );
 
+/** Another server didn't answer, or not in a way this one can go by. */
+export const serverUnreachable = () =>
+  new AppException(
+    HttpStatus.BAD_GATEWAY,
+    'SERVER_UNREACHABLE',
+    'errors.search.serverUnreachable',
+  );
+
 /**
  * People and groups on other servers, by address (`@name@host`), for what a
  * signed-in user does with them: find them, ask them to be friends.
@@ -53,11 +61,7 @@ export class RemoteActors {
     if (found.status === 'not_found') throw notFound();
     const known = await this.known(name, host);
     if (known) return known;
-    throw new AppException(
-      HttpStatus.BAD_GATEWAY,
-      'SERVER_UNREACHABLE',
-      'errors.search.serverUnreachable',
-    );
+    throw serverUnreachable();
   }
 
   /** A remote actor already stored, by its name (any case) and server. */

@@ -8,10 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../users/user.entity.js';
-import {
-  NOTIFICATION_TYPES_SQL,
-  type NotificationType,
-} from './notification-types.js';
+import { MUTE_TYPES_SQL, type MuteType } from './notification-types.js';
 
 /**
  * A person's notification settings and read marker. No row: every type on,
@@ -21,7 +18,7 @@ import {
 // Only known types: a type added later is on until the person turns it off.
 @Check(
   'notification_settings_muted_types_check',
-  `"muted_types" <@ ARRAY[${NOTIFICATION_TYPES_SQL}]::text[]`,
+  `"muted_types" <@ ARRAY[${MUTE_TYPES_SQL}]::text[]`,
 )
 export class NotificationSettings {
   @PrimaryColumn('uuid', {
@@ -37,9 +34,12 @@ export class NotificationSettings {
   })
   user?: User;
 
-  /** Types the person turned off: none of these is written for them. */
+  /**
+   * Types the person turned off: no notification of these is written for
+   * them, and with `message`, no new message is pushed to them.
+   */
   @Column('text', { name: 'muted_types', array: true, default: () => "'{}'" })
-  mutedTypes: NotificationType[];
+  mutedTypes: MuteType[];
 
   /**
    * Every notification up to this id is read (as Mastodon's markers):

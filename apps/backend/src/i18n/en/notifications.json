@@ -4,6 +4,8 @@
       "one": "{name} and {count} other",
       "other": "{name} and {count} others"
     },
+    "message": "New message",
+    "chatRequest": "Wants to write to you",
     "body": {
       "friend_request": "wants to be friends",
       "friend_accepted": "accepted your friend request",

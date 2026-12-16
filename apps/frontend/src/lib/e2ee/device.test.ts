@@ -1,0 +1,261 @@
+import {
+  type AccountRecordJson,
+  accountRecordFromJson,
+  type ChatKeyEnvelopeJson,
+  deriveAccountKeys,
+  generateRootSecret,
+  buildAccountRecord,
+  accountRecordToJson,
+} from '@pletyvo/e2ee'
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '../api'
+import type { Conversation, MessageRow, SendBody, TrustMarkJson } from '../messages/api'
+import { Device, type DeviceServer, ForgedRecordError, KeysChangedError, newAccount, secretsFor } from './device'
+
+const OLENA = 'https://a.example/users/olena'
+const TARAS = 'https://b.example/users/taras'
+const HANDLES: Record<string, string> = { '@olena@a.example': OLENA, '@taras@b.example': TARAS }
+const HANDLE_OF: Record<string, string> = { [OLENA]: '@olena@a.example', [TARAS]: '@taras@b.example' }
+const CONVERSATION = 'c0000000-0000-7000-8000-000000000001'
+
+/** What the servers hold, as one: records, marks, the chat's keys and messages. */
+class World {
+  records = new Map<string, AccountRecordJson[]>()
+  marks = new Map<string, TrustMarkJson[]>()
+  envelopes: ChatKeyEnvelopeJson[] = []
+  rows: (Omit<MessageRow, 'mine'> & { from: string })[] = []
+  /** What the server answers for someone's record, when it lies. */
+  forged: AccountRecordJson | null = null
+
+  current(actor: string): AccountRecordJson {
+    return this.records.get(actor)!.at(-1)!
+  }
+
+  publish(actor: string, record: AccountRecordJson) {
+    this.records.set(actor, [...(this.records.get(actor) ?? []), record])
+  }
+
+  stale(envelope: ChatKeyEnvelopeJson) {
+    return envelope.wraps.some((wrap) => this.current(wrap.member).keyVersion !== wrap.keyVersion)
+  }
+
+  conversationFor(actor: string): Conversation {
+    const other = actor === OLENA ? TARAS : OLENA
+    return {
+      id: CONVERSATION,
+      with: {
+        id: other,
+        type: 'person',
+        username: null,
+        handle: HANDLE_OF[other],
+        displayName: null,
+        verified: false,
+        url: other,
+        avatar: null,
+        persona: null,
+      },
+      state: 'accepted',
+      blockedByMe: false,
+      lastMessageId: null,
+      lastMessageAt: null,
+      unreadCount: 0,
+      createdAt: new Date().toISOString(),
+    }
+  }
+
+  rowsFor(actor: string): MessageRow[] {
+    return this.rows.map(({ from, ...row }) => ({ ...row, mine: from === actor }))
+  }
+
+  /** The routes as `actor` calls them. */
+  serverFor(actor: string): DeviceServer {
+    const other = actor === OLENA ? TARAS : OLENA
+    const stale = () => new ApiError(409, 'E2EE_KEY_VERSION_STALE', 'stale')
+    return {
+      keyRecordOf: async (handle) => ({
+        record: this.forged ?? this.current(HANDLES[handle]),
+        marks: this.marks.get(`${actor}|${HANDLES[handle]}`) ?? [],
+      }),
+      putTrustMark: async (handle, mark) => {
+        const key = `${actor}|${HANDLES[handle]}`
+        this.marks.set(key, [...(this.marks.get(key) ?? []).filter((m) => m.keyVersion !== mark.keyVersion), mark])
+      },
+      chatKeysOf: async () => ({
+        items: this.envelopes.map((envelope) => ({
+          envelope,
+          creatorRecord: this.records.get(envelope.creator)!.find((r) => r.keyVersion === envelope.creatorKeyVersion) ?? null,
+        })),
+        marks: this.marks.get(`${actor}|${other}`) ?? [],
+        missingKeyIds: [...new Set(this.rows.map((row) => row.keyId))].filter((id) => !this.envelopes.some((e) => e.keyId === id)),
+      }),
+      postChatKey: async (_id, envelope) => {
+        if (this.stale(envelope)) throw stale()
+        this.envelopes.push(envelope)
+        return {}
+      },
+      postMessage: async (_id, body: SendBody) => {
+        const envelope = this.envelopes.find((e) => e.keyId === body.keyId)
+        if (!envelope || this.stale(envelope)) throw stale()
+        const row = {
+          id: crypto.randomUUID(),
+          conversationId: CONVERSATION,
+          senderUri: actor,
+          clientId: body.clientId,
+          keyId: body.keyId,
+          ciphertext: body.ciphertext,
+          attachments: [],
+          createdAt: new Date().toISOString(),
+          deletedAt: null,
+          from: actor,
+        }
+        this.rows.push(row)
+        return { ...row, mine: true }
+      },
+    }
+  }
+
+  async device(actor: string, keyVersion = 1): Promise<Device> {
+    const { secrets, body } = await newAccount(actor, keyVersion, keyVersion > 1 ? keyVersion - 1 : null)
+    this.publish(actor, body.record)
+    return new Device(actor, secrets, this.serverFor(actor))
+  }
+}
+
+async function readAll(world: World, device: Device) {
+  const conversation = world.conversationFor(device.actor)
+  const keys = await device.chatKeys(conversation)
+  const out = []
+  for (const row of world.rowsFor(device.actor)) out.push(await device.read(conversation, row, keys))
+  return out
+}
+
+const send = (world: World, device: Device, text: string) =>
+  device.send(world.conversationFor(device.actor), { text, files: [], attachmentIds: [], clientId: crypto.randomUUID() })
+
+describe('Device', () => {
+  it('sends and reads between two people, marking each first contact', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    await send(world, olena, 'Привіт!')
+    await send(world, taras, 'Hi')
+    expect(world.marks.get(`${OLENA}|${TARAS}`)).toHaveLength(1)
+    expect(world.marks.get(`${TARAS}|${OLENA}`)).toHaveLength(1)
+    const read = await readAll(world, taras)
+    expect(read.map((r) => (r.status === 'ok' ? r.payload.text : r.status))).toEqual(['Привіт!', 'Hi'])
+    expect(world.envelopes).toHaveLength(1)
+  })
+
+  it("stops when someone's keys changed, and goes on once the person accepts them", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    let taras = await world.device(TARAS)
+    await send(world, olena, 'before')
+    // Taras starts over on a new device: key version 2.
+    taras = await world.device(TARAS, 2)
+    const error = await send(world, olena, 'after').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(KeysChangedError)
+    const record = (error as KeysChangedError).record
+    expect(record.keyVersion).toBe(2)
+    await olena.trust('@taras@b.example', record)
+    await send(world, olena, 'after')
+    const read = await readAll(world, taras)
+    // What was sent to his old keys stays shut to him.
+    expect(read.map((r) => (r.status === 'ok' ? r.payload.text : r.status))).toEqual(['unreadable', 'after'])
+  })
+
+  it("doesn't open a key made under someone's changed keys before the person accepts them", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    await send(world, olena, 'hello')
+    const taras = await world.device(TARAS, 2)
+    await taras.lookup('@olena@a.example', OLENA)
+    await send(world, taras, 'new keys here')
+    const keys = await olena.chatKeys(world.conversationFor(OLENA))
+    expect(keys.changed?.keyVersion).toBe(2)
+    const read = await readAll(world, olena)
+    expect(read.map((r) => r.status)).toEqual(['ok', 'unverified'])
+  })
+
+  it("waits for a key whose creator's record the server has not got yet, and goes on when it has", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    await send(world, olena, 'hello')
+    const taras = await world.device(TARAS, 2)
+    await taras.lookup('@olena@a.example', OLENA)
+    await send(world, taras, 'new keys here')
+    // Olena's server has the key, and not yet the record it is signed under.
+    const second = world.records.get(TARAS)!.pop()!
+    expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['ok', 'waiting'])
+    world.publish(TARAS, second)
+    expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['ok', 'unverified'])
+  })
+
+  it("warns of someone's other keys a server answers without the marks, once this device accepted theirs", async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    expect((await olena.lookup('@taras@b.example', TARAS)).standing).toBe('first_contact')
+    // Other keys for Taras, and the server keeps Olena's mark back.
+    const taras = await world.device(TARAS, 2)
+    await taras.lookup('@olena@a.example', OLENA)
+    await send(world, taras, 'new keys here')
+    world.marks.set(`${OLENA}|${TARAS}`, [])
+
+    expect((await olena.lookup('@taras@b.example', TARAS)).standing).toBe('changed')
+    const keys = await olena.chatKeys(world.conversationFor(OLENA))
+    expect(keys.changed?.keyVersion).toBe(2)
+    expect(world.marks.get(`${OLENA}|${TARAS}`)).toEqual([])
+  })
+
+  it('refuses a record that does not verify', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    const forged = { ...world.current(TARAS) }
+    const other = buildAccountRecord(deriveAccountKeys(generateRootSecret()), TARAS, 1)
+    forged.encryptionKey = accountRecordToJson(other).encryptionKey
+    world.forged = forged
+    await expect(olena.lookup('@taras@b.example', TARAS)).rejects.toBeInstanceOf(ForgedRecordError)
+    // A good record of someone else, where Taras's should be.
+    world.forged = world.current(OLENA)
+    await expect(olena.lookup('@taras@b.example', TARAS)).rejects.toBeInstanceOf(ForgedRecordError)
+  })
+
+  it('never reads a message the server moved to another sender, or one whose key has not come', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    await send(world, olena, 'mine')
+    // Olena's message, shown as Taras's.
+    world.rows[0].from = TARAS
+    world.rows[0].senderUri = TARAS
+    // One under a key that hasn't come, one whose sender isn't who wrote it, one deleted.
+    world.rows.push({ ...world.rows[0], id: crypto.randomUUID(), keyId: crypto.randomUUID() })
+    world.rows.push({ ...world.rows[0], id: crypto.randomUUID(), senderUri: 'https://c.example/users/mallory' })
+    world.rows.push({ ...world.rows[0], id: crypto.randomUUID(), ciphertext: null, deletedAt: new Date().toISOString() })
+    expect((await readAll(world, olena)).map((r) => r.status)).toEqual(['unreadable', 'waiting', 'unreadable', 'deleted'])
+    expect((await readAll(world, taras)).map((r) => r.status)).toEqual(['unreadable', 'waiting', 'unreadable', 'deleted'])
+  })
+
+  it('trusts its own record only when it is of the keys its root derives', async () => {
+    const { secrets, body } = await newAccount(OLENA, 1, null)
+    const record = accountRecordFromJson(body.record)
+    expect(secretsFor(secrets.root, record, OLENA)).not.toBeNull()
+    expect(secretsFor(generateRootSecret(), record, OLENA), 'another root').toBeNull()
+    expect(secretsFor(secrets.root, record, TARAS), 'signed over another actor').toBeNull()
+  })
+
+  it('gives both people the same safety code once each accepted the other', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    expect(olena.safetyCodeWith(TARAS)).toBeNull()
+    await olena.lookup('@taras@b.example', TARAS)
+    await taras.lookup('@olena@a.example', OLENA)
+    expect(olena.safetyCodeWith(TARAS)).toMatch(/^(\d{5} ){11}\d{5}$/)
+    expect(olena.safetyCodeWith(TARAS)).toBe(taras.safetyCodeWith(OLENA))
+  })
+})

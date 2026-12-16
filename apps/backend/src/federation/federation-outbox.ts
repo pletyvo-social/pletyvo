@@ -43,7 +43,9 @@ import type { Post } from '../posts/post.entity.js';
  * - a post (`postKey()`): its changes, and those of its comments, so a
  *   reply never goes out before the post it replies to;
  * - a person's like of a post or comment (`likeKey()`): a Like before its
- *   Undo.
+ *   Undo;
+ * - a conversation (`conversationKey()`): its messages in the order they
+ *   were sent, and a deletion after the message it deletes.
  *
  * A message is recorded last in its transaction: recording one locks its
  * key until the commit, and nothing waits while holding that lock. One
@@ -167,6 +169,67 @@ export function turnedDownFollow(
   return message(FOLLOW_TOPICS.turnedDown, null, turnedDown);
 }
 
+/**
+ * Topics of what an encrypted conversation with a person on another
+ * Pletyvo server sends there (src/conversations records them).
+ */
+export const MESSAGE_TOPICS = {
+  sent: 'message.sent',
+  deleted: 'message.deleted',
+  accepted: 'conversation.accepted',
+} as const;
+
+/** A local person sent a message to someone on another server. */
+export interface MessageSent {
+  conversationId: string;
+  messageId: string;
+}
+
+export function messageSent(sent: MessageSent): NewOutboxMessage<MessageSent> {
+  return message(
+    MESSAGE_TOPICS.sent,
+    conversationKey(sent.conversationId),
+    sent,
+  );
+}
+
+/**
+ * A local person deleted a message they had sent to someone on another
+ * server. The row is empty by then: what to name is kept here.
+ */
+export interface MessageDeleted {
+  conversationId: string;
+  /** The message's permanent id (`InstanceUrls.message()`). */
+  uri: string;
+  senderActorId: string;
+  recipientActorId: string;
+}
+
+export function messageDeleted(
+  deleted: MessageDeleted,
+): NewOutboxMessage<MessageDeleted> {
+  return message(
+    MESSAGE_TOPICS.deleted,
+    conversationKey(deleted.conversationId),
+    deleted,
+  );
+}
+
+/** A local person accepted the request of someone on another server. */
+export interface ConversationAccepted {
+  conversationId: string;
+}
+
+export function conversationAccepted(
+  accepted: ConversationAccepted,
+): NewOutboxMessage<ConversationAccepted> {
+  return message(
+    MESSAGE_TOPICS.accepted,
+    conversationKey(accepted.conversationId),
+    accepted,
+  );
+}
+
 /** Friendship activities between two actors, either way round. */
 export function pairKey(actorId: string, otherActorId: string): string {
   return `pair:${[actorId, otherActorId].sort().join(' ')}`;
@@ -175,6 +238,11 @@ export function pairKey(actorId: string, otherActorId: string): string {
 /** A post's changes and its comments'. */
 export function postKey(postId: string): string {
   return `post:${postId}`;
+}
+
+/** What a conversation sends to the other person's server, in order. */
+export function conversationKey(conversationId: string): string {
+  return `conversation:${conversationId}`;
 }
 
 /** A person's like of a post or comment. */

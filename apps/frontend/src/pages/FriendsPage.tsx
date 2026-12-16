@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
 import { AddFriendDialog } from '../components/AddFriendDialog'
 import { Avatar } from '../components/Avatar'
@@ -18,9 +19,11 @@ import {
   unfriend,
   useFriendSummary,
 } from '../lib/friends'
+import { openConversation } from '../lib/messages/api'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, type FriendSummary, type FriendView, type Page, serverOf } from '../lib/views'
+import { messagingErrorText } from './messages/errors'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'
 
@@ -226,6 +229,19 @@ export function FriendsPage() {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<FriendView | null>(null)
   const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null)
+  const navigate = useNavigate()
+  /** Opens the conversation with a friend (made if new) and goes to it. */
+  const write = (friend: FriendView) => {
+    setRowError(null)
+    openConversation(handleOf(friend)).then(
+      (conversation) => void navigate(`/messages/${conversation.id}`),
+      (failure: unknown) =>
+        setRowError({
+          id: friend.actor.id,
+          text: messagingErrorText(failure, { remote: serverOf(friend.actor.handle) !== ownServer }),
+        }),
+    )
+  }
   // Every row with an answer still on its way, so one row settling doesn't unlock another.
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set())
   // Requests accepted here stay in place, marked, until the list is read again.
@@ -426,6 +442,7 @@ export function FriendsPage() {
                           <Menu
                             label={t('friends.rowMenu', { name })}
                             items={[
+                              { id: 'write', label: t('messages.write'), icon: 'messages', onSelect: () => write(friend) },
                               {
                                 id: 'remove',
                                 label: t('friends.remove'),

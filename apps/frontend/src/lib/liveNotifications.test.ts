@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isAppPath } from './appPath'
 import { nextAttempt, parseSse, retryDelay, startLiveNotifications } from './liveNotifications'
+import { onMessageEvent, type MessageEvent } from './messages/events'
+import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
 
 vi.mock('./api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
 vi.mock('./session', () => ({ accessToken: () => 'token' }))
+vi.mock('./messages/unread', () => ({ refreshUnreadMessages: vi.fn(() => Promise.resolve()) }))
 vi.mock('./notifications', () => ({
   dismissedElsewhere: vi.fn(() => Promise.resolve()),
   notificationsChanged: vi.fn(() => Promise.resolve()),
@@ -75,6 +78,16 @@ describe('startLiveNotifications', () => {
     expect(notificationsChanged).toHaveBeenCalledTimes(1)
   })
 
+  it('reads the conversations and the chat on screen again once a minute while there is no stream', async () => {
+    const heard: MessageEvent[] = []
+    const off = onMessageEvent((event) => heard.push(event))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(60_000)
+    off()
+    expect(heard).toEqual([{ event: 'resync' }])
+  })
+
   it('asks for nothing more while the stream is open: it says what changed', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 200 }))))
     stop = startLiveNotifications()
@@ -93,6 +106,25 @@ describe('startLiveNotifications', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(dismissedElsewhere).toHaveBeenCalledWith('01')
     expect(readElsewhere).toHaveBeenCalledWith({ id: '02' })
+  })
+
+  it('passes on what changed in conversations, and asks for the message badges', async () => {
+    const heard: MessageEvent[] = []
+    const off = onMessageEvent((event) => heard.push(event))
+    const events =
+      'event: message\ndata: {"conversationId":"c1","messageId":"m1"}\n\n' +
+      'event: chat_key\ndata: {"conversationId":"c1","keyId":"k1"}\n\nevent: unknown\ndata: {}\n\n'
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(events)) })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(body, { status: 200 }))))
+    stop = startLiveNotifications()
+    await vi.advanceTimersByTimeAsync(0)
+    off()
+    expect(heard).toEqual([
+      { event: 'resync' },
+      { event: 'message', conversationId: 'c1', messageId: 'm1' },
+      { event: 'chat_key', conversationId: 'c1', keyId: 'k1' },
+    ])
+    expect(refreshUnreadMessages).toHaveBeenCalled()
   })
 })
 

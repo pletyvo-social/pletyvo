@@ -37,6 +37,12 @@ export interface ApiRouteOptions {
     /** A file instead of JSON, such as `image/webp`. */
     contentType?: string;
     headers?: Record<string, { description: string }>;
+    /**
+     * Another success status the route answers with the same body, by
+     * returning a web `Response` (a repeated request that made nothing
+     * new: 200 beside 201).
+     */
+    also?: { status: HttpStatus; description: string };
   };
   /**
    * The body is multipart/form-data with a file in this field, beside the
@@ -118,6 +124,15 @@ export function ApiRoute({
       }),
       headers: response.headers && mapHeaders(response.headers),
     }),
+    ...(response.also
+      ? [
+          ApiResponse({
+            status: response.also.status,
+            description: response.also.description,
+            standardSchema: response.schema,
+          }),
+        ]
+      : []),
     ...Object.entries(allErrors).map(([errorStatus, codes]) =>
       ApiResponse({
         status: Number(errorStatus),

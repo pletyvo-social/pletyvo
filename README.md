@@ -58,7 +58,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 ## Principles
 
 - **Federated.** Anyone can host a server, and servers interoperate over ActivityPub, so Pletyvo is part of the wider fediverse. You can move your profile to another server.
-- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Messages will be end-to-end encrypted.
+- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Private messages are end-to-end encrypted, with post-quantum keys: the server can't read them (the server side is built, the screens come next).
 - **Calm by design.** The feed is chronological. There are no ads, no recommendation algorithm and no AI-generated content.
 - **Yours to shape.** You can customise your profile today. Personal colour palettes are coming.
 - **Installable.** Pletyvo is a web app you can install on your phone or computer (Android, iOS, desktop), with no app store and no tracking.
@@ -101,7 +101,8 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - [ ] Account export and import; moving your account between servers (ActivityPub `Move`)
 
 **Later**
-- [ ] **End-to-end encrypted private messages**
+- [x] **End-to-end encrypted private messages**, with post-quantum keys: the server side and the encryption package ([`packages/e2ee`](packages/e2ee)), also between Pletyvo servers. [What it protects and what it doesn't](docs/guide/encrypted-messages.md)
+- [x] Private messages in the web app
 - [x] Topic-based group discovery
 - [ ] Compatibility with Mastodon-style client apps (OAuth for third-party clients)
 - [ ] More interface languages
@@ -112,6 +113,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - **Frontend:** React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
 - **Backend:** NestJS, TypeORM, PostgreSQL, Redis
 - **Federation:** ActivityPub (WebFinger, NodeInfo, actors) via Fedify
+- **Message encryption:** ML-KEM-768 with X25519, Ed25519 with ML-DSA-65, AES-256-GCM, on the device only ([`packages/e2ee`](packages/e2ee), built on [noble](https://paulmillr.com/noble/))
 
 ## Getting started
 

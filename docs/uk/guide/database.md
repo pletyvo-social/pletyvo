@@ -27,7 +27,7 @@
 
 ## Діаграми
 
-Кожна таблиця з колонками, ключами і зовнішніми ключами між таблицями, розбито на чотири діаграми за темою. `PK` — первинний ключ, `FK` — зовнішній ключ, `UK` — унікальна колонка; пунктир — зв'язок за значенням без зовнішнього ключа. На останніх трьох діаграмах `actors` показано лише з головними колонками, а `media` на другій — лише з ключем.
+Кожна таблиця з колонками, ключами і зовнішніми ключами між таблицями, розбито на діаграми за темою. `PK` — первинний ключ, `FK` — зовнішній ключ, `UK` — унікальна колонка; пунктир — зв'язок за значенням без зовнішнього ключа. На всіх діаграмах, крім першої, `actors` показано лише з головними колонками, а `media` на другій — лише з ключем.
 
 ### Актори й облікові записи
 
@@ -251,6 +251,104 @@ erDiagram
   }
 ```
 
+### Зашифровані повідомлення
+
+Приватні повідомлення шифруються на пристроях людей, тож у цих таблицях немає нічого, що сервер міг би прочитати: відкриті ключі, запечатані секрети, шифротекст і те, хто з ким розмовляє ([що це захищає](./encrypted-messages)).
+
+```mermaid
+erDiagram
+  actors ||--o{ e2ee_accounts : "actor_id"
+  actors ||--o{ e2ee_trust_marks : "owner_actor_id, subject_actor_id"
+  actors ||--o{ conversations : "actor_low_id, actor_high_id"
+  actors ||--o{ blocks : "blocker_actor_id, blocked_actor_id"
+  conversations ||--o{ conversation_participants : "conversation_id"
+  conversations ||--o{ conversation_keys : "conversation_id"
+  conversations ||--o{ messages : "conversation_id"
+  conversations ||--o{ message_attachments : "conversation_id"
+  messages ||--o{ message_attachments : "message_id"
+  conversation_keys ||..o{ messages : "key_id"
+  messages ||..o{ conversation_participants : "last_message_id, last_read_message_id"
+  actors {
+    uuid id PK
+    text username
+    text domain "NULL = локальний"
+    text uri UK
+  }
+  e2ee_accounts {
+    uuid actor_id PK, FK
+    integer key_version PK
+    bytea signing_key "1984 байти"
+    bytea encryption_key "1216 байтів"
+    bytea signature "3373 байти"
+    boolean current "одна на актора"
+    bytea recovery_salt "локальна, поточна"
+    bytea recovery_bundle "локальна, поточна"
+    timestamptz fetched_at "віддалена"
+    timestamptz created_at
+  }
+  e2ee_trust_marks {
+    uuid owner_actor_id PK, FK
+    uuid subject_actor_id PK, FK
+    integer key_version PK
+    bytea mark "32 байти"
+    timestamptz created_at
+  }
+  conversations {
+    uuid id PK
+    uuid actor_low_id FK
+    uuid actor_high_id FK
+    uuid opened_by_actor_id FK
+    timestamptz accepted_at
+    timestamptz declined_at
+    timestamptz created_at
+  }
+  conversation_participants {
+    uuid conversation_id PK, FK
+    uuid actor_id PK, FK
+    uuid last_message_id
+    uuid last_read_message_id
+    text catch_up_cursor
+    timestamptz catch_up_asked_at
+    boolean catch_up_discard
+  }
+  conversation_keys {
+    uuid id PK
+    uuid conversation_id FK
+    uuid creator_actor_id FK
+    integer creator_key_version
+    jsonb envelope
+    timestamptz created_at
+  }
+  messages {
+    uuid id PK
+    uuid conversation_id FK
+    uuid sender_actor_id FK
+    uuid client_id
+    uuid key_id
+    bytea ciphertext "NULL після видалення"
+    text uri UK
+    boolean undelivered
+    timestamptz created_at
+    timestamptz deleted_at
+  }
+  message_attachments {
+    uuid id PK
+    uuid conversation_id FK
+    uuid uploader_actor_id FK
+    uuid message_id FK
+    text storage_key UK
+    integer byte_size
+    uuid remote_id
+    timestamptz created_at
+  }
+  blocks {
+    uuid id PK
+    uuid blocker_actor_id FK
+    uuid blocked_actor_id FK
+    timestamptz created_at
+  }
+```
+
 ## Таблиці
 
 ### `actors` і `actor_keys`
@@ -320,6 +418,36 @@ erDiagram
 
 Хто на кого підписаний, між будь-якими двома акторами, локальними чи віддаленими: `status` — `pending` або `accepted`, а `uri` — id активності `Follow`, щоб `Undo` міг її знайти. Підписатися на себе не можна.
 
+### `e2ee_accounts` і `e2ee_trust_marks`
+
+`e2ee_accounts` зберігає записи ключів людей для зашифрованих повідомлень — і місцевих, і з інших серверів: один рядок на людину й версію ключів, з ключем підпису (Ed25519 і ML-DSA-65), ключем шифрування (ML-KEM-768 з X25519) і підписом запису, точно такими, якими їх створив пристрій людини. Одна версія на людину є поточною (`current`, індекс `e2ee_accounts_current_key`). Жодна версія ніколи не видаляється: ключі розмов підписувалися під старими й мають лишатися перевірними.
+
+Поточний рядок місцевої людини містить також `recovery_salt` і `recovery_bundle`: її кореневий секрет, запечатаний на її пристрої ключем відновлення. Сервер не може його відкрити. Рядок людини з іншого сервера має натомість `fetched_at` і ніколи не має запечатаного секрету.
+
+`e2ee_trust_marks` — це те, що пристрої місцевої людини пам'ятають про чиїсь ключі: для `subject_actor_id` і `key_version` — позначка з 32 байтів, яку можуть створити чи перевірити лише пристрої власника. Початок заново з новими ключами видаляє позначки власника, бо їх зроблено під старим кореневим секретом.
+
+### `conversations` і `conversation_participants`
+
+Розмова — це два актори, збережені у сталому порядку (`actor_low_id < actor_high_id`, унікально), і той, хто її відкрив. `accepted_at` робить її розмовою, `declined_at` — відхиленим запитом, а коли немає жодного — це запит, що чекає. Коли обоє людей на цьому сервері, вони ділять один рядок, його ключі та повідомлення. Коли хтось на іншому сервері, кожен сервер тримає власну копію.
+
+`conversation_participants` має один рядок на кожну місцеву людину в розмові: `last_message_id` (останнє повідомлення, яке вона бачить; воно впорядковує її список, а розмови без жодного в списках немає) і `last_read_message_id`. Для людини з іншого сервера тут також зберігається, доки надолуження дочитало outbox того сервера (`catch_up_cursor`), коли воно питало востаннє (`catch_up_asked_at`) і чи наступний прохід лише мине надіслане за цей час (`catch_up_discard`: ставиться, коли блокування знято або відхилений запит відкрито знову).
+
+### `conversation_keys`, `messages` і `message_attachments`
+
+`conversation_keys` зберігає конверти ключів розмов такими, якими їх створили пристрої (`envelope`, JSON щонайбільше 16 КіБ): ключ, загорнутий для обох людей і підписаний його творцем під версією `creator_key_version`. Його `id` — це ідентифікатор ключа, який називають повідомлення. Розмова отримує новий ключ, коли хтось із двох починає заново з новими ключами; старі лишаються, для історії.
+
+`messages` має один рядок на повідомлення. `id` дає порядок і посторінкове читання. `client_id` — ідентифікатор, який дав пристрій відправника: унікальний для розмови й відправника, тож повторне надсилання повертає той самий рядок. `key_id` не має зовнішнього ключа, бо між серверами повідомлення може прийти раніше за свій ключ розмови. `ciphertext` — щонайбільше 32768 байтів; `uri` — постійний ідентифікатор повідомлення між серверами, унікальний, тож друга доставка відкидається. `undelivered` позначає повідомлення, надіслане, коли отримувач заблокував відправника або відхилив запит: його бачить лише відправник. Коли відхилено запит з іншого сервера, його повідомлення теж так позначаються й спорожнюються (без шифротексту, з `deleted_at`); рядки лишаються, щоб пізніше прийняття могло назвати його перше повідомлення. Видалене повідомлення зберігає рядок із `deleted_at` і без шифротексту, щоб пристрій, якого не було, дізнався про видалення.
+
+`message_attachments` має один рядок на зашифрований файл: завантажений тут або оголошений повідомленням з іншого сервера. `message_id` порожній, доки завантаження не візьме якесь повідомлення, а завантаження, яких ніхто не взяв за добу, видаляються щогодини. `storage_key` — де цей сервер тримає шифротекст (`e2ee/` і 64 випадкові шістнадцяткові символи); він порожній для файлу, який поки що є лише на сервері відправника і який забирають, коли хтось уперше його відкриває (`remote_id` — його ідентифікатор там). `byte_size` — зашифрований розмір.
+
+### `blocks`
+
+Хто кого заблокував і коли. У цій версії блокування зупиняє лише повідомлення.
+
+::: warning Видалення облікового запису
+Кожна колонка з актором у цих таблицях має `ON DELETE CASCADE`, але рядки лише вказують на зашифровані файли у сховищі. Сьогодні ніщо не видаляє актора. Те, що згодом видалятиме обліковий запис, має спершу видалити збережені файли розмов цього актора (`message_attachments.storage_key`, через `OpaqueFiles.delete()`), інакше вони лишаться у сховищі, і ніщо на них уже не вказуватиме.
+:::
+
 ## Міграції
 
 | Міграція | Що додає |
@@ -333,6 +461,9 @@ erDiagram
 | `Media` | `media` і зовнішні ключі до неї з `post_media` та `profile_appearance` |
 | `Follows` | `follows` |
 | `PhotoAlbums` | `photo_albums`, `album_photos` |
+| `E2eeAccounts` | `e2ee_accounts`, `e2ee_trust_marks` |
+| `Conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks` |
+| `MuteMessagePushes` | `message` серед push-сповіщень, які людина може вимкнути (`notification_settings.muted_types`) |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

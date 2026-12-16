@@ -57,6 +57,22 @@ async function setBadge(count: number): Promise<void> {
   }
 }
 
+/** How long an open window's app has to say whether it shows a conversation. */
+const SHOWN_ANSWER_MS = 300
+
+/** Whether the app in `client` shows conversation `id` in view (AppShell answers). */
+function showsConversation(client: WindowClient, id: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(false), SHOWN_ANSWER_MS)
+    channel.port1.onmessage = (event: MessageEvent) => {
+      clearTimeout(timer)
+      resolve(event.data === true)
+    }
+    client.postMessage({ type: 'messageShown', id }, [channel.port2])
+  })
+}
+
 self.addEventListener('push', (event) => {
   const message = readMessage(event)
   if (!message) return
@@ -64,19 +80,24 @@ self.addEventListener('push', (event) => {
     (async () => {
       await setBadge(message.unread)
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const visible = windows.filter((client) => client.visibilityState === 'visible')
       // An app in front counts it at once, even with its live stream down.
-      for (const client of windows) {
-        if (client.visibilityState === 'visible') client.postMessage({ type: 'notification', id: message.id })
-      }
+      // A message's push names its conversation; it never carries any text.
+      for (const client of visible) client.postMessage({ type: message.type === 'message' ? 'message' : 'notification', id: message.id })
+      const shown =
+        message.type === 'message' && (await Promise.all(visible.map((client) => showsConversation(client, message.id)))).some(Boolean)
       // Shown every time, the app in front or not: a push that shows nothing
       // breaks `userVisibleOnly` (Chrome shows a notice of its own, Safari
-      // ends the subscription).
+      // ends the subscription). For the chat the person is reading, it is
+      // shown silently and closed at once.
       await self.registration.showNotification(message.title, {
         body: message.body,
         icon: '/pwa-192.png',
         tag: message.tag,
+        silent: shown,
         data: { url: message.url },
       })
+      if (shown) for (const notification of await self.registration.getNotifications({ tag: message.tag })) notification.close()
     })(),
   )
 })

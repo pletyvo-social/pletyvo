@@ -38,3 +38,34 @@ export function formatDay(iso: string, locale: string, now = new Date()) {
     ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
   }).format(date)
 }
+
+/** A conversation's last message in the list: "10:42" today, "yesterday", else "9 Dec". */
+export function formatListTime(iso: string, locale: string, now = new Date()) {
+  const date = new Date(iso)
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(now) - day(date)) / 86_400_000)
+  if (days === 0) return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(date)
+  if (days === 1) return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'day')
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  }).format(date)
+}
+
+/** The line between days of a conversation: "today", "yesterday", else the date. */
+export function formatDaySeparator(iso: string, locale: string, now = new Date()) {
+  const date = new Date(iso)
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(now) - day(date)) / 86_400_000)
+  if (days === 0 || days === 1) {
+    const text = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day')
+    return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1)
+  }
+  return formatDay(iso, locale, now)
+}
+
+/** A message's time: "10:42". */
+export function formatClock(iso: string, locale: string) {
+  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+}

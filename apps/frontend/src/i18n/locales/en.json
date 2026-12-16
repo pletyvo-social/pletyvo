@@ -773,7 +773,8 @@
       "groups": {
         "friends": "Friends",
         "posts": "Posts",
-        "groups": "Groups"
+        "groups": "Groups",
+        "messages": "Messages"
       },
       "types": {
         "friend_request": "Friend requests",
@@ -786,7 +787,8 @@
         "wall_post": "Posts on your wall",
         "group_invite": "Group invitations",
         "group_join_request": "Requests to join groups you moderate",
-        "group_join_approved": "Approved requests to join"
+        "group_join_approved": "Approved requests to join",
+        "message": "New messages and chat requests"
       },
       "device": {
         "label": "Notifications in the browser on this device",
@@ -800,9 +802,6 @@
   "theme": {
     "zatyshok": "Zatyshok (Cosy)",
     "zharyna": "Zharyna (Ember)"
-  },
-  "placeholder": {
-    "soon": "This section is still in the works."
   },
   "languages": {
     "uk": "Українська",
@@ -1056,5 +1055,202 @@
     "deleteBodyWithPosts": "Its posts and comments are deleted too, and its name and avatar with them. This can’t be undone.",
     "deleteWithPosts": "Delete all its posts and comments too",
     "deleteWithPostsHint": "Otherwise they stay in the group as they are."
+  },
+  "messages": {
+    "write": "Write",
+    "setup": {
+      "title": "Private messages are end-to-end encrypted",
+      "what": "Turn messages on to write to people privately. Your device makes your keys; messages are encrypted on it before they leave, and only you and the person you write to can read them.",
+      "pointDevice": "Servers, yours and theirs, store and pass on what they can't read: no text, no files.",
+      "pointRecovery": "Next you get a recovery key. It opens your messages on another device. Nobody, the server included, can get it back for you.",
+      "pointMetadata": "Servers still see who writes to whom and when.",
+      "turnOn": "Turn on messages",
+      "making": "Making your keys…"
+    },
+    "recovery": {
+      "title": {
+        "setup": "Your recovery key",
+        "change": "Your new recovery key",
+        "reset": "Your new keys and recovery key",
+        "unconfirmed": "A new recovery key"
+      },
+      "intro": {
+        "setup": "Save it now: it is shown only this once. With it you can read your messages on another device, or here after signing out.",
+        "change": "Your keys stay the same; the old recovery key no longer opens anything. Save this one now: it is shown only this once.",
+        "reset": "You have new keys. Save this recovery key now: it is shown only this once.",
+        "unconfirmed": "The last recovery key was never confirmed, so it was replaced with this one. Save it now: it is shown only this once."
+      },
+      "keyLabel": "Recovery key",
+      "where": "Keep it somewhere safe that isn't this device: a password manager, or paper. Anyone with it and your account can read your messages.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "download": "Save as a file",
+      "fileHeader": "Pletyvo recovery key for encrypted messages. Keep it private.",
+      "saved": "I've saved it",
+      "checkIntro": "To make sure it's saved, type groups {{first}} and {{second}} of your recovery key.",
+      "group": "Group {{number}}",
+      "mismatch": "This doesn't match. Check your saved key.",
+      "check": "Check",
+      "showAgain": "Show the key again",
+      "elsewhereTitle": "Finish in your other tab",
+      "elsewhere": "Your new recovery key is open in another tab of this browser. Save it and confirm it there, then come back.",
+      "checkAgain": "Check again"
+    },
+    "unlock": {
+      "title": "Open your messages on this device",
+      "intro": "Type your recovery key: the 56 letters and digits you saved when you turned messages on. Case, spaces and dashes don't matter.",
+      "tookOver": "Messages were just turned on from another device. Use the recovery key that device showed.",
+      "replaced": "Your keys were replaced on another device. Type the new recovery key to read your messages here.",
+      "label": "Recovery key",
+      "open": "Open messages",
+      "opening": "Opening…",
+      "invalid": "That isn't a recovery key: check it for a typo.",
+      "wrong": "This is a recovery key, but not for this account's messages.",
+      "lost": "Lost your recovery key, with no device left that is signed in? You can start over with new keys."
+    },
+    "reset": {
+      "button": "Start over with new keys",
+      "title": "Start over with new keys?",
+      "lostHistory": "Messages sent to you before this can never be read by you again, on any device.",
+      "othersWarned": "The people you write with will see a warning that your keys changed.",
+      "recoveryInstead": "If you only lost the recovery key and this device can still read your messages, make a new recovery key in Settings instead.",
+      "confirm": "Start over"
+    },
+    "list": {
+      "label": "Conversations",
+      "chats": "Chats",
+      "requests": "Requests",
+      "waiting_one": "{{count}} request waits for an answer",
+      "waiting_other": "{{count}} requests wait for an answer",
+      "requestsIntro": "Conversations with people who aren't your friends. They aren't told whether you read, accept or decline.",
+      "emptyTitle": "Your conversations will be here",
+      "emptyHint": "Write to a friend from their page, or with “New conversation”.",
+      "noRequests": "No requests",
+      "more": "Show more",
+      "mine": "You: {{text}}",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
+      "encrypted": "Encrypted message",
+      "unreadable": "Can't be read on this device",
+      "waitingAnswer": "Waiting for an answer",
+      "blocked": "Blocked"
+    },
+    "new": {
+      "button": "New conversation",
+      "title": "New conversation",
+      "to": "To",
+      "toHint": "A friend's name, or an address: @name@server",
+      "friends": "Friends",
+      "write": "Write",
+      "writeTo": "Write to {{address}}",
+      "opening": "Opening…"
+    },
+    "thread": {
+      "label": "Conversation with {{name}}",
+      "pick": "Choose a conversation, or start a new one.",
+      "back": "Back to conversations",
+      "menu": "Conversation menu",
+      "safetyCode": "Compare safety codes",
+      "block": "Block",
+      "unblock": "Unblock",
+      "e2ee": "End-to-end encrypted: only you and the person you write with can read these messages. Servers see who writes to whom and when, not what.",
+      "older": "Show earlier messages",
+      "empty": "No messages with {{name}} yet. Say hello.",
+      "acceptFirst": "Accept {{name}}'s new keys above to write."
+    },
+    "bubble": {
+      "deleted": "Message deleted",
+      "waiting": "Waiting for the key: it opens when it comes.",
+      "unverified": "Can't be checked yet: {{name}}'s keys changed.",
+      "unreadable": "This message can't be read on this device.",
+      "notSent": "Not sent.",
+      "discard": "Discard",
+      "sending": "Sending…",
+      "uploading": "Uploading files: {{percent}}%",
+      "actions": "Message actions",
+      "delete": "Delete",
+      "deleteTitle": "Delete this message?",
+      "deleteBody": "It will be deleted for you and for {{name}}."
+    },
+    "file": {
+      "download": "Download",
+      "downloading": "Downloading…",
+      "missing": "Not available",
+      "open": "Open {{name}}",
+      "save": "Save",
+      "close": "Close"
+    },
+    "composer": {
+      "label": "Message",
+      "placeholder": "Write a message",
+      "send": "Send",
+      "attach": "Attach files",
+      "picked": "Files to send",
+      "remove": "Remove {{name}}",
+      "tooMany_one": "Up to {{count}} file in one message.",
+      "tooMany_other": "Up to {{count}} files in one message."
+    },
+    "request": {
+      "title": "{{name}} isn't among your friends",
+      "body": "If you answer or accept, the conversation moves to Chats. If you decline, they aren't told.",
+      "bodyRemote": "They write from {{server}}. If you answer or accept, the conversation moves to Chats. If you decline, they aren't told.",
+      "accept": "Accept",
+      "decline": "Decline",
+      "waitingTitle": "Waiting for an answer",
+      "waitingBody": "{{name}} isn't among your friends yet. Until they accept, you can send up to 5 messages, and no files.",
+      "declined": "You declined this request; {{name}} wasn't told. Writing back accepts it.",
+      "noFiles": "Files can be sent once you answer or accept the request."
+    },
+    "blocked": {
+      "title": "You blocked {{name}}",
+      "body": "They can't write to you, and you can't write to them. Unblock to write again."
+    },
+    "keys": {
+      "title": "{{name}}'s keys changed",
+      "body": "This happens when someone starts over with new keys, for example after losing their recovery key. It could also mean someone is pretending to be them. Compare safety codes with {{name}} to be sure. Until you accept the new keys, nothing is sent.",
+      "accept": "Accept new keys",
+      "compare": "Compare safety codes"
+    },
+    "safety": {
+      "title": "Safety code",
+      "intro": "Compare this number with {{name}}, side by side or over another channel you trust (a call, in person).",
+      "codeLabel": "Safety code",
+      "match": "If both of you see the same number, your devices hold each other's real keys.",
+      "differ": "If the numbers differ, someone may be standing in between: don't trust this conversation.",
+      "none": "Your device hasn't accepted {{name}}'s keys yet, so there's nothing to compare.",
+      "close": "Close"
+    },
+    "settings": {
+      "title": "Messages",
+      "on": "Private messages are end-to-end encrypted and open on this device (keys, version {{version}}).",
+      "off": "Private messages are off.",
+      "turnOn": "Turn them on",
+      "locked": "Your messages aren't open on this device yet.",
+      "open": "Open them with your recovery key",
+      "newRecoveryKey": "Make a new recovery key",
+      "recoveryHint": "A new recovery key keeps your keys and conversations; the old key stops working. If it may have leaked, start over with new keys instead.",
+      "blocked": "Blocked people",
+      "noBlocked": "You haven't blocked anyone."
+    },
+    "errors": {
+      "setupRequired": "Turn messages on first.",
+      "notAvailable": "This person hasn't turned messages on yet.",
+      "notAvailableRemote": "This person hasn't turned messages on yet, or their server doesn't support them.",
+      "nobody": "There's nobody here by that name.",
+      "unreachable": "Their server didn't answer. Try again later.",
+      "notFederated": "Your profile is hidden from other servers, so you can't write to people there.",
+      "privacyLink": "Change who sees your profile",
+      "requestLimit": "Wait for an answer: up to 5 messages before they accept.",
+      "requestNoFiles": "Files can be sent once they accept.",
+      "blockedByYou": "You blocked this person. Unblock them to write.",
+      "attachmentUnavailable": "The file can't be fetched from the other server right now. Try again later.",
+      "tooLarge": "A file can be up to 25 MB.",
+      "slowDown": "That's too fast. Wait a moment, then try again.",
+      "stale": "Someone's keys just changed. Try again.",
+      "keysChanged": "Their keys changed: accept the new keys first.",
+      "forged": "The server answered keys that don't check out. Nothing was sent.",
+      "ownKeysReplaced": "Your keys were replaced on another device. Open your messages again with the new recovery key.",
+      "encryption": "This couldn't be encrypted or decrypted on this device."
+    }
   }
 }

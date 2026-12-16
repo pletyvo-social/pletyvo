@@ -22,9 +22,13 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global --no-fund --no-audit \
       "$(node -p "require('./package.json').packageManager")"
 COPY apps/frontend/package.json apps/frontend/
+# The app's encryption (src/lib/e2ee) is this workspace package, taken as
+# TypeScript source: its manifest for the install, its code for the build.
+COPY packages/e2ee/package.json packages/e2ee/
 # Dependencies first, so a source change doesn't download them again.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store \
     pnpm install --frozen-lockfile --filter frontend... --store-dir /pnpm-store
+COPY packages/e2ee/ packages/e2ee/
 COPY apps/frontend/ apps/frontend/
 RUN pnpm --filter frontend build
 

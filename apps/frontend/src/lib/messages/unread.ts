@@ -1,0 +1,54 @@
+import { useSyncExternalStore } from 'react'
+import { onSignedOut } from '../session'
+import { type UnreadMessages, unreadMessages } from './api'
+import { onMessageEvent } from './events'
+
+/*
+ * The two badges of messages: unread messages in chats (the menu's badge),
+ * and requests that wait for an answer (the Requests tab's). Asked for on
+ * start, after each live event about messages, and when the tab comes back.
+ */
+
+let counts: UnreadMessages | null = null
+let asked = 0
+const listeners = new Set<() => void>()
+
+function publish(next: UnreadMessages | null) {
+  counts = next
+  for (const listener of listeners) listener()
+}
+
+onSignedOut(() => {
+  asked++
+  publish(null)
+})
+
+/** Asks the server again. A failure keeps the last counts. */
+export async function refreshUnreadMessages(): Promise<void> {
+  const mine = ++asked
+  try {
+    const next = await unreadMessages()
+    if (mine === asked && (next.messages !== counts?.messages || next.requests !== counts.requests)) publish(next)
+  } catch {
+    // Offline, signed out, or no messages here: the next event tries again.
+  }
+}
+
+onMessageEvent((event) => {
+  // A message taken back counts no more, if it was unread.
+  if (event.event !== 'chat_key') void refreshUnreadMessages()
+})
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+const now = () => counts
+
+/** The counts, null until the first answer. */
+export function useUnreadMessages(): UnreadMessages | null {
+  return useSyncExternalStore(subscribe, now, now)
+}

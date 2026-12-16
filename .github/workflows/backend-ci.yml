@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'apps/backend/**'
+      - 'packages/e2ee/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - 'apps/backend/**'
+      - 'packages/e2ee/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -98,6 +100,38 @@ jobs:
           pnpm typeorm migration:generate src/database/migrations/drift --dr > drift.log 2>&1 || true
           cat drift.log
           grep -q "No changes in database schema were found" drift.log
+
+  # The encryption of private messages (packages/e2ee): what devices run,
+  # and what the backend's tests use as their client.
+  e2ee:
+    name: e2ee package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/e2ee
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @pletyvo/e2ee...
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # Also checks the stored vectors that pin every byte format.
+      - name: Tests
+        run: pnpm test
 
   image:
     name: docker image

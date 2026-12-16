@@ -85,10 +85,39 @@
     "notFound": "Nobody has that name on that server.",
     "serverUnreachable": "That server isn't answering. Try again later."
   },
+  "federation": {
+    "signatureRequired": "This address answers only requests signed by another server."
+  },
   "personas": {
     "notFound": "This group profile doesn't exist.",
     "off": "Group profiles are turned off in this group.",
     "limit": "You already have {max} profiles in this group. Delete one to make another.",
     "cannotPostAs": "You can't write as this profile here."
+  },
+  "e2ee": {
+    "notSetUp": "Encrypted messages aren't turned on for this account yet.",
+    "setupRequired": "Turn on encrypted messages first.",
+    "keyVersionConflict": "Your encryption keys were changed on another device. Reload and try again.",
+    "recordMismatch": "These keys are for another account.",
+    "notAvailable": "This person hasn't turned on encrypted messages.",
+    "keyVersionStale": "The encryption keys in this chat have changed. Reload and try again."
+  },
+  "messages": {
+    "conversationNotFound": "This conversation doesn't exist.",
+    "withSelf": "You can't start a conversation with yourself.",
+    "blockSelf": "You can't block yourself.",
+    "blockedByYou": "You blocked this person. Unblock them to write.",
+    "requestLimit": "You can send up to {max} messages until this person answers.",
+    "requestNoFiles": "You can send files once this person answers.",
+    "chatKeyUnknown": "This message is encrypted with a key this conversation doesn't have.",
+    "chatKeyInvalid": "This chat key isn't yours, or isn't for this conversation.",
+    "messageNotFound": "This message doesn't exist.",
+    "profileNotFederated": "Your profile is hidden from other servers, so you can't write to people there.",
+    "attachmentInvalid": "Some of these files don't exist, aren't yours, or are already in a message.",
+    "uploadInvalid": "This file wasn't encrypted the way messages need. Try sending it again.",
+    "fileRequired": "Attach the encrypted file in the \"file\" field.",
+    "attachmentNotFound": "This file doesn't exist.",
+    "attachmentTooLarge": "This file is too large: up to {max} MB.",
+    "attachmentUnavailable": "This file can't be fetched from the other server right now. Try again later."
   }
 }

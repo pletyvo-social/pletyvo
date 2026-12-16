@@ -7,6 +7,7 @@ import { buttonClassName } from "../components/buttonClassName";
 import { Card, CardTitle } from "../components/Card";
 import { Composer } from "../components/Composer";
 import { FriendButton } from "../components/FriendButton";
+import { WriteButton } from "../components/WriteButton";
 import { LoadState } from "../components/LoadState";
 import { PhotoButton } from "../components/PhotoButton";
 import type { PhotoAbout } from "../components/PhotoViewer";
@@ -189,6 +190,7 @@ export function ProfilePage() {
           )}
           {!isMe && view.friendship && (
             <div className={styles.actions}>
+              <WriteButton handle={view.handle} />
               <FriendButton
                 handle={view.handle}
                 name={name}

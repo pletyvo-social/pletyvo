@@ -51,5 +51,17 @@ export const NOTIFICATION_TYPES_SQL = NOTIFICATION_TYPES.map(
   (type) => `'${type}'`,
 ).join(', ');
 
+/**
+ * What a person can turn off: each type of notification, and `message`, the
+ * pushes of new encrypted messages and chat requests. Those are no
+ * notifications (they have no line in the list, and the open tabs still
+ * hear of them); only the push stops.
+ */
+export const MUTE_TYPES = [...NOTIFICATION_TYPES, 'message'] as const;
+export type MuteType = (typeof MUTE_TYPES)[number];
+
+/** The same as SQL literals, for the settings' CHECK constraint. */
+export const MUTE_TYPES_SQL = MUTE_TYPES.map((type) => `'${type}'`).join(', ');
+
 /** Roles that see and approve requests to join (GroupPolicy.moderate). */
 export const MODERATOR_ROLES = ['moderator', 'admin', 'owner'] as const;

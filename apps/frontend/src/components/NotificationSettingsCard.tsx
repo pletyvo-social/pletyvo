@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
 import {
+  type MutableType,
   type NotificationSettings,
   SETTING_GROUPS,
   updateNotificationSettings,
   withMuted,
 } from '../lib/notifications'
 import { useResource } from '../lib/useResource'
-import type { NotificationType } from '../lib/views'
 import { Card, CardTitle } from './Card'
 import { LoadState } from './LoadState'
 import { PushDeviceSwitch } from './PushDeviceSwitch'
@@ -21,10 +21,10 @@ import styles from './NotificationSettingsCard.module.css'
 export function NotificationSettingsCard() {
   const { t } = useTranslation()
   const settings = useResource<NotificationSettings>('/notifications/settings')
-  const [saving, setSaving] = useState<NotificationType | null>(null)
+  const [saving, setSaving] = useState<MutableType | null>(null)
   const [error, setError] = useState('')
 
-  async function toggle(muted: NotificationType[], type: NotificationType, on: boolean) {
+  async function toggle(muted: MutableType[], type: MutableType, on: boolean) {
     const next = withMuted(muted, type, !on)
     setError('')
     setSaving(type)

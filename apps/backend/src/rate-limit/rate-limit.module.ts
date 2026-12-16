@@ -51,6 +51,44 @@ export const SEARCH_ADDRESS_THROTTLE = {
 };
 
 /**
+ * Turning encrypted messages on, starting over with new keys, or changing
+ * the recovery key: rare, and each replaces what a person's devices rely
+ * on. `@Throttle(E2EE_ACCOUNT_THROTTLE)`, 10 an hour per user.
+ */
+export const E2EE_ACCOUNT_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 10 },
+};
+
+/**
+ * Reading a person's key record, which may ask their server:
+ * `@Throttle(E2EE_KEYS_THROTTLE)`, 60 a minute per user.
+ */
+export const E2EE_KEYS_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
+
+/**
+ * Opening a conversation: with someone who is not a friend it is a
+ * request, the opening for spam the server can't read.
+ * `@Throttle(CONVERSATION_OPEN_THROTTLE)`, 60 an hour per user.
+ */
+export const CONVERSATION_OPEN_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 60 },
+};
+
+/**
+ * Sending a message, or adding a chat key:
+ * `@Throttle(MESSAGE_SEND_THROTTLE)`, 120 a minute per user.
+ */
+export const MESSAGE_SEND_THROTTLE = { default: { ttl: 60_000, limit: 120 } };
+
+/**
+ * Uploading an encrypted file, up to 25 MiB each:
+ * `@Throttle(ATTACHMENT_UPLOAD_THROTTLE)`, 30 a minute per user.
+ */
+export const ATTACHMENT_UPLOAD_THROTTLE = {
+  default: { ttl: 60_000, limit: 30 },
+};
+
+/**
  * Whose count a request adds to: the signed-in user, else the client's
  * address, IPv6 by its /64 (one household or server), as the guard's own
  * tracker does. `req.ip` is the client's only behind a trusted proxy

@@ -22,23 +22,27 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
   return tab === 'all' ? undefined : TAB_TYPES[tab]
 }
 
+/** What can be turned off: each notification type, and `message` (pushes of encrypted messages). */
+export type MutableType = NotificationType | 'message'
+
 /**
  * The switches in settings, by kind: the types the server writes today.
  * Mentions join them with that feature.
  */
-export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups'; types: NotificationType[] }[] = [
+export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups' | 'messages'; types: MutableType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
   { id: 'posts', types: ['wall_post', 'comment', 'like', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
+  { id: 'messages', types: ['message'] },
 ]
 
 /** `muted` with `type` turned off (`mute`) or on again. */
-export function withMuted(muted: NotificationType[], type: NotificationType, mute: boolean): NotificationType[] {
+export function withMuted(muted: MutableType[], type: MutableType, mute: boolean): MutableType[] {
   const rest = muted.filter((t) => t !== type)
   return mute ? [...rest, type] : rest
 }
 
-export type NotificationSettings = { mutedTypes: NotificationType[] }
+export type NotificationSettings = { mutedTypes: MutableType[] }
 
 export const updateNotificationSettings = (settings: NotificationSettings) =>
   api<NotificationSettings>('/notifications/settings', { method: 'PATCH', body: settings })

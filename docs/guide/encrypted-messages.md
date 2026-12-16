@@ -1,0 +1,61 @@
+# Encrypted messages
+
+Private messages between two people are end-to-end encrypted. A message is encrypted on the sender's device and decrypted on the reader's. The server stores and passes on bytes it cannot read.
+
+This page says in plain words what that protects, what it does not, and what a recovery key is. It is for people who use Pletyvo and for people who run a server.
+
+::: info In the web app
+Messages are turned on from the Messages page, which then shows the recovery key once and asks for part of it back. The browser keeps the root secret in its own storage (IndexedDB), encrypted under a key the page cannot export; signing out removes it from that browser.
+:::
+
+## How it works, briefly
+
+- **Your keys.** When you turn messages on, your device makes a *root secret*: 32 random bytes. Your signing key and your encryption key are derived from it. Their public halves go to your server as your *key record*. The root secret never leaves a device unencrypted.
+- **Post-quantum and classical together.** Keys are agreed with ML-KEM-768 and X25519, and signed with Ed25519 and ML-DSA-65. Each pair is a hybrid: it holds as long as either half does. So messages someone records today stay closed to them when they get a quantum computer later.
+- **One key per chat.** Each conversation has a random 256-bit *chat key*. Whoever starts the chat makes it, wraps it to both people's encryption keys and signs it. Each message is one AES-256-GCM ciphertext under that key, padded so its length says little about the text.
+- **Files** are encrypted on the device, each under a random key of its own. That key travels inside the encrypted message. The server stores the ciphertext under a random path, with no name and no type.
+- **Other servers.** You can write to people on other Pletyvo servers. Their server holds the same ciphertext yours does. Other fediverse software (Mastodon and the like) cannot take part: nothing is ever sent to it, encrypted or not.
+- **Who can write to you.** A chat between friends opens at once. Anyone else's first message is a *request*: at most 5 messages and no files until you accept. You can decline a request or block the person. They are not told.
+
+## What is protected
+
+- **The text and the files.** A leaked database or backup, a server operator who reads the data (out of curiosity or under an order), another server, and anyone on the network see no message text and no file content. That holds now, and against a quantum computer later.
+- **Who wrote what.** A server cannot forge a message, change one, or move one to another chat or another sender. Your device refuses it.
+- **The keys of people you know.** Once your devices have seen someone's signing key, a server cannot hand them a fake chat key in that person's name.
+
+## What is not protected
+
+Nine things, said plainly.
+
+1. **No forward secrecy.** Your recovery key, or an unlocked device of yours, together with the stored ciphertext, opens your whole history and your future messages, until you start over with new keys.
+2. **The server delivers the app.** The web app's code comes from the server. An operator who changes that code can steal keys. The encryption protects you from an operator who reads data, not from one who alters the app.
+3. **First contact is trusted.** The first time your devices see someone's signing key they have nothing to compare it with, so a server could hand over a fake one. The *safety code* lets the two of you compare keys over another channel. A later change of key is noticed and you are warned.
+4. **A server that hides what you accepted.** A new device learns which keys your earlier devices accepted from *trust marks* stored on your server. The server cannot forge a mark, but it can hide them. Then every person you know looks like a first contact on that device, and the server could hand over fake keys. Old chat keys signed by the real person would then fail to verify, so the attack shows, but nothing stops it outright. Comparing safety codes on the new device does.
+5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, and who blocked whom. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
+6. **Nothing can be scanned.** The server cannot check a message or a file for spam, malware or illegal content. Requests from strangers are held back by limits, not by reading them. Reporting a message to moderators is not built yet.
+7. **Withholding.** A server can drop, delay or reorder messages.
+8. **The libraries.** The post-quantum code (`@noble/post-quantum`) has had no independent audit. Because both the key agreement and the signatures are hybrids, a flaw in the post-quantum half leaves the classical half standing.
+9. **A lost recovery key with no device left** means your history is gone for you. That is the price of the server not being able to read it.
+
+## The recovery key
+
+When you turn messages on, your device also makes a **recovery key**: 32 random bytes, shown once as 56 letters and digits in 14 groups of four. You do not choose it, so it cannot be guessed. Save it somewhere safe that is not this device: a password manager, or paper.
+
+Your device encrypts the root secret under the recovery key and stores the result on your server. The server cannot open it.
+
+- **A new device** asks for the recovery key, opens the root secret with it, and can then read every chat.
+- **Changing the recovery key** seals the same root secret under a new key. Your keys stay the same, and nobody you talk to notices. If the old recovery key may have leaked, start over with new keys instead: someone who kept a copy of the old sealed secret could still open it.
+- **Losing it while a device is still signed in** costs nothing: make a new one there.
+- **Losing it with no device left** leaves one way on: **starting over** with new keys. Messages sent to you before that stay unreadable to you for good. The people you talk to still have their copies, and their devices warn them that your keys changed.
+
+## For people who run a server
+
+- **What you store.** Key records (public keys, and each person's root secret sealed under their recovery key), chat keys wrapped to people's keys, message ciphertext, and encrypted files under `e2ee/` in your media storage. None of it can be opened on the server. The tables are described in [Database schema](./database#encrypted-messages).
+- **What you can see.** The metadata listed above. Logs carry ids only, never text, keys, sizes or addresses of people on other servers.
+- **What you cannot do.** Read, search or scan messages and files, or restore someone's history after they lose their recovery key. Tell your people so before they need it.
+- **Backups** hold ciphertext only. A backup is still worth protecting: it shows who talked to whom.
+- **Storage.** A file is at most 25 MiB, a message carries at most 10. Uploads that no message used are deleted after a day. A file from a person on another server is copied to your storage the first time one of your people opens it.
+- **A public media address** (`MEDIA_PUBLIC_URL`) also serves the encrypted files. It must allow cross-origin `GET` from your app's address: see [Media storage](/self-hosting/media-storage#encrypted-files-of-messages).
+- **Nothing to configure.** Messages add no environment variables. Push notifications for messages use the same VAPID keys as the others and say who wrote, never what.
+
+How the servers pass messages to each other is in [How two servers talk](./federation#private-messages).

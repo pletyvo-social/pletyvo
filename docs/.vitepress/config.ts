@@ -79,6 +79,10 @@ function guideSidebar(prefix: string, uk: boolean): DefaultTheme.SidebarItem[] {
           text: uk ? 'Два сервери для розробки' : 'Two servers for development',
           link: `${prefix}guide/federation-dev`,
         },
+        {
+          text: uk ? 'Зашифровані повідомлення' : 'Encrypted messages',
+          link: `${prefix}guide/encrypted-messages`,
+        },
       ],
     },
     {

@@ -16,8 +16,10 @@ import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { Env } from './config/env.schema.js';
 import { validateEnv } from './config/validate-env.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DatabaseOutboxModule } from './database/outbox.module.js';
+import { E2eeModule } from './e2ee/e2ee.module.js';
 import { FederationModule } from './federation/federation.module.js';
 import { FriendsModule } from './friends/friends.module.js';
 import { GroupsModule } from './groups/groups.module.js';
@@ -25,6 +27,7 @@ import { PersonasModule } from './personas/personas.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
+import { MessagesModule } from './messages/messages.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
@@ -67,6 +70,9 @@ import { UsersModule } from './users/users.module.js';
     PersonasModule,
     FriendsModule,
     AlbumsModule,
+    E2eeModule,
+    ConversationsModule,
+    MessagesModule,
     PostsModule,
     NotificationsModule,
     FederationModule,

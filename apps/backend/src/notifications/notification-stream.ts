@@ -13,7 +13,9 @@ import type { Env } from '../config/env.schema.js';
 /**
  * What one person's open tabs hear, through Redis so every instance of the
  * backend hears it: a new notification (by id; the instance holding the
- * stream renders it), or notifications read or dismissed in another tab.
+ * stream renders it), notifications read or dismissed in another tab, and
+ * what changed in their encrypted conversations (ids only: the tab asks the
+ * API for the rows, which only their keys open).
  */
 const streamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('notification'), id: z.uuid() }),
@@ -26,6 +28,34 @@ const streamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('dismissed'), id: z.uuid() }),
   // Notifications were taken back (a request withdrawn, a post deleted).
   z.object({ event: z.literal('removed') }),
+  // A message in a conversation of theirs: someone's to them, or their own
+  // from another tab.
+  z.object({
+    event: z.literal('message'),
+    conversationId: z.uuid(),
+    messageId: z.uuid(),
+  }),
+  z.object({
+    event: z.literal('message_deleted'),
+    conversationId: z.uuid(),
+    messageId: z.uuid(),
+  }),
+  // The conversation has one more chat key: later messages may be under it.
+  z.object({
+    event: z.literal('chat_key'),
+    conversationId: z.uuid(),
+    keyId: z.uuid(),
+  }),
+  // Someone who needs their consent wrote to them for the first time.
+  z.object({ event: z.literal('chat_request'), conversationId: z.uuid() }),
+  // A request, theirs or to them, is a chat now.
+  z.object({ event: z.literal('chat_accepted'), conversationId: z.uuid() }),
+  // Another tab read the conversation up to `upTo`.
+  z.object({
+    event: z.literal('messages_read'),
+    conversationId: z.uuid(),
+    upTo: z.uuid(),
+  }),
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
