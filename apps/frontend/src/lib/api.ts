@@ -79,6 +79,45 @@ export async function api<T>(path: string, { method = 'GET', body, form, auth = 
   return read<T>(await send(fresh))
 }
 
+/**
+ * Posts `form` (a file) to `/api/v1{path}` like `api()` does, telling
+ * `onProgress` how many bytes went so far (fetch can't tell; this is
+ * XMLHttpRequest). `signal` stops it, rejecting with an `AbortError`.
+ */
+export async function upload<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: { onProgress?: (sent: number, total: number | undefined) => void; signal?: AbortSignal } = {},
+): Promise<T> {
+  const send = (token: string) =>
+    new Promise<Response>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `/api/v1${path}`)
+      xhr.withCredentials = true
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+      xhr.setRequestHeader('Accept', 'application/json')
+      xhr.setRequestHeader('Accept-Language', i18n.resolvedLanguage ?? 'en')
+      xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.lengthComputable ? e.total : undefined)
+      xhr.onload = () => resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status }))
+      xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network')))
+      xhr.onabort = () => reject(new DOMException('The upload was stopped', 'AbortError'))
+      if (signal?.aborted) return reject(new DOMException('The upload was stopped', 'AbortError'))
+      signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+      xhr.send(form)
+    })
+
+  const started = sessionGeneration()
+  const over = () => sessionGeneration() !== started
+  const token = accessToken() ?? (await refreshSession())
+  if (!token || over()) throw signedOut()
+  const res = await send(token)
+  if (res.status !== 401) return read<T>(res)
+  if (over()) throw signedOut()
+  const fresh = await refreshSession()
+  if (!fresh || over()) throw signedOut()
+  return read<T>(await send(fresh))
+}
+
 /** The refresh in flight in this tab, and the sign-in it's for. */
 let refreshing: { generation: number; token: Promise<string | null> } | null = null
 
