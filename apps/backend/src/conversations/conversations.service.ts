@@ -1,0 +1,1048 @@
+import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
+import type { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { ActivityLog } from '../common/activity-log.js';
+import { Clock } from '../common/clock.js';
+import { newId, newIdAfter } from '../common/ids.js';
+import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
+import { MAX_ATTACHMENT_BYTES } from '../e2ee/e2ee-sizes.js';
+import {
+  keyVersionStale,
+  notAvailable,
+  setupRequired,
+} from '../e2ee/e2ee.errors.js';
+import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
+import {
+  messageDeleted,
+  messageSent,
+} from '../federation/federation-outbox.js';
+import { FollowsService } from '../follows/follows.service.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { Block } from './block.entity.js';
+import { ConversationKey } from './conversation-key.entity.js';
+import { MAX_ATTACHMENTS } from './conversation-options.js';
+import { ConversationParticipant } from './conversation-participant.entity.js';
+import {
+  type ConversationState,
+  receiveDecision,
+  sendDecision,
+  stateFor,
+} from './conversation-rules.js';
+import { Conversation } from './conversation.entity.js';
+import {
+  attachmentInvalid,
+  chatKeyInvalid,
+  chatKeyUnknown,
+  conversationNotFound,
+  conversationWithSelf,
+  messageNotFound,
+  sendRefused,
+} from './conversation.errors.js';
+import { MESSAGE_EVENTS, type MessageEvents } from './conversation.events.js';
+import { MessageAttachment } from './message-attachment.entity.js';
+import { Message } from './message.entity.js';
+
+/** A conversation in one of a person's lists. */
+export interface ConversationRow {
+  conversation: Conversation;
+  otherActorId: string;
+  state: ConversationState;
+  /** The viewer blocked the other person. */
+  blockedByMe: boolean;
+  /** The newest message the viewer sees: what the list sorts by. */
+  lastMessageId: string;
+  lastMessageAt: Date;
+  /** The other person's messages after the last one the viewer read. */
+  unreadCount: number;
+}
+
+export interface SendInput {
+  /** The sending device's id for it: the same one again stores nothing new. */
+  clientId: string;
+  keyId: string;
+  ciphertext: Buffer;
+  /** Files the sender uploaded for this conversation, each used once. */
+  attachmentIds: string[];
+}
+
+/** A message as another server delivered it, already checked to be from `sender`. */
+export interface ReceiveInput {
+  /** A person of this server. */
+  recipient: Actor;
+  sender: Actor;
+  /** The message's permanent id on the sender's server. */
+  uri: string;
+  clientId: string;
+  keyId: string;
+  ciphertext: Buffer;
+  /** Its files, by their ids on the sender's server, with their encrypted sizes. */
+  attachments: { id: string; size: number }[];
+}
+
+export type ReceiveResult =
+  | { outcome: 'stored'; message: Message; conversation: Conversation }
+  // `dropped`: by the rules (a block, a declined request, a request over
+  // its cap or with files). The sender's server is told of neither.
+  | { outcome: 'duplicate' | 'dropped' };
+
+/** Events to emit once the transaction that caused them has committed. */
+type Pending = {
+  [Name in keyof MessageEvents]: [Name, MessageEvents[Name]];
+}[keyof MessageEvents][];
+
+const pairOf = (actorId: string, otherActorId: string): [string, string] =>
+  actorId < otherActorId ? [actorId, otherActorId] : [otherActorId, actorId];
+
+const otherOf = (conversation: Conversation, actorId: string): string =>
+  conversation.actorLowId === actorId
+    ? conversation.actorHighId
+    : conversation.actorLowId;
+
+// Fragments of the list queries; `$1` is the viewer, `c` the conversation,
+// `p` the viewer's own row of it.
+const OTHER = `CASE WHEN c.actor_low_id = $1 THEN c.actor_high_id ELSE c.actor_low_id END`;
+const BLOCKED_BY_VIEWER = `EXISTS (
+  SELECT 1 FROM blocks b
+  WHERE b.blocker_actor_id = $1 AND b.blocked_actor_id = ${OTHER})`;
+/** Which states each list holds (`stateFor()`). */
+const LISTS = {
+  // Accepted, or the viewer's own request (also one that was declined).
+  chats: `(c.accepted_at IS NOT NULL OR c.opened_by_actor_id = $1)`,
+  // A request that waits for the viewer, not from someone they blocked.
+  requests: `c.accepted_at IS NULL AND c.declined_at IS NULL
+    AND c.opened_by_actor_id <> $1 AND NOT ${BLOCKED_BY_VIEWER}`,
+} as const;
+/** `u`: a message of the other person's the viewer got and hasn't read. */
+const UNREAD = `u.conversation_id = c.id AND u.sender_actor_id <> $1
+  AND NOT u.undelivered AND u.deleted_at IS NULL
+  AND (p.last_read_message_id IS NULL OR u.id > p.last_read_message_id)`;
+
+interface ListRow {
+  id: string;
+  actor_low_id: string;
+  actor_high_id: string;
+  opened_by_actor_id: string;
+  accepted_at: Date | null;
+  declined_at: Date | null;
+  created_at: Date;
+  last_message_id: string;
+  last_message_at: Date;
+  blocked_by_me: boolean;
+  unread_count: string;
+}
+
+/**
+ * Conversations of two people and what is in them, as the server stores
+ * it: ciphertext and chat key envelopes it can't open, and who may write
+ * to whom (`conversation-rules.ts`).
+ *
+ * A change to a conversation's messages locks the conversation's row for
+ * its transaction, so the rules are checked against what is stored, a
+ * device's repeated send finds the first one, and each message gets an id
+ * after the one before it: the id is the order, and the cursor of pages
+ * and of catching up.
+ *
+ * What a person on another server must be told goes to the outbox in the
+ * same transaction (src/federation/federation-outbox.ts). People of this
+ * server are told by events after the commit (`conversation.events.ts`).
+ */
+@Injectable()
+export class ConversationsService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly accounts: E2eeAccounts,
+    private readonly actors: ActorsService,
+    private readonly follows: FollowsService,
+    private readonly urls: InstanceUrls,
+    private readonly clock: Clock,
+    private readonly activity: ActivityLog,
+    private readonly events: EventEmitter2,
+    private readonly outbox: Outbox<EntityManager>,
+  ) {}
+
+  /**
+   * The conversation of `self`, a person of this server, with `other`,
+   * made if there is none: accepted when the two are friends, a request
+   * of `self`'s otherwise. Whether `other` blocked `self` changes nothing
+   * here: a block is never told.
+   */
+  async open(
+    self: Actor,
+    other: Actor,
+  ): Promise<{ conversation: Conversation; created: boolean }> {
+    if (self.id === other.id) throw conversationWithSelf();
+    const friends =
+      (await this.follows.friendship(self.id, other.id)) === 'friends';
+    const created = await this.db.transaction((manager) =>
+      this.create(manager, { opener: self, other, accepted: friends }),
+    );
+    const conversation = await this.between(self.id, other.id);
+    if (!conversation) throw conversationNotFound();
+    if (created)
+      this.activity.record('conversation.opened', {
+        actorId: self.id,
+        conversationId: conversation.id,
+      });
+    return { conversation, created };
+  }
+
+  /**
+   * A conversation as `viewerActorId`, a person of this server in it, has
+   * it. Anyone else is answered as if it didn't exist.
+   */
+  async find(
+    conversationId: string,
+    viewerActorId: string,
+  ): Promise<{
+    conversation: Conversation;
+    other: Actor;
+    participant: ConversationParticipant;
+  }> {
+    const participant = await this.db
+      .getRepository(ConversationParticipant)
+      .findOne({
+        where: { conversationId, actorId: viewerActorId },
+        relations: { conversation: true },
+      });
+    const conversation = participant?.conversation;
+    if (!participant || !conversation) throw conversationNotFound();
+    const other = await this.actors.findById(
+      otherOf(conversation, viewerActorId),
+    );
+    if (!other) throw conversationNotFound();
+    delete participant.conversation;
+    return { conversation, other, participant };
+  }
+
+  /** The conversation of the two, if there is one. */
+  between(actorId: string, otherActorId: string): Promise<Conversation | null> {
+    const [actorLowId, actorHighId] = pairOf(actorId, otherActorId);
+    return this.db
+      .getRepository(Conversation)
+      .findOneBy({ actorLowId, actorHighId });
+  }
+
+  /**
+   * Keeps a chat key envelope `creator`, a person of this server, made on
+   * their device for this conversation. The server can't check what is
+   * sealed in it, only that it says what it must: made by the caller under
+   * their current keys, for the conversation's two people, each wrap for
+   * the key version that person has now. The same key id again answers
+   * what is stored.
+   */
+  async addKey(
+    conversationId: string,
+    creator: Actor,
+    envelope: EnvelopeInput,
+  ): Promise<{ key: ConversationKey; created: boolean }> {
+    const { other } = await this.find(conversationId, creator.id);
+    const keys = this.db.getRepository(ConversationKey);
+    /** A key id is one conversation's: in another it is someone else's key. */
+    const stored = async () => {
+      const key = await keys.findOneBy({ id: envelope.keyId });
+      if (key && key.conversationId !== conversationId) throw chatKeyInvalid();
+      return key;
+    };
+    const existing = await stored();
+    if (existing) return { key: existing, created: false };
+
+    const own = await this.accounts.current(creator.id);
+    if (!own) throw setupRequired();
+    const members = [creator.uri, other.uri].sort();
+    if (
+      envelope.creator !== creator.uri ||
+      envelope.creatorKeyVersion !== own.keyVersion ||
+      envelope.wraps[0].member !== members[0] ||
+      envelope.wraps[1].member !== members[1]
+    )
+      throw chatKeyInvalid();
+    const theirs = await this.accounts.current(other.id);
+    if (!theirs) throw notAvailable();
+    const versions = new Map([
+      [creator.uri, own.keyVersion],
+      [other.uri, theirs.keyVersion],
+    ]);
+    // Wrapped to keys someone has replaced: they could never open it.
+    if (
+      envelope.wraps.some(
+        (wrap) => versions.get(wrap.member) !== wrap.keyVersion,
+      )
+    )
+      throw keyVersionStale();
+
+    const created = await this.insertKey(conversationId, creator.id, envelope);
+    const key = await stored();
+    if (!key) throw chatKeyInvalid();
+    if (created) {
+      this.activity.record('conversation.key_added', {
+        actorId: creator.id,
+        conversationId,
+      });
+      await this.tellOfKey(conversationId, key.id);
+    }
+    return { key, created };
+  }
+
+  /**
+   * Keeps an envelope read from the server of `creator`, the person on
+   * another server in this conversation. One that isn't theirs for these
+   * two people is ignored; so is one already here. Key versions aren't
+   * compared: that server may know newer ones than this one has read, and
+   * devices verify the envelope anyway.
+   */
+  async storeRemoteKey(
+    conversation: Conversation,
+    creator: Actor,
+    envelope: EnvelopeInput,
+  ): Promise<void> {
+    if (
+      creator.id !== conversation.actorLowId &&
+      creator.id !== conversation.actorHighId
+    )
+      return;
+    const other = await this.actors.findById(otherOf(conversation, creator.id));
+    if (!other) return;
+    const members = [creator.uri, other.uri].sort();
+    if (
+      envelope.creator !== creator.uri ||
+      envelope.wraps[0].member !== members[0] ||
+      envelope.wraps[1].member !== members[1]
+    )
+      return;
+    if (await this.insertKey(conversation.id, creator.id, envelope))
+      await this.tellOfKey(conversation.id, envelope.keyId);
+  }
+
+  /** The conversation's chat keys, oldest first. */
+  keys(conversationId: string): Promise<ConversationKey[]> {
+    return this.db.getRepository(ConversationKey).find({
+      where: { conversationId },
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+  }
+
+  /**
+   * Key ids the conversation's messages name that no envelope here has:
+   * from another server a message may arrive before its key.
+   */
+  async missingKeyIds(conversationId: string): Promise<string[]> {
+    const rows = await this.db.query<{ key_id: string }[]>(
+      `SELECT DISTINCT m.key_id FROM messages m
+       WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM conversation_keys k WHERE k.id = m.key_id)
+       ORDER BY m.key_id`,
+      [conversationId],
+    );
+    return rows.map((row) => row.key_id);
+  }
+
+  /**
+   * Stores a message `sender`, a person of this server, wrote in the
+   * conversation, if the rules let them (`sendDecision()`); what they
+   * refuse is never because of what the other person did. A message the
+   * other person is not to get (they blocked the sender, or declined the
+   * request) is stored for its sender alone, who is not told.
+   *
+   * A client id sent again answers the message it made the first time and
+   * changes nothing, whatever else has changed since.
+   */
+  async send(
+    conversationId: string,
+    sender: Actor,
+    input: SendInput,
+  ): Promise<{ message: Message; created: boolean }> {
+    // Read here: the transaction below then holds one connection only.
+    const account = await this.accounts.current(sender.id);
+    const pending: Pending = [];
+    let accepts = false;
+    let recorded = false;
+
+    const result = await this.db.transaction(async (manager) => {
+      const conversation = await this.lock(manager, { id: conversationId });
+      const local =
+        conversation && (await this.localPeople(manager, conversation));
+      if (!conversation || !local?.has(sender.id)) throw conversationNotFound();
+
+      const repeat = await manager.findOneBy(Message, {
+        conversationId,
+        senderActorId: sender.id,
+        clientId: input.clientId,
+      });
+      if (repeat) return { message: repeat, created: false };
+
+      if (!account) throw setupRequired();
+      const keyed = await manager.existsBy(ConversationKey, {
+        id: input.keyId,
+        conversationId,
+      });
+      if (!keyed) throw chatKeyUnknown();
+
+      const otherId = otherOf(conversation, sender.id);
+      const accepted = conversation.acceptedAt !== null;
+      const senderOpened = conversation.openedByActorId === sender.id;
+      const blocks = await manager.findBy(Block, [
+        { blockerActorId: sender.id, blockedActorId: otherId },
+        { blockerActorId: otherId, blockedActorId: sender.id },
+      ]);
+      // Only a request of the sender's own is counted.
+      const sent =
+        accepted || !senderOpened
+          ? { total: 0, delivered: 0 }
+          : await this.sentBy(manager, conversationId, sender.id);
+      const decision = sendDecision({
+        accepted,
+        declined: conversation.declinedAt !== null,
+        senderOpened,
+        senderBlockedOther: blocks.some((b) => b.blockerActorId === sender.id),
+        otherBlockedSender: blocks.some((b) => b.blockerActorId === otherId),
+        senderMessageCount: sent.total,
+        senderDeliveredCount: sent.delivered,
+        hasAttachments: input.attachmentIds.length > 0,
+      });
+      if (!decision.allow) throw sendRefused(decision.reason);
+      const files = input.attachmentIds;
+      if (
+        files.length > MAX_ATTACHMENTS ||
+        new Set(files).size !== files.length
+      )
+        throw attachmentInvalid();
+
+      const id = newIdAfter(await this.newestId(manager, conversationId));
+      await manager.insert(Message, {
+        id,
+        conversationId,
+        senderActorId: sender.id,
+        clientId: input.clientId,
+        keyId: input.keyId,
+        ciphertext: input.ciphertext,
+        uri: this.urls.message(id),
+        undelivered: !decision.delivered,
+      });
+      if (files.length > 0) {
+        // The sender's own uploads for this conversation, not in a message yet.
+        const claimed = await manager
+          .createQueryBuilder()
+          .update(MessageAttachment)
+          .set({ messageId: id })
+          .where('id IN (:...files)', { files })
+          .andWhere('conversation_id = :conversationId', { conversationId })
+          .andWhere('uploader_actor_id = :uploader', { uploader: sender.id })
+          .andWhere('message_id IS NULL AND storage_key IS NOT NULL')
+          .execute();
+        if (claimed.affected !== files.length) throw attachmentInvalid();
+      }
+
+      const otherIsLocal = local.has(otherId);
+      const reached = decision.delivered ? [sender.id, otherId] : [sender.id];
+      const told = reached.filter((actorId) => local.has(actorId));
+      await this.moveLast(manager, conversationId, told, id);
+      if (decision.accepts) {
+        accepts = true;
+        await manager.update(
+          Conversation,
+          { id: conversationId },
+          { acceptedAt: new Date(this.clock.now()), declinedAt: null },
+        );
+        for (const actorId of local)
+          pending.push([MESSAGE_EVENTS.accepted, { conversationId, actorId }]);
+      }
+      if (decision.raisesRequest && otherIsLocal)
+        pending.push([
+          MESSAGE_EVENTS.requested,
+          {
+            conversationId,
+            messageId: id,
+            actorId: otherId,
+            senderActorId: sender.id,
+          },
+        ]);
+      for (const actorId of told)
+        pending.push([
+          MESSAGE_EVENTS.created,
+          {
+            conversationId,
+            messageId: id,
+            actorId,
+            senderActorId: sender.id,
+            accepted: accepted || decision.accepts,
+          },
+        ]);
+
+      const message = await manager.findOneByOrFail(Message, { id });
+      // Last: recording it locks the conversation's key until the commit.
+      if (decision.delivered && !otherIsLocal) {
+        await this.outbox.add(
+          manager,
+          messageSent({ conversationId, messageId: id }),
+        );
+        recorded = true;
+      }
+      return { message, created: true };
+    });
+
+    if (recorded) this.outbox.notify();
+    if (result.created) {
+      const ids = { actorId: sender.id, conversationId };
+      if (accepts) this.activity.record('conversation.accepted', ids);
+      this.activity.record('message.sent', {
+        ...ids,
+        messageId: result.message.id,
+      });
+    }
+    this.emit(pending);
+    return result;
+  }
+
+  /**
+   * Stores a message another server delivered for a person of this one, if
+   * the rules let it (`receiveDecision()`). A first message makes the
+   * conversation: accepted when the two are friends, a request otherwise.
+   * Its files stay on the sender's server until someone asks for one.
+   */
+  async receive(input: ReceiveInput): Promise<ReceiveResult> {
+    const { recipient, sender, attachments } = input;
+    if (recipient.domain !== null)
+      throw new Error('receive() is for people of this server');
+    if (
+      recipient.id === sender.id ||
+      attachments.length > MAX_ATTACHMENTS ||
+      attachments.some(
+        ({ size }) =>
+          !Number.isInteger(size) || size < 0 || size > MAX_ATTACHMENT_BYTES,
+      )
+    )
+      return { outcome: 'dropped' };
+    // Read here: the transaction below then holds one connection only.
+    // Friendship only matters for a conversation that isn't here yet.
+    const friends =
+      !(await this.between(recipient.id, sender.id)) &&
+      (await this.follows.friendship(recipient.id, sender.id)) === 'friends';
+    const hasAttachments = attachments.length > 0;
+    const pending: Pending = [];
+
+    const result = await this.db.transaction(
+      async (manager): Promise<ReceiveResult> => {
+        // Pushed again, or found again by the catch-up.
+        if (await manager.existsBy(Message, { uri: input.uri }))
+          return { outcome: 'duplicate' };
+        const recipientBlockedSender = await manager.existsBy(Block, {
+          blockerActorId: recipient.id,
+          blockedActorId: sender.id,
+        });
+        const [actorLowId, actorHighId] = pairOf(recipient.id, sender.id);
+        const pair = { actorLowId, actorHighId };
+        let conversation = await this.lock(manager, pair);
+        if (!conversation) {
+          // What is dropped anyway opens nothing.
+          const first = receiveDecision({
+            exists: false,
+            accepted: friends,
+            declined: false,
+            senderOpened: true,
+            recipientBlockedSender,
+            senderMessageCount: 0,
+            hasAttachments,
+          });
+          if (first === 'drop') return { outcome: 'dropped' };
+          await this.create(manager, {
+            opener: sender,
+            other: recipient,
+            accepted: friends,
+          });
+          conversation = await this.lock(manager, pair);
+          if (!conversation) throw new Error('The conversation was not made');
+        }
+        const conversationId = conversation.id;
+        const accepted = conversation.acceptedAt !== null;
+        const senderOpened = conversation.openedByActorId === sender.id;
+        const stored = accepted
+          ? 0
+          : (await this.sentBy(manager, conversationId, sender.id)).total;
+        const decision = receiveDecision({
+          exists: true,
+          accepted,
+          declined: conversation.declinedAt !== null,
+          senderOpened,
+          recipientBlockedSender,
+          senderMessageCount: stored,
+          hasAttachments,
+        });
+        if (decision === 'drop') return { outcome: 'dropped' };
+
+        const id = newIdAfter(await this.newestId(manager, conversationId));
+        const inserted = await manager
+          .createQueryBuilder()
+          .insert()
+          .into(Message)
+          .values({
+            id,
+            conversationId,
+            senderActorId: sender.id,
+            clientId: input.clientId,
+            keyId: input.keyId,
+            ciphertext: input.ciphertext,
+            uri: input.uri,
+            undelivered: false,
+          })
+          .orIgnore()
+          .returning('id')
+          .execute();
+        // Stored meanwhile, or the sender's server reused a client id.
+        if ((inserted.raw as unknown[]).length === 0)
+          return { outcome: 'duplicate' };
+        if (hasAttachments)
+          await manager
+            .createQueryBuilder()
+            .insert()
+            .into(MessageAttachment)
+            .values(
+              attachments.map((file) => ({
+                id: newId(),
+                conversationId,
+                uploaderActorId: sender.id,
+                messageId: id,
+                storageKey: null,
+                byteSize: file.size,
+                remoteId: file.id,
+              })),
+            )
+            // A file the conversation has already stays with its first message.
+            .orIgnore()
+            .execute();
+
+        await this.moveLast(manager, conversationId, [recipient.id], id);
+        const event = { conversationId, actorId: recipient.id };
+        if (decision === 'store_and_accept') {
+          const acceptedAt = new Date(this.clock.now());
+          await manager.update(
+            Conversation,
+            { id: conversationId },
+            { acceptedAt, declinedAt: null },
+          );
+          Object.assign(conversation, { acceptedAt, declinedAt: null });
+          pending.push([MESSAGE_EVENTS.accepted, event]);
+        }
+        const message = { messageId: id, senderActorId: sender.id };
+        // A request is told once, with its first message.
+        if (!accepted && senderOpened && stored === 0)
+          pending.push([MESSAGE_EVENTS.requested, { ...event, ...message }]);
+        pending.push([
+          MESSAGE_EVENTS.created,
+          { ...event, ...message, accepted: conversation.acceptedAt !== null },
+        ]);
+        return {
+          outcome: 'stored',
+          message: await manager.findOneByOrFail(Message, { id }),
+          conversation,
+        };
+      },
+    );
+
+    this.emit(pending);
+    return result;
+  }
+
+  byUri(uri: string): Promise<Message | null> {
+    return this.db.getRepository(Message).findOneBy({ uri });
+  }
+
+  /**
+   * A page of the conversation as the viewer sees it: newest first, from
+   * the newest or before `before`; or oldest first after `after`, for a
+   * device that was away. A deleted message is in it, empty.
+   */
+  async page(
+    conversationId: string,
+    viewerActorId: string,
+    query: { before?: string; after?: string; limit: number },
+  ): Promise<{ items: Message[]; hasMore: boolean }> {
+    await this.find(conversationId, viewerActorId);
+    const forward = query.after !== undefined;
+    const builder = this.db
+      .getRepository(Message)
+      .createQueryBuilder('m')
+      .where('m.conversation_id = :conversationId', { conversationId })
+      // What was not delivered is its sender's alone.
+      .andWhere('(m.sender_actor_id = :viewer OR NOT m.undelivered)', {
+        viewer: viewerActorId,
+      });
+    if (forward) builder.andWhere('m.id > :after', { after: query.after });
+    else if (query.before !== undefined)
+      builder.andWhere('m.id < :before', { before: query.before });
+    const rows = await builder
+      .orderBy('m.id', forward ? 'ASC' : 'DESC')
+      .limit(query.limit + 1)
+      .getMany();
+    return {
+      items: rows.slice(0, query.limit),
+      hasMore: rows.length > query.limit,
+    };
+  }
+
+  /**
+   * Deletes a message for both people: its row stays, empty, so a device
+   * that was away learns of it. Only who sent it may; again changes
+   * nothing.
+   */
+  async remove(
+    conversationId: string,
+    messageId: string,
+    sender: Actor,
+  ): Promise<void> {
+    const { other } = await this.find(conversationId, sender.id);
+    let recorded = false;
+    /** Whether the other person had it; null when it was deleted before. */
+    const delivered = await this.db.transaction(async (manager) => {
+      const mine = { id: messageId, conversationId, senderActorId: sender.id };
+      const emptied = await manager
+        .createQueryBuilder()
+        .update(Message)
+        .set({ ciphertext: null, deletedAt: new Date(this.clock.now()) })
+        .where(mine)
+        .andWhere('deleted_at IS NULL')
+        .returning('uri, undelivered')
+        .execute();
+      const [row] = emptied.raw as { uri: string; undelivered: boolean }[];
+      if (!row) {
+        if (await manager.existsBy(Message, mine)) return null;
+        throw messageNotFound();
+      }
+      if (!row.undelivered && other.domain !== null) {
+        await this.outbox.add(
+          manager,
+          messageDeleted({
+            conversationId,
+            uri: row.uri,
+            senderActorId: sender.id,
+            recipientActorId: other.id,
+          }),
+        );
+        recorded = true;
+      }
+      return !row.undelivered;
+    });
+    if (delivered === null) return;
+
+    if (recorded) this.outbox.notify();
+    this.activity.record('message.deleted', {
+      actorId: sender.id,
+      conversationId,
+      messageId,
+    });
+    const told = [sender.id];
+    if (delivered && other.domain === null) told.push(other.id);
+    this.emit(
+      told.map((actorId) => [
+        MESSAGE_EVENTS.deleted,
+        { conversationId, messageId, actorId },
+      ]),
+    );
+  }
+
+  /**
+   * The server of `senderActorId`, a person on another server, says they
+   * deleted the message. Whether there was one of theirs to delete.
+   */
+  async removeRemote(uri: string, senderActorId: string): Promise<boolean> {
+    const emptied = await this.db
+      .createQueryBuilder()
+      .update(Message)
+      .set({ ciphertext: null, deletedAt: new Date(this.clock.now()) })
+      .where({ uri, senderActorId })
+      .andWhere('deleted_at IS NULL')
+      .returning('id, conversation_id')
+      .execute();
+    const [row] = emptied.raw as { id: string; conversation_id: string }[];
+    if (!row) return false;
+    const people = await this.db
+      .getRepository(ConversationParticipant)
+      .findBy({ conversationId: row.conversation_id });
+    this.emit(
+      people.map(({ actorId }) => [
+        MESSAGE_EVENTS.deleted,
+        { conversationId: row.conversation_id, messageId: row.id, actorId },
+      ]),
+    );
+    return true;
+  }
+
+  /**
+   * The viewer read the conversation up to a message they see in it.
+   * Never moves backwards: a device that was behind changes nothing.
+   */
+  async markRead(
+    conversationId: string,
+    viewerActorId: string,
+    upTo: string,
+  ): Promise<void> {
+    await this.find(conversationId, viewerActorId);
+    const seen = await this.db
+      .getRepository(Message)
+      .createQueryBuilder('m')
+      .where('m.id = :upTo AND m.conversation_id = :conversationId', {
+        upTo,
+        conversationId,
+      })
+      .andWhere('(m.sender_actor_id = :viewer OR NOT m.undelivered)', {
+        viewer: viewerActorId,
+      })
+      .getExists();
+    if (!seen) throw messageNotFound();
+    const moved = await this.db
+      .createQueryBuilder()
+      .update(ConversationParticipant)
+      .set({ lastReadMessageId: upTo })
+      .where({ conversationId, actorId: viewerActorId })
+      .andWhere(
+        '(last_read_message_id IS NULL OR last_read_message_id < :upTo)',
+        { upTo },
+      )
+      .execute();
+    if (moved.affected)
+      this.emit([
+        [MESSAGE_EVENTS.read, { conversationId, actorId: viewerActorId, upTo }],
+      ]);
+  }
+
+  /**
+   * One of a person's two lists, newest activity first: `chats` (accepted
+   * conversations and requests of their own) or `requests` (those that
+   * wait for them). A conversation is in a list once it has a message the
+   * person sees. The cursor is the last row's `lastMessageId`.
+   */
+  async list(
+    viewerActorId: string,
+    list: keyof typeof LISTS,
+    page: { cursor?: string; limit: number },
+  ): Promise<{ items: ConversationRow[]; nextCursor: string | null }> {
+    const rows = await this.db.query<ListRow[]>(
+      `SELECT c.*, p.last_message_id,
+              COALESCE(m.created_at, c.created_at) AS last_message_at,
+              ${BLOCKED_BY_VIEWER} AS blocked_by_me,
+              (SELECT count(*) FROM messages u WHERE ${UNREAD}) AS unread_count
+       FROM conversation_participants p
+       JOIN conversations c ON c.id = p.conversation_id
+       LEFT JOIN messages m ON m.id = p.last_message_id
+       WHERE p.actor_id = $1 AND p.last_message_id IS NOT NULL
+         AND ${LISTS[list]}
+         AND ($2::uuid IS NULL OR p.last_message_id < $2::uuid)
+       ORDER BY p.last_message_id DESC
+       LIMIT $3`,
+      [viewerActorId, page.cursor ?? null, page.limit + 1],
+    );
+    const items = rows.slice(0, page.limit).map((row): ConversationRow => {
+      const conversation = this.db.getRepository(Conversation).create({
+        id: row.id,
+        actorLowId: row.actor_low_id,
+        actorHighId: row.actor_high_id,
+        openedByActorId: row.opened_by_actor_id,
+        acceptedAt: row.accepted_at,
+        declinedAt: row.declined_at,
+        createdAt: row.created_at,
+      });
+      return {
+        conversation,
+        otherActorId: otherOf(conversation, viewerActorId),
+        state: stateFor(conversation, viewerActorId),
+        blockedByMe: row.blocked_by_me,
+        lastMessageId: row.last_message_id,
+        lastMessageAt: row.last_message_at,
+        unreadCount: Number(row.unread_count),
+      };
+    });
+    return {
+      items,
+      nextCursor:
+        rows.length > page.limit ? (items.at(-1)?.lastMessageId ?? null) : null,
+    };
+  }
+
+  /**
+   * What a person hasn't seen: the other people's messages after the last
+   * one read, over accepted conversations, and how many requests wait.
+   */
+  async unread(
+    viewerActorId: string,
+  ): Promise<{ messages: number; requests: number }> {
+    const [counts] = await this.db.query<
+      { messages: string; requests: string }[]
+    >(
+      `SELECT
+         (SELECT count(*) FROM conversation_participants p
+            JOIN conversations c ON c.id = p.conversation_id
+            JOIN messages u ON ${UNREAD}
+          WHERE p.actor_id = $1 AND c.accepted_at IS NOT NULL
+            -- Conversations read to their end are not looked into.
+            AND (p.last_read_message_id IS NULL
+              OR p.last_message_id > p.last_read_message_id)) AS messages,
+         (SELECT count(*) FROM conversation_participants p
+            JOIN conversations c ON c.id = p.conversation_id
+          WHERE p.actor_id = $1 AND p.last_message_id IS NOT NULL
+            AND ${LISTS.requests}) AS requests`,
+      [viewerActorId],
+    );
+    return {
+      messages: Number(counts.messages),
+      requests: Number(counts.requests),
+    };
+  }
+
+  /**
+   * Makes the conversation of the two unless there is one, with a row of
+   * their own for each of them who is of this server. Whether it made it.
+   */
+  private async create(
+    manager: EntityManager,
+    {
+      opener,
+      other,
+      accepted,
+    }: { opener: Actor; other: Actor; accepted: boolean },
+  ): Promise<boolean> {
+    const [actorLowId, actorHighId] = pairOf(opener.id, other.id);
+    const id = newId();
+    const inserted = await manager
+      .createQueryBuilder()
+      .insert()
+      .into(Conversation)
+      .values({
+        id,
+        actorLowId,
+        actorHighId,
+        openedByActorId: opener.id,
+        acceptedAt: accepted ? new Date(this.clock.now()) : null,
+        declinedAt: null,
+      })
+      // Both may ask at once: the pair has one row, whoever made it.
+      .orIgnore()
+      .returning('id')
+      .execute();
+    if ((inserted.raw as unknown[]).length === 0) return false;
+    await manager.insert(
+      ConversationParticipant,
+      [opener, other]
+        .filter((actor) => actor.domain === null)
+        .map((actor) => ({ conversationId: id, actorId: actor.id })),
+    );
+    return true;
+  }
+
+  /**
+   * The conversation, its row locked until the transaction ends: what
+   * changes its messages or answers its request goes one at a time. `FOR
+   * NO KEY UPDATE`, so rows that only refer to it (a new message) don't
+   * wait for the lock.
+   */
+  private lock(
+    manager: EntityManager,
+    where: { id: string } | { actorLowId: string; actorHighId: string },
+  ): Promise<Conversation | null> {
+    return manager.findOne(Conversation, {
+      where,
+      lock: { mode: 'for_no_key_update' },
+    });
+  }
+
+  /** Who of the conversation's two is of this server: those with a row of their own. */
+  private async localPeople(
+    manager: EntityManager,
+    conversation: Conversation,
+  ): Promise<Set<string>> {
+    const rows = await manager.find(ConversationParticipant, {
+      select: { actorId: true },
+      where: { conversationId: conversation.id },
+    });
+    return new Set(rows.map((row) => row.actorId));
+  }
+
+  /** How many messages the person has in the conversation, and how many of them the other got. */
+  private async sentBy(
+    manager: EntityManager,
+    conversationId: string,
+    senderActorId: string,
+  ): Promise<{ total: number; delivered: number }> {
+    const [row] = await manager.query<{ total: string; delivered: string }[]>(
+      `SELECT count(*) AS total,
+              count(*) FILTER (WHERE NOT undelivered) AS delivered
+       FROM messages WHERE conversation_id = $1 AND sender_actor_id = $2`,
+      [conversationId, senderActorId],
+    );
+    return { total: Number(row.total), delivered: Number(row.delivered) };
+  }
+
+  /** The id the next message must sort after. Call with the conversation locked. */
+  private async newestId(
+    manager: EntityManager,
+    conversationId: string,
+  ): Promise<string | null> {
+    const newest = await manager.findOne(Message, {
+      select: { id: true },
+      where: { conversationId },
+      order: { id: 'DESC' },
+    });
+    return newest?.id ?? null;
+  }
+
+  /** The newest message these people see in the conversation is now this one. */
+  private async moveLast(
+    manager: EntityManager,
+    conversationId: string,
+    actorIds: string[],
+    messageId: string,
+  ): Promise<void> {
+    await manager
+      .createQueryBuilder()
+      .update(ConversationParticipant)
+      .set({ lastMessageId: messageId })
+      .where('conversation_id = :conversationId', { conversationId })
+      .andWhere('actor_id IN (:...actorIds)', { actorIds })
+      .execute();
+  }
+
+  /** Stores an envelope unless its key id is taken. Whether it stored it. */
+  private async insertKey(
+    conversationId: string,
+    creatorActorId: string,
+    envelope: EnvelopeInput,
+  ): Promise<boolean> {
+    const inserted = await this.db
+      .createQueryBuilder()
+      .insert()
+      .into(ConversationKey)
+      .values({
+        id: envelope.keyId,
+        conversationId,
+        creatorActorId,
+        creatorKeyVersion: envelope.creatorKeyVersion,
+        envelope,
+      })
+      .orIgnore()
+      .returning('id')
+      .execute();
+    return (inserted.raw as unknown[]).length > 0;
+  }
+
+  /** Tells the conversation's people of this server that it has a new key. */
+  private async tellOfKey(
+    conversationId: string,
+    keyId: string,
+  ): Promise<void> {
+    const people = await this.db
+      .getRepository(ConversationParticipant)
+      .findBy({ conversationId });
+    this.emit(
+      people.map(({ actorId }) => [
+        MESSAGE_EVENTS.keyAdded,
+        { conversationId, keyId, actorId },
+      ]),
+    );
+  }
+
+  private emit(pending: Pending): void {
+    for (const [name, payload] of pending) this.events.emit(name, payload);
+  }
+}

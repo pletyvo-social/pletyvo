@@ -8,3 +8,20 @@ import { randomUUIDv7 } from 'node:crypto';
 export function newId(): string {
   return randomUUIDv7();
 }
+
+/**
+ * A new id that sorts after `previous`: for rows whose id is their order
+ * and a paging cursor (messages), made while the order is locked. Ids made
+ * within one millisecond don't sort by when they were made, and another
+ * instance's clock may run ahead: then this one is of the millisecond
+ * after `previous`.
+ */
+export function newIdAfter(previous: string | null): string {
+  const id = newId();
+  if (previous === null || id > previous) return id;
+  const time = (parseInt(previous.replace('-', '').slice(0, 12), 16) + 1)
+    .toString(16)
+    .padStart(12, '0');
+  // `tttttttt-tttt-7…`: the time, then the new id's version and random bits.
+  return `${time.slice(0, 8)}-${time.slice(8)}${id.slice(13)}`;
+}

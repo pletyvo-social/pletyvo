@@ -46,6 +46,30 @@ describe('InstanceUrls', () => {
     expect(prod.post(id)).toBe(`https://pletyvo.example/posts/${id}`);
   });
 
+  it('builds the addresses of encrypted messages between servers', () => {
+    const id = '019b0a8e-5f3c-7d2a-9b1e-4c6d8e0f1a2b';
+    expect(prod.message(id)).toBe(
+      `https://pletyvo.example/e2ee/messages/${id}`,
+    );
+    expect(prod.e2eeKeys('ivan')).toBe(
+      'https://pletyvo.example/e2ee/keys/ivan',
+    );
+    expect(prod.e2eeChatKey(id)).toBe(
+      `https://pletyvo.example/e2ee/chat-keys/${id}`,
+    );
+    expect(prod.e2eeOutbox('ivan')).toBe(
+      'https://pletyvo.example/e2ee/outbox/ivan',
+    );
+    expect(prod.e2eeFile(id)).toBe(`https://pletyvo.example/e2ee/files/${id}`);
+    expect(dev.message(id)).toBe(`http://localhost:3000/e2ee/messages/${id}`);
+    // Ids and names that are not ones never make an address.
+    expect(() => prod.message('../admin')).toThrow();
+    expect(() => prod.e2eeChatKey('x')).toThrow();
+    expect(() => prod.e2eeFile('x')).toThrow();
+    expect(() => prod.e2eeKeys('Ivan/..')).toThrow();
+    expect(() => prod.e2eeOutbox('')).toThrow();
+  });
+
   it('builds handles and WebFinger resources with the domain, port included', () => {
     expect(prod.handle('ivan')).toBe('@ivan@pletyvo.example');
     expect(prod.acct('ivan')).toBe('acct:ivan@pletyvo.example');

@@ -16,6 +16,7 @@ import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { Env } from './config/env.schema.js';
 import { validateEnv } from './config/validate-env.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DatabaseOutboxModule } from './database/outbox.module.js';
 import { E2eeModule } from './e2ee/e2ee.module.js';
@@ -69,6 +70,7 @@ import { UsersModule } from './users/users.module.js';
     FriendsModule,
     AlbumsModule,
     E2eeModule,
+    ConversationsModule,
     PostsModule,
     NotificationsModule,
     FederationModule,
