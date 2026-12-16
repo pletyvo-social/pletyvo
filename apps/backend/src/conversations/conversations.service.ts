@@ -172,6 +172,22 @@ interface ListRow {
 }
 
 /**
+ * One change at a time to whether two people may write to each other,
+ * until the transaction ends: a block, and a message from another server
+ * that must come before it or see it. A number is locked: before their
+ * first message there is no conversation row to lock.
+ */
+export async function lockPair(
+  manager: EntityManager,
+  actorLowId: string,
+  actorHighId: string,
+): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `conversation-pair:${actorLowId}:${actorHighId}`,
+  ]);
+}
+
+/**
  * Conversations of two people and what is in them, as the server stores
  * it: ciphertext and chat key envelopes it can't open, and who may write
  * to whom (`conversation-rules.ts`).
@@ -190,22 +206,6 @@ interface ListRow {
  * one row each. A file is written before its row and deleted after its
  * row's deletion is committed, so a row never points at nothing.
  */
-/**
- * One change at a time to whether two people may write to each other,
- * until the transaction ends: a block, and a message from another server
- * that must come before it or see it. A number is locked: before their
- * first message there is no conversation row to lock.
- */
-export async function lockPair(
-  manager: EntityManager,
-  actorLowId: string,
-  actorHighId: string,
-): Promise<void> {
-  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-    `conversation-pair:${actorLowId}:${actorHighId}`,
-  ]);
-}
-
 @Injectable()
 export class ConversationsService {
   private readonly logger = new Logger(ConversationsService.name);
