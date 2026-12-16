@@ -5,7 +5,7 @@ Pletyvo (Ukrainian *плетиво*, "weave") is a social network built around p
 These pages are for people who work on Pletyvo's code. If you want to run an instance, see [Running your own server](/self-hosting/).
 
 ::: warning Early development
-The backend's first version is being built now and the web app still runs on mock data. These docs are published with each release and describe the newest one; pick another release in the version menu.
+The backend's first version is being built now. These docs are published with each release and describe the newest one; pick another release in the version menu.
 :::
 
 ## Principles that shape the code
@@ -40,7 +40,7 @@ You need Node.js (the version in `.nvmrc`), pnpm (the version in `package.json`'
 ```sh
 pnpm install
 
-# web app at http://localhost:5173 (mock data for now)
+# web app at http://localhost:5173
 pnpm --filter frontend dev
 
 # backend at http://localhost:3000

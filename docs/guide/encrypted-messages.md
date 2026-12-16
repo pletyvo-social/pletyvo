@@ -4,8 +4,8 @@ Private messages between two people are end-to-end encrypted. A message is encry
 
 This page says in plain words what that protects, what it does not, and what a recovery key is. It is for people who use Pletyvo and for people who run a server.
 
-::: info Not in the web app yet
-The server side and the encryption package (`packages/e2ee`) are built. The screens are not: what they still need is listed in [`apps/frontend/TODO.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/frontend/TODO.md).
+::: info In the web app
+Messages are turned on from the Messages page, which then shows the recovery key once and asks for part of it back. The browser keeps the root secret in its own storage (IndexedDB), encrypted under a key the page cannot export; signing out removes it from that browser.
 :::
 
 ## How it works, briefly

@@ -16,7 +16,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 - One backend process serves two faces: the client API under `/api/v1/*` (Nest controllers, bearer token + HttpOnly refresh cookie, contract in `apps/backend/docs/openapi.yaml`), and federation at root paths (`/users/:name`, `/inbox`, `/.well-known/*`, ...) answered by Fedify middleware mounted before Nest's body parsers.
 - Outgoing federation goes through a transactional outbox (`@nestjs/outbox`) in the same database.
 - Backend domain modules follow the pattern `*.entity.ts` / `*.schemas.ts` (Zod input) / `*.views.ts` (Zod output) / `*.controller.ts` / `*.service.ts`.
-- The frontend calls the API through `src/lib/api.ts` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Only messages still use mock data (`src/mocks/data.ts`): their backend is built, and `apps/frontend/TODO.md` lists what the screens need.
+- The frontend calls the API through `src/lib/api.ts` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Private messages are encrypted and decrypted on the device (`src/lib/e2ee`, `src/lib/messages`, over `@pletyvo/e2ee`); the server is not trusted with keys or text.
 
 ## Commands
 
