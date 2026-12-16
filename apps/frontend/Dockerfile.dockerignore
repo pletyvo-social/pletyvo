@@ -11,3 +11,8 @@
 !apps/frontend/nginx.conf
 !apps/frontend/public
 !apps/frontend/src
+# The encryption package the app builds from source; not its tests.
+!packages/e2ee/package.json
+!packages/e2ee/tsconfig.json
+!packages/e2ee/src
+packages/e2ee/src/**/*.test.ts
