@@ -261,6 +261,13 @@ export class ConversationsService {
     return { conversation, other, participant };
   }
 
+  /** A conversation by its id, whoever asks: for what sends it elsewhere. */
+  byId(conversationId: string): Promise<Conversation | null> {
+    return this.db
+      .getRepository(Conversation)
+      .findOneBy({ id: conversationId });
+  }
+
   /** The conversation of the two, if there is one. */
   between(actorId: string, otherActorId: string): Promise<Conversation | null> {
     const [actorLowId, actorHighId] = pairOf(actorId, otherActorId);

@@ -2,7 +2,10 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
-import { conversationWithSelf } from '../conversations/conversation.errors.js';
+import {
+  conversationWithSelf,
+  profileNotFederated,
+} from '../conversations/conversation.errors.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -59,5 +62,17 @@ export class MessagePeople {
     if (!(await this.profiles.settingsIfVisible(actor.id, user)))
       throw personNotFound();
     return actor;
+  }
+
+  /**
+   * Refuses `self`, a person of this server, what would reach `other`'s
+   * server when `self` shows their profile to people signed in here only:
+   * other servers see nothing of them, so nobody there could tell who
+   * writes, or answer. Between two people of this server nothing is asked.
+   */
+  async mayReach(self: Actor, other: Actor): Promise<void> {
+    if (other.domain === null) return;
+    if (!(await this.profiles.settingsIfVisible(self.id, null)))
+      throw profileNotFederated();
   }
 }

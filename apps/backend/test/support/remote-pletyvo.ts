@@ -26,19 +26,47 @@ import type { RemoteServer } from './remote-server.js';
  * without one is software that is not Pletyvo: those addresses are 404s.
  */
 export class RemotePletyvo {
-  readonly keys: AccountKeys;
-  /** The person's key record, served at `/e2ee/keys/remote`. */
-  readonly record: AccountRecord;
+  keys: AccountKeys;
+  /**
+   * The person's current key record, served at `/e2ee/keys/remote`; an
+   * earlier one is served for its `?version=`.
+   */
+  record: AccountRecord;
+  private readonly records: AccountRecord[];
+  /**
+   * While set, what the key record's address answers in place of a
+   * record: a status, as a server that is down, or one that has no
+   * record for who asks.
+   */
+  keyRecordStatus: number | null = null;
 
   constructor(readonly server: RemoteServer) {
     this.keys = deriveAccountKeys(generateRootSecret());
     this.record = buildAccountRecord(this.keys, server.actorId, 1);
+    this.records = [this.record];
     server.serveWith('/e2ee/keys/remote', (url) => {
+      if (this.keyRecordStatus !== null) return this.keyRecordStatus;
       const version = url.searchParams.get('version');
-      return version === null || version === '1'
-        ? accountRecordToJson(this.record)
-        : 404;
+      const record =
+        version === null
+          ? this.record
+          : this.records.find((each) => String(each.keyVersion) === version);
+      return record ? accountRecordToJson(record) : 404;
     });
+  }
+
+  /**
+   * The person lost their recovery key and started over: new keys from a
+   * new root, key version + 1.
+   */
+  reset(): void {
+    this.keys = deriveAccountKeys(generateRootSecret());
+    this.record = buildAccountRecord(
+      this.keys,
+      this.server.actorId,
+      this.record.keyVersion + 1,
+    );
+    this.records.push(this.record);
   }
 
   /** Who this is, as the app knows them. */
@@ -52,7 +80,11 @@ export class RemotePletyvo {
 
   /** The person as their own device holds them: to make and open chat keys. */
   get holder(): KeyHolder {
-    return { actor: this.server.actorId, keyVersion: 1, keys: this.keys };
+    return {
+      actor: this.server.actorId,
+      keyVersion: this.record.keyVersion,
+      keys: this.keys,
+    };
   }
 
   /** A chat key envelope, where another server asks for it. */

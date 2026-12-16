@@ -3893,7 +3893,7 @@ paths:
   /api/v1/e2ee/keys/{handle}:
     get:
       summary: Someone’s public key record
-      description: "Their current record, to wrap a chat key to, with every trust mark the user has about them. The device verifies the record’s signature and compares it with its marks: none at all is a first contact, a mark of its own for this record means it was accepted before, anything else that the person’s keys changed."
+      description: "Their current record, to wrap a chat key to, with every trust mark the user has about them. The device verifies the record’s signature and compares it with its marks: none at all is a first contact, a mark of its own for this record means it was accepted before, anything else that the person’s keys changed. The record of a person on another server is read from that server, in the user’s name, when the one kept here is older than five minutes; while that server can’t be reached, the one kept here is answered."
       operationId: e2eeKeysKeyRecord
       tags:
         - E2eeKeys
@@ -3931,13 +3931,15 @@ paths:
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
             - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
-            - `E2EE_NOT_AVAILABLE`: The person hasn’t turned encrypted messages on, their server doesn’t offer them, or they blocked the user (which is not told apart).
+            - `E2EE_NOT_AVAILABLE`: The person hasn’t turned encrypted messages on, their server doesn’t offer them (it runs other software), or they blocked the user (which is not told apart).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: "- `CONVERSATION_WITH_SELF`: The handle is the user’s own."
+          description: |-
+            - `CONVERSATION_WITH_SELF`: The handle is the user’s own.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -3949,7 +3951,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "502":
-          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here; or it didn’t answer for the person’s key record, and none is kept here."
           content:
             application/json:
               schema:
@@ -4147,7 +4149,7 @@ paths:
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
             - `ACTOR_NOT_FOUND`: The other server has nobody by that name.
-            - `E2EE_NOT_AVAILABLE`: For a new conversation: the person hasn’t turned encrypted messages on, their server doesn’t offer them, or they blocked the user (which is not told apart).
+            - `E2EE_NOT_AVAILABLE`: For a new conversation: the person hasn’t turned encrypted messages on, their server doesn’t offer them (it runs other software), or they blocked the user (which is not told apart).
           content:
             application/json:
               schema:
@@ -4165,7 +4167,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: "- `CONVERSATION_WITH_SELF`: The handle is the user’s own."
+          description: |-
+            - `CONVERSATION_WITH_SELF`: The handle is the user’s own.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: For a new conversation: the person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -4177,7 +4181,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "502":
-          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here; or it didn’t answer for the person’s key record, and none is kept here."
           content:
             application/json:
               schema:
@@ -4412,7 +4416,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     post:
       summary: Add a chat key
-      description: "A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals."
+      description: "A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals. The current keys of a person on another server are those their server answered within the last five minutes: it is asked again first when what is kept here is older."
       operationId: conversationsAddKey
       tags:
         - Conversations
@@ -4583,13 +4587,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: "- `CHAT_KEY_INVALID`: The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation."
+          description: |-
+            - `CHAT_KEY_INVALID`: The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The other person’s server didn’t answer for their key record, and none is kept here."
           content:
             application/json:
               schema:
@@ -4774,6 +4786,7 @@ paths:
           description: |-
             - `CHAT_KEY_UNKNOWN`: `keyId` names no chat key of this conversation.
             - `ATTACHMENT_INVALID`: A file doesn’t exist, isn’t the user’s upload for this conversation, or is in a message already.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -5157,7 +5170,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "502":
-          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here."
+          description: "- `SERVER_UNREACHABLE`: The other server didn’t answer, and nobody at that address is known here; or it didn’t answer for the person’s key record, and none is kept here."
           content:
             application/json:
               schema:

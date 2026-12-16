@@ -23,6 +23,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { E2eeFederationController } from './e2ee-federation.controller.js';
 import { E2eeFederation } from './e2ee-federation.service.js';
 import { FederationPagesController } from './federation-pages.controller.js';
+import { SignedFetch } from './signed-fetch.js';
 import { SignedRequests } from './signed-requests.js';
 import { FederationDelivery } from './federation.delivery.js';
 import { FederationRoutes } from './federation.routes.js';
@@ -36,8 +37,10 @@ import {
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
 import { LikeFederation } from './like-federation.js';
+import { MessageFederation } from './message-federation.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 import { RemoteActors } from './remote-actors.js';
+import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { RemotePosts } from './remote-posts.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -51,9 +54,11 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
  * have their post, local people's
  * friendship changes sent to people on other servers, local people's
  * likes of posts and comments written there sent to their servers, and
- * finding people on other servers by address, and what other Pletyvo
- * servers ask for encrypted messages (signed requests Nest answers). Its
- * middleware is mounted by configureApp(), ahead of Nest's.
+ * finding people on other servers by address, and encrypted messages
+ * between Pletyvo servers: what a conversation sends the other person's
+ * server, what other servers ask for with signed requests (which Nest
+ * answers), and what this one asks them for. Its middleware is mounted by
+ * configureApp(), ahead of Nest's.
  */
 @Module({
   imports: [
@@ -107,7 +112,10 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     UndoneLikesCleanup,
     SignedRequests,
     E2eeFederation,
+    SignedFetch,
+    RemoteE2ee,
+    MessageFederation,
   ],
-  exports: [FederationService, RemoteActors],
+  exports: [FederationService, RemoteActors, RemoteE2ee],
 })
 export class FederationModule {}

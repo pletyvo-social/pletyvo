@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ActorsModule } from '../actors/actors.module.js';
+import { ClockModule } from '../common/clock.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
 import { FederationModule } from '../federation/federation.module.js';
@@ -24,6 +25,7 @@ import { MessagesService } from './messages.service.js';
     FederationModule,
     ProfilesModule,
     ActorsModule,
+    ClockModule,
     InstanceModule,
     MediaModule,
   ],

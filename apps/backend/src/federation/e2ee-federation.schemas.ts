@@ -59,6 +59,17 @@ export const catchUpQuerySchema = z.object({
 });
 export type CatchUpQuery = z.infer<typeof catchUpQuerySchema>;
 
+/** A file of a message, as its sender's server names it to the other. */
+export const sentFileSchema = z.object({
+  id: z.uuid().describe('The file’s id on the sender’s server.'),
+  size: z
+    .number()
+    .int()
+    .min(MIN_ATTACHMENT_BYTES)
+    .max(MAX_ATTACHMENT_BYTES)
+    .describe('Its encrypted size, in bytes.'),
+});
+
 const catchUpItemSchema = z
   .object({
     cursor: z
@@ -75,19 +86,7 @@ const catchUpItemSchema = z
     ciphertext: messageCiphertextTextSchema
       .nullable()
       .describe('Base64url; `null` once deleted.'),
-    attachments: z
-      .array(
-        z.object({
-          id: z.uuid().describe('The file’s id on the sender’s server.'),
-          size: z
-            .number()
-            .int()
-            .min(MIN_ATTACHMENT_BYTES)
-            .max(MAX_ATTACHMENT_BYTES)
-            .describe('Its encrypted size, in bytes.'),
-        }),
-      )
-      .max(MAX_ATTACHMENTS),
+    attachments: z.array(sentFileSchema).max(MAX_ATTACHMENTS),
     deleted: z.boolean(),
   })
   // A message has its ciphertext until it is deleted, and none after.

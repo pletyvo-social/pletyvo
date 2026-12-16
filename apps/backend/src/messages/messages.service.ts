@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
+import { Clock } from '../common/clock.js';
 import type { ConversationKey } from '../conversations/conversation-key.entity.js';
 import {
   attachmentUnavailable,
@@ -14,10 +15,15 @@ import {
 } from '../conversations/conversations.service.js';
 import type { MessageAttachment } from '../conversations/message-attachment.entity.js';
 import type { Message } from '../conversations/message.entity.js';
+import type { E2eeAccount } from '../e2ee/e2ee-account.entity.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { notAvailable, setupRequired } from '../e2ee/e2ee.errors.js';
-import type { TrustMarkInput } from '../e2ee/e2ee.schemas.js';
+import type {
+  AccountRecordInput,
+  TrustMarkInput,
+} from '../e2ee/e2ee.schemas.js';
 import type { KeyRecordView } from '../e2ee/e2ee.views.js';
+import { RemoteE2ee } from '../federation/remote-e2ee.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
@@ -44,9 +50,18 @@ import type {
 } from './message.views.js';
 
 /**
+ * How long the key record read from another server is gone by before
+ * that server is asked again: someone who started over there is noticed
+ * here within this long.
+ */
+const REMOTE_RECORD_FRESH_MS = 5 * 60_000;
+
+/**
  * The client API of encrypted messages: who the signed-in user is and may
  * reach, and what they are answered. The rules of conversations
- * themselves are ConversationsService's; the keys are E2eeAccounts'.
+ * themselves are ConversationsService's; the keys are E2eeAccounts'. The
+ * key record of a person on another server is read from that server here
+ * (RemoteE2ee), in the user's name, and kept.
  */
 @Injectable()
 export class MessagesService {
@@ -57,6 +72,8 @@ export class MessagesService {
     private readonly actors: ActorsService,
     private readonly profiles: ProfilesService,
     private readonly files: OpaqueFiles,
+    private readonly remote: RemoteE2ee,
+    private readonly clock: Clock,
   ) {}
 
   /**
@@ -66,7 +83,9 @@ export class MessagesService {
    */
   async keyRecord(user: User, handle: string): Promise<KeyRecordView> {
     const person = await this.people.find(user, handle, 'resolve');
-    const record = await this.available(user, person);
+    const self = await this.self(user);
+    await this.people.mayReach(self, person);
+    const record = await this.available(self, person);
     return {
       record: this.accounts.recordView(record, person.uri),
       marks: await this.accounts.marksAbout(user.actorId, person.id),
@@ -96,7 +115,10 @@ export class MessagesService {
     const other = await this.people.find(user, handle, 'resolve');
     if (!(await this.accounts.current(self.id))) throw setupRequired();
     const existing = await this.conversations.between(self.id, other.id);
-    if (!existing) await this.available(user, other);
+    if (!existing) {
+      await this.people.mayReach(self, other);
+      await this.available(self, other);
+    }
     const { conversation } = await this.conversations.open(self, other);
     return this.one(user, conversation.id);
   }
@@ -201,6 +223,11 @@ export class MessagesService {
   ): Promise<{ key: ChatKeyView; created: boolean }> {
     const self = await this.self(user);
     const { other } = await this.conversations.find(conversationId, self.id);
+    await this.people.mayReach(self, other);
+    // The wraps are checked against the keys their server has for them
+    // now, or had minutes ago. None there for the user changes nothing
+    // here: what is stored is gone by, as for someone who blocked them.
+    if (other.domain !== null) await this.remoteRecord(self, other);
     const { key, created } = await this.conversations.addKey(
       conversationId,
       self,
@@ -239,6 +266,7 @@ export class MessagesService {
   ): Promise<{ message: MessageView; created: boolean }> {
     const self = await this.self(user);
     const { other } = await this.conversations.find(conversationId, self.id);
+    await this.people.mayReach(self, other);
     const { message, created } = await this.conversations.send(
       conversationId,
       self,
@@ -309,15 +337,53 @@ export class MessagesService {
     return actor;
   }
 
-  /** The person's current record, if the user is to be answered one. */
-  private async available(user: User, person: Actor) {
-    const record = await this.accounts.current(person.id);
-    if (
-      !record ||
-      (await this.conversations.isBlocked(person.id, user.actorId))
-    )
+  /**
+   * The person's current record, if `self` is to be answered one: none of
+   * someone who blocked them. One on another server is as their server
+   * answers `self` (`remoteRecord()`).
+   */
+  private async available(self: Actor, person: Actor): Promise<E2eeAccount> {
+    if (await this.conversations.isBlocked(person.id, self.id))
       throw notAvailable();
+    const record =
+      person.domain === null
+        ? await this.accounts.current(person.id)
+        : await this.remoteRecord(self, person);
+    if (!record) throw notAvailable();
     return record;
+  }
+
+  /**
+   * The current record of a person on another server: the one stored
+   * while it is fresh, else what their server answers `self` now, which
+   * is kept. `null` when their server has none for `self`: it is not
+   * Pletyvo, they never turned messages on, or they blocked `self`; what
+   * is stored stays, for the others here it is answered to. When their
+   * server can't be reached, the stored one is gone by, and without one
+   * that is the error.
+   */
+  private async remoteRecord(
+    self: Actor,
+    person: Actor,
+  ): Promise<E2eeAccount | null> {
+    const stored = await this.accounts.current(person.id);
+    if (
+      stored?.fetchedAt &&
+      this.clock.now() - stored.fetchedAt.getTime() < REMOTE_RECORD_FRESH_MS
+    )
+      return stored;
+    let record: AccountRecordInput | null;
+    try {
+      record = await this.remote.keyRecord(self, person);
+    } catch (error) {
+      if (stored) return stored;
+      throw error;
+    }
+    if (!record) return null;
+    await this.accounts.storeRemote(person, record);
+    // The highest version known, which is this one unless their server
+    // went back to an older one.
+    return this.accounts.current(person.id);
   }
 
   private async views(rows: ConversationRow[]): Promise<ConversationView[]> {

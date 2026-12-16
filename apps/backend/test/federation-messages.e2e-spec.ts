@@ -1,23 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
+import type { OutboxHandlerContext } from '@nestjs/outbox';
 import {
   type AccountRecord,
   accountRecordFromJson,
-  accountRecordToJson,
+  createChatKey,
   decryptFile,
+  envelopeToJson,
+  equalBytes,
   fromBase64Url,
   verifyAccountRecord,
 } from '@pletyvo/e2ee';
 import { ActorsService } from '../src/actors/actors.service.js';
 import type { Env } from '../src/config/env.schema.js';
 import { ConversationsService } from '../src/conversations/conversations.service.js';
-import { E2eeAccounts } from '../src/e2ee/e2ee-accounts.service.js';
-import { accountRecordSchema } from '../src/e2ee/e2ee.schemas.js';
+import { MessageFederation } from '../src/federation/message-federation.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { Device, type MessageView } from './support/e2ee-device.js';
-import { befriendRemote, signedGet } from './support/remote-friends.js';
+import {
+  befriendRemote,
+  remoteHandle,
+  signedGet,
+} from './support/remote-friends.js';
 import { RemotePletyvo } from './support/remote-pletyvo.js';
-import { RemoteServer } from './support/remote-server.js';
+import { type Received, RemoteServer } from './support/remote-server.js';
 
 let groups = 0;
 
@@ -28,26 +34,37 @@ let groups = 0;
 describe('Encrypted messages between servers (e2e)', () => {
   let t: TestApp;
   let domain: string;
+  let base: string;
   /** A friend's server, and one of someone nobody here knows. */
   let remote: RemoteServer;
   let elsewhere: RemoteServer;
   let bo: RemotePletyvo;
   let stranger: RemotePletyvo;
+  /** Every other server a test started. */
+  const servers: RemoteServer[] = [];
 
   beforeAll(async () => {
     t = await createTestApp();
     const config: ConfigService<Env, true> = t.app.get(ConfigService);
     domain = config.get('INSTANCE_DOMAIN', { infer: true });
-    remote = await RemoteServer.start();
-    elsewhere = await RemoteServer.start();
+    base = config.get('INSTANCE_URL', { infer: true });
+    remote = await server();
+    elsewhere = await server();
     bo = new RemotePletyvo(remote);
     stranger = new RemotePletyvo(elsewhere);
   });
 
   afterAll(async () => {
     await t.app.close();
-    await Promise.all([remote.stop(), elsewhere.stop()]);
+    await Promise.all(servers.map((each) => each.stop()));
   });
+
+  /** Another server, stopped when the tests are over. */
+  const server = async () => {
+    const started = await RemoteServer.start();
+    servers.push(started);
+    return started;
+  };
 
   const http = () => t.http();
   const name = (of: Device) => of.person.account.username;
@@ -62,29 +79,20 @@ describe('Encrypted messages between servers (e2e)', () => {
       .put(`/api/v1/blocks/${who.person.handle}`)
       .set(by.person.auth)
       .expect(204);
-  /**
-   * The app has the person's key record, as after asking their server for
-   * it. They must be known here already (a friend, or someone who asked).
-   */
-  const recordKnown = async (of: RemotePletyvo) => {
-    const actor = await t.app.get(ActorsService).findRemote(of.person.id);
+  /** Someone on another server as the app has them stored. */
+  const stored = async (who: RemotePletyvo) => {
+    const actor = await t.app.get(ActorsService).findRemote(who.person.id);
     if (!actor) throw new Error('Nobody here has heard of them');
-    await t.app
-      .get(E2eeAccounts)
-      .storeRemote(
-        actor,
-        accountRecordSchema.parse(accountRecordToJson(of.record)),
-      );
     return actor;
   };
-  /** A new person here, a friend of Bo's, and their conversation. */
-  const friendOfBo = async () => {
+  /** A new person here, a friend of someone there, and their conversation. */
+  const friendOf = async (who: RemotePletyvo) => {
     const alice = await device();
-    await befriendRemote(t, alice.person, remote);
-    await recordKnown(bo);
-    const { id } = await alice.open(bo.person.handle);
+    await befriendRemote(t, alice.person, who.server);
+    const { id } = await alice.open(who.person.handle);
     return { alice, id };
   };
+  const friendOfBo = () => friendOf(bo);
   /** The person's record as another server gets it, verified. */
   const recordOf = async (of: Device, as = bo): Promise<AccountRecord> => {
     const res = await as.get(t, `/e2ee/keys/${name(of)}`);
@@ -93,18 +101,27 @@ describe('Encrypted messages between servers (e2e)', () => {
     expect(verifyAccountRecord(record)).toBe(true);
     return record;
   };
-  /** What a message of the person says to Bo, who asks for its key. */
-  const readByBo = async (from: Device, message: MessageView) => {
-    const key = await bo.get(t, `/e2ee/chat-keys/${message.keyId}`);
+  /** What a message of the person says to who it is for, who asks for its key. */
+  const readBy = async (
+    reader: RemotePletyvo,
+    from: Device,
+    message: Pick<MessageView, 'keyId' | 'clientId' | 'ciphertext'>,
+  ) => {
+    const key = await reader.get(t, `/e2ee/chat-keys/${message.keyId}`);
     expect(key.status).toBe(200);
-    const chatKey = await bo.openKey(key.body, await recordOf(from));
-    return bo.read(chatKey, {
+    const chatKey = await reader.openKey(
+      key.body,
+      await recordOf(from, reader),
+    );
+    return reader.read(chatKey, {
       keyId: message.keyId,
       clientId: message.clientId,
       ciphertext: message.ciphertext!,
       sender: from.actor,
     });
   };
+  const readByBo = (from: Device, message: MessageView) =>
+    readBy(bo, from, message);
 
   describe('what this server answers another', () => {
     it('a person`s key record, to a signed request of someone they have not blocked', async () => {
@@ -219,7 +236,7 @@ describe('Encrypted messages between servers (e2e)', () => {
       const second = await alice.send(id, 'друге');
       const third = await alice.send(id, 'третє');
       // What Bo wrote is not Alice's to hand out.
-      const boActor = await recordKnown(bo);
+      const boActor = await stored(bo);
       const self = (await t.app.get(ActorsService).findLocal(name(alice)))!;
       const received = await t.app.get(ConversationsService).receive({
         recipient: self,
@@ -292,9 +309,6 @@ describe('Encrypted messages between servers (e2e)', () => {
     it('the outbox says whether the conversation is accepted, and is for its other person alone', async () => {
       const { alice, id } = await friendOfBo();
       await alice.send(id, 'для Бо');
-      // The stranger asked for her keys once, so the app has heard of them.
-      await recordOf(alice, stranger);
-      await recordKnown(stranger);
       const asked = await alice.open(stranger.person.handle);
       const request = await alice.send(asked.id, 'можна?');
       const path = `/e2ee/outbox/${name(alice)}`;
@@ -388,6 +402,426 @@ describe('Encrypted messages between servers (e2e)', () => {
 
       await block(alice, bo);
       expect((await bo.get(t, path)).status).toBe(404);
+    });
+  });
+
+  describe('writing to another server', () => {
+    const MEDIA_TYPE = 'application/vnd.pletyvo.e2ee-message+json';
+    /** A person on another Pletyvo server nobody here has asked anything of. */
+    const someoneNew = async () => new RemotePletyvo(await server());
+    /** What the app asked that server's `/e2ee/*` addresses, in order. */
+    const asks = (of: RemoteServer) =>
+      of.gets.filter((get) => get.path.startsWith('/e2ee/'));
+    /** The key the app signs with for a person here. */
+    const keyOf = (of: Device) => `${of.actor}#main-key`;
+    const uriOf = (message: MessageView) =>
+      `${base}/e2ee/messages/${message.id}`;
+    /** The activity with that id, once an inbox of the server got it. */
+    const arrival = async (at: RemoteServer, id: string) => {
+      await at.waitFor((activity) => activity.id === id);
+      return at.posts.find((post) => post.activity.id === id)!;
+    };
+    /** The ids of what the person's actor sent that server, in order. */
+    const sentBy = (from: Device, at: RemoteServer) =>
+      at.posts
+        .filter((post) => post.activity.actor === from.actor)
+        .map((post) => post.activity.id);
+    /** An address field, which JSON-LD writes as one value or a list. */
+    const all = (value: unknown) => [value ?? []].flat();
+    /** What a `Create` carries: its `ChatMessage`, and the content inside. */
+    const carried = (create: Received) => {
+      const object = create.object as Record<string, unknown>;
+      return {
+        object,
+        content: JSON.parse(object.content as string) as Pick<
+          MessageView,
+          'keyId' | 'clientId' | 'ciphertext'
+        > & { attachments: { id: string; size: number }[] },
+      };
+    };
+    const hide = (who: Device) =>
+      http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(who.person.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+    const remove = (by: Device, conversationId: string, message: MessageView) =>
+      http()
+        .delete(
+          `/api/v1/conversations/${conversationId}/messages/${message.id}`,
+        )
+        .set(by.person.auth)
+        .expect(204);
+    const keysOf = (as: Device, who: RemotePletyvo | RemoteServer) =>
+      http()
+        .get(
+          `/api/v1/e2ee/keys/${who instanceof RemoteServer ? remoteHandle(who) : who.person.handle}`,
+        )
+        .set(as.person.auth);
+    const openWith = (as: Device, who: RemotePletyvo | RemoteServer) =>
+      http()
+        .post('/api/v1/conversations')
+        .set(as.person.auth)
+        .send({
+          handle:
+            who instanceof RemoteServer ? remoteHandle(who) : who.person.handle,
+        });
+
+    it('reads their key record from their server, signed as who asks, and keeps it five minutes', async () => {
+      const cy = await someoneNew();
+      const alice = await device();
+      const carol = await device();
+
+      const { record, standing } = await alice.recordOf(cy.person.handle);
+      expect(standing).toBe('first_contact');
+      expect(record.actor).toBe(cy.person.id);
+      expect(equalBytes(record.signingKey, cy.record.signingKey)).toBe(true);
+      const first = { path: '/e2ee/keys/remote', signedBy: keyOf(alice) };
+      expect(asks(cy.server)).toEqual([first]);
+
+      // Minutes later, for her and for someone else here: nothing is asked.
+      t.clock.advance(4 * 60_000);
+      expect((await alice.recordOf(cy.person.handle)).standing).toBe('trusted');
+      expect((await carol.recordOf(cy.person.handle)).record.keyVersion).toBe(
+        1,
+      );
+      expect(asks(cy.server)).toEqual([first]);
+
+      t.clock.advance(2 * 60_000);
+      await carol.recordOf(cy.person.handle);
+      expect(asks(cy.server)).toEqual([
+        first,
+        { path: '/e2ee/keys/remote', signedBy: keyOf(carol) },
+      ]);
+    });
+
+    it('goes by the record it has when their server does not answer, and says so when it has none', async () => {
+      const cy = await someoneNew();
+      const alice = await device();
+
+      cy.keyRecordStatus = 503;
+      const none = await keysOf(alice, cy).expect(502);
+      expect(none.body.errorCode).toBe('SERVER_UNREACHABLE');
+
+      cy.keyRecordStatus = null;
+      await alice.recordOf(cy.person.handle);
+      t.clock.advance(6 * 60_000);
+      cy.keyRecordStatus = 503;
+      const kept = await keysOf(alice, cy).expect(200);
+      expect(kept.body.record.keyVersion).toBe(1);
+      expect(asks(cy.server)).toHaveLength(3);
+
+      // Their server answers, and has no record for her now: none is told.
+      cy.keyRecordStatus = 404;
+      const gone = await keysOf(alice, cy).expect(404);
+      expect(gone.body.errorCode).toBe('E2EE_NOT_AVAILABLE');
+    });
+
+    it('sends a message as a Create of a ChatMessage to their own inbox, for them alone to read', async () => {
+      const { alice, id } = await friendOfBo();
+
+      const sent = await alice.send(id, 'Привіт, Бо 👋');
+      const post = await arrival(remote, `${uriOf(sent)}#create`);
+
+      expect(post.path).toBe(remote.inboxPath);
+      expect(post.signedBy).toBe(keyOf(alice));
+      const create = post.activity;
+      expect(create).toMatchObject({ type: 'Create', actor: alice.actor });
+      const { object, content } = carried(create);
+      expect(object).toMatchObject({
+        id: uriOf(sent),
+        type: 'ChatMessage',
+        attributedTo: alice.actor,
+        mediaType: MEDIA_TYPE,
+      });
+      expect(new Date(object.published as string)).toEqual(
+        new Date(sent.createdAt),
+      );
+      for (const each of [create, object]) {
+        expect(all(each.to)).toEqual([bo.person.id]);
+        for (const field of ['cc', 'bto', 'bcc', 'audience'])
+          expect(each).not.toHaveProperty(field);
+      }
+      expect(content).toEqual({
+        v: 1,
+        clientId: sent.clientId,
+        keyId: sent.keyId,
+        ciphertext: sent.ciphertext,
+        attachments: [],
+      });
+      expect(JSON.stringify(create)).not.toContain('Привіт');
+      expect((await readBy(bo, alice, content)).text).toBe('Привіт, Бо 👋');
+    });
+
+    it('names a message`s files by their ids here and their sizes', async () => {
+      const { alice, id } = await friendOfBo();
+      const bytes = new TextEncoder().encode('лист.txt, рядок перший');
+
+      const sent = await alice.sendFile(id, 'ось', {
+        name: 'лист.txt',
+        type: 'text/plain',
+        bytes,
+      });
+      const { content } = carried(
+        (await arrival(remote, `${uriOf(sent)}#create`)).activity,
+      );
+
+      const [file] = sent.attachments;
+      expect(content.attachments).toEqual([{ id: file.id, size: file.size }]);
+      // Which is what its server hands the file out by.
+      const payload = await readBy(bo, alice, content);
+      const fetched = await bo.get(
+        t,
+        `/e2ee/files/${content.attachments[0].id}`,
+      );
+      expect(fetched.status).toBe(200);
+      expect(
+        await decryptFile(
+          fromBase64Url(payload.attachments[0].key),
+          fetched.body as Buffer,
+        ),
+      ).toEqual(bytes);
+    });
+
+    it('sends the messages of a conversation in the order they were written', async () => {
+      const { alice, id } = await friendOfBo();
+      const sent: MessageView[] = [];
+
+      for (const text of ['один', 'два', 'три'])
+        sent.push(await alice.send(id, text));
+      await arrival(remote, `${uriOf(sent[2])}#create`);
+
+      expect(sentBy(alice, remote)).toEqual(
+        expect.arrayContaining(sent.map((each) => `${uriOf(each)}#create`)),
+      );
+      expect(
+        sentBy(alice, remote).filter((each) =>
+          String(each).endsWith('#create'),
+        ),
+      ).toEqual(sent.map((each) => `${uriOf(each)}#create`));
+    });
+
+    it('sends a request to someone who is no friend', async () => {
+      const cy = await someoneNew();
+      const alice = await device();
+      const { id, state } = await alice.open(cy.person.handle);
+      expect(state).toBe('request_sent');
+
+      const sent = await alice.send(id, 'можна вам написати?');
+      const post = await arrival(cy.server, `${uriOf(sent)}#create`);
+
+      expect(post.path).toBe(cy.server.inboxPath);
+      expect(
+        (await readBy(cy, alice, carried(post.activity).content)).text,
+      ).toBe('можна вам написати?');
+    });
+
+    it('deleting a message sends a Delete that names it', async () => {
+      const { alice, id } = await friendOfBo();
+      const sent = await alice.send(id, 'не те');
+      await arrival(remote, `${uriOf(sent)}#create`);
+
+      await remove(alice, id, sent);
+      const post = await arrival(remote, `${uriOf(sent)}#delete`);
+
+      expect(post.path).toBe(remote.inboxPath);
+      expect(post.signedBy).toBe(keyOf(alice));
+      expect(post.activity).toMatchObject({
+        type: 'Delete',
+        actor: alice.actor,
+        object: uriOf(sent),
+      });
+      expect(all(post.activity.to)).toEqual([bo.person.id]);
+      expect(post.activity).not.toHaveProperty('cc');
+    });
+
+    it('accepting a request from another server sends an Accept that names its first message', async () => {
+      const alice = await device();
+      // The stranger asked for her keys, so the app has heard of them.
+      await recordOf(alice, stranger);
+      const uri = `${elsewhere.origin}/e2ee/messages/${randomUUID()}`;
+      const got = await t.app.get(ConversationsService).receive({
+        recipient: (await t.app.get(ActorsService).findLocal(name(alice)))!,
+        sender: await stored(stranger),
+        uri,
+        clientId: randomUUID(),
+        keyId: randomUUID(),
+        ciphertext: Buffer.alloc(256 + 28, 1),
+        attachments: [],
+      });
+      if (got.outcome !== 'stored') throw new Error(got.outcome);
+      const { id } = got.conversation;
+
+      await http()
+        .post(`/api/v1/conversations/${id}/accept`)
+        .set(alice.person.auth)
+        .expect(200);
+      const post = await arrival(
+        elsewhere,
+        `${base}/e2ee/conversations/${id}#accept`,
+      );
+
+      expect(post.path).toBe(elsewhere.inboxPath);
+      expect(post.signedBy).toBe(keyOf(alice));
+      expect(post.activity).toMatchObject({
+        type: 'Accept',
+        actor: alice.actor,
+        object: uri,
+      });
+      expect(all(post.activity.to)).toEqual([stranger.person.id]);
+      expect(post.activity).not.toHaveProperty('cc');
+    });
+
+    it('notices within five minutes that a friend there started over, and writes under their new keys', async () => {
+      const cy = await someoneNew();
+      const { alice, id } = await friendOf(cy);
+      const before = await alice.send(id, 'до');
+      await arrival(cy.server, `${uriOf(before)}#create`);
+
+      cy.reset();
+      t.clock.advance(6 * 60_000);
+      // Her device still goes by the record it has: the server refuses a
+      // key wrapped to it, and the device reads the new one.
+      const after = await alice.send(id, 'після', { newKey: true });
+
+      expect(alice.warnings).toEqual([{ actor: cy.person.id, keyVersion: 2 }]);
+      expect(after.keyId).not.toBe(before.keyId);
+      const post = await arrival(cy.server, `${uriOf(after)}#create`);
+      expect(
+        (await readBy(cy, alice, carried(post.activity).content)).text,
+      ).toBe('після');
+    });
+
+    it('has no keys of someone on software that is not Pletyvo, opens no conversation and sends them nothing', async () => {
+      const other = await server();
+      const alice = await device();
+      // Even a friend.
+      await befriendRemote(t, alice.person, other);
+      const ask = { path: '/e2ee/keys/remote', signedBy: keyOf(alice) };
+
+      const keys = await keysOf(alice, other).expect(404);
+      expect(keys.body.errorCode).toBe('E2EE_NOT_AVAILABLE');
+      const opened = await openWith(alice, other).expect(404);
+      expect(opened.body.errorCode).toBe('E2EE_NOT_AVAILABLE');
+      expect(asks(other)).toEqual([ask, ask]);
+
+      // Some software answers any address with a page of its own.
+      other.serve('/e2ee/keys/remote', { page: 'Welcome!' });
+      const page = await keysOf(alice, other).expect(404);
+      expect(page.body.errorCode).toBe('E2EE_NOT_AVAILABLE');
+      // Or with a record of someone else.
+      other.serve(
+        '/e2ee/keys/remote',
+        (await bo.get(t, `/e2ee/keys/${name(alice)}`)).body,
+      );
+      expect((await keysOf(alice, other).expect(404)).body.errorCode).toBe(
+        'E2EE_NOT_AVAILABLE',
+      );
+
+      const list = await http()
+        .get('/api/v1/conversations')
+        .set(alice.person.auth)
+        .expect(200);
+      expect(list.body.items).toEqual([]);
+      expect(
+        other.posts.filter((post) => post.activity.type === 'Create'),
+      ).toEqual([]);
+    });
+
+    it('tells a person other servers cannot see that they cannot write there, and asks nothing in their name', async () => {
+      const cy = await someoneNew();
+      const hidden = await device();
+      const friend = await device();
+      await hide(hidden);
+
+      for (const refused of [
+        await keysOf(hidden, cy).expect(422),
+        await openWith(hidden, cy).expect(422),
+      ])
+        expect(refused.body.errorCode).toBe('MESSAGES_PROFILE_NOT_FEDERATED');
+      expect(asks(cy.server)).toEqual([]);
+
+      // People of their own server see them, and they write to each other.
+      const { id } = await hidden.open(name(friend));
+      await hidden.send(id, 'тут можна');
+      expect((await friend.read(id)).at(-1)?.payload?.text).toBe('тут можна');
+    });
+
+    it('sends nothing more from a person who hid their profile since, except what takes a message back', async () => {
+      const { alice, id } = await friendOfBo();
+      const first = await alice.send(id, 'видно');
+      await arrival(remote, `${uriOf(first)}#create`);
+      const sealed = await alice.seal(id, 'вже ні');
+      const { envelope } = await createChatKey({
+        creator: {
+          actor: alice.actor,
+          keyVersion: alice.keyVersion,
+          keys: alice.keys,
+        },
+        members: [alice.record, bo.record],
+      });
+      const asked = asks(remote).length;
+
+      await hide(alice);
+
+      const send = await http()
+        .post(`/api/v1/conversations/${id}/messages`)
+        .set(alice.person.auth)
+        .send(sealed)
+        .expect(422);
+      expect(send.body.errorCode).toBe('MESSAGES_PROFILE_NOT_FEDERATED');
+      const key = await http()
+        .post(`/api/v1/conversations/${id}/keys`)
+        .set(alice.person.auth)
+        .send({ envelope: envelopeToJson(envelope) })
+        .expect(422);
+      expect(key.body.errorCode).toBe('MESSAGES_PROFILE_NOT_FEDERATED');
+      expect(asks(remote)).toHaveLength(asked);
+      // What they have is still theirs to open and read.
+      expect((await openWith(alice, bo).expect(200)).body.id).toBe(id);
+      expect((await alice.read(id)).map((row) => row.payload?.text)).toEqual([
+        'видно',
+      ]);
+
+      // A message whose turn comes only now is not sent: the Delete that
+      // follows in the conversation's order arrives with nothing before it.
+      await t.app
+        .get(MessageFederation)
+        .sent({ conversationId: id, messageId: first.id }, {
+          message: { id: randomUUID(), key: `conversation:${id}` },
+          signal: new AbortController().signal,
+        } as OutboxHandlerContext);
+      await remove(alice, id, first);
+      await arrival(remote, `${uriOf(first)}#delete`);
+      expect(
+        sentBy(alice, remote).filter((each) => String(each).includes(first.id)),
+      ).toEqual([`${uriOf(first)}#create`, `${uriOf(first)}#delete`]);
+    });
+
+    it('does not send a message that was deleted before its turn', async () => {
+      const { alice, id } = await friendOfBo();
+      const gone = await alice.send(id, 'поспішила');
+      await arrival(remote, `${uriOf(gone)}#create`);
+      await remove(alice, id, gone);
+      await arrival(remote, `${uriOf(gone)}#delete`);
+
+      // Its turn comes again, as for a message recorded and not yet sent.
+      await t.app
+        .get(MessageFederation)
+        .sent({ conversationId: id, messageId: gone.id }, {
+          message: { id: randomUUID(), key: `conversation:${id}` },
+          signal: new AbortController().signal,
+        } as OutboxHandlerContext);
+      const next = await alice.send(id, 'ось так');
+      await arrival(remote, `${uriOf(next)}#create`);
+
+      expect(
+        sentBy(alice, remote).filter((each) => String(each).includes('/e2ee/')),
+      ).toEqual([
+        `${uriOf(gone)}#create`,
+        `${uriOf(gone)}#delete`,
+        `${uriOf(next)}#create`,
+      ]);
     });
   });
 });

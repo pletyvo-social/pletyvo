@@ -28,6 +28,7 @@ import {
   NOT_AVAILABLE,
   PERSON_NOT_FOUND,
   PERSON_SELF,
+  PROFILE_NOT_FEDERATED,
   REMOTE_UNREACHABLE,
 } from './e2ee-keys.controller.js';
 import {
@@ -133,7 +134,10 @@ export class ConversationsController {
         E2EE_NOT_AVAILABLE: `For a new conversation: ${NOT_AVAILABLE[0].toLowerCase()}${NOT_AVAILABLE.slice(1)}`,
       },
       [HttpStatus.CONFLICT]: SETUP_REQUIRED,
-      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_SELF,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        ...PERSON_SELF,
+        MESSAGES_PROFILE_NOT_FEDERATED: `For a new conversation: ${PROFILE_NOT_FEDERATED.MESSAGES_PROFILE_NOT_FEDERATED[0].toLowerCase()}${PROFILE_NOT_FEDERATED.MESSAGES_PROFILE_NOT_FEDERATED.slice(1)}`,
+      },
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })
@@ -240,7 +244,7 @@ export class ConversationsController {
   @ApiRoute({
     summary: 'Add a chat key',
     description:
-      'A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals.',
+      'A new chat key made on the user’s device: wrapped to the current keys of both people and signed. The server checks what the envelope says, not what it seals. The current keys of a person on another server are those their server answered within the last five minutes: it is asked again first when what is kept here is older.',
     response: {
       status: HttpStatus.CREATED,
       description: 'Stored.',
@@ -265,6 +269,11 @@ export class ConversationsController {
       [HttpStatus.UNPROCESSABLE_ENTITY]: {
         CHAT_KEY_INVALID:
           'The envelope isn’t the user’s own under their current keys, isn’t for the conversation’s two people, or its key id belongs to another conversation.',
+        ...PROFILE_NOT_FEDERATED,
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE:
+          'The other person’s server didn’t answer for their key record, and none is kept here.',
       },
     },
   })
@@ -325,6 +334,7 @@ export class ConversationsController {
         CHAT_KEY_UNKNOWN: '`keyId` names no chat key of this conversation.',
         ATTACHMENT_INVALID:
           'A file doesn’t exist, isn’t the user’s upload for this conversation, or is in a message already.',
+        ...PROFILE_NOT_FEDERATED,
       },
     },
   })

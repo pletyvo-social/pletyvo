@@ -17,12 +17,23 @@ function signerOf(headers: IncomingHttpHeaders): string | null {
 /**
  * Another ActivityPub server, as small as the tests need: one actor
  * (`/actor`, with its RSA key), a second person beside it (`/neighbour`,
- * with the same key under its own id), and their inbox, which keeps what
- * it receives. It runs on localhost, which only the test app may reach
+ * with the same key under its own id), and their inboxes (each person's
+ * own, and the one they share, `/inbox`), which keep what they receive. It
+ * runs on localhost, which only the test app may reach
  * (`allowPrivateAddress`).
  */
 export class RemoteServer {
   readonly received: Received[] = [];
+  /**
+   * Every activity an inbox received, as `received` has them, with the
+   * inbox it came to (a path) and the key id of the request's HTTP
+   * Signature (null when unsigned).
+   */
+  readonly posts: {
+    path: string;
+    signedBy: string | null;
+    activity: Received;
+  }[] = [];
   /**
    * Every GET it was asked, answered or not: the path with its query, and
    * the key id of the request's HTTP Signature (null when unsigned).
@@ -107,13 +118,16 @@ export class RemoteServer {
         }
         return;
       }
-      if (req.method === 'POST' && req.url === '/inbox') {
+      if (req.method === 'POST' && asked.pathname.endsWith('/inbox')) {
+        const signedBy = signerOf(req.headers);
         const chunks: Buffer[] = [];
         req.on('data', (chunk: Buffer) => chunks.push(chunk));
         req.on('end', () => {
-          remote.received.push(
-            JSON.parse(Buffer.concat(chunks).toString('utf8')) as Received,
-          );
+          const activity = JSON.parse(
+            Buffer.concat(chunks).toString('utf8'),
+          ) as Received;
+          remote.received.push(activity);
+          remote.posts.push({ path: asked.pathname, signedBy, activity });
           res.writeHead(202).end();
         });
         return;
@@ -234,6 +248,11 @@ export class RemoteServer {
     }
   }
 
+  /** The actor's own inbox: a path of this server. */
+  get inboxPath(): string {
+    return '/actor/inbox';
+  }
+
   /**
    * A person at `path` on this server, with the same key and inbox as its
    * actor, and `changes` over the document (a name left out is `undefined`).
@@ -272,7 +291,7 @@ export class RemoteServer {
       type: 'Person',
       preferredUsername: name,
       name: name === 'remote' ? 'Remote Person' : 'Neighbour Person',
-      inbox: `${this.origin}/inbox`,
+      inbox: `${id}/inbox`,
       followers,
       endpoints: { sharedInbox: `${this.origin}/inbox` },
       publicKey: { id: keyId, owner: id, publicKeyPem: this.publicKeyPem },

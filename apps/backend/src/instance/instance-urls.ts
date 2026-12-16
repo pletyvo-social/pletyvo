@@ -109,6 +109,14 @@ export class InstanceUrls {
     return `${this.base}/e2ee/messages/${idSchema.parse(id)}`;
   }
 
+  /**
+   * The id of the `Accept` that tells another server a chat request of
+   * its person was accepted: `{base}/e2ee/conversations/{id}#accept`.
+   */
+  conversationAccept(conversationId: string): string {
+    return `${this.base}/e2ee/conversations/${idSchema.parse(conversationId)}#accept`;
+  }
+
   /** Where another server reads the person's public key record. */
   e2eeKeys(name: string): string {
     return `${this.base}/e2ee/keys/${checkName(name)}`;

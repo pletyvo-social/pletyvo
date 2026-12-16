@@ -23,10 +23,14 @@ export const PERSON_SELF = {
 };
 export const REMOTE_UNREACHABLE = {
   SERVER_UNREACHABLE:
-    'The other server didn’t answer, and nobody at that address is known here.',
+    'The other server didn’t answer, and nobody at that address is known here; or it didn’t answer for the person’s key record, and none is kept here.',
 };
 export const NOT_AVAILABLE =
-  'The person hasn’t turned encrypted messages on, their server doesn’t offer them, or they blocked the user (which is not told apart).';
+  'The person hasn’t turned encrypted messages on, their server doesn’t offer them (it runs other software), or they blocked the user (which is not told apart).';
+export const PROFILE_NOT_FEDERATED = {
+  MESSAGES_PROFILE_NOT_FEDERATED:
+    'The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.',
+};
 
 /**
  * Other people's keys for encrypted messages, and the user's own marks
@@ -39,7 +43,7 @@ export class E2eeKeysController {
   @ApiRoute({
     summary: 'Someone’s public key record',
     description:
-      'Their current record, to wrap a chat key to, with every trust mark the user has about them. The device verifies the record’s signature and compares it with its marks: none at all is a first contact, a mark of its own for this record means it was accepted before, anything else that the person’s keys changed.',
+      'Their current record, to wrap a chat key to, with every trust mark the user has about them. The device verifies the record’s signature and compares it with its marks: none at all is a first contact, a mark of its own for this record means it was accepted before, anything else that the person’s keys changed. The record of a person on another server is read from that server, in the user’s name, when the one kept here is older than five minutes; while that server can’t be reached, the one kept here is answered.',
     response: {
       description: 'The record and the user’s marks.',
       schema: keyRecordViewSchema,
@@ -49,7 +53,10 @@ export class E2eeKeysController {
         ...PERSON_NOT_FOUND,
         E2EE_NOT_AVAILABLE: NOT_AVAILABLE,
       },
-      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_SELF,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        ...PERSON_SELF,
+        ...PROFILE_NOT_FEDERATED,
+      },
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })
