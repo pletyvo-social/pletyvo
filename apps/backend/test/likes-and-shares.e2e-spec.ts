@@ -1,5 +1,5 @@
 import type { Response } from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource, QueryFailedError } from 'typeorm';
 import { LikesAndShares1797100000000 } from '../src/database/migrations/1797100000000-likes-and-shares.js';
 import { GroupPersonas1797500000000 } from '../src/database/migrations/1797500000000-group-personas.js';
 import { WallsService } from '../src/posts/walls.service.js';
@@ -637,20 +637,38 @@ describe('Likes and shares (e2e)', () => {
     // every migration down to this one would, and run again after it.
     const later = [new GroupPersonas1797500000000()];
 
+    /** Postgres's code for the transaction it ended to break a deadlock. */
+    const DEADLOCK = '40P01';
+    const deadlocked = (error: unknown) =>
+      error instanceof QueryFailedError &&
+      (error.driverError as { code?: unknown }).code === DEADLOCK;
+
+    /**
+     * The app may still be writing what the requests before started (a
+     * like's notification, after its commit), which no release does while
+     * migrating. A migration that meets such a write is ended whole by
+     * Postgres, and goes again: the write is done by then.
+     */
     const migrate = async (step: 'up' | 'down') => {
-      const runner = t.app.get(DataSource).createQueryRunner();
-      try {
-        await runner.startTransaction();
-        if (step === 'down') {
-          for (const each of [...later].reverse()) await each.down(runner);
-          await migration.down(runner);
-        } else {
-          await migration.up(runner);
-          for (const each of later) await each.up(runner);
+      for (let attempt = 1; ; attempt += 1) {
+        const runner = t.app.get(DataSource).createQueryRunner();
+        try {
+          await runner.startTransaction();
+          if (step === 'down') {
+            for (const each of [...later].reverse()) await each.down(runner);
+            await migration.down(runner);
+          } else {
+            await migration.up(runner);
+            for (const each of later) await each.up(runner);
+          }
+          await runner.commitTransaction();
+          return;
+        } catch (error) {
+          await runner.rollbackTransaction();
+          if (attempt === 5 || !deadlocked(error)) throw error;
+        } finally {
+          await runner.release();
         }
-        await runner.commitTransaction();
-      } finally {
-        await runner.release();
       }
     };
 
