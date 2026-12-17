@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorKey } from '../actors/actor-key.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
+import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
@@ -75,6 +76,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       User,
     ]),
     ActorsModule,
+    BackgroundJobsModule,
     ClockModule,
     ConversationsModule,
     E2eeModule,

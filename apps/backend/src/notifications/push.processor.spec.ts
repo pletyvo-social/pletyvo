@@ -1,14 +1,19 @@
 import { Logger } from '@nestjs/common';
+import type { BackgroundJobsSettings } from '../common/background-jobs.js';
 import type { PushSubscriptionsService } from './push-subscriptions.service.js';
 import { PushProcessor } from './push.processor.js';
 import type { WebPushService } from './web-push.service.js';
 
 describe('PushProcessor', () => {
-  /** Boots a processor whose worker's `run()` does what `run` says. */
-  const boot = (enabled: boolean, run: () => Promise<void>) => {
+  /**
+   * Boots a processor whose worker's `run()` does what `run` says, with push
+   * on or off (`enabled`) and the background jobs on unless `jobs` is false.
+   */
+  const boot = (enabled: boolean, run: () => Promise<void>, jobs = true) => {
     const processor = new PushProcessor(
       {} as PushSubscriptionsService,
       { enabled } as WebPushService,
+      { enabled: jobs } satisfies BackgroundJobsSettings,
     );
     const started = vi.fn();
     // Not vi.fn(run): a mock handles the promises it returns, hiding the
@@ -47,6 +52,16 @@ describe('PushProcessor', () => {
 
   it('starts no worker where push is off', () => {
     const started = boot(false, () => Promise.resolve());
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('starts the worker where push and the background jobs are on', () => {
+    const started = boot(true, () => Promise.resolve());
+    expect(started).toHaveBeenCalledOnce();
+  });
+
+  it('starts no worker where the background jobs are off: a worker sends the pushes', () => {
+    const started = boot(true, () => Promise.resolve(), false);
     expect(started).not.toHaveBeenCalled();
   });
 });

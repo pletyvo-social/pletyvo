@@ -11,6 +11,10 @@ import { configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
 import { CaptchaVerifier } from '../../src/captcha/captcha-verifier.js';
 import { Registration } from '../../src/instance/registration.js';
+import {
+  BACKGROUND_JOBS,
+  type BackgroundJobsSettings,
+} from '../../src/common/background-jobs.js';
 import { Clock } from '../../src/common/clock.js';
 import type { Env } from '../../src/config/env.schema.js';
 import { OUTBOX_OPTIONS } from '../../src/database/outbox.module.js';
@@ -62,6 +66,8 @@ export type FakeCaptcha = Pick<
  * Push is off unless a test passes VAPID keys; its push services may be
  * anywhere (a fake one on localhost). The outbox's relay runs as in
  * production, with `relay` over its settings (a shorter time per try).
+ * The background jobs run unless `backgroundJobs` is false (a web instance
+ * that leaves them to a worker).
  */
 export async function createTestApp({
   throttle = false,
@@ -69,12 +75,14 @@ export async function createTestApp({
   registration,
   vapid = null,
   relay,
+  backgroundJobs = true,
 }: {
   throttle?: boolean;
   captcha?: FakeCaptcha;
   registration?: FakeRegistration;
   vapid?: VapidKeys | null;
   relay?: OutboxRelayOptions;
+  backgroundJobs?: boolean;
 } = {}): Promise<TestApp> {
   const clock = new FakeClock();
   let builder = Test.createTestingModule({ imports: [AppModule] })
@@ -93,11 +101,14 @@ export async function createTestApp({
     .overrideProvider(VAPID_KEYS)
     .useValue(vapid)
     .overrideProvider(PUSH_SETTINGS)
-    .useValue({ anyEndpoint: true } satisfies PushSettings);
+    .useValue({ anyEndpoint: true } satisfies PushSettings)
+    // On unless asked for, even when the developer's .env sets BACKGROUND_JOBS=false.
+    .overrideProvider(BACKGROUND_JOBS)
+    .useValue({ enabled: backgroundJobs } satisfies BackgroundJobsSettings);
   if (relay) {
     builder = builder.overrideProvider(OUTBOX_MODULE_OPTIONS).useValue({
       ...OUTBOX_OPTIONS,
-      relay: { ...OUTBOX_OPTIONS.relay, ...relay },
+      relay: { ...OUTBOX_OPTIONS.relay, enabled: backgroundJobs, ...relay },
     });
   }
   if (!throttle) {
