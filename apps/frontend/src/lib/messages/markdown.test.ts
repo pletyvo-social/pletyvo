@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import { messageHtml, messagePlainText } from './markdown'
+
+const REL = 'nofollow noopener noreferrer ugc'
+
+describe('messageHtml', () => {
+  it('renders bold, italic, strikethrough and inline code', () => {
+    expect(messageHtml('**b** *i* _i_ ~~s~~ `c`').trim()).toBe(
+      '<p><strong>b</strong> <em>i</em> <em>i</em> <s>s</s> <code>c</code></p>',
+    )
+  })
+
+  it('keeps an escaped marker as text', () => {
+    const html = messageHtml('\\*not italic\\*')
+    expect(html).toContain('*not italic*')
+    expect(html).not.toContain('<em>')
+  })
+
+  it('keeps line breaks as typed', () => {
+    expect(messageHtml('one\ntwo')).toContain('one<br>')
+  })
+
+  it('renders a fenced code block with its text escaped', () => {
+    expect(messageHtml('```\nx < y\n```')).toContain('<pre><code>x &lt; y\n</code></pre>')
+  })
+
+  it('renders quotes and lists', () => {
+    expect(messageHtml('> quoted')).toContain('<blockquote>')
+    expect(messageHtml('- a\n- b')).toContain('<ul>')
+    expect(messageHtml('3. c')).toContain('<ol start="3">')
+  })
+
+  it('makes a link of http(s) that opens apart and passes nothing on', () => {
+    const html = messageHtml('[site](https://example.org/x "t")')
+    expect(html).toContain('href="https://example.org/x"')
+    expect(html).toContain('target="_blank"')
+    expect(html).toContain(`rel="${REL}"`)
+    expect(html).not.toContain('title=')
+  })
+
+  it('links a bare address that names its scheme', () => {
+    expect(messageHtml('see https://example.org/a?b=1')).toContain('href="https://example.org/a?b=1"')
+    // A file name like readme.md would pass for a domain (.md is a country's).
+    expect(messageHtml('see readme.md or example.org')).not.toContain('<a')
+  })
+
+  it('links a host in another script by its punycode', () => {
+    expect(messageHtml('https://приклад.укр')).toContain('href="https://xn--80aikifvh.xn--j1amh"')
+  })
+
+  it('makes no link of anything but http(s)', () => {
+    expect(messageHtml('mail me@example.org')).not.toContain('<a')
+    expect(messageHtml('[x](javascript:alert(1))')).not.toContain('<a')
+    expect(messageHtml('[x](mailto:a@b.c)')).not.toContain('<a')
+    expect(messageHtml('[x](data:text/html,hi)')).not.toContain('<a')
+  })
+
+  it('leaves headings, images, tables and HTML as text', () => {
+    expect(messageHtml('# Title').trim()).toBe('<p># Title</p>')
+    expect(messageHtml('![p](https://example.org/p.png)')).not.toContain('<img')
+    expect(messageHtml('<b>x</b>')).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(messageHtml('<img src=x onerror=alert(1)>')).not.toContain('<img')
+    expect(messageHtml('| a | b |\n|---|---|\n| 1 | 2 |')).not.toContain('<table')
+  })
+})
+
+describe('messagePlainText', () => {
+  it('drops the markers and keeps the words, one block per line', () => {
+    expect(messagePlainText('**Hi** [there](https://example.org)\n> q')).toBe('Hi there\nq')
+    expect(messagePlainText('- a\n- b')).toBe('a\nb')
+  })
+
+  it('keeps line breaks and code as typed', () => {
+    expect(messagePlainText('one\ntwo')).toBe('one\ntwo')
+    expect(messagePlainText('```\nx < y\n```')).toBe('x < y')
+  })
+
+  it('is empty for an empty text', () => {
+    expect(messagePlainText('   ')).toBe('')
+  })
+})
