@@ -386,8 +386,11 @@
   min-width: 0;
 }
 
-/* Markdown (lib/messages/markdown.ts): line breaks come as <br>. */
-.text :is(p, pre, blockquote, ul, ol) {
+/*
+ * Markdown (lib/messages/markdown.ts): line breaks come as <br>. :where adds
+ * no weight, so the gap between blocks below wins over this reset.
+ */
+.text :where(p, pre, blockquote, ul, ol) {
   margin: 0;
 }
 
@@ -487,6 +490,8 @@
   height: 24px;
   display: inline-grid;
   place-items: center;
+  /* The browser's own button padding would leave the 16px icon a 12px box, and push it off centre. */
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
