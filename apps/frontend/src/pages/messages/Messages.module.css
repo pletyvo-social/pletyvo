@@ -381,10 +381,106 @@
 }
 
 .text {
-  margin: 0;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.45;
+  min-width: 0;
+}
+
+/*
+ * Markdown (lib/messages/markdown.ts): line breaks come as <br>. :where adds
+ * no weight, so the gap between blocks below wins over this reset.
+ */
+.text :where(p, pre, blockquote, ul, ol) {
+  margin: 0;
+}
+
+.text > * + *,
+.text li > * + * {
+  margin-top: 6px;
+}
+
+.text :is(code, pre) {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 4px;
+}
+
+.text code {
+  padding: 1px 4px;
+}
+
+/* Inline code keeps its spaces as written (`a  b`); a code block keeps its own (pre) and scrolls. */
+.text :not(pre) > code {
+  white-space: pre-wrap;
+}
+
+.text pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--space-2);
+  overflow-wrap: normal;
+}
+
+.text pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.text blockquote {
+  padding-left: var(--space-2);
+  border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent);
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+
+.text :is(ul, ol) {
+  padding-left: 1.25em;
+}
+
+.text a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.text a:hover {
+  color: var(--color-link-hover);
+}
+
+/* On one's own bubble the link colour falls under 4.5:1 (4.0 light, 3.6 dark): text colour, underlined. */
+.bubble[data-mine] .text a,
+.bubble[data-mine] .text a:hover {
+  color: var(--color-text);
+}
+
+.bubble[data-mine] .text a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* The site a link leads to, in the "Open this link?" dialog. */
+.linkHost {
+  max-height: 4.5em;
+  overflow-y: auto;
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* The whole address in the "Open this link?" dialog: a long one scrolls in its own box. */
+.linkAddress {
+  max-height: min(10em, 35vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  user-select: text;
 }
 
 .notice {
@@ -411,11 +507,19 @@
   height: 24px;
   display: inline-grid;
   place-items: center;
+  /* The browser's own button padding would leave the 16px icon a 12px box, and push it off centre. */
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text-muted);
   cursor: pointer;
+}
+
+/* The message whose menu is open. */
+.bubbleMenu[aria-expanded='true'] {
+  background: var(--color-active);
+  color: var(--color-text);
 }
 
 .sending,

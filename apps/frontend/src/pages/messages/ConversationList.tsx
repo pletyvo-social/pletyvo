@@ -10,6 +10,7 @@ import type { Device } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
 import { useConversations } from '../../lib/messages/conversations'
 import { previewOf } from '../../lib/messages/files'
+import { messagePlainText } from '../../lib/messages/markdown'
 import { type Preview, usePreviews, wantPreview } from '../../lib/messages/previews'
 import { useUnreadMessages } from '../../lib/messages/unread'
 import { initialOf } from '../../lib/myProfile'
@@ -124,7 +125,7 @@ function previewText(preview: Preview | undefined, conversation: Conversation, t
   let text: string
   if (readout.status === 'ok') {
     const files = readout.payload.attachments.filter((file) => previewOf(file) === null).length
-    text = readout.payload.text.trim() || t('messages.list.files', { count: files })
+    text = messagePlainText(readout.payload.text) || t('messages.list.files', { count: files })
   } else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
   else if (readout.status === 'waiting') text = t('messages.list.encrypted')
   else text = t('messages.list.unreadable')

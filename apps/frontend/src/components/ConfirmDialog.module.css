@@ -18,6 +18,13 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-5);
+  /* As tall as the modal <dialog> may be (its own default), so a long body scrolls and the buttons stay. */
+  max-height: calc(100dvh - 2em - 8px);
+}
+
+.title,
+.buttons {
+  flex: none;
 }
 
 .title {
@@ -29,6 +36,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
   font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-muted);
