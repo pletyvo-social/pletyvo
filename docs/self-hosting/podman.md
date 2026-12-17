@@ -171,7 +171,7 @@ Don't also set `S3_ACCESS_KEY_ID` or `S3_SECRET_ACCESS_KEY` in `pletyvo.env`: ke
 
 ### Release
 
-To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four, and in `pletyvo-worker.container` if you run one.
+The units start on `latest`, the newest release. To start on a release of your choice instead, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four, and in `pletyvo-worker.container` if you run one. [Upgrading](#upgrading) changes those tags for you.
 
 ## 4. Start it
 
@@ -243,7 +243,12 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    journalctl --user -u pletyvo-worker -o cat | grep BackgroundJobs
    ```
 
-   The log says `Background jobs on`. For now the backend does the work too, which is safe: no task goes to both.
+   The log says `Background jobs on`. For now the backend does the work too, which is safe: no task goes to both. Check that the worker takes federation's tasks: each instance that does listens on the queue's channel, so this prints `2`, the backend and the worker (`pletyvo:` is `REDIS_PREFIX`):
+
+   ```bash
+   podman exec pletyvo-redis redis-cli PUBSUB NUMSUB pletyvo:fedify:channel
+   ```
+
 3. In `pletyvo-backend.container`, remove the `#` in front of `Environment=BACKGROUND_JOBS=false`, then:
 
    ```bash
@@ -252,9 +257,17 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    journalctl --user -u pletyvo-backend -o cat | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`.
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
 
-The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up. A worker that fails its health check is killed and started again, as the backend is.
+   ```bash
+   podman exec pletyvo-postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
+   podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
+   ```
+
+   If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
+
+The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up. A worker that fails its health check is killed and started again, as the backend is. One whose queue stops for good (Redis unreachable as it starts) ends itself and is started again too, so a running worker is one that takes the work.
 
 For a second worker, copy the unit under a new name and give its container that name:
 
@@ -267,7 +280,13 @@ systemctl --user start pletyvo-worker-2
 
 While no worker runs, nothing is lost: what other servers must be told waits in the database, and deliveries and pushes in Redis, until a worker starts again. Nothing reaches other servers and no push is sent meanwhile.
 
-To go back to one container, put the `#` back in front of `Environment=BACKGROUND_JOBS=false`, `daemon-reload` and restart `pletyvo-backend`, then stop every worker and remove their units (`systemctl --user stop pletyvo-worker pletyvo-worker-2`, naming each one you made, then `rm pletyvo-worker*.container` and `daemon-reload`).
+To go back to one container, put the `#` back in front of `Environment=BACKGROUND_JOBS=false`, `daemon-reload` and restart `pletyvo-backend`, so it does the work again. Then stop every worker, naming each one you made (removing a unit doesn't stop its container), and remove their units:
+
+```bash
+systemctl --user stop pletyvo-worker pletyvo-worker-2
+rm ~/.config/containers/systemd/pletyvo/pletyvo-worker*.container
+systemctl --user daemon-reload
+```
 
 ## Changing settings
 
@@ -318,24 +337,30 @@ systemctl --user restart pletyvo-caddy
 
 ## Upgrading
 
-Pull the new images, apply the new release's migrations with a container of their own while the old backend keeps serving, and restart the rest only if every step before succeeded:
+Name the release to move to, pull its images, apply its migrations with a container of their own while the old backend keeps serving, and only once they succeeded point the units at it and restart:
 
 ```bash
-podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest ghcr.io/pletyvo-social/pletyvo-caddy:latest \
-  && systemctl --user daemon-reload \
-  && IMAGE=$(sed -n 's/^Image=//p' ~/.config/containers/systemd/pletyvo/pletyvo-migrate.container) \
-  && podman run --rm --network pletyvo \
+NEW=v0.3.0   # the release's tag
+podman pull ghcr.io/pletyvo-social/pletyvo-backend:$NEW ghcr.io/pletyvo-social/pletyvo-frontend:$NEW ghcr.io/pletyvo-social/pletyvo-caddy:$NEW
+
+podman run --rm --network pletyvo \
   --env-file ~/.config/pletyvo/pletyvo.env \
   -e DB_HOST=pletyvo-postgres -e DB_PORT=5432 -e DB_USER=pletyvo -e DB_NAME=pletyvo \
   --secret pletyvo-db-password,type=env,target=DB_PASSWORD \
   --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  "$IMAGE" node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run \
+  ghcr.io/pletyvo-social/pletyvo-backend:$NEW node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run \
+  && sed -i -E "s|^(Image=ghcr\.io/pletyvo-social/pletyvo-[a-z]+):.*|\1:$NEW|" ~/.config/containers/systemd/pletyvo/pletyvo-*.container \
+  && systemctl --user daemon-reload \
   && systemctl --user restart pletyvo-backend pletyvo-web pletyvo-caddy
 ```
 
 With [workers](#a-worker-beside-the-backend), add each to the last line: `pletyvo-backend pletyvo-worker pletyvo-web pletyvo-caddy`.
 
-A pull that fails stops it there. The migrations run in a single transaction: if one fails, nothing changes, nothing is restarted, and the old backend (and workers) keep running on the old schema. The output says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines; `IMAGE` is the release they name, so the migrations are the ones of the release the backend restarts on. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations. Restarting `pletyvo-migrate` itself still works, as before, but it stops the backend first, so a failed migration leaves it stopped.
+The migrations run in a single transaction: if one fails, nothing changes, nothing is restarted, and the old backend (and workers) keep running on the old schema. The output says why. Fix the cause (or wait for a release that fixes it), then run the same commands again.
+
+Until the migrations succeed, the units still name the release that runs. A backend or worker that restarts meanwhile, or after a failed migration (a crash, a failed health check, a reboot), starts that release again, never the new one on the old schema. That is why the new release is pulled by its tag: pulling `latest` would change what the units start at once. Once the migrations succeed, `sed` points every Pletyvo `Image=` line at the new tag (Postgres, Redis and CrowdSec keep theirs), so the units stay on that release from then on.
+
+Don't enable `podman auto-update` for these units: it would restart the backend without its migrations. Restarting `pletyvo-migrate` itself still works, as before, but it stops the backend first, so a failed migration leaves it stopped.
 
 A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`, and `diff quadlet-worker/pletyvo-worker.container ~/.config/containers/systemd/pletyvo/pletyvo-worker.container` with a worker) and carry over what changed, keeping your own settings.
 
@@ -356,6 +381,8 @@ podman secret ls
 ```
 
 `podman secret ls` lists the secrets made. Then take the new units and remove the `#` in front of the `Secret=` lines of the secrets it lists. A unit that names a secret that doesn't exist doesn't start (`no such secret`). The keys stay the same, so nobody is signed out and no push subscription ends.
+
+To go back to an older release afterwards, keep the new units and change only the tag in their `Image=` lines: older images read the same variables, which the `Secret=` lines set. Your old unit files have no `Secret=` lines for these keys, so with them the backend starts with the keys empty and refuses to: put the values back in `pletyvo.env` first (`podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-jwt-access-key`, and the same for the others you moved).
 
 The new units also take the web app off `pletyvo.network`, give Postgres a minute to stop cleanly, and restart a backend that fails its health check. `diff` shows them all.
 
