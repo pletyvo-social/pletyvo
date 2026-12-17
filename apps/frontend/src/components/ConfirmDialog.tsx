@@ -8,6 +8,8 @@ type Props = {
   title: string
   children?: ReactNode
   confirmLabel: string
+  /** `danger` (the default) for what can't be undone; `default` for a plain go-ahead. */
+  tone?: 'danger' | 'default'
   onConfirm: () => void
   onCancel: () => void
 }
@@ -17,7 +19,7 @@ type Props = {
  * focus stays inside, Escape cancels and focus returns to the opener.
  * Cancel gets the focus first: a stray Enter doesn't delete anything.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, tone = 'danger', onConfirm, onCancel }: Props) {
   const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -58,7 +60,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, 
           <Button variant="secondary" onClick={onCancel} autoFocus>
             {t('common.cancel')}
           </Button>
-          <Button className={styles.danger} onClick={onConfirm}>
+          <Button className={tone === 'danger' ? styles.danger : undefined} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

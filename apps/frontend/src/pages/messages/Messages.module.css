@@ -381,10 +381,78 @@
 }
 
 .text {
-  margin: 0;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.45;
+  min-width: 0;
+}
+
+/* Markdown (lib/messages/markdown.ts): line breaks come as <br>. */
+.text :is(p, pre, blockquote, ul, ol) {
+  margin: 0;
+}
+
+.text > * + *,
+.text li > * + * {
+  margin-top: 6px;
+}
+
+.text :is(code, pre) {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 4px;
+}
+
+.text code {
+  padding: 1px 4px;
+}
+
+.text pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--space-2);
+  overflow-wrap: normal;
+}
+
+.text pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.text blockquote {
+  padding-left: var(--space-2);
+  border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent);
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+
+.text :is(ul, ol) {
+  padding-left: 1.25em;
+}
+
+.text a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.text a:hover {
+  color: var(--color-link-hover);
+}
+
+/* The whole address in the "Open this link?" dialog: a long one scrolls in its own box. */
+.linkAddress {
+  max-height: min(10em, 35vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  user-select: text;
 }
 
 .notice {

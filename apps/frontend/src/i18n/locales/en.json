@@ -1186,6 +1186,11 @@
       "deleteTitle": "Delete this message?",
       "deleteBody": "It will be deleted for you and for {{name}}."
     },
+    "link": {
+      "title": "Open this link?",
+      "body": "It leads away from {{server}}. Check where it goes:",
+      "open": "Open"
+    },
     "file": {
       "download": "Download",
       "downloading": "Downloading…",
