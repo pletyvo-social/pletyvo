@@ -1,0 +1,203 @@
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '../../i18n'
+import type { Readout } from '../../lib/e2ee/device'
+import type { MessageRow } from '../../lib/messages/api'
+import type { FileRef } from '../../lib/messages/files'
+import type { Shown, Thread } from '../../lib/messages/thread'
+import { MessageBubble } from './MessageBubble'
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+const row = (mine: boolean): MessageRow => ({
+  id: 'm1',
+  conversationId: 'c1',
+  senderUri: 'https://example.org/users/olena',
+  mine,
+  clientId: 'k1',
+  keyId: 'key1',
+  ciphertext: 'x',
+  attachments: [],
+  createdAt: '2026-12-17T10:00:00.000Z',
+  deletedAt: null,
+})
+
+const ok = (text: string, attachments: FileRef[] = []): Readout => ({
+  status: 'ok',
+  payload: { v: 1, type: 'text', text, sentAt: '2026-12-17T10:00:00.000Z', attachments },
+})
+
+const shownRow = (mine: boolean, readout: Readout): Shown => ({ kind: 'row', id: 'm1', row: row(mine), readout })
+
+describe('MessageBubble menu', () => {
+  let host: HTMLDivElement
+  let root: Root
+  let thread: Thread
+  let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>
+
+  beforeEach(() => {
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    thread = { remove: vi.fn().mockResolvedValue(undefined), retry: vi.fn(), discard: vi.fn() } as unknown as Thread
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+    vi.restoreAllMocks()
+  })
+
+  function render(shown: Shown) {
+    act(() =>
+      root.render(
+        createElement(MemoryRouter, null, createElement(MessageBubble, { shown, thread, otherName: 'Olena', remote: false })),
+      ),
+    )
+  }
+
+  const moreButton = () => host.querySelector<HTMLElement>('button[aria-haspopup="menu"]')
+  const menu = () => host.querySelector('[role="menu"]')
+  const items = () => [...host.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
+  const item = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === label)!
+  const text = () => host.querySelector<HTMLElement>('p')!
+
+  /** A finger, pen or mouse going down on `target`. */
+  function press(target: Element, pointerType: string) {
+    const event = new MouseEvent('pointerdown', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'pointerType', { value: pointerType })
+    act(() => {
+      target.dispatchEvent(event)
+    })
+  }
+
+  /** Fires `type` on `target`; whether nothing prevented its default. */
+  function fire(target: Element, type: string): boolean {
+    let notPrevented = true
+    act(() => {
+      notPrevented = target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+    })
+    return notPrevented
+  }
+
+  function tap(target: Element) {
+    press(target, 'touch')
+    fire(target, 'click')
+  }
+
+  it('shows ⋯ on their message with only Copy', () => {
+    render(shownRow(false, ok('hi')))
+    act(() => moreButton()!.click())
+    expect(items()).toEqual(['Copy'])
+  })
+
+  it('shows Copy and Delete on mine', () => {
+    render(shownRow(true, ok('hi')))
+    act(() => moreButton()!.click())
+    expect(items()).toEqual(['Copy', 'Delete'])
+  })
+
+  it('shows no ⋯ on their message with files only', () => {
+    const file = { id: 'f1', key: 'k', name: 'a.pdf', type: 'application/pdf', size: 10 } as FileRef
+    render(shownRow(false, ok('  ', [file])))
+    expect(moreButton()).toBeNull()
+  })
+
+  it('shows no ⋯ on a message that says nothing', () => {
+    render(shownRow(true, { status: 'deleted' }))
+    expect(moreButton()).toBeNull()
+    render(shownRow(false, { status: 'unreadable' }))
+    expect(moreButton()).toBeNull()
+  })
+
+  it('copies the text as written', async () => {
+    render(shownRow(false, ok('**hi** [a](https://x.example)')))
+    act(() => moreButton()!.click())
+    await act(async () => item('Copy').click())
+    expect(writeText).toHaveBeenCalledWith('**hi** [a](https://x.example)')
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Copied')
+  })
+
+  it('says when copying fails', async () => {
+    writeText.mockRejectedValue(new Error('denied'))
+    render(shownRow(false, ok('hi')))
+    act(() => moreButton()!.click())
+    await act(async () => item('Copy').click())
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Couldn't copy the message.")
+  })
+
+  it('opens the menu on a right click, and keeps the native menu on a link', () => {
+    render(shownRow(false, ok('hi https://x.example')))
+    press(host.querySelector('a')!, 'mouse')
+    expect(fire(host.querySelector('a')!, 'contextmenu')).toBe(true)
+    expect(menu()).toBeNull()
+
+    press(text(), 'mouse')
+    expect(fire(text(), 'contextmenu')).toBe(false)
+    expect(menu()).not.toBeNull()
+  })
+
+  it('leaves a long press on a touch screen to the browser', () => {
+    render(shownRow(false, ok('hi')))
+    press(text(), 'touch')
+    expect(fire(text(), 'contextmenu')).toBe(true)
+    expect(menu()).toBeNull()
+  })
+
+  it('opens the menu on a tap, not on a mouse click', () => {
+    render(shownRow(false, ok('hi')))
+    press(text(), 'mouse')
+    fire(text(), 'click')
+    expect(menu()).toBeNull()
+
+    tap(text())
+    expect(menu()).not.toBeNull()
+  })
+
+  it('does not open the menu on a tap on a link', () => {
+    render(shownRow(false, ok(`${location.origin}/u/olena`)))
+    tap(host.querySelector('a')!)
+    expect(menu()).toBeNull()
+  })
+
+  it('closes on a second tap and stays closed', () => {
+    render(shownRow(false, ok('hi')))
+    tap(text())
+    expect(menu()).not.toBeNull()
+    tap(text())
+    expect(menu()).toBeNull()
+  })
+
+  it('deletes through the confirm dialog', () => {
+    render(shownRow(true, ok('hi')))
+    act(() => moreButton()!.click())
+    act(() => item('Delete').click())
+    const confirm = [...host.querySelectorAll<HTMLElement>('dialog[open] button')].find((b) => b.textContent === 'Delete')!
+    act(() => confirm.click())
+    expect(thread.remove).toHaveBeenCalledWith('m1')
+  })
+
+  it('renders Markdown in a message still sending, without a menu', () => {
+    render({
+      kind: 'outgoing',
+      id: 'o1',
+      outgoing: { clientId: 'o1', text: '**x**', files: [], sealed: null, state: 'sending', error: null, progress: null, startedAt: '2026-12-17T10:00:00.000Z' },
+    })
+    expect(host.querySelector('strong')?.textContent).toBe('x')
+    expect(moreButton()).toBeNull()
+  })
+})

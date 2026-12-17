@@ -1184,7 +1184,10 @@
       "actions": "Message actions",
       "delete": "Delete",
       "deleteTitle": "Delete this message?",
-      "deleteBody": "It will be deleted for you and for {{name}}."
+      "deleteBody": "It will be deleted for you and for {{name}}.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy the message."
     },
     "link": {
       "title": "Open this link?",

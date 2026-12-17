@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
-import { Menu } from '../../components/Menu'
+import { Menu, type MenuItem } from '../../components/Menu'
 import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
@@ -10,6 +10,7 @@ import { formatSize } from '../../lib/messages/format'
 import type { Shown, Thread } from '../../lib/messages/thread'
 import { formatClock } from '../../lib/time'
 import { messagingErrorText } from './errors'
+import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
 
 /** One message: what it says once decrypted, or why it says nothing. Never text that didn't decrypt. */
@@ -18,6 +19,16 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
   const locale = i18n.resolvedLanguage ?? 'en'
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+  // What went down on the bubble last, and whether its menu was open then (before an outside press closed it).
+  const press = useRef<{ pointer: string; menuWasOpen: boolean } | null>(null)
+
+  useEffect(() => {
+    if (copied !== 'done') return
+    const timer = setTimeout(() => setCopied('idle'), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
 
   if (shown.kind === 'outgoing') {
     const { outgoing } = shown
@@ -25,7 +36,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
     return (
       <div className={styles.line} data-mine="">
         <div className={styles.bubble} data-mine="" data-pending="">
-          {outgoing.text && <p className={styles.text}>{outgoing.text}</p>}
+          {outgoing.text && <MessageText text={outgoing.text} />}
           {outgoing.files.length > 0 && (
             <ul className={styles.files}>
               {outgoing.files.map((file, i) => (
@@ -73,9 +84,52 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             ? t('messages.bubble.unreadable')
             : null
 
+  const text = readout.status === 'ok' ? readout.payload.text : ''
+  const items: MenuItem[] = []
+  if (readout.status === 'ok' && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
+  if (readout.status === 'ok' && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
+  const hasMenu = items.length > 0
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied('done')
+    } catch {
+      setCopied('failed')
+    }
+  }
+
   return (
     <div className={styles.line} data-mine={mine || undefined}>
-      <div className={styles.bubble} data-mine={mine || undefined} data-notice={notice ? '' : undefined}>
+      <div
+        className={styles.bubble}
+        data-mine={mine || undefined}
+        data-notice={notice ? '' : undefined}
+        onPointerDown={hasMenu ? (e) => (press.current = { pointer: e.pointerType, menuWasOpen: menuOpen }) : undefined}
+        onContextMenu={
+          hasMenu
+            ? (e) => {
+                // A long press on a touch screen stays the browser's: it selects text.
+                const touch = press.current?.pointer === 'touch'
+                press.current = null
+                if (touch || (e.target as Element).closest('a, img') || selectedWithin(e.currentTarget)) return
+                e.preventDefault()
+                setMenuOpen(true)
+              }
+            : undefined
+        }
+        onClick={
+          hasMenu
+            ? (e) => {
+                // A tap opens the menu; a mouse click leaves the text to select.
+                const tap = press.current
+                if (tap?.pointer !== 'touch' && tap?.pointer !== 'pen') return
+                if (tap.menuWasOpen || (e.target as Element).closest('a, button, img, [role="menu"]') || selectedWithin(e.currentTarget)) return
+                setMenuOpen(true)
+              }
+            : undefined
+        }
+      >
         {notice ? (
           <p className={styles.notice}>
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
@@ -83,7 +137,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
           </p>
         ) : readout.status === 'ok' ? (
           <>
-            {readout.payload.text && <p className={styles.text}>{readout.payload.text}</p>}
+            {readout.payload.text && <MessageText text={readout.payload.text} />}
             {readout.payload.attachments.length > 0 && (
               <Attachments conversationId={row.conversationId} row={row} refs={readout.payload.attachments as FileRef[]} remote={remote} />
             )}
@@ -91,16 +145,28 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
         ) : null}
         <span className={styles.meta}>
           <time dateTime={row.createdAt}>{time}</time>
-          {mine && readout.status === 'ok' && (
+          {hasMenu && (
             <Menu
               label={t('messages.bubble.actions')}
               buttonClassName={styles.bubbleMenu}
               trigger={<Icon name="more" size={16} />}
-              items={[{ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) }]}
+              items={items}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
             />
           )}
         </span>
       </div>
+      {copied === 'done' && (
+        <p className={styles.sending} role="status">
+          {t('messages.bubble.copied')}
+        </p>
+      )}
+      {copied === 'failed' && (
+        <p className={styles.sendError} role="alert">
+          {t('messages.bubble.copyFailed')}
+        </p>
+      )}
       {error !== null && (
         <p className={styles.sendError} role="alert">
           {messagingErrorText(error, { remote })}
@@ -121,6 +187,12 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
       </ConfirmDialog>
     </div>
   )
+}
+
+/** Whether some of `element`'s text is selected: then a tap or right click is for that text. */
+function selectedWithin(element: HTMLElement): boolean {
+  const selection = window.getSelection()
+  return !!selection && !selection.isCollapsed && selection.toString().trim() !== '' && element.contains(selection.anchorNode)
 }
 
 /** The files a message names: pictures by their previews, the others as tiles. */

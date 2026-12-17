@@ -486,6 +486,12 @@
   cursor: pointer;
 }
 
+/* The message whose menu is open. */
+.bubbleMenu[aria-expanded='true'] {
+  background: var(--color-active);
+  color: var(--color-text);
+}
+
 .sending,
 .sendError {
   margin: 0;
