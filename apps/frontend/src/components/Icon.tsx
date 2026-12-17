@@ -119,6 +119,12 @@ const paths = {
       <path d="M3 20c1.4-3.8 4-5.6 7-5.6s5.6 1.8 7 5.6M15 9h6" />
     </>
   ),
+  key: (
+    <>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
+    </>
+  ),
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5" />,
   link: (

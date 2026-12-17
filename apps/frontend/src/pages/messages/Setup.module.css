@@ -27,12 +27,45 @@
   font-size: 20px;
 }
 
+.step {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
 .points {
   margin: 0;
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
+}
+
+.points li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.points svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-link);
+}
+
+.how {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.how summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.how p {
+  margin: var(--space-2) 0 0;
 }
 
 .muted {
@@ -91,11 +124,55 @@
   margin: 0;
 }
 
-.groupField {
-  width: 140px;
+.where {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-.groupField input,
+.whereTitle {
+  margin: 0;
+  font-size: 15px;
+}
+
+.points .not svg {
+  color: var(--color-like);
+}
+
+.checkGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-2);
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.slotNumber {
+  line-height: inherit;
+}
+
+.dots {
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  letter-spacing: 0.2em;
+}
+
+.slotField input {
+  min-width: 0;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.slotField input,
 .keyField textarea {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   letter-spacing: 0.05em;
@@ -119,9 +196,5 @@
   .key {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     font-size: 16px;
-  }
-
-  .groupField {
-    width: calc(50% - var(--space-1));
   }
 }
