@@ -48,6 +48,24 @@ describe('messageHtml', () => {
     expect(messageHtml('https://приклад.укр')).toContain('href="https://xn--80aikifvh.xn--j1amh"')
   })
 
+  it('shortens the text of a long bare address, not where it leads', () => {
+    const long = 'https://example.org/verylong/link/f3iof3o4nfiu43fi34' + 'x'.repeat(60)
+    const box = document.createElement('div')
+    box.innerHTML = messageHtml(`see ${long}`)
+    const link = box.querySelector('a')!
+    expect(link.getAttribute('href')).toBe(long)
+    // Its first 50 characters, then an ellipsis.
+    expect(link.textContent).toBe('https://example.org/verylong/link/f3iof3o4nfiu43fi…')
+  })
+
+  it('keeps a short bare address, and the text of a written link, whole', () => {
+    const box = document.createElement('div')
+    box.innerHTML = messageHtml(`https://example.org/a and [${'t'.repeat(70)}](https://example.org/${'x'.repeat(70)})`)
+    const [short, written] = box.querySelectorAll('a')
+    expect(short.textContent).toBe('https://example.org/a')
+    expect(written.textContent).toBe('t'.repeat(70))
+  })
+
   it('makes no link of anything but http(s)', () => {
     expect(messageHtml('mail me@example.org')).not.toContain('<a')
     expect(messageHtml('[x](javascript:alert(1))')).not.toContain('<a')

@@ -38,6 +38,22 @@ md.validateLink = (url) => {
   }
 }
 
+/** How much of a bare address a bubble shows; the link, the dialog and Copy keep all of it. */
+const LINK_TEXT_MAX = 50
+
+// A long bare address shows its start and an ellipsis. A written link's text ([text](url)) stays as written.
+md.core.ruler.push('shorten_bare_links', (state) => {
+  for (const block of state.tokens) {
+    const tokens = block.type === 'inline' ? (block.children ?? []) : []
+    tokens.forEach((token, i) => {
+      const text = tokens[i + 1]
+      if (token.type !== 'link_open' || token.markup !== 'linkify' || text?.type !== 'text') return
+      const chars = Array.from(text.content)
+      if (chars.length > LINK_TEXT_MAX) text.content = `${chars.slice(0, LINK_TEXT_MAX).join('')}…`
+    })
+  }
+})
+
 // Its own instance: the hook below doesn't apply to any other use.
 const purify = DOMPurify(window)
 
