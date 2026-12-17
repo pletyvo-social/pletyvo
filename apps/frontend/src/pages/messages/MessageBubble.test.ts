@@ -85,18 +85,18 @@ describe('MessageBubble menu', () => {
     })
   }
 
-  /** Fires `type` on `target`; whether nothing prevented its default. */
-  function fire(target: Element, type: string): boolean {
+  /** Fires `type` on `target` (at a point of the window, if given); whether nothing prevented its default. */
+  function fire(target: Element, type: string, at: { clientX: number; clientY: number } = { clientX: 0, clientY: 0 }): boolean {
     let notPrevented = true
     act(() => {
-      notPrevented = target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+      notPrevented = target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...at }))
     })
     return notPrevented
   }
 
-  function tap(target: Element) {
+  function tap(target: Element, at?: { clientX: number; clientY: number }) {
     press(target, 'touch')
-    fire(target, 'click')
+    fire(target, 'click', at)
   }
 
   it('shows ⋯ on their message with only Copy', () => {
@@ -149,6 +149,38 @@ describe('MessageBubble menu', () => {
     press(text(), 'mouse')
     expect(fire(text(), 'contextmenu')).toBe(false)
     expect(menu()).not.toBeNull()
+  })
+
+  it('keeps the browser\'s menu on a selection that reaches into the bubble from another', () => {
+    render(shownRow(false, ok('hi there')))
+    const before = document.createElement('p')
+    before.textContent = 'an earlier message'
+    document.body.prepend(before)
+    const range = document.createRange()
+    range.setStart(before.firstChild!, 3)
+    range.setEnd(text().firstChild!, 2)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+    press(text(), 'mouse')
+    expect(fire(text(), 'contextmenu')).toBe(true)
+    expect(menu()).toBeNull()
+    getSelection()!.removeAllRanges()
+    before.remove()
+  })
+
+  it('opens the menu where the message was right-clicked or tapped, and at ⋯ from ⋯', () => {
+    render(shownRow(false, ok('hi')))
+    press(text(), 'mouse')
+    fire(text(), 'contextmenu', { clientX: 120, clientY: 300 })
+    expect(host.querySelector<HTMLElement>('[role="menu"]')!.style.position).toBe('fixed')
+    act(() => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+
+    tap(text(), { clientX: 60, clientY: 200 })
+    expect(host.querySelector<HTMLElement>('[role="menu"]')!.style.position).toBe('fixed')
+    tap(text())
+
+    act(() => moreButton()!.click())
+    expect(host.querySelector<HTMLElement>('[role="menu"]')!.style.position).toBe('')
   })
 
   it('leaves a long press on a touch screen to the browser', () => {

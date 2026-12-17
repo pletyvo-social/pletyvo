@@ -75,6 +75,15 @@ describe('Menu', () => {
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
 
+    it('gives the focus back to its button when an item is chosen', () => {
+      act(() => root.render(createElement(Menu, { label: 'Actions', items })))
+      const trigger = host.querySelector<HTMLElement>('button[aria-haspopup="menu"]')!
+      act(() => trigger.click())
+      act(() => host.querySelector<HTMLElement>('[role="menuitem"]')!.click())
+      expect(onSelect).toHaveBeenCalledOnce()
+      expect(document.activeElement).toBe(trigger)
+    })
+
     it('asks to open from its button, and stays as it is told', () => {
       const onOpenChange = vi.fn()
       render({ open: false, onOpenChange })
@@ -123,7 +132,7 @@ describe('Menu', () => {
       expect(list()!.hasAttribute('data-up')).toBe(false)
     })
 
-    it('stays below when there is no room above either', () => {
+    it('fits a list with room on neither side into the roomier one, below', () => {
       boxes = {
         wrapper: { top: 0, bottom: 150, left: 0, right: 800 },
         button: { top: 60, bottom: 84, left: 700, right: 724 },
@@ -131,6 +140,54 @@ describe('Menu', () => {
       }
       open()
       expect(list()!.hasAttribute('data-up')).toBe(false)
+      // 150 - 8 - 88: what is left below.
+      expect(list()!.style.maxHeight).toBe('54px')
+    })
+
+    it('fits a list with room on neither side into the roomier one, above', () => {
+      boxes = {
+        wrapper: { top: 0, bottom: 150, left: 0, right: 800 },
+        button: { top: 90, bottom: 114, left: 700, right: 724 },
+        list: { top: 118, bottom: 230, left: 524, right: 724 },
+      }
+      open()
+      expect(list()!.hasAttribute('data-up')).toBe(true)
+      // 90 - 4 - 8: what is left above.
+      expect(list()!.style.maxHeight).toBe('78px')
+    })
+
+    describe('opened at a point', () => {
+      const openAt = (at: { x: number; y: number }, onOpenChange = vi.fn()) =>
+        act(() => root.render(createElement(Menu, { label: 'Actions', items, open: true, onOpenChange, at })))
+
+      beforeEach(() => {
+        // Only the list's size counts here: 200 by 112, in a window of 1000 by 800.
+        boxes = { wrapper: {}, button: {}, list: { top: 0, bottom: 112, left: 0, right: 200 } }
+      })
+
+      it('opens where it was asked', () => {
+        openAt({ x: 100, y: 200 })
+        expect(list()!.style.position).toBe('fixed')
+        expect(list()!.style.left).toBe('100px')
+        expect(list()!.style.top).toBe('200px')
+      })
+
+      it('opens upward from a point near the bottom of the window', () => {
+        openAt({ x: 100, y: 750 })
+        expect(list()!.style.top).toBe('638px')
+      })
+
+      it('stays inside the window near its right edge', () => {
+        openAt({ x: 950, y: 100 })
+        expect(list()!.style.left).toBe('792px')
+      })
+
+      it('asks to close when the page under it scrolls', () => {
+        const onOpenChange = vi.fn()
+        openAt({ x: 100, y: 200 }, onOpenChange)
+        act(() => wrapper.dispatchEvent(new Event('scroll')))
+        expect(onOpenChange).toHaveBeenCalledWith(false)
+      })
     })
 
     it('shifts to stay inside its scrolling ancestor', () => {

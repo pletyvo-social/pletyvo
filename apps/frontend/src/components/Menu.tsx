@@ -14,12 +14,25 @@ type Props = {
   /** Set to open and close the menu from outside (a tap on a message, say); it then asks through `onOpenChange`. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Where in the window to open the list (a right click, a tap), instead of under the button. */
+  at?: { x: number; y: number } | null
 }
 
 /** The least room kept between an open list and the window's edge. */
 const EDGE = 8
 /** Between the button and the list (`.menu` in Menu.module.css). */
 const GAP = 4
+
+/** Where the list goes: moved over, upward, or held to a height that fits (it then scrolls). */
+type Place = { shift: number; up: boolean; maxHeight: number | null; left?: number; top?: number }
+const AS_IT_FALLS: Place = { shift: 0, up: false, maxHeight: null }
+
+/** Below if it fits there, else above if it fits there, else the roomier side, held to its height. */
+function fit(height: number, below: number, above: number): Pick<Place, 'up' | 'maxHeight'> {
+  if (height <= below) return { up: false, maxHeight: null }
+  if (height <= above) return { up: true, maxHeight: null }
+  return above > below ? { up: true, maxHeight: Math.max(above, 0) } : { up: false, maxHeight: Math.max(below, 0) }
+}
 
 /** What a list must stay within: the visible part of the nearest box that clips it, else the window. */
 function limitsOf(element: HTMLElement) {
@@ -39,7 +52,7 @@ function limitsOf(element: HTMLElement) {
 }
 
 /** A button that opens a list of actions. Arrow keys move, Escape closes. */
-export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange }: Props) {
+export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange, at }: Props) {
   const [ownOpen, setOwnOpen] = useState(false)
   const open = openFromOutside ?? ownOpen
   const setOpen = (value: boolean) => {
@@ -50,31 +63,41 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
   const button = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const menuId = useId()
-  // The list hangs left from the button; it moves over as far as it must to stay in view.
-  const [shift, setShift] = useState(0)
-  // Near the bottom of what holds it, the list opens upward, if it fits there.
-  const [up, setUp] = useState(false)
+  // The list hangs left from the button (or from the point it was opened at); it moves
+  // over as far as it must to stay in view, and opens upward near the bottom.
+  const [place, setPlace] = useState<Place>(AS_IT_FALLS)
 
   useLayoutEffect(() => {
-    if (!open || !list.current || !button.current) return
-    const { left, right, bottom, height } = list.current.getBoundingClientRect()
-    const limits = limitsOf(root.current ?? list.current)
-    if (left < limits.left + EDGE) setShift(limits.left + EDGE - left)
-    else if (right > limits.right - EDGE) setShift(limits.right - EDGE - right)
-    const room = button.current.getBoundingClientRect().top - GAP - height
-    if (bottom > limits.bottom - EDGE && room >= limits.top + EDGE) setUp(true)
-    return () => {
-      setShift(0)
-      setUp(false)
+    if (!open || !list.current) return
+    const { left, right, top, width, height } = list.current.getBoundingClientRect()
+    if (at) {
+      // Fixed in the window: clipped by nothing but the window.
+      const { clientWidth, clientHeight } = document.documentElement
+      const room = fit(height, clientHeight - EDGE - at.y, at.y - EDGE)
+      const shown = room.maxHeight ?? height
+      setPlace({
+        shift: 0,
+        up: false,
+        maxHeight: room.maxHeight,
+        left: Math.max(EDGE, Math.min(at.x, clientWidth - EDGE - width)),
+        top: room.up ? at.y - shown : at.y,
+      })
+    } else if (button.current) {
+      const limits = limitsOf(root.current ?? list.current)
+      const shift = left < limits.left + EDGE ? limits.left + EDGE - left : right > limits.right - EDGE ? limits.right - EDGE - right : 0
+      const above = button.current.getBoundingClientRect().top - GAP - (limits.top + EDGE)
+      setPlace({ shift, ...fit(height, limits.bottom - EDGE - top, above) })
     }
-  }, [open])
+    return () => setPlace(AS_IT_FALLS)
+  }, [open, at])
 
   // The newest `onOpenChange`, though the listener below was added before it came.
   const closeFromOutside = useEffectEvent(() => setOpen(false))
 
   useEffect(() => {
     if (!open) return
-    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    // Not scrolled to: a list opened at a point is already where it is seen.
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) closeFromOutside()
     }
@@ -82,9 +105,20 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
 
+  useEffect(() => {
+    if (!open || !at) return
+    // A list fixed at a point would stay put while what it was opened on scrolls away.
+    function scrolled(e: Event) {
+      if (!list.current?.contains(e.target as Node)) closeFromOutside()
+    }
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true })
+    return () => document.removeEventListener('scroll', scrolled, { capture: true })
+  }, [open, at])
+
+  /** Closes the list and gives the focus back to the button (without scrolling to it, if it is out of view). */
   function close() {
     setOpen(false)
-    button.current?.focus()
+    button.current?.focus({ preventScroll: true })
   }
 
   function keys(e: KeyboardEvent) {
@@ -122,8 +156,12 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
           id={menuId}
           role="menu"
           className={styles.menu}
-          data-up={up || undefined}
-          style={shift ? { translate: `${shift}px 0` } : undefined}
+          data-up={place.up || undefined}
+          style={{
+            ...(place.shift ? { translate: `${place.shift}px 0` } : {}),
+            ...(at ? { position: 'fixed', left: place.left ?? at.x, top: place.top ?? at.y, right: 'auto' } : {}),
+            ...(place.maxHeight !== null ? { maxHeight: place.maxHeight, overflowY: 'auto' } : {}),
+          }}
         >
           {items.map((item) => (
             <li key={item.id} role="none">
@@ -133,7 +171,8 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
                 tabIndex={-1}
                 className={styles.item}
                 onClick={() => {
-                  setOpen(false)
+                  // The keyboard's place goes back to the button, before the item takes it anywhere else.
+                  close()
                   item.onSelect()
                 }}
               >

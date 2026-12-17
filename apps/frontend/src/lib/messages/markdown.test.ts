@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { messageHtml, messagePlainText } from './markdown'
 
 const REL = 'nofollow noopener noreferrer ugc'
@@ -55,6 +55,19 @@ describe('messageHtml', () => {
     expect(messageHtml('[x](data:text/html,hi)')).not.toContain('<a')
   })
 
+  it('makes no link of an address that does not parse', () => {
+    expect(messageHtml('[x](https://)')).not.toContain('<a')
+    expect(messageHtml('[x](https://\\evil.example)')).not.toContain('<a')
+  })
+
+  it('keeps a message that is Markdown showing nothing as typed', () => {
+    for (const text of ['-', '+', '*', '>', '1.']) {
+      const box = document.createElement('div')
+      box.innerHTML = messageHtml(text)
+      expect(box.textContent?.trim(), text).toBe(text)
+    }
+  })
+
   it('leaves headings, images, tables and HTML as text', () => {
     expect(messageHtml('# Title').trim()).toBe('<p># Title</p>')
     expect(messageHtml('![p](https://example.org/p.png)')).not.toContain('<img')
@@ -78,6 +91,14 @@ describe('messagePlainText', () => {
   it('keeps a text that renders to nothing as typed', () => {
     expect(messagePlainText('-')).toBe('-')
     expect(messagePlainText('> ')).toBe('>')
+  })
+
+  it('reads the same text only once', () => {
+    messagePlainText('**read once**')
+    const made = vi.spyOn(document, 'createElement')
+    expect(messagePlainText('**read once**')).toBe('read once')
+    expect(made).not.toHaveBeenCalled()
+    made.mockRestore()
   })
 
   it('is empty for an empty text', () => {

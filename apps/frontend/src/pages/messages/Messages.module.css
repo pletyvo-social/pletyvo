@@ -410,6 +410,11 @@
   padding: 1px 4px;
 }
 
+/* Inline code keeps its spaces as written (`a  b`); a code block keeps its own (pre) and scrolls. */
+.text :not(pre) > code {
+  white-space: pre-wrap;
+}
+
 .text pre {
   max-width: 100%;
   overflow-x: auto;
@@ -442,8 +447,20 @@
   color: var(--color-link-hover);
 }
 
+/* On one's own bubble the link colour falls under 4.5:1 (4.0 light, 3.6 dark): text colour, underlined. */
+.bubble[data-mine] .text a,
+.bubble[data-mine] .text a:hover {
+  color: var(--color-text);
+}
+
+.bubble[data-mine] .text a:hover {
+  text-decoration-thickness: 2px;
+}
+
 /* The site a link leads to, in the "Open this link?" dialog. */
 .linkHost {
+  max-height: 4.5em;
+  overflow-y: auto;
   color: var(--color-text);
   font-weight: 700;
   font-size: 16px;

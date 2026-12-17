@@ -20,6 +20,8 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  // Where a right click or a tap opened the menu; null: at its ⋯ (a long message's ⋯ may be out of view).
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
   // What went down on the bubble last, and whether its menu was open then (before an outside press closed it).
   const press = useRef<{ pointer: string; menuWasOpen: boolean } | null>(null)
@@ -114,6 +116,8 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
                 press.current = null
                 if (touch || (e.target as Element).closest(OWN_MENU) || selectedWithin(e.currentTarget)) return
                 e.preventDefault()
+                // The keyboard's menu key gives no point: then at ⋯.
+                setMenuAt(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null)
                 setMenuOpen(true)
               }
             : undefined
@@ -125,6 +129,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
                 const tap = press.current
                 if (tap?.pointer !== 'touch' && tap?.pointer !== 'pen') return
                 if (tap.menuWasOpen || (e.target as Element).closest(OWN_TAP) || selectedWithin(e.currentTarget)) return
+                setMenuAt(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null)
                 setMenuOpen(true)
               }
             : undefined
@@ -152,7 +157,12 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
               trigger={<Icon name="more" size={16} />}
               items={items}
               open={menuOpen}
-              onOpenChange={setMenuOpen}
+              onOpenChange={(open) => {
+                // Opened from ⋯ itself: the list hangs from it.
+                if (open) setMenuAt(null)
+                setMenuOpen(open)
+              }}
+              at={menuAt}
             />
           )}
         </span>
@@ -200,7 +210,10 @@ const OWN_TAP = 'a, img, dialog, button, [role="menu"], [data-files]'
 /** Whether some of `element`'s text is selected: then a tap or right click is for that text. */
 function selectedWithin(element: HTMLElement): boolean {
   const selection = window.getSelection()
-  return !!selection && !selection.isCollapsed && selection.toString().trim() !== '' && element.contains(selection.anchorNode)
+  if (!selection || selection.isCollapsed || selection.toString().trim() === '') return false
+  // A selection may start in another message and reach into this one.
+  for (let i = 0; i < selection.rangeCount; i++) if (selection.getRangeAt(i).intersectsNode(element)) return true
+  return false
 }
 
 /** The files a message names: pictures by their previews, the others as tiles. */
