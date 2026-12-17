@@ -23,6 +23,8 @@ Besides answering requests, an instance does background work: the outbox's relay
 - `true`, the default: the instance does all of it. One backend is a whole install.
 - `false`: the instance answers HTTP only. It still records the work (outbox messages in Postgres, queued activities and pushes in Redis), and stops its scheduled jobs at start. Workers, the same image with `true`, do the work; one or more, sharing it. Nothing is lost while no worker runs: the work waits until one starts.
 
+Where they run, the consumers (federation's queue, the push sender) ride out Redis outages by themselves. One that stops for good while the instance runs (Redis unreachable as it starts) ends the process, after a shutdown of at most 30 s, and Docker or systemd starts it again (`ConsumerFailures`): an instance that is up is one whose consumers work.
+
 ## Modules
 
 ```mermaid

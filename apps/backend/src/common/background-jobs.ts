@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import {
   Inject,
   Injectable,
@@ -55,6 +56,39 @@ export class ScheduledJobsSwitch implements OnApplicationBootstrap {
   }
 }
 
+/** How long ConsumerFailures lets the shutdown take before it ends the process. */
+const SHUTDOWN_DEADLINE_MS = 30_000;
+
+/**
+ * What happens when a background consumer (federation's queue, the push
+ * sender) stops for good while the instance is not shutting down. They ride
+ * out Redis outages by themselves once running, so this is one they can't
+ * come back from, such as Redis unreachable when they start. Left as is,
+ * the instance would keep answering requests, healthy, while that work
+ * stalls; so the process ends, shutting down as on SIGTERM (within 30 s),
+ * and Docker or systemd starts it again (`restart: unless-stopped`,
+ * `Restart=always`).
+ */
+@Injectable()
+export class ConsumerFailures {
+  private readonly logger = new Logger('BackgroundJobs');
+
+  stopped(consumer: string, error?: unknown): void {
+    this.logger.fatal(
+      `${consumer} stopped: ending the process, to be started again`,
+      error instanceof Error
+        ? error.stack
+        : error === undefined
+          ? undefined
+          : inspect(error),
+    );
+    // A shutdown that can't finish (one that waits on Redis, unreachable)
+    // still ends the process, as Docker's and systemd's stop timeouts would.
+    setTimeout(() => process.exit(1), SHUTDOWN_DEADLINE_MS).unref();
+    process.kill(process.pid, 'SIGTERM');
+  }
+}
+
 @Module({
   providers: [
     {
@@ -67,7 +101,8 @@ export class ScheduledJobsSwitch implements OnApplicationBootstrap {
       }),
     },
     ScheduledJobsSwitch,
+    ConsumerFailures,
   ],
-  exports: [BACKGROUND_JOBS],
+  exports: [BACKGROUND_JOBS, ConsumerFailures],
 })
 export class BackgroundJobsModule {}
