@@ -7,6 +7,8 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'size'> & {
   label: string
   hint?: ReactNode
   error?: string
+  /** Invalid look without an error text of its own, e.g. when one message covers several fields. */
+  invalid?: boolean
   /** Fixed text after the value, e.g. `@server` for a username. */
   suffix?: string
   /** Fixed text before the value, e.g. `@` for an address. */
@@ -16,7 +18,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'size'> & {
 }
 
 /** Labelled input with hint and error text wired up for screen readers. */
-export function TextField({ label, hint, error, suffix, lead, aside, type = 'text', className, ...rest }: Props) {
+export function TextField({ label, hint, error, invalid, suffix, lead, aside, type = 'text', className, ...rest }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const [revealed, setRevealed] = useState(false)
@@ -31,7 +33,7 @@ export function TextField({ label, hint, error, suffix, lead, aside, type = 'tex
         </label>
         {aside}
       </div>
-      <div className={[styles.control, error && styles.invalid].filter(Boolean).join(' ')}>
+      <div className={[styles.control, (error || invalid) && styles.invalid].filter(Boolean).join(' ')}>
         {lead && (
           <span className={styles.lead} aria-hidden="true">
             {lead}
@@ -40,7 +42,7 @@ export function TextField({ label, hint, error, suffix, lead, aside, type = 'tex
         <input
           id={id}
           type={isPassword && revealed ? 'text' : type}
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error || invalid ? true : undefined}
           aria-describedby={describedBy}
           className={styles.input}
           {...rest}

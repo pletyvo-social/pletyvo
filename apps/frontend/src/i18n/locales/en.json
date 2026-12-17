@@ -1058,62 +1058,76 @@
   },
   "messages": {
     "write": "Write",
+    "step": "Step {{step}} of {{total}}",
     "setup": {
-      "title": "Private messages are end-to-end encrypted",
-      "what": "Turn messages on to write to people privately. Your device makes your keys; messages are encrypted on it before they leave, and only you and the person you write to can read them.",
-      "pointDevice": "Servers, yours and theirs, store and pass on what they can't read: no text, no files.",
-      "pointRecovery": "Next you get a recovery key. It opens your messages on another device. Nobody, the server included, can get it back for you.",
-      "pointMetadata": "Servers still see who writes to whom and when.",
+      "title": "Private messages, just for you two",
+      "what": "Turn them on to write to people privately. It takes about a minute.",
+      "pointPrivate": "Only you and the person you write to can read them. Servers store and pass them on, but can’t read them.",
+      "pointQuantum": "Post-quantum protection: even the quantum computers of the future won’t be able to open them.",
+      "pointRecovery": "Next you’ll get a recovery key: a spare key that opens your messages on a new phone or computer.",
+      "pointMetadata": "The server sees who writes to whom and when, but never what you write.",
       "turnOn": "Turn on messages",
-      "making": "Making your keys…"
+      "making": "Making your keys…",
+      "how": {
+        "title": "How it works",
+        "keys": "Your keys are made on your device. Each message is encrypted there with AES-256-GCM before it is sent, and only the other person’s device can decrypt it.",
+        "algorithms": "Keys are agreed with ML-KEM-768 together with X25519, and signed with ML-DSA-65 together with Ed25519. ML-KEM and ML-DSA are post-quantum; the classic algorithms stay as a second lock.",
+        "recovery": "Your recovery key encrypts a copy of your keys that the server keeps. Without the recovery key, that copy is useless to anyone.",
+        "limits": "What it can’t protect from: a server run in bad faith could change the app it sends you, or hand you a fake key the first time you write to someone. Comparing the safety code with the other person catches a fake key."
+      }
     },
     "recovery": {
       "title": {
-        "setup": "Your recovery key",
-        "change": "Your new recovery key",
-        "reset": "Your new keys and recovery key",
-        "unconfirmed": "A new recovery key"
+        "setup": "Save your recovery key",
+        "change": "Save your new recovery key",
+        "reset": "New keys: save your recovery key",
+        "unconfirmed": "Save your new recovery key"
       },
       "intro": {
-        "setup": "Save it now: it is shown only this once. With it you can read your messages on another device, or here after signing out.",
-        "change": "Your keys stay the same; the old recovery key no longer opens anything. Save this one now: it is shown only this once.",
-        "reset": "You have new keys. Save this recovery key now: it is shown only this once.",
-        "unconfirmed": "The last recovery key was never confirmed, so it was replaced with this one. Save it now: it is shown only this once."
+        "setup": "It’s the only way to open your messages on a new device, or here after you sign out. We show it only once, and nobody can recover it for you, not even the server.",
+        "change": "Your keys and conversations stay as they are; the old recovery key stops working. We show this one only once.",
+        "reset": "Your messages are now protected by new keys. This recovery key opens them on another device. We show it only once.",
+        "unconfirmed": "The last recovery key was never checked, so we made a new one. We show it only once."
       },
       "keyLabel": "Recovery key",
-      "where": "Keep it somewhere safe that isn't this device: a password manager, or paper. Anyone with it and your account can read your messages.",
       "copy": "Copy",
       "copied": "Copied",
       "download": "Save as a file",
-      "fileHeader": "Pletyvo recovery key for encrypted messages. Keep it private.",
-      "saved": "I've saved it",
-      "checkIntro": "To make sure it's saved, type groups {{first}} and {{second}} of your recovery key.",
+      "fileHeader": "Pletyvo recovery key for your encrypted messages. Don’t show it to anyone.",
+      "saved": "I’ve saved it",
+      "checkIntro": "Without this key, a new device can’t open your messages, so let’s check it once. Type the two missing groups from your saved key.",
       "group": "Group {{number}}",
-      "mismatch": "This doesn't match. Check your saved key.",
+      "mismatch": "That doesn’t match. Look at your saved key again.",
       "check": "Check",
       "showAgain": "Show the key again",
       "elsewhereTitle": "Finish in your other tab",
       "elsewhere": "Your new recovery key is open in another tab of this browser. Save it and confirm it there, then come back.",
-      "checkAgain": "Check again"
+      "checkAgain": "Check again",
+      "whereTitle": "Where to keep it",
+      "whereManager": "In a password manager, such as the one built into your phone or browser",
+      "wherePaper": "On paper: write it down and keep it with your important documents",
+      "whereNot": "Not in a chat, an email or a screenshot, and not only on this device",
+      "warning": "This key, together with access to your account, opens all your messages. Don’t show it to anyone.",
+      "checkTitle": "Check your key"
     },
     "unlock": {
       "title": "Open your messages on this device",
-      "intro": "Type your recovery key: the 56 letters and digits you saved when you turned messages on. Case, spaces and dashes don't matter.",
-      "tookOver": "Messages were just turned on from another device. Use the recovery key that device showed.",
-      "replaced": "Your keys were replaced on another device. Type the new recovery key to read your messages here.",
+      "intro": "Type or paste the recovery key you saved when you turned messages on. Capital letters, spaces and dashes don’t matter.",
+      "tookOver": "Messages were just turned on from another device. Use the recovery key that device showed you.",
+      "replaced": "Your keys were changed on another device. Type the new recovery key to read your messages here.",
       "label": "Recovery key",
       "open": "Open messages",
       "opening": "Opening…",
-      "invalid": "That isn't a recovery key: check it for a typo.",
-      "wrong": "This is a recovery key, but not for this account's messages.",
-      "lost": "Lost your recovery key, with no device left that is signed in? You can start over with new keys."
+      "invalid": "That doesn’t look like a recovery key. Check it for a typo.",
+      "wrong": "This is a recovery key, but not the current one for this account. Maybe it’s an old one?",
+      "lost": "Lost your recovery key, and no other device still has your messages open? You can start over with new keys."
     },
     "reset": {
       "button": "Start over with new keys",
       "title": "Start over with new keys?",
-      "lostHistory": "Messages sent to you before this can never be read by you again, on any device.",
-      "othersWarned": "The people you write with will see a warning that your keys changed.",
-      "recoveryInstead": "If you only lost the recovery key and this device can still read your messages, make a new recovery key in Settings instead.",
+      "lostHistory": "You will never be able to read the messages you got before this, on any device.",
+      "othersWarned": "People you write with will see a warning that your keys changed.",
+      "recoveryInstead": "If you only lost the recovery key and this device still opens your messages, make a new recovery key in Settings instead.",
       "confirm": "Start over"
     },
     "list": {

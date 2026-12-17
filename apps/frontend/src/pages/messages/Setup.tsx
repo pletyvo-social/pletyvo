@@ -1,5 +1,5 @@
 import { E2eeError } from '@pletyvo/e2ee'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -23,22 +23,38 @@ import styles from './Setup.module.css'
  * The design has no screens for these: they follow its cards and texts.
  */
 
-/** The first step: what turning messages on means, and the button. */
+/** "Step 1 of 3" above a card's title. */
+export function StepLabel({ step, total }: { step: number; total: number }) {
+  const { t } = useTranslation()
+  return <p className={styles.step}>{t('messages.step', { step, total })}</p>
+}
+
+/** The first step: what turning messages on means, in plain words, and the button. */
 export function TurnOnMessages() {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const points = [
+    ['lock', t('messages.setup.pointPrivate')],
+    ['shield', t('messages.setup.pointQuantum')],
+    ['key', t('messages.setup.pointRecovery')],
+    ['eye', t('messages.setup.pointMetadata')],
+  ] as const
   return (
     <Card className={styles.card}>
       <span className={styles.icon} aria-hidden="true">
         <Icon name="lock" size={28} />
       </span>
+      <StepLabel step={1} total={3} />
       <h1 className={styles.title}>{t('messages.setup.title')}</h1>
       <p>{t('messages.setup.what')}</p>
       <ul className={styles.points}>
-        <li>{t('messages.setup.pointDevice')}</li>
-        <li>{t('messages.setup.pointRecovery')}</li>
-        <li>{t('messages.setup.pointMetadata')}</li>
+        {points.map(([icon, text]) => (
+          <li key={icon}>
+            <Icon name={icon} size={20} />
+            <span>{text}</span>
+          </li>
+        ))}
       </ul>
       {error !== null && (
         <p role="alert" className={styles.error}>
@@ -57,6 +73,13 @@ export function TurnOnMessages() {
       >
         {busy ? t('messages.setup.making') : t('messages.setup.turnOn')}
       </Button>
+      <details className={styles.how}>
+        <summary>{t('messages.setup.how.title')}</summary>
+        <p>{t('messages.setup.how.keys')}</p>
+        <p>{t('messages.setup.how.algorithms')}</p>
+        <p>{t('messages.setup.how.recovery')}</p>
+        <p>{t('messages.setup.how.limits')}</p>
+      </details>
     </Card>
   )
 }
@@ -83,6 +106,7 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
   const [wrong, setWrong] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const mismatchId = useId()
 
   const download = () => {
     const text = `${t('messages.recovery.fileHeader')}\n\n${state.recoveryKey}\n`
@@ -94,14 +118,18 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
 
+  // From Settings there is no "turn on" step before the key.
+  const [showStep, checkStep, total] = state.reason === 'setup' ? [2, 3, 3] : [1, 2, 2]
+
   return (
     <Card className={styles.card}>
       <span className={styles.icon} aria-hidden="true">
         <Icon name="shield" size={28} />
       </span>
-      <h1 className={styles.title}>{t(`messages.recovery.title.${state.reason}`)}</h1>
       {step === 'show' ? (
         <>
+          <StepLabel step={showStep} total={total} />
+          <h1 className={styles.title}>{t(`messages.recovery.title.${state.reason}`)}</h1>
           <p>{t(`messages.recovery.intro.${state.reason}`)}</p>
           <p className={styles.key} aria-label={t('messages.recovery.keyLabel')}>
             {groups.map((group, i) => (
@@ -110,7 +138,24 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
               </span>
             ))}
           </p>
-          <p className={styles.muted}>{t('messages.recovery.where')}</p>
+          <div className={styles.where}>
+            <h2 className={styles.whereTitle}>{t('messages.recovery.whereTitle')}</h2>
+            <ul className={styles.points}>
+              <li>
+                <Icon name="check" size={20} />
+                <span>{t('messages.recovery.whereManager')}</span>
+              </li>
+              <li>
+                <Icon name="check" size={20} />
+                <span>{t('messages.recovery.wherePaper')}</span>
+              </li>
+              <li className={styles.not}>
+                <Icon name="close" size={20} />
+                <span>{t('messages.recovery.whereNot')}</span>
+              </li>
+            </ul>
+          </div>
+          <p className={styles.note}>{t('messages.recovery.warning')}</p>
           <div className={styles.row}>
             <Button
               variant="secondary"
@@ -143,22 +188,40 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
             recoveryKeySaved().catch(setError)
           }}
         >
-          <p>{t('messages.recovery.checkIntro', { first: asked[0] + 1, second: asked[1] + 1 })}</p>
-          <div className={styles.row}>
-            {asked.map((index, i) => (
-              <TextField
-                key={index}
-                className={styles.groupField}
-                label={t('messages.recovery.group', { number: index + 1 })}
-                value={typed[i]}
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={6}
-                onChange={(e) => setTyped((now) => now.map((v, j) => (j === i ? e.target.value : v)))}
-                error={wrong ? t('messages.recovery.mismatch') : undefined}
-              />
-            ))}
+          <StepLabel step={checkStep} total={total} />
+          <h1 className={styles.title}>{t('messages.recovery.checkTitle')}</h1>
+          <p>{t('messages.recovery.checkIntro')}</p>
+          <div className={styles.checkGrid}>
+            {groups.map((_, index) => {
+              const i = asked.indexOf(index)
+              return i === -1 ? (
+                <span key={index} data-slot className={styles.slot} aria-hidden="true">
+                  <span className={styles.slotNumber}>{index + 1}</span>
+                  <span className={styles.dots}>••••</span>
+                </span>
+              ) : (
+                <TextField
+                  key={index}
+                  data-slot
+                  className={styles.slotField}
+                  label={t('messages.recovery.group', { number: index + 1 })}
+                  value={typed[i]}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={6}
+                  onChange={(e) => setTyped((now) => now.map((v, j) => (j === i ? e.target.value : v)))}
+                  invalid={wrong}
+                  aria-describedby={wrong ? mismatchId : undefined}
+                />
+              )
+            })}
           </div>
+          {wrong && (
+            <p id={mismatchId} role="alert" className={styles.error}>
+              {t('messages.recovery.mismatch')}
+            </p>
+          )}
           {error !== null && (
             <p role="alert" className={styles.error}>
               {messagingErrorText(error)}
