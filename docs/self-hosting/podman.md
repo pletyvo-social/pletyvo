@@ -382,7 +382,11 @@ podman secret ls
 
 `podman secret ls` lists the secrets made. Then take the new units and remove the `#` in front of the `Secret=` lines of the secrets it lists. A unit that names a secret that doesn't exist doesn't start (`no such secret`). The keys stay the same, so nobody is signed out and no push subscription ends.
 
-To go back to an older release afterwards, keep the new units and change only the tag in their `Image=` lines: older images read the same variables, which the `Secret=` lines set. Your old unit files have no `Secret=` lines for these keys, so with them the backend starts with the keys empty and refuses to: put the values back in `pletyvo.env` first (`podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-jwt-access-key`, and the same for the others you moved).
+To go back to an older release afterwards, keep the new units and change only the tag in their `Image=` lines: older images read the same variables, which the `Secret=` lines set. Your old unit files have no `Secret=` lines for these keys, so with them the backend starts with the keys empty and refuses to: put the values back in `pletyvo.env` first. This prints one, and the same with the others' names prints theirs:
+
+```bash
+podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-jwt-access-key
+```
 
 The new units also take the web app off `pletyvo.network`, give Postgres a minute to stop cleanly, and restart a backend that fails its health check. `diff` shows them all.
 
