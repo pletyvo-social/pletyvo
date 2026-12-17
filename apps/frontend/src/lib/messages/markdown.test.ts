@@ -66,6 +66,22 @@ describe('messageHtml', () => {
     expect(written.textContent).toBe('t'.repeat(70))
   })
 
+  it('keeps the part after # of an address, bare or written', () => {
+    const box = document.createElement('div')
+    box.innerHTML = messageHtml('see https://example.org/a#12ej98431. Or [this](https://example.org/b?x=1#part-2)')
+    const [bare, written] = box.querySelectorAll('a')
+    expect(bare.getAttribute('href')).toBe('https://example.org/a#12ej98431')
+    expect(bare.textContent).toBe('https://example.org/a#12ej98431')
+    expect(written.getAttribute('href')).toBe('https://example.org/b?x=1#part-2')
+  })
+
+  it('keeps the part after # of a long address it shortens', () => {
+    const long = `https://example.org/${'p'.repeat(60)}#12ej98431`
+    const box = document.createElement('div')
+    box.innerHTML = messageHtml(long)
+    expect(box.querySelector('a')!.getAttribute('href')).toBe(long)
+  })
+
   it('makes no link of anything but http(s)', () => {
     expect(messageHtml('mail me@example.org')).not.toContain('<a')
     expect(messageHtml('[x](javascript:alert(1))')).not.toContain('<a')

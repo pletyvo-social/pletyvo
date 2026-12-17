@@ -126,6 +126,14 @@ describe('MessageText', () => {
     expect(dialog()).toBeNull()
   })
 
+  it('shows and opens an address with its part after #', () => {
+    render('https://example.org/a#12ej98431')
+    click(link())
+    expect(host.querySelector('dialog [data-address]')?.textContent).toBe('https://example.org/a#12ej98431')
+    act(() => button('Open').click())
+    expect(open).toHaveBeenCalledWith('https://example.org/a#12ej98431', '_blank', 'noopener,noreferrer')
+  })
+
   it('does nothing on Cancel', () => {
     render('https://evil.example/a')
     click(link())
