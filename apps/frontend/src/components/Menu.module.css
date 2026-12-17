@@ -38,6 +38,12 @@
   box-shadow: 0 8px 24px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
 
+/* Near the bottom of what holds it, the list opens upward (Menu.tsx). */
+.menu[data-up] {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
 .item {
   display: flex;
   align-items: center;
