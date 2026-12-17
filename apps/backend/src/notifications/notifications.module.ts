@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { Follow } from '../follows/follow.entity.js';
@@ -63,6 +64,7 @@ import { WebPushModule } from './web-push.module.js';
       },
     }),
     AuthModule,
+    BackgroundJobsModule,
     WebPushModule,
     ProfilesModule,
     ClockModule,

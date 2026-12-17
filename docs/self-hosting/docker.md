@@ -69,6 +69,53 @@ From Mastodon, search for `@yourname@social.example.org`: your profile appears i
 Other servers see only what a visitor who isn't signed in would see. They can't find a profile that is hidden from strangers by its name (WebFinger), and its address gives them the person's keys, inbox and shared inbox, and the address of their followers collection (which is not served), and nothing else. Nothing new goes out from that person: only what ends what they started there (the `Undo` of a follow or a like, a `Reject`, the `Delete` of their posts and comments), which those keys let other servers check.
 :::
 
+## A worker beside the backend
+
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push and the cleanups of old data. That work can run in containers of its own instead, the `worker` service, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+
+Start the worker before turning the work off on the backend, so the work never stops:
+
+1. In `.env`, add `worker` to the profiles: `COMPOSE_PROFILES=proxy,worker` (or `COMPOSE_PROFILES=worker` with your own reverse proxy).
+2. Start it:
+
+   ```bash
+   docker compose up -d
+   docker compose logs worker | grep BackgroundJobs
+   ```
+
+   The log says `Background jobs on`. For now the backend does the work too, which is safe: no task goes to both. Check that the worker takes federation's tasks: each instance that does listens on the queue's channel, so this prints `2`, the backend and the worker (`pletyvo:` is `REDIS_PREFIX`):
+
+   ```bash
+   docker compose exec redis redis-cli PUBSUB NUMSUB pletyvo:fedify:channel
+   ```
+
+3. In `.env`, set `BACKGROUND_JOBS=false`, then recreate the backend with it:
+
+   ```bash
+   docker compose up -d
+   docker compose logs backend | grep BackgroundJobs
+   ```
+
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
+
+   ```bash
+   docker compose exec postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
+   docker compose exec redis redis-cli ZCARD pletyvo:fedify:queue
+   docker compose exec redis redis-cli LLEN pletyvo:bull:push:wait
+   ```
+
+   If they keep growing, set `BACKGROUND_JOBS=true` again and `docker compose up -d`, so the backend takes the work again, and look at the worker's log.
+
+A worker whose queue stops for good (Redis unreachable as it starts) ends itself, and Compose starts it again, so a running worker is one that takes the work.
+
+The worker reads the same `.env` as the backend (Web Push needs its keys there too), except `BACKGROUND_JOBS`, which it sets to `true` itself. It publishes no port and isn't on the network Caddy reaches; it shares the `media` volume, whose old uploads it cleans up.
+
+For more than one worker, set `WORKERS=2` in `.env` and run `docker compose up -d` again. `docker compose up -d --scale worker=3` tries a number for once; the next `up -d` goes back to `WORKERS`.
+
+While no worker runs, nothing is lost: what other servers must be told waits in the database, and deliveries and pushes in Redis, until a worker starts again. Nothing reaches other servers and no push is sent meanwhile.
+
+To go back to one container, set `BACKGROUND_JOBS=true` in `.env` and run `docker compose up -d`, so the backend does the work again; then remove `worker` from `COMPOSE_PROFILES` and stop the workers with `docker compose rm -sf worker`.
+
 ## The image on its own
 
 The backend image runs anywhere containers do (Kubernetes, Nomad, a PaaS). Each release has one ready, for amd64 and arm64, tagged with the release's version; `latest` is the latest release:
@@ -92,7 +139,7 @@ docker build -f apps/backend/Dockerfile -t pletyvo-backend .
   node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run
   ```
 
-Run one backend container for now. The federation queue runs inside it, and local media storage can't be shared between containers.
+One container does everything. To split the work, run one that answers HTTP with `BACKGROUND_JOBS=false`, and one or more with the default `true` that do the background work and need no port ([A worker beside the backend](#a-worker-beside-the-backend)). All of them need the same media: one volume on one machine, or [S3 storage](./media-storage.md) across machines.
 
 ## The web app's image
 

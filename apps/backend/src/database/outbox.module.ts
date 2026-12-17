@@ -6,6 +6,11 @@ import {
 } from '@nestjs/outbox';
 import { fromTypeOrm, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { DataSource } from 'typeorm';
+import {
+  BACKGROUND_JOBS,
+  BackgroundJobsModule,
+  type BackgroundJobsSettings,
+} from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { OutboxDeadLettersCleanup } from './outbox-dead-letters.cleanup.js';
 
@@ -24,11 +29,13 @@ export const OUTBOX_OPTIONS = {
  * The transactional outbox (@nestjs/outbox) on this database: work that must
  * reach something outside it, recorded with `Outbox.add()` in the
  * transaction that makes the change it tells, so the two commit together or
- * not at all. A relay, in every instance, hands each committed message to
- * its `@OnOutboxMessage()` handler, then deletes it; `Outbox.notify()`
- * after the commit wakes it at once, and it polls every second for the
- * rest (retries, what other instances recorded, what waited through a
- * restart). Messages that share a key go one at a time, in the order their
+ * not at all. A relay, in every instance that runs the background jobs
+ * (BACKGROUND_JOBS), hands each committed message to its
+ * `@OnOutboxMessage()` handler, then deletes it; `Outbox.notify()` after
+ * the commit wakes it at once, and it polls every second for the rest
+ * (retries, what other instances recorded, what waited through a
+ * restart). An instance with them off records messages and leaves them to
+ * the workers' relays, which take each within a second. Messages that share a key go one at a time, in the order their
  * transactions committed, whichever instance recorded them: a claim takes a
  * message only once those before it in its key are done (`FOR UPDATE SKIP
  * LOCKED`, under a lock), so no two relays claim the same message, nor one
@@ -56,7 +63,17 @@ export const OUTBOX_OPTIONS = {
  * started, for another instance or the next start to take.
  */
 @Module({
-  imports: [ClockModule, OutboxModule.forRoot(OUTBOX_OPTIONS)],
+  imports: [
+    ClockModule,
+    OutboxModule.forRootAsync({
+      imports: [BackgroundJobsModule],
+      inject: [BACKGROUND_JOBS],
+      useFactory: (jobs: BackgroundJobsSettings): OutboxModuleOptions => ({
+        ...OUTBOX_OPTIONS,
+        relay: { ...OUTBOX_OPTIONS.relay, enabled: jobs.enabled },
+      }),
+    }),
+  ],
   providers: [
     {
       provide: PostgresOutboxStore,

@@ -20,8 +20,9 @@ const version = process.env.DOCS_VERSION || null;
 
 /**
  * Released versions for the version menu, newest first. The deploy passes
- * the same list to every build (DOCS_VERSIONS, comma-separated), so older
- * releases learn of newer ones; locally it comes from git's tags.
+ * the same list to every build (DOCS_VERSIONS, comma-separated: the newest
+ * 8 releases, the ones it builds), so older releases learn of newer ones;
+ * locally it comes from git's tags, the newest 8 too.
  */
 function releasedVersions(): string[] {
   const fromEnv = process.env.DOCS_VERSIONS;
@@ -31,7 +32,8 @@ function releasedVersions(): string[] {
       encoding: 'utf8',
     })
       .split('\n')
-      .filter(Boolean);
+      .filter(Boolean)
+      .slice(0, 8);
   } catch {
     return [];
   }

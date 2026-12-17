@@ -14,9 +14,18 @@ EnvironmentFile=%h/.config/pletyvo/pletyvo.env
 Environment=PORT=3000
 Environment=DB_HOST=pletyvo-postgres DB_PORT=5432 DB_USER=pletyvo DB_NAME=pletyvo
 Environment=REDIS_URL=redis://pletyvo-redis:6379 DB_RUN_MIGRATIONS=false
+# Remove the # to leave the background work (federation deliveries, Web
+# Push, cleanups) to pletyvo-worker, which must then run: install it first
+# (docs/self-hosting/podman.md#a-worker-beside-the-backend).
+#Environment=BACKGROUND_JOBS=false
+# The secrets, from Podman secrets (docs/self-hosting/podman.md): keep them
+# out of pletyvo.env. The same lines in pletyvo-worker.container.
 Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
-# With MEDIA_STORAGE=s3: the bucket's key pair, from Podman secrets
-# (docs/self-hosting/podman.md). Keep them out of pletyvo.env.
+Secret=pletyvo-jwt-access-key,type=env,target=JWT_ACCESS_KEY
+# With Web Push and hCaptcha on: their private halves.
+#Secret=pletyvo-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
+#Secret=pletyvo-hcaptcha-secret,type=env,target=HCAPTCHA_SECRET
+# With MEDIA_STORAGE=s3: the bucket's key pair.
 #Secret=pletyvo-s3-access-key-id,type=env,target=S3_ACCESS_KEY_ID
 #Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY
 Volume=pletyvo-media:/app/var/media
@@ -27,6 +36,14 @@ PublishPort=127.0.0.1:3000:3000
 ReadOnly=true
 DropCapability=ALL
 NoNewPrivileges=true
+# The image's health check, and a container that fails it is killed, so
+# systemd starts a new one (Restart=always) instead of leaving it stuck.
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:3000/api/v1/health
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=30s
+HealthOnFailure=kill
 # Time to finish requests and deliveries in progress on stop.
 PodmanArgs=--stop-timeout=30
 

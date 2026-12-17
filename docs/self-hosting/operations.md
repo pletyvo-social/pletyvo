@@ -15,9 +15,9 @@ The reverse proxy's configuration isn't in the images: `caddy/Caddyfile` is your
 
 People who have Pletyvo open don't need to reload it themselves. An open tab or installed app looks for a new web app every hour and whenever it comes back to the front. Once it has one, it shows "A new version of Pletyvo is ready" with a Reload button, and loads the new version by itself on the next move to another page, or once it's in the background with nothing unsent in it (typed text or pictures picked for a post). The upgrade to the release that brings this is the exception: a tab or installed app opened before it keeps the old web app, which can't move by itself. It needs reloading or reopening by hand, sometimes twice (the first time can still bring up the old version), and moves by itself on every later upgrade.
 
-`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version: set `PLETYVO_VERSION` to its tag and `pull` again), then run the last line again.
+`migrate` applies the new version's migrations while the old backend keeps serving. They run in a single transaction: if one fails, nothing changes, the command stops before `up`, and the old backend (and [worker](./docker.md#a-worker-beside-the-backend), if you run one) keeps running on the old schema. Its output says why. Fix the cause (or go back to the previous version: set `PLETYVO_VERSION` to its tag and `pull` again), then run the last line again.
 
-Don't upgrade with a plain `docker compose pull && docker compose up -d`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run.
+Don't upgrade with a plain `docker compose pull && docker compose up -d`: Compose stops the old backend before `migrate` runs, so a failed migration would leave the instance down until the next successful run. `up -d` replaces the workers along with the backend, on the same release.
 
 A migration that succeeded is in the database for good. Going back to an older version needs the migrations it doesn't have reverted first, or a restore from the backup taken before the upgrade (see [Backups](#backups)).
 
@@ -28,14 +28,14 @@ docker run --rm ghcr.io/pletyvo-social/pletyvo-backend:OLDER_TAG ls dist/databas
 docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:show
 ```
 
-The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Stop the backend, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
+The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Stop the backend and the workers, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
 
 ```bash
-docker compose stop backend
+docker compose stop backend worker
 docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:revert
 ```
 
-Each run of the second line, with the newer image, undoes the newest applied migration; run it once for each migration to undo. Then set `PLETYVO_VERSION` to the older tag, `pull` and `up -d`. A revert can set data aside that the older version can't read (comments, for one), and upgrading again brings it back. So when you upgrade again after going back, stop the backend before `migrate` too, as the older backend would read that data as its own.
+Each run of the second line, with the newer image, undoes the newest applied migration; run it once for each migration to undo. Then set `PLETYVO_VERSION` to the older tag, `pull` and `up -d`. A revert can set data aside that the older version can't read (comments, for one), and upgrading again brings it back. So when you upgrade again after going back, stop the backend and the workers before `migrate` too, as the older backend would read that data as its own.
 
 ## Backups
 
@@ -47,7 +47,7 @@ Back up three things:
 
 The `caddy-data` volume holds the TLS certificate; without it Caddy simply asks Let's Encrypt for a new one. CrowdSec's volumes hold its bans and settings, which it rebuilds too.
 
-Redis holds a cache and the queue of activities waiting to be delivered to other servers. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
+Redis holds a cache, the queue of activities waiting to be delivered to other servers, and the Web Push notifications waiting to be sent. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
 
 ```bash
 # Database
@@ -74,7 +74,7 @@ docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-ex
   && docker compose up -d
 ```
 
-`up -d` runs `migrate` first, so the backend runs the version that `PLETYVO_VERSION` names, with that version's migrations applied to the restored database. To go back to the version the backup was taken on, set `PLETYVO_VERSION` to its tag and `docker compose pull` before these commands, and on an instance that is running, `docker compose stop backend` first. A restore brings back the database as it was when the dump was made: whatever people wrote after that is gone.
+`up -d` runs `migrate` first, so the backend runs the version that `PLETYVO_VERSION` names, with that version's migrations applied to the restored database. To go back to the version the backup was taken on, set `PLETYVO_VERSION` to its tag and `docker compose pull` before these commands, and on an instance that is running, `docker compose stop backend worker` first. A restore brings back the database as it was when the dump was made: whatever people wrote after that is gone.
 
 To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
 
@@ -106,6 +106,7 @@ Only people from your own server can be verified: the database refuses it for gr
 
 ```bash
 docker compose logs -f backend
+docker compose logs -f worker
 docker compose logs -f caddy crowdsec
 ```
 
@@ -117,4 +118,4 @@ The backend logs one JSON object per line. Activity records (`"context":"Activit
 
 ## Stopping and restarting
 
-`docker compose stop` sends the backend `SIGTERM`. It stops accepting requests, finishes what is in progress (deliveries included), closes its connections and exits. It has 30 seconds to do so before Docker kills it.
+`docker compose stop` sends the backend `SIGTERM`. It stops accepting requests, finishes what is in progress (deliveries included), closes its connections and exits. It has 30 seconds to do so before Docker kills it. A worker does the same with its deliveries; what it hadn't started waits for the next one.

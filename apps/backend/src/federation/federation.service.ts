@@ -24,6 +24,11 @@ import type {
 } from 'express';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
+import {
+  BACKGROUND_JOBS,
+  type BackgroundJobsSettings,
+  ConsumerFailures,
+} from '../common/background-jobs.js';
 import type { Env } from '../config/env.schema.js';
 import { configureFederationLogging } from './federation-logging.js';
 import { FederationQueue } from './federation-queue.js';
@@ -118,6 +123,8 @@ export class FederationService
   constructor(
     config: ConfigService<Env, true>,
     @Inject(FEDERATION_SETTINGS) settings: FederationSettings,
+    @Inject(BACKGROUND_JOBS) private readonly jobs: BackgroundJobsSettings,
+    private readonly failures: ConsumerFailures,
   ) {
     const url = config.get('REDIS_URL', { infer: true });
     const prefix = config.get('REDIS_PREFIX', { infer: true });
@@ -141,8 +148,9 @@ export class FederationService
     this.federation = createFederation<void>({
       kv: new RedisKvStore(this.redis, { keyPrefix: `${prefix}fedify::` }),
       queue: this.queue,
-      // Started in onApplicationBootstrap, and stopped before Nest closes
-      // the database the queue's work needs.
+      // Started in onApplicationBootstrap where the background jobs run
+      // (elsewhere only enqueued to, for a worker to take), and stopped
+      // before Nest closes the database the queue's work needs.
       manuallyStartQueue: true,
       // Addresses are built on INSTANCE_URL, whatever Host a request names.
       origin: this.base.origin,
@@ -208,15 +216,22 @@ export class FederationService
     };
   }
 
+  /**
+   * Takes the queue's tasks (activities to deliver, and received ones to
+   * process) where the background jobs run. Where they don't, they are
+   * only enqueued, and a worker takes them. Listening ends only on
+   * shutdown: any other end (Redis unreachable as it starts) is a failure
+   * the process is restarted for (ConsumerFailures).
+   */
   onApplicationBootstrap(): void {
+    if (!this.jobs.enabled) return;
+    const ended = (error?: unknown) => {
+      if (!this.stopping.signal.aborted)
+        this.failures.stopped('The federation queue', error);
+    };
     this.worker = this.federation
       .startQueue(undefined, { signal: this.stopping.signal })
-      .catch((error: unknown) =>
-        this.logger.error(
-          'The federation queue stopped',
-          error instanceof Error ? error.stack : undefined,
-        ),
-      );
+      .then(() => ended(), ended);
   }
 
   /** No new tasks, and the running ones finish while the database is open. */

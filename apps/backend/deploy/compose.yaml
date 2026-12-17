@@ -7,6 +7,12 @@
 # COMPOSE_PROFILES=proxy (as .env.example does). Without it, put your own
 # reverse proxy with TLS in front of ports 3000 (backend) and 8080 (web app).
 #
+# The backend does the background work itself (federation deliveries,
+# Web Push, cleanups) unless .env has BACKGROUND_JOBS=false. Then the
+# `worker` service does it: add the `worker` profile to COMPOSE_PROFILES
+# (proxy,worker), and WORKERS=2 for more than one
+# (docs/self-hosting/docker.md).
+#
 # The images are the ones each release publishes on the GitHub Container
 # Registry, both at PLETYVO_VERSION: latest, or a release's tag.
 #
@@ -14,7 +20,8 @@
 #   docker compose up -d
 #
 # Upgrading (docs/self-hosting/operations.md): pull the new images, run
-# `migrate` on its own, and replace `backend` only once it succeeded:
+# `migrate` on its own, and replace `backend` (and `worker`) only once it
+# succeeded:
 #
 #   docker compose pull && docker compose run --rm migrate && docker compose up -d
 #
@@ -26,20 +33,22 @@
 
 name: pletyvo
 
+x-backend-environment: &backend-environment
+  # The container listens here whatever .env says; BACKEND_PORT is the host's side.
+  PORT: '3000'
+  DB_HOST: postgres
+  DB_PORT: '5432'
+  DB_USER: pletyvo
+  DB_NAME: pletyvo
+  # As Postgres gets it below: the same value even if the shell exports another.
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  REDIS_URL: redis://redis:6379
+  DB_RUN_MIGRATIONS: 'false'
+
 x-backend: &backend
   image: ghcr.io/pletyvo-social/pletyvo-backend:${PLETYVO_VERSION:-latest}
   env_file: .env
-  environment:
-    # The container listens here whatever .env says; BACKEND_PORT is the host's side.
-    PORT: '3000'
-    DB_HOST: postgres
-    DB_PORT: '5432'
-    DB_USER: pletyvo
-    DB_NAME: pletyvo
-    # As Postgres gets it below: the same value even if the shell exports another.
-    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-    REDIS_URL: redis://redis:6379
-    DB_RUN_MIGRATIONS: 'false'
+  environment: *backend-environment
   # Hardening: nothing written outside the media volume and /tmp, no Linux
   # capabilities, no privilege escalation.
   read_only: true
@@ -114,6 +123,33 @@ services:
     # edge: where Caddy reaches it. Redis and Postgres stay off that network.
     networks: [default, edge]
     # Time to finish requests and deliveries in progress on `docker compose stop`.
+    stop_grace_period: 30s
+
+  # The background work, for a backend with BACKGROUND_JOBS=false in .env:
+  # hands what other servers are sent to federation's queue, delivers it,
+  # processes what other servers send, sends Web Push, runs the cleanups.
+  # The `worker` profile: on when COMPOSE_PROFILES has it. Answers no
+  # visitors: no port, and off the edge network Caddy reaches. Several at
+  # once share the work: WORKERS in .env says how many.
+  worker:
+    <<: *backend
+    profiles: [worker]
+    restart: unless-stopped
+    deploy:
+      replicas: ${WORKERS:-1}
+    environment:
+      <<: *backend-environment
+      # Whatever .env says: doing the work is what it is for.
+      BACKGROUND_JOBS: 'true'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    # The cleanups delete uploads attached nowhere from it.
+    volumes:
+      - media:/app/var/media
+    # Time to finish deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
 
   # The web app: static files served by nginx. The same release as the

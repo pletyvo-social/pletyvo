@@ -12,6 +12,7 @@ import { AlbumsModule } from './albums/albums.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { authenticationOptions } from './auth/authentication.options.js';
 import { ActivityLogModule } from './common/activity-log.js';
+import { BackgroundJobsModule } from './common/background-jobs.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { Env } from './config/env.schema.js';
@@ -44,6 +45,10 @@ import { UsersModule } from './users/users.module.js';
     // What other servers are sent, recorded with the change that makes it.
     DatabaseOutboxModule,
     ScheduleModule.forRoot(),
+    // Whether this instance does the background work (BACKGROUND_JOBS): off,
+    // it stops the scheduled cleanups, and the outbox relay, federation's
+    // queue and the push sender don't start.
+    BackgroundJobsModule,
     EventEmitterModule.forRoot(),
     // Queues in Redis (Web Push), under REDIS_PREFIX like the rest.
     BullModule.forRootAsync({

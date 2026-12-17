@@ -17,6 +17,10 @@ HealthRetries=10
 # The unit counts as started once the database is healthy, so migrate only
 # runs then.
 Notify=healthy
+# Time to shut down cleanly on stop (a checkpoint of what is in memory),
+# instead of Podman's 10 s, after which it is killed and has to recover
+# its write-ahead log on the next start.
+PodmanArgs=--stop-timeout=60
 
 [Service]
 Restart=always

@@ -75,6 +75,15 @@ const baseSchema = z.object({
       .default('pletyvo:'),
   ),
 
+  // Whether this instance does the background work: hands the outbox's
+  // messages to federation, runs federation's queue (delivering activities
+  // and processing the ones received), sends Web Push and runs the cleanup
+  // jobs. False makes it answer HTTP only, for a web instance beside one or
+  // more workers (the same image with this left true) that do that work. At
+  // least one instance must have it true, or nothing reaches other servers
+  // and no push is sent: the work waits, stored, until one does.
+  BACKGROUND_JOBS: unsetIfEmpty(z.stringbool().default(true)),
+
   // The host federation addresses are built on (`@name@INSTANCE_DOMAIN`). Never
   // change it once other servers know the instance: every address would break.
   INSTANCE_DOMAIN: unsetIfEmpty(

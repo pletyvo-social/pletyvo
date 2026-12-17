@@ -7,7 +7,8 @@ Instead of Docker Compose, the instance can run as rootless [Podman](https://pod
 | `pletyvo.network` | The network the containers talk over, by container name |
 | `pletyvo-postgres.container`, `pletyvo-redis.container` | The database and Redis |
 | `pletyvo-migrate.container` | The migrations, once Postgres is ready; the backend starts only after they succeed |
-| `pletyvo-backend.container`, `pletyvo-web.container` | The backend and the web app, published on `127.0.0.1:3000` and `127.0.0.1:8080` |
+| `pletyvo-backend.container`, `pletyvo-web.container` | The backend and the web app, published on `127.0.0.1:3000` and `127.0.0.1:8080`. The web app isn't on `pletyvo.network`, so it can't reach Postgres or Redis |
+| `pletyvo-worker.container` (optional, in `quadlet-worker/`) | A [worker](#a-worker-beside-the-backend) that does the background work for the backend, with no port |
 | `pletyvo-crowdsec.container` | CrowdSec, its API on `127.0.0.1:8081` |
 | `pletyvo-caddy.container` | Caddy, on the host's network: HTTPS with a Let's Encrypt certificate it gets and renews on its own |
 
@@ -89,9 +90,10 @@ mkdir -p ~/.config/containers/systemd/pletyvo ~/.config/pletyvo
 cp quadlet/* ~/.config/containers/systemd/pletyvo/
 cp -r caddy crowdsec ~/.config/pletyvo/
 cp .env.example ~/.config/pletyvo/pletyvo.env
+chmod 600 ~/.config/pletyvo/pletyvo.env
 ```
 
-From now on the copies under `~/.config` are what runs: edit those, not the repository's files.
+From now on the copies under `~/.config` are what runs: edit those, not the repository's files. `chmod 600` keeps `pletyvo.env` to its owner: it holds settings other users of the machine have no business reading, even with the secrets kept apart.
 
 ## 3. Fill in the settings
 
@@ -102,10 +104,11 @@ The settings live in two places:
 
 ### Secrets
 
-The database password and CrowdSec's key are Podman secrets, kept out of the settings file:
+The database password, the key that signs access tokens and CrowdSec's key are Podman secrets, kept out of the settings file:
 
 ```bash
 openssl rand -base64 24 | tr -d '\n' | podman secret create pletyvo-db-password -
+openssl rand -base64 32 | tr -d '\n' | podman secret create pletyvo-jwt-access-key -
 openssl rand -hex 32 | tr -d '\n' | podman secret create pletyvo-crowdsec-bouncer-key -
 ```
 
@@ -113,7 +116,8 @@ openssl rand -hex 32 | tr -d '\n' | podman secret create pletyvo-crowdsec-bounce
 
 Edit `~/.config/pletyvo/pletyvo.env` as in [Install with Docker Compose](./docker.md#_2-fill-in-the-settings), except:
 
-- leave `DB_PASSWORD` and `CROWDSEC_BOUNCER_KEY` empty: the secrets above set them;
+- leave `DB_PASSWORD`, `JWT_ACCESS_KEY` and `CROWDSEC_BOUNCER_KEY` empty: the secrets above set them, as they do `VAPID_PRIVATE_KEY` and `HCAPTCHA_SECRET` when you turn those on ([below](#web-push-and-hcaptcha-optional));
+- leave `BACKGROUND_JOBS` as it is: the units set it ([A worker beside the backend](#a-worker-beside-the-backend));
 - `PLETYVO_VERSION`, `BACKEND_PORT`, `WEB_PORT` and everything from `COMPOSE_PROFILES` down (`ACME_EMAIL`, the ports, CrowdSec's and the access log's settings) are for Compose only. The Quadlets ignore them.
 
 ### Caddy
@@ -130,6 +134,19 @@ Environment=ACME_EMAIL=you@example.org
 
 That is all the certificate needs, as long as the domain points at the server and ports 80 and 443 are open ([The certificate](./caddy-crowdsec.md#the-certificate)). CrowdSec's one setting, `DISABLE_ONLINE_API`, is in `pletyvo-crowdsec.container`: `true` by default, which shares nothing; `false` adds CrowdSec's community blocklist and in exchange reports the addresses that attacked you ([how to turn it on](./caddy-crowdsec.md#crowdsec-s-central-api)).
 
+### Web Push and hCaptcha (optional)
+
+Both are off until their keys are set ([configuration](./configuration.md)). Their public halves, `VAPID_PUBLIC_KEY` (with `VAPID_SUBJECT`) and `HCAPTCHA_SITE_KEY`, go in `pletyvo.env`. The private halves go in Podman secrets. `read -rs` asks for the value without showing it or keeping it in the shell's history: paste it and press Enter.
+
+```bash
+# The privateKey of `npx -y web-push generate-vapid-keys`
+read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-vapid-private-key - && unset KEY
+# hCaptcha's secret, from its dashboard
+read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-hcaptcha-secret - && unset KEY
+```
+
+In `pletyvo-backend.container`, remove the `#` in front of the matching `Secret=pletyvo-vapid-private-key` and `Secret=pletyvo-hcaptcha-secret` lines, and in `pletyvo-worker.container` too if you run one.
+
 ### Pictures in S3 (optional)
 
 By default pictures go to the `pletyvo-media` volume. To keep them in an S3-compatible bucket instead ([Media storage](./media-storage.md)), put the key pair in Podman secrets. `read -rs` asks for the value without showing it or keeping it in the shell's history: paste it and press Enter.
@@ -139,7 +156,7 @@ read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-s3-access-key-
 read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-s3-secret-access-key - && unset KEY
 ```
 
-In `pletyvo-backend.container`, remove the `#` in front of the two `Secret=pletyvo-s3-…` lines. The rest isn't secret and goes in `pletyvo.env`, for example for Cloudflare R2:
+In `pletyvo-backend.container` (and `pletyvo-worker.container`), remove the `#` in front of the two `Secret=pletyvo-s3-…` lines. The rest isn't secret and goes in `pletyvo.env`, for example for Cloudflare R2:
 
 ```ini
 MEDIA_STORAGE=s3
@@ -154,7 +171,7 @@ Don't also set `S3_ACCESS_KEY_ID` or `S3_SECRET_ACCESS_KEY` in `pletyvo.env`: ke
 
 ### Release
 
-To stay on one release instead of `latest`, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four.
+The units start on `latest`, the newest release. To start on a release of your choice instead, change the tag in the `Image=` lines of `pletyvo-backend.container`, `pletyvo-migrate.container`, `pletyvo-web.container` and `pletyvo-caddy.container`, the same in all four, and in `pletyvo-worker.container` if you run one. [Upgrading](#upgrading) changes those tags for you.
 
 ## 4. Start it
 
@@ -206,11 +223,76 @@ To check what systemd makes of the units before starting them:
 /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
 ```
 
+## A worker beside the backend
+
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push and the cleanups of old data. That work can run in containers of its own instead, workers, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+
+The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` installs one backend that does it all. Start the worker before turning the work off on the backend, so the work never stops:
+
+1. Copy the unit, and remove the `#` in front of the same `Secret=` lines as in your `pletyvo-backend.container` (Web Push, hCaptcha, S3), with the same `Image=` tag:
+
+   ```bash
+   cp quadlet-worker/pletyvo-worker.container ~/.config/containers/systemd/pletyvo/
+   ```
+
+2. Start it:
+
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user start pletyvo-worker
+   journalctl --user -u pletyvo-worker -o cat | grep BackgroundJobs
+   ```
+
+   The log says `Background jobs on`. For now the backend does the work too, which is safe: no task goes to both. Check that the worker takes federation's tasks: each instance that does listens on the queue's channel, so this prints `2`, the backend and the worker (`pletyvo:` is `REDIS_PREFIX`):
+
+   ```bash
+   podman exec pletyvo-redis redis-cli PUBSUB NUMSUB pletyvo:fedify:channel
+   ```
+
+3. In `pletyvo-backend.container`, remove the `#` in front of `Environment=BACKGROUND_JOBS=false`, then:
+
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user restart pletyvo-backend
+   journalctl --user -u pletyvo-backend -o cat | grep BackgroundJobs
+   ```
+
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
+
+   ```bash
+   podman exec pletyvo-postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
+   podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
+   ```
+
+   If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
+
+The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up. A worker that fails its health check is killed and started again, as the backend is. One whose queue stops for good (Redis unreachable as it starts) ends itself and is started again too, so a running worker is one that takes the work.
+
+For a second worker, copy the unit under a new name and give its container that name:
+
+```bash
+cd ~/.config/containers/systemd/pletyvo
+sed 's/^ContainerName=pletyvo-worker$/ContainerName=pletyvo-worker-2/' pletyvo-worker.container > pletyvo-worker-2.container
+systemctl --user daemon-reload
+systemctl --user start pletyvo-worker-2
+```
+
+While no worker runs, nothing is lost: what other servers must be told waits in the database, and deliveries and pushes in Redis, until a worker starts again. Nothing reaches other servers and no push is sent meanwhile.
+
+To go back to one container, put the `#` back in front of `Environment=BACKGROUND_JOBS=false`, `daemon-reload` and restart `pletyvo-backend`, so it does the work again. Then stop every worker, naming each one you made (removing a unit doesn't stop its container), and remove their units:
+
+```bash
+systemctl --user stop pletyvo-worker pletyvo-worker-2
+rm ~/.config/containers/systemd/pletyvo/pletyvo-worker*.container
+systemctl --user daemon-reload
+```
+
 ## Changing settings
 
 | After changing | Run |
 | --- | --- |
-| `pletyvo.env` | `systemctl --user restart pletyvo-backend` |
+| `pletyvo.env` | `systemctl --user restart pletyvo-backend`, and each `pletyvo-worker` |
 | A `.container` file | `systemctl --user daemon-reload`, then `systemctl --user restart` that unit |
 | `caddy/Caddyfile` | `systemctl --user restart pletyvo-caddy` |
 | A Podman secret | `systemctl --user restart` the units that use it, except `pletyvo-db-password`: see below |
@@ -249,20 +331,64 @@ systemctl --user restart pletyvo-caddy
 | Caddy: `permission denied` on port 80 or 443 | `net.ipv4.ip_unprivileged_port_start` isn't applied: see [Ports 80 and 443](#ports-80-and-443). |
 | Caddy keeps retrying the certificate | The domain doesn't point at the server yet, or ports 80 and 443 are closed. Its log says which. |
 | Caddy: `failed to sufficiently increase receive buffer size` | Harmless, HTTP/3 only. The `net.core` lines in [Ports 80 and 443](#ports-80-and-443) remove it. |
-| The backend restarts over and over | Its log names the setting it rejects: usually one missing or wrong in `pletyvo.env`, or `MEDIA_STORAGE=s3` without the S3 secrets. |
-| The backend stays stopped after an upgrade | A migration failed: `journalctl --user -u pletyvo-migrate -o cat` says why ([Upgrading](#upgrading)). |
+| The backend or a worker restarts over and over | Its log names the setting it rejects: usually one missing or wrong in `pletyvo.env`, or `MEDIA_STORAGE=s3` without the S3 secrets. |
+| `no such secret` when the backend or a worker starts | The unit names a Podman secret that doesn't exist yet: create it ([Secrets](#secrets)), or put the `#` back in front of that `Secret=` line. |
+| The backend stays stopped after a restart of `pletyvo-migrate` | A migration failed: `journalctl --user -u pletyvo-migrate -o cat` says why. [Upgrading](#upgrading) runs them before anything stops instead. |
 
 ## Upgrading
 
+Name the release to move to, pull its images, apply its migrations with a container of their own while the old backend keeps serving, and only once they succeeded point the units at it and restart:
+
 ```bash
-podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest ghcr.io/pletyvo-social/pletyvo-caddy:latest
-systemctl --user daemon-reload
-systemctl --user restart pletyvo-migrate pletyvo-backend pletyvo-web pletyvo-caddy
+NEW=v0.3.0   # the release's tag
+podman pull ghcr.io/pletyvo-social/pletyvo-backend:$NEW ghcr.io/pletyvo-social/pletyvo-frontend:$NEW ghcr.io/pletyvo-social/pletyvo-caddy:$NEW
+
+podman run --rm --network pletyvo \
+  --env-file ~/.config/pletyvo/pletyvo.env \
+  -e DB_HOST=pletyvo-postgres -e DB_PORT=5432 -e DB_USER=pletyvo -e DB_NAME=pletyvo \
+  --secret pletyvo-db-password,type=env,target=DB_PASSWORD \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  ghcr.io/pletyvo-social/pletyvo-backend:$NEW node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:run \
+  && sed -i -E "s|^(Image=ghcr\.io/pletyvo-social/pletyvo-[a-z]+):.*|\1:$NEW|" ~/.config/containers/systemd/pletyvo/pletyvo-*.container \
+  && systemctl --user daemon-reload \
+  && systemctl --user restart pletyvo-backend pletyvo-web pletyvo-caddy
 ```
 
-Restarting `pletyvo-migrate` stops the backend, applies the new release's migrations, then starts the backend on the new release. If a migration fails, the backend stays stopped: `journalctl --user -u pletyvo-migrate -o cat` says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations.
+With [workers](#a-worker-beside-the-backend), add each to the last line: `pletyvo-backend pletyvo-worker pletyvo-web pletyvo-caddy`.
 
-A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`) and carry over what changed, keeping your own settings.
+The migrations run in a single transaction: if one fails, nothing changes, nothing is restarted, and the old backend (and workers) keep running on the old schema. The output says why. Fix the cause (or wait for a release that fixes it), then run the same commands again.
+
+Until the migrations succeed, the units still name the release that runs. A backend or worker that restarts meanwhile, or after a failed migration (a crash, a failed health check, a reboot), starts that release again, never the new one on the old schema. That is why the new release is pulled by its tag: pulling `latest` would change what the units start at once. Once the migrations succeed, `sed` points every Pletyvo `Image=` line at the new tag (Postgres, Redis and CrowdSec keep theirs), so the units stay on that release from then on.
+
+Don't enable `podman auto-update` for these units: it would restart the backend without its migrations. Restarting `pletyvo-migrate` itself still works, as before, but it stops the backend first, so a failed migration leaves it stopped.
+
+A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`, and `diff quadlet-worker/pletyvo-worker.container ~/.config/containers/systemd/pletyvo/pletyvo-worker.container` with a worker) and carry over what changed, keeping your own settings.
+
+### To the release with the keys in Podman secrets
+
+From this release on, `pletyvo-backend.container` reads `JWT_ACCESS_KEY` from a Podman secret, and `VAPID_PRIVATE_KEY` and `HCAPTCHA_SECRET` too once you remove the `#` in front of their lines. An instance set up before keeps them in `pletyvo.env`. Before taking the new units, move each one that is set there into its secret, with the same value, then empty it in `pletyvo.env`:
+
+```bash
+cd ~/.config/pletyvo
+for pair in JWT_ACCESS_KEY:pletyvo-jwt-access-key VAPID_PRIVATE_KEY:pletyvo-vapid-private-key HCAPTCHA_SECRET:pletyvo-hcaptcha-secret; do
+  VALUE=$(sed -n "s/^[[:space:]]*${pair%%:*}=//p" pletyvo.env | tail -n 1)
+  [ -n "$VALUE" ] && printf '%s' "$VALUE" | podman secret create "${pair#*:}" - && sed -i "s/^[[:space:]]*${pair%%:*}=.*/${pair%%:*}=/" pletyvo.env
+done
+unset VALUE
+chmod 600 pletyvo.env
+podman secret exists pletyvo-jwt-access-key || echo 'No JWT_ACCESS_KEY was moved: create pletyvo-jwt-access-key yourself (Secrets) before taking the new units'
+podman secret ls
+```
+
+`podman secret ls` lists the secrets made. Then take the new units and remove the `#` in front of the `Secret=` lines of the secrets it lists. A unit that names a secret that doesn't exist doesn't start (`no such secret`). The keys stay the same, so nobody is signed out and no push subscription ends.
+
+To go back to an older release afterwards, keep the new units and change only the tag in their `Image=` lines: older images read the same variables, which the `Secret=` lines set. Your old unit files have no `Secret=` lines for these keys, so with them the backend starts with the keys empty and refuses to: put the values back in `pletyvo.env` first. This prints one, and the same with the others' names prints theirs:
+
+```bash
+podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-jwt-access-key
+```
+
+The new units also take the web app off `pletyvo.network`, give Postgres a minute to stop cleanly, and restart a backend that fails its health check. `diff` shows them all.
 
 Open tabs and installed apps move to the new web app by themselves, without anyone reloading ([what people see](./operations.md#upgrading)). The upgrade to the release that brings this is the exception: tabs and apps opened before it need reloading or reopening by hand, and move by themselves on later upgrades.
 
@@ -270,6 +396,7 @@ Open tabs and installed apps move to the new web app by themselves, without anyo
 
 ```bash
 journalctl --user -u pletyvo-backend -f -o cat
+journalctl --user -u pletyvo-worker -f -o cat
 
 # Current bans, lifting one, and what CrowdSec has read and recognised
 podman exec pletyvo-crowdsec cscli decisions list
@@ -279,11 +406,13 @@ podman exec pletyvo-crowdsec cscli metrics
 podman exec -i pletyvo-postgres pg_dump -U pletyvo -Fc pletyvo > pletyvo.dump
 ```
 
-Back up what [Operations](./operations.md#backups) lists (the database, the `pletyvo-media` volume and `pletyvo.env`), and the database password, which is only in Podman's secrets:
+Back up what [Operations](./operations.md#backups) lists (the database, the `pletyvo-media` volume and `pletyvo.env`), and the secrets, which are only in Podman's: the database password, the Web Push key if you set one (a new one ends every browser's subscription), and hCaptcha's secret if you set one (or copy it again from hCaptcha's dashboard). The access token key can be made anew: a new one only has the apps fetch fresh access tokens with their sign-in.
 
 ```bash
 podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
+podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-vapid-private-key
+podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-hcaptcha-secret
 ```
 
 To connect the server to the [CrowdSec console](./caddy-crowdsec.md#the-crowdsec-console-optional) (optional), enroll with the key it gives you, accept the server there, and only then restart CrowdSec:

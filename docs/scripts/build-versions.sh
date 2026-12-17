@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the whole docs site into one folder: the newest release tag (v*) at
-# the root, and every release, the newest too, in a folder of its own,
-# /<tag>/. Each version is built from its own tag, with its own dependencies,
-# so a release's docs say what that release does. Tags from before the docs
+# the root, and the newest 8 releases, the newest too, each in a folder of
+# its own, /<tag>/. Older releases drop off the site and its version menu.
+# Each version is built from its own tag, with its own dependencies, so a
+# release's docs say what that release does. Tags from before the docs
 # existed are skipped.
 #
 #   docs/scripts/build-versions.sh <out dir> <base path> <site url>
@@ -18,10 +19,14 @@ site_url=${3%/}/
 work=$(mktemp -d)
 trap 'git worktree prune; rm -rf "$work"' EXIT
 
+# How many releases the site keeps, newest first.
+keep=8
+
 has_docs() { git cat-file -e "$1:docs/.vitepress/config.ts" 2>/dev/null; }
 
 versions=()
 for tag in $(git tag --list 'v*' --sort=-v:refname); do
+  [ ${#versions[@]} -lt "$keep" ] || break
   if has_docs "$tag"; then versions+=("$tag"); fi
 done
 list=$(IFS=,; echo "${versions[*]}")

@@ -51,6 +51,7 @@ describe('validateEnv', () => {
       DB_SSL: false,
       DB_RUN_MIGRATIONS: true,
       REDIS_PREFIX: 'pletyvo:',
+      BACKGROUND_JOBS: true,
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
@@ -165,6 +166,19 @@ describe('validateEnv', () => {
     ).toBe(false);
     expect(() => validateEnv({ ...valid, ALLOW_NEW_USERS: 'maybe' })).toThrow(
       /ALLOW_NEW_USERS/,
+    );
+  });
+
+  it('runs the background jobs unless BACKGROUND_JOBS is false', () => {
+    expect(validateEnv(valid).BACKGROUND_JOBS).toBe(true);
+    expect(validateEnv({ ...valid, BACKGROUND_JOBS: '' }).BACKGROUND_JOBS).toBe(
+      true,
+    );
+    expect(
+      validateEnv({ ...valid, BACKGROUND_JOBS: 'false' }).BACKGROUND_JOBS,
+    ).toBe(false);
+    expect(() => validateEnv({ ...valid, BACKGROUND_JOBS: 'maybe' })).toThrow(
+      /BACKGROUND_JOBS/,
     );
   });
 
