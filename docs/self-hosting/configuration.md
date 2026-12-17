@@ -6,6 +6,8 @@ Every value is checked when the backend starts. If one is missing or malformed, 
 
 In production, `INSTANCE_URL` and `MEDIA_PUBLIC_URL` must use `https://`.
 
+`BACKGROUND_JOBS` is the one setting a backend and its workers don't share: the worker containers set it to `true` themselves, whatever `.env` says, so `BACKGROUND_JOBS=false` there turns the work off on the backend alone ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)).
+
 ## All settings
 
 <!--@include: ../../apps/backend/README.md#config-->

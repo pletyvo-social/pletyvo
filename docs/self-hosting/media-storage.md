@@ -6,7 +6,7 @@ Every uploaded picture is turned into WebP in two sizes, with its metadata remov
 
 `MEDIA_STORAGE=local` writes the files to `MEDIA_DIR`. In the Compose setup that is the `media` volume. Back it up with the database ([Operations](./operations.md)). The backend serves the files at `https://your.domain/media/...`.
 
-The backend logs a warning at startup that local files don't suit several containers. With one backend container and a volume, that's fine.
+The backend logs a warning at startup that local files don't suit several containers. With the containers of one machine sharing the volume (one backend, or a backend and its [workers](./docker.md#a-worker-beside-the-backend)), that's fine.
 
 ## In an S3-compatible bucket
 
