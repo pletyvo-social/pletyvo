@@ -1,5 +1,5 @@
 import { E2eeError } from '@pletyvo/e2ee'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -78,6 +78,7 @@ export function TurnOnMessages() {
         <p>{t('messages.setup.how.keys')}</p>
         <p>{t('messages.setup.how.algorithms')}</p>
         <p>{t('messages.setup.how.recovery')}</p>
+        <p>{t('messages.setup.how.limits')}</p>
       </details>
     </Card>
   )
@@ -105,6 +106,7 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
   const [wrong, setWrong] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const mismatchId = useId()
 
   const download = () => {
     const text = `${t('messages.recovery.fileHeader')}\n\n${state.recoveryKey}\n`
@@ -209,13 +211,14 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
                   spellCheck={false}
                   maxLength={6}
                   onChange={(e) => setTyped((now) => now.map((v, j) => (j === i ? e.target.value : v)))}
-                  aria-invalid={wrong || undefined}
+                  invalid={wrong}
+                  aria-describedby={wrong ? mismatchId : undefined}
                 />
               )
             })}
           </div>
           {wrong && (
-            <p role="alert" className={styles.error}>
+            <p id={mismatchId} role="alert" className={styles.error}>
               {t('messages.recovery.mismatch')}
             </p>
           )}

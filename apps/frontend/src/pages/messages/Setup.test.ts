@@ -139,6 +139,18 @@ describe('RecoveryKeyCard', () => {
     expect(recoveryKeySaved).not.toHaveBeenCalled()
   })
 
+  it('ties the mismatch message to both fields', async () => {
+    await render(card('setup'))
+    await act(async () => button('I’ve saved it')!.click())
+    for (const { input } of asked()) type(input, 'ZZZZ')
+    await submit()
+    for (const { input } of asked()) {
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      const described = document.getElementById(input.getAttribute('aria-describedby') ?? '')
+      expect(described?.textContent).toContain('That doesn’t match')
+    }
+  })
+
   it('confirms the right groups, whatever their case, spaces and lookalikes', async () => {
     await render(card('setup'))
     await act(async () => button('I’ve saved it')!.click())

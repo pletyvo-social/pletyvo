@@ -1062,7 +1062,7 @@
     "setup": {
       "title": "Private messages, just for you two",
       "what": "Turn them on to write to people privately. It takes about a minute.",
-      "pointPrivate": "Only you and the person you write to can read them. Not the people who run the servers, not anyone else.",
+      "pointPrivate": "Only you and the person you write to can read them. Servers store and pass them on, but can’t read them.",
       "pointQuantum": "Post-quantum protection: even the quantum computers of the future won’t be able to open them.",
       "pointRecovery": "Next you’ll get a recovery key: a spare key that opens your messages on a new phone or computer.",
       "pointMetadata": "The server sees who writes to whom and when, but never what you write.",
@@ -1072,7 +1072,8 @@
         "title": "How it works",
         "keys": "Your keys are made on your device. Each message is encrypted there with AES-256-GCM before it is sent, and only the other person’s device can decrypt it.",
         "algorithms": "Keys are agreed with ML-KEM-768 together with X25519, and signed with ML-DSA-65 together with Ed25519. ML-KEM and ML-DSA are post-quantum; the classic algorithms stay as a second lock.",
-        "recovery": "Your recovery key encrypts a copy of your keys that the server keeps. Without the recovery key, that copy is useless to anyone."
+        "recovery": "Your recovery key encrypts a copy of your keys that the server keeps. Without the recovery key, that copy is useless to anyone.",
+        "limits": "What it can’t protect from: a server run in bad faith could change the app it sends you, or hand you a fake key the first time you write to someone. Comparing the safety code with the other person catches a fake key."
       }
     },
     "recovery": {
@@ -1094,7 +1095,7 @@
       "download": "Save as a file",
       "fileHeader": "Pletyvo recovery key for your encrypted messages. Don’t show it to anyone.",
       "saved": "I’ve saved it",
-      "checkIntro": "If the key is lost, nobody can bring your messages back, so let’s check it once. Type the two missing groups from your saved key.",
+      "checkIntro": "Without this key, a new device can’t open your messages, so let’s check it once. Type the two missing groups from your saved key.",
       "group": "Group {{number}}",
       "mismatch": "That doesn’t match. Look at your saved key again.",
       "check": "Check",

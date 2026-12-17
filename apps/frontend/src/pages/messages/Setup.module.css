@@ -193,6 +193,11 @@
     padding: var(--space-4);
   }
 
+  /* Four columns stay on phones; a group still fits at 320px. */
+  .slotField input {
+    padding: 0 var(--space-1);
+  }
+
   .key {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     font-size: 16px;

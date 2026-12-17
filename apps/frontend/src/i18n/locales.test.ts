@@ -22,6 +22,8 @@ describe('locales', () => {
       expect(locale.messages.setup.pointQuantum).toBeTruthy()
       expect(locale.messages.setup.how.algorithms).toContain('ML-KEM-768')
       expect(locale.messages.recovery.whereManager).toBeTruthy()
+      // What the encryption can't do: a server that alters the app or hands out a fake key.
+      expect(locale.messages.setup.how.limits).toBeTruthy()
       expect(locale.messages.step).toContain('{{step}}')
       expect(locale.messages.step).toContain('{{total}}')
     }
