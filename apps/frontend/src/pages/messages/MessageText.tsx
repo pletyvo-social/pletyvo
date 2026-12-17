@@ -2,6 +2,7 @@ import { type MouseEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { isAppPage, openPage } from '../../lib/appPages'
 import { messageHtml } from '../../lib/messages/markdown'
 import styles from './Messages.module.css'
 
@@ -14,7 +15,7 @@ export function MessageText({ text }: { text: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const html = useMemo(() => messageHtml(text), [text])
-  const [leaving, setLeaving] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState<URL | null>(null)
 
   function follow(e: MouseEvent<HTMLDivElement>) {
     const link = (e.target as Element).closest<HTMLAnchorElement>('a[href]')
@@ -24,11 +25,12 @@ export function MessageText({ text }: { text: string }) {
       // Ctrl, Shift or a middle click: the browser's own new tab or window, of this app.
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
       e.preventDefault()
-      navigate(url.pathname + url.search + url.hash)
+      if (isAppPage(url.pathname)) navigate(url.pathname + url.search + url.hash)
+      else openPage(url.href)
       return
     }
     e.preventDefault()
-    setLeaving(link.href)
+    setLeaving(url)
   }
 
   return (
@@ -46,14 +48,19 @@ export function MessageText({ text }: { text: string }) {
         confirmLabel={t('messages.link.open')}
         onCancel={() => setLeaving(null)}
         onConfirm={() => {
-          if (leaving) window.open(leaving, '_blank', 'noopener,noreferrer')
+          if (leaving) window.open(leaving.href, '_blank', 'noopener,noreferrer')
           setLeaving(null)
         }}
       >
         <p>{t('messages.link.body', { server: location.host })}</p>
-        {/* As the link has it: a host in another script stays in punycode, so a look-alike shows. */}
+        {/* The site on its own: a name before an @ in the address can't pass for it. */}
+        <p className={styles.linkHost} data-host="">
+          {leaving?.host}
+        </p>
+        <p>{t('messages.link.address')}</p>
+        {/* As the browser will go: a host in another script stays in punycode, so a look-alike shows. */}
         <p className={styles.linkAddress} data-address="" tabIndex={0}>
-          {leaving}
+          {leaving?.href}
         </p>
       </ConfirmDialog>
     </>

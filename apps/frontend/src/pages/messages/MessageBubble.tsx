@@ -112,7 +112,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
                 // A long press on a touch screen stays the browser's: it selects text.
                 const touch = press.current?.pointer === 'touch'
                 press.current = null
-                if (touch || (e.target as Element).closest('a, img') || selectedWithin(e.currentTarget)) return
+                if (touch || (e.target as Element).closest(OWN_MENU) || selectedWithin(e.currentTarget)) return
                 e.preventDefault()
                 setMenuOpen(true)
               }
@@ -124,7 +124,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
                 // A tap opens the menu; a mouse click leaves the text to select.
                 const tap = press.current
                 if (tap?.pointer !== 'touch' && tap?.pointer !== 'pen') return
-                if (tap.menuWasOpen || (e.target as Element).closest('a, button, img, [role="menu"]') || selectedWithin(e.currentTarget)) return
+                if (tap.menuWasOpen || (e.target as Element).closest(OWN_TAP) || selectedWithin(e.currentTarget)) return
                 setMenuOpen(true)
               }
             : undefined
@@ -189,6 +189,14 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
   )
 }
 
+/*
+ * What keeps its own right click (the browser's menu): links, pictures, and
+ * dialogs opened from the bubble, whose events bubble through it.
+ */
+const OWN_MENU = 'a, img, dialog'
+/* What keeps its own tap: those, buttons, the menu itself, and the files. */
+const OWN_TAP = 'a, img, dialog, button, [role="menu"], [data-files]'
+
 /** Whether some of `element`'s text is selected: then a tap or right click is for that text. */
 function selectedWithin(element: HTMLElement): boolean {
   const selection = window.getSelection()
@@ -200,7 +208,7 @@ function Attachments({ conversationId, row, refs, remote }: { conversationId: st
   const previews = new Map(refs.flatMap((ref) => (previewOf(ref) ? [[previewOf(ref), ref] as const] : [])))
   const stored = (ref: FileRef) => row.attachments.find((attachment) => attachment.ref === ref.id)
   return (
-    <ul className={styles.files}>
+    <ul className={styles.files} data-files="">
       {refs
         .filter((ref) => previewOf(ref) === null)
         .map((ref) => {

@@ -3,7 +3,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { openPage } from '../../lib/appPages'
 import { MessageText } from './MessageText'
+
+vi.mock('../../lib/appPages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/appPages')>()),
+  openPage: vi.fn(),
+}))
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -51,6 +57,7 @@ describe('MessageText', () => {
     document.removeEventListener('click', stopBrowser)
     document.removeEventListener('auxclick', stopBrowser)
     vi.restoreAllMocks()
+    vi.mocked(openPage).mockReset()
   })
 
   function render(text: string) {
@@ -84,6 +91,21 @@ describe('MessageText', () => {
     expect(where()).toBe('/u/olena?x=1#y')
     expect(dialog()).toBeNull()
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('opens a page of this server that the app has no route for with a full load', () => {
+    render(`[post](${location.origin}/posts/abc)`)
+    click(link())
+    expect(prevented).toBe(true)
+    expect(openPage).toHaveBeenCalledWith(`${location.origin}/posts/abc`)
+    expect(where()).toBe('/messages/c1')
+    expect(dialog()).toBeNull()
+  })
+
+  it('names the site apart from the address, so a name before @ can\'t pass for it', () => {
+    render('[pletyvo.social](https://pletyvo.social@evil.example/x)')
+    click(link())
+    expect(host.querySelector('dialog [data-host]')?.textContent).toBe('evil.example')
   })
 
   it('asks before a link to another site, showing where it goes', () => {

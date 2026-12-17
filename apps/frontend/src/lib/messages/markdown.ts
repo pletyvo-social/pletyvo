@@ -66,9 +66,11 @@ export function messagePlainText(text: string): string {
   root.innerHTML = messageHtml(text)
   for (const br of root.querySelectorAll('br')) br.replaceWith('\n')
   for (const block of root.querySelectorAll(BLOCKS)) block.after('\n')
-  return (root.textContent ?? '')
+  const plain = (root.textContent ?? '')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .join('\n')
+  // A lone `-` or `>` is Markdown that shows nothing: then the text as typed.
+  return plain || text.trim()
 }

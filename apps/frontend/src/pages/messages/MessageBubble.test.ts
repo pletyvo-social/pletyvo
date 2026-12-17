@@ -174,6 +174,34 @@ describe('MessageBubble menu', () => {
     expect(menu()).toBeNull()
   })
 
+  it('does not open the menu on a tap on a file tile', () => {
+    const file = { id: 'f1', key: 'k', name: 'a.pdf', type: 'application/pdf', size: 10 } as FileRef
+    render(shownRow(false, ok('hi', [file])))
+    tap([...host.querySelectorAll('span')].find((span) => span.textContent === 'a.pdf')!)
+    expect(menu()).toBeNull()
+  })
+
+  it('does not open the menu when a tap dismisses a dialog in the bubble', () => {
+    render(shownRow(false, ok('https://evil.example/a')))
+    tap(host.querySelector('a')!)
+    const dialog = host.querySelector('dialog[open]')!
+    expect(dialog).not.toBeNull()
+    // A tap on the backdrop lands on the <dialog> itself.
+    tap(dialog)
+    expect(host.querySelector('dialog[open]')).toBeNull()
+    expect(menu()).toBeNull()
+  })
+
+  it('keeps the browser\'s own menu on a dialog in the bubble', () => {
+    render(shownRow(false, ok('https://evil.example/a')))
+    press(host.querySelector('a')!, 'mouse')
+    fire(host.querySelector('a')!, 'click')
+    const address = host.querySelector('dialog [data-address]')!
+    press(address, 'mouse')
+    expect(fire(address, 'contextmenu')).toBe(true)
+    expect(menu()).toBeNull()
+  })
+
   it('closes on a second tap and stays closed', () => {
     render(shownRow(false, ok('hi')))
     tap(text())

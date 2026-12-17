@@ -1191,7 +1191,8 @@
     },
     "link": {
       "title": "Open this link?",
-      "body": "It leads away from {{server}}. Check where it goes:",
+      "body": "It leads away from {{server}}, to this site:",
+      "address": "The whole address:",
       "open": "Open"
     },
     "file": {

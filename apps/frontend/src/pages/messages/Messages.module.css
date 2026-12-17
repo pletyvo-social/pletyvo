@@ -439,6 +439,14 @@
   color: var(--color-link-hover);
 }
 
+/* The site a link leads to, in the "Open this link?" dialog. */
+.linkHost {
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
 /* The whole address in the "Open this link?" dialog: a long one scrolls in its own box. */
 .linkAddress {
   max-height: min(10em, 35vh);

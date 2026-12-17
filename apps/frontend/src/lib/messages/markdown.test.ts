@@ -75,6 +75,11 @@ describe('messagePlainText', () => {
     expect(messagePlainText('```\nx < y\n```')).toBe('x < y')
   })
 
+  it('keeps a text that renders to nothing as typed', () => {
+    expect(messagePlainText('-')).toBe('-')
+    expect(messagePlainText('> ')).toBe('>')
+  })
+
   it('is empty for an empty text', () => {
     expect(messagePlainText('   ')).toBe('')
   })
