@@ -1,0 +1,56 @@
+# The background work, for a backend with BACKGROUND_JOBS=false
+# (pletyvo-backend.container): hands what other servers are sent to
+# federation's queue and delivers it, processes what other servers send,
+# sends Web Push and runs the cleanups. The same image and settings as the
+# backend, without a published port: it answers no visitors.
+#
+# Kept out of quadlet/, so `cp quadlet/*` installs one backend that does
+# all of it. To split, copy this file beside the others
+# (docs/self-hosting/podman.md#a-worker-beside-the-backend). A second
+# worker: a copy named pletyvo-worker-2.container, with
+# ContainerName=pletyvo-worker-2.
+[Unit]
+Description=Pletyvo: worker
+Requires=pletyvo-migrate.service pletyvo-redis.service
+After=pletyvo-migrate.service pletyvo-redis.service
+
+[Container]
+ContainerName=pletyvo-worker
+# The same release as pletyvo-backend.container.
+Image=ghcr.io/pletyvo-social/pletyvo-backend:latest
+Network=pletyvo.network
+EnvironmentFile=%h/.config/pletyvo/pletyvo.env
+Environment=PORT=3000
+Environment=DB_HOST=pletyvo-postgres DB_PORT=5432 DB_USER=pletyvo DB_NAME=pletyvo
+Environment=REDIS_URL=redis://pletyvo-redis:6379 DB_RUN_MIGRATIONS=false
+# Whatever pletyvo.env says: doing the work is what it is for.
+Environment=BACKGROUND_JOBS=true
+# The same secrets as pletyvo-backend.container: remove the # from the lines
+# you did there.
+Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
+Secret=pletyvo-jwt-access-key,type=env,target=JWT_ACCESS_KEY
+#Secret=pletyvo-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
+#Secret=pletyvo-hcaptcha-secret,type=env,target=HCAPTCHA_SECRET
+#Secret=pletyvo-s3-access-key-id,type=env,target=S3_ACCESS_KEY_ID
+#Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY
+# The cleanups delete uploads attached nowhere from it.
+Volume=pletyvo-media:/app/var/media
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+# As the backend's: a worker that fails its health check is killed and
+# started again.
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:3000/api/v1/health
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=30s
+HealthOnFailure=kill
+# Time to finish deliveries in progress on stop.
+PodmanArgs=--stop-timeout=30
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

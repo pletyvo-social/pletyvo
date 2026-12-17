@@ -5,7 +5,8 @@ Description=Pletyvo: web app
 ContainerName=pletyvo-web
 # The same release as pletyvo-backend.container.
 Image=ghcr.io/pletyvo-social/pletyvo-frontend:latest
-Network=pletyvo.network
+# Not on pletyvo.network: static files need nothing there, and it keeps off
+# Redis and Postgres. Caddy reaches it on the port below.
 PublishPort=127.0.0.1:8080:8080
 ReadOnly=true
 DropCapability=ALL
