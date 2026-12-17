@@ -22,13 +22,18 @@ type Props = {
 export function ConfirmDialog({ open, title, children, confirmLabel, tone = 'danger', onConfirm, onCancel }: Props) {
   const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
   const titleId = useId()
   const bodyId = useId()
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
+    if (open && !dialog.open) {
+      dialog.showModal()
+      // Not autoFocus: that acts once, when mounted; this dialog may be mounted closed and opened many times.
+      cancel.current?.focus()
+    }
     if (!open && dialog.open) dialog.close()
   }, [open])
 
@@ -57,7 +62,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, tone = 'dan
           </div>
         )}
         <div className={styles.buttons}>
-          <Button variant="secondary" onClick={onCancel} autoFocus>
+          <Button ref={cancel} variant="secondary" onClick={onCancel}>
             {t('common.cancel')}
           </Button>
           <Button className={tone === 'danger' ? styles.danger : undefined} onClick={onConfirm}>
