@@ -267,7 +267,7 @@ systemctl --user start pletyvo-worker-2
 
 While no worker runs, nothing is lost: what other servers must be told waits in the database, and deliveries and pushes in Redis, until a worker starts again. Nothing reaches other servers and no push is sent meanwhile.
 
-To go back to one container, put the `#` back in front of `Environment=BACKGROUND_JOBS=false`, `daemon-reload` and restart `pletyvo-backend`, then stop the workers and remove their units (`systemctl --user stop pletyvo-worker`, `rm pletyvo-worker*.container`, `daemon-reload`).
+To go back to one container, put the `#` back in front of `Environment=BACKGROUND_JOBS=false`, `daemon-reload` and restart `pletyvo-backend`, then stop every worker and remove their units (`systemctl --user stop pletyvo-worker pletyvo-worker-2`, naming each one you made, then `rm pletyvo-worker*.container` and `daemon-reload`).
 
 ## Changing settings
 
@@ -318,14 +318,13 @@ systemctl --user restart pletyvo-caddy
 
 ## Upgrading
 
-Pull the new images, apply the new release's migrations with a container of their own while the old backend keeps serving, and restart the rest only if they succeeded:
+Pull the new images, apply the new release's migrations with a container of their own while the old backend keeps serving, and restart the rest only if every step before succeeded:
 
 ```bash
-podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest ghcr.io/pletyvo-social/pletyvo-caddy:latest
-systemctl --user daemon-reload
-
-IMAGE=$(sed -n 's/^Image=//p' ~/.config/containers/systemd/pletyvo/pletyvo-migrate.container)
-podman run --rm --network pletyvo \
+podman pull ghcr.io/pletyvo-social/pletyvo-backend:latest ghcr.io/pletyvo-social/pletyvo-frontend:latest ghcr.io/pletyvo-social/pletyvo-caddy:latest \
+  && systemctl --user daemon-reload \
+  && IMAGE=$(sed -n 's/^Image=//p' ~/.config/containers/systemd/pletyvo/pletyvo-migrate.container) \
+  && podman run --rm --network pletyvo \
   --env-file ~/.config/pletyvo/pletyvo.env \
   -e DB_HOST=pletyvo-postgres -e DB_PORT=5432 -e DB_USER=pletyvo -e DB_NAME=pletyvo \
   --secret pletyvo-db-password,type=env,target=DB_PASSWORD \
@@ -336,7 +335,7 @@ podman run --rm --network pletyvo \
 
 With [workers](#a-worker-beside-the-backend), add each to the last line: `pletyvo-backend pletyvo-worker pletyvo-web pletyvo-caddy`.
 
-The migrations run in a single transaction: if one fails, nothing changes, nothing is restarted, and the old backend (and workers) keep running on the old schema. The output says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines; `IMAGE` is the release they name, so the migrations are the ones of the release the backend restarts on. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations. Restarting `pletyvo-migrate` itself still works, as before, but it stops the backend first, so a failed migration leaves it stopped.
+A pull that fails stops it there. The migrations run in a single transaction: if one fails, nothing changes, nothing is restarted, and the old backend (and workers) keep running on the old schema. The output says why. Fix the cause (or pin the previous release in the `Image=` lines and pull it), then run the same commands again. `daemon-reload` is what makes systemd use edited `Image=` lines; `IMAGE` is the release they name, so the migrations are the ones of the release the backend restarts on. Don't enable `podman auto-update` for these units: it would restart the backend without its migrations. Restarting `pletyvo-migrate` itself still works, as before, but it stops the backend first, so a failed migration leaves it stopped.
 
 A release can also change the files in `apps/backend/deploy`. After `git pull`, compare them with your copies (`diff -r quadlet ~/.config/containers/systemd/pletyvo`, and `diff quadlet-worker/pletyvo-worker.container ~/.config/containers/systemd/pletyvo/pletyvo-worker.container` with a worker) and carry over what changed, keeping your own settings.
 
@@ -347,11 +346,12 @@ From this release on, `pletyvo-backend.container` reads `JWT_ACCESS_KEY` from a 
 ```bash
 cd ~/.config/pletyvo
 for pair in JWT_ACCESS_KEY:pletyvo-jwt-access-key VAPID_PRIVATE_KEY:pletyvo-vapid-private-key HCAPTCHA_SECRET:pletyvo-hcaptcha-secret; do
-  VALUE=$(sed -n "s/^${pair%%:*}=//p" pletyvo.env)
-  [ -n "$VALUE" ] && printf '%s' "$VALUE" | podman secret create "${pair#*:}" - && sed -i "s/^${pair%%:*}=.*/${pair%%:*}=/" pletyvo.env
+  VALUE=$(sed -n "s/^[[:space:]]*${pair%%:*}=//p" pletyvo.env | tail -n 1)
+  [ -n "$VALUE" ] && printf '%s' "$VALUE" | podman secret create "${pair#*:}" - && sed -i "s/^[[:space:]]*${pair%%:*}=.*/${pair%%:*}=/" pletyvo.env
 done
 unset VALUE
 chmod 600 pletyvo.env
+podman secret exists pletyvo-jwt-access-key || echo 'No JWT_ACCESS_KEY was moved: create pletyvo-jwt-access-key yourself (Secrets) before taking the new units'
 podman secret ls
 ```
 
@@ -375,12 +375,13 @@ podman exec pletyvo-crowdsec cscli metrics
 podman exec -i pletyvo-postgres pg_dump -U pletyvo -Fc pletyvo > pletyvo.dump
 ```
 
-Back up what [Operations](./operations.md#backups) lists (the database, the `pletyvo-media` volume and `pletyvo.env`), and the secrets, which are only in Podman's: the database password, and the Web Push key if you set one (a new one ends every browser's subscription). The access token key can be made anew: a new one only has the apps fetch fresh access tokens with their sign-in.
+Back up what [Operations](./operations.md#backups) lists (the database, the `pletyvo-media` volume and `pletyvo.env`), and the secrets, which are only in Podman's: the database password, the Web Push key if you set one (a new one ends every browser's subscription), and hCaptcha's secret if you set one (or copy it again from hCaptcha's dashboard). The access token key can be made anew: a new one only has the apps fetch fresh access tokens with their sign-in.
 
 ```bash
 podman volume export pletyvo-media > media.tar
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-db-password
 podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-vapid-private-key
+podman secret inspect --showsecret --format '{{.SecretData}}' pletyvo-hcaptcha-secret
 ```
 
 To connect the server to the [CrowdSec console](./caddy-crowdsec.md#the-crowdsec-console-optional) (optional), enroll with the key it gives you, accept the server there, and only then restart CrowdSec:
