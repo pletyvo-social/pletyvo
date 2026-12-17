@@ -116,6 +116,14 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
           disabled={disabled}
           placeholder={t('messages.composer.placeholder')}
           onChange={(e) => setText(e.target.value)}
+          // A pasted picture (a screenshot, say) is attached, as in the post composer; text pastes as text.
+          onPaste={(e) => {
+            if (noFilesReason !== undefined) return
+            const pictures = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+            if (pictures.length === 0) return
+            e.preventDefault()
+            pick(pictures)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) {
               e.preventDefault()
