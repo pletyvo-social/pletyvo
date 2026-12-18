@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { MailConnectionError, MailSmtpError, type Mailer } from '@nestjs/mail';
 import { type Job, UnrecoverableError } from 'bullmq';
+import type { MockInstance } from 'vitest';
 import type {
   BackgroundJobsSettings,
   ConsumerFailures,
@@ -41,6 +42,13 @@ const pending = (fields: Partial<PendingSignup> = {}): PendingSignup => ({
 });
 
 describe('SignupCodeProcessor', () => {
+  let log: MockInstance<Logger['log']>;
+  beforeEach(() => {
+    log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => log.mockRestore());
+  const logged = () => log.mock.calls.map(([line]) => String(line));
+
   const make = ({
     mail = true,
     jobs = true,
@@ -157,6 +165,30 @@ describe('SignupCodeProcessor', () => {
     const gone = make({ signup: null });
     await gone.processor.process(job());
     expect(gone.mailer.send).not.toHaveBeenCalled();
+  });
+
+  it('logs each mail sent or dropped by its job id, the same line for either mail', async () => {
+    await make().processor.process(job());
+    await make({ signup: pending({ emailTaken: true }) }).processor.process(
+      job(),
+    );
+    await make({
+      signup: pending({ codeExpiresAt: NOW - 1 }),
+    }).processor.process(job());
+    await make({ signup: null }).processor.process(job());
+    expect(logged()).toEqual([
+      'Sent signup-code_abc_1',
+      'Sent signup-code_abc_1',
+      'Dropped signup-code_abc_1: the code expired',
+      'Dropped signup-code_abc_1: replaced, or the sign-up is over',
+    ]);
+  });
+
+  it('logs no mail as sent when sending fails', async () => {
+    const { processor, mailer } = make();
+    mailer.send.mockRejectedValue(new Error('down'));
+    await processor.process(job()).catch(() => {});
+    expect(logged()).toEqual([]);
   });
 
   it('gives up at once on a permanent refusal, without the address in the error', async () => {

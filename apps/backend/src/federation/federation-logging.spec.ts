@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { FetchError } from '@fedify/fedify';
-import { logFailure } from './federation-logging.js';
+import { getLogger, resetSync } from '@logtape/logtape';
+import {
+  configureFederationLogging,
+  logFailure,
+} from './federation-logging.js';
 import { InboxHandlers } from './inbox.handlers.js';
 
 const url = 'https://remote.example/users/someone/statuses/1';
@@ -63,5 +67,84 @@ describe('InboxHandlers.failed', () => {
     expect(lines()).toHaveLength(1);
     expect(lines()[0]).toContain('FetchError, HTTP 503');
     expect(lines()[0]).not.toContain('remote.example');
+  });
+});
+
+describe('configureFederationLogging', () => {
+  const outbox = getLogger(['fedify', 'federation', 'outbox']);
+  const inbox = getLogger(['fedify', 'federation', 'inbox']);
+  const create = { type: 'Create', id: `${url}#create`, actor: url };
+
+  /** Every line written at each level while `run` logs through Fedify's loggers. */
+  const linesOf = (run: () => void) => {
+    const spies = (['log', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(Logger.prototype, level).mockImplementation(() => {}),
+    );
+    configureFederationLogging();
+    try {
+      run();
+    } finally {
+      resetSync();
+    }
+    const [log, warn, error] = spies.map((spy) =>
+      spy.mock.calls.map((call) => call.join('\n')),
+    );
+    return { log, warn, error };
+  };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('logs each delivery and each activity processed by its type, with no address', () => {
+    const { log } = linesOf(() => {
+      outbox.info('Successfully sent activity {activityId} to {inbox}.', {
+        activity: create,
+        activityId: create.id,
+        inbox: `${url}/inbox`,
+        attempt: 0,
+      });
+      outbox.info('Successfully sent activity {activityId} to {inbox}.', {
+        activity: { ...create, type: 'Delete' },
+        inbox: `${url}/inbox`,
+        attempt: 3,
+      });
+      inbox.info('Activity {activityId} has been processed.', {
+        activityId: create.id,
+        activity: { ...create, type: 'Follow' },
+      });
+    });
+    expect(log).toEqual([
+      'Delivered Create to another server',
+      'Delivered Delete to another server (retry 3)',
+      'Processed Follow from another server',
+    ]);
+  });
+
+  it('shows no type another server wrote other than a plain word', () => {
+    const { log } = linesOf(() =>
+      inbox.info('Activity {activityId} has been processed.', {
+        activity: { type: `Create\n${url}` },
+      }),
+    );
+    expect(log).toEqual(['Processed an activity from another server']);
+  });
+
+  it("drops Fedify's other info and debug records, and keeps its warnings without values", () => {
+    const lines = linesOf(() => {
+      outbox.debug('Sending activity {activityId} to inboxes', {
+        activityId: create.id,
+      });
+      inbox.info('Something else about {actor}', { actor: url });
+      outbox.warning('Failed to send activity {activityId} to {inbox}', {
+        activityId: create.id,
+        inbox: url,
+      });
+    });
+    expect(lines).toEqual({
+      log: [],
+      warn: [
+        'fedify.federation.outbox: Failed to send activity {activityId} to {inbox}',
+      ],
+      error: [],
+    });
   });
 });

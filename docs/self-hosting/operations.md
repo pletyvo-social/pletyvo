@@ -112,6 +112,23 @@ docker compose logs -f caddy crowdsec
 
 The backend logs one JSON object per line. Activity records (`"context":"Activity"`) carry ids only, never emails, names, addresses or post text.
 
+Whatever does the background work (the backend, or the worker beside it) logs a line for each piece of it done, by id:
+
+| Context               | Lines                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `SignupCodeProcessor` | `Sent signup-code_<sign-up id>_<send>`, or `Dropped ...` for a code replaced or expired before it went out |
+| `PushProcessor`       | `Sent <notification or message id>_<subscription id>`, or `Dropped ...` with the reason                    |
+| `OutboxRelay`         | `Handled <topic> <id> in <n> ms`: a change handed to federation                                            |
+| `Fedify`              | `Delivered Create to another server`, `Processed Follow from another server`                               |
+
+To check that a sign-up code went out (in the `worker`'s log instead, if you run one):
+
+```bash
+docker compose logs backend | grep SignupCodeProcessor
+```
+
+`LOG_LEVEL=warn` in `.env` keeps only warnings and errors; the default, `log`, keeps these lines too.
+
 ## Health
 
 `GET /api/v1/health` answers `200` while the backend can reach its database, and `503` when it can't or while it shuts down. The image's own health check uses it, so `docker compose ps` shows `healthy`.

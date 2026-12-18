@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Inject, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import {
   BACKGROUND_JOBS,
@@ -8,10 +8,22 @@ import {
 } from '../common/background-jobs.js';
 import {
   PUSH_QUEUE,
+  type PushDelivery,
   type PushJob,
   PushSubscriptionsService,
 } from './push-subscriptions.service.js';
 import { WebPushService } from './web-push.service.js';
+
+/** The log line of each push done with, by its job id (ids only). */
+const LINES: Record<PushDelivery, (job: string) => string> = {
+  sent: (job) => `Sent ${job}`,
+  unneeded: (job) => `Dropped ${job}: read, or gone`,
+  ended: (job) =>
+    `Dropped ${job} and its subscription: the sign-in ended or the account is disabled`,
+  gone: (job) =>
+    `Dropped ${job} and its subscription: the browser unsubscribed`,
+  refused: (job) => `The push service refused ${job}`,
+};
 
 /**
  * Sends queued pushes; a push service that's busy or down gets the job
@@ -24,6 +36,8 @@ export class PushProcessor
   extends WorkerHost
   implements OnApplicationBootstrap
 {
+  private readonly logger = new Logger(PushProcessor.name);
+
   constructor(
     private readonly push: PushSubscriptionsService,
     private readonly webPush: WebPushService,
@@ -45,7 +59,11 @@ export class PushProcessor
     this.worker.run().then(() => ended(), ended);
   }
 
+  /** Logs each push done with; one the push service refused, as a warning. */
   async process(job: Job<PushJob>): Promise<void> {
-    await this.push.deliver(job.data);
+    const outcome = await this.push.deliver(job.data);
+    const line = LINES[outcome](String(job.id));
+    if (outcome === 'refused') this.logger.warn(line);
+    else this.logger.log(line);
   }
 }
