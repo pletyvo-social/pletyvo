@@ -89,4 +89,42 @@ describe('BlockDialog', () => {
 
     expect(container.querySelector('[role="alert"]')!.textContent).not.toBe('')
   })
+
+  it('counts the reason as the server does: an emoji is two', () => {
+    type(reason(), 'x'.repeat(499) + '🙂')
+
+    expect(container.textContent).toContain('501 / 500')
+    expect(submit().disabled).toBe(true)
+  })
+
+  it('clears an error once the reason changes', async () => {
+    onSubmit.mockRejectedValueOnce(new Error('Check the fields.'))
+    type(reason(), 'Spam')
+    await act(async () => submit().click())
+    expect(container.querySelector('[role="alert"]')!.textContent).not.toBe('')
+
+    type(reason(), 'Spam in comments')
+
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('')
+  })
+
+  it('saves a block changed in its reason alone with its end as it was, to the millisecond', async () => {
+    const until = new Date(NOW + 2 * DAY + 45_123).toISOString()
+    act(() =>
+      root.render(
+        createElement(BlockDialog, { open: false, name: 'Olena', initial: { until, reason: 'Spam' }, onSubmit, onCancel }),
+      ),
+    )
+    act(() =>
+      root.render(
+        createElement(BlockDialog, { open: true, name: 'Olena', initial: { until, reason: 'Spam' }, onSubmit, onCancel }),
+      ),
+    )
+
+    type(reason(), 'Spam, again')
+    await act(async () => submit().click())
+
+    expect(onSubmit).toHaveBeenCalledWith({ until, reason: 'Spam, again' })
+  })
 })
+

@@ -22,7 +22,8 @@ const DAY = 24 * 60 * 60 * 1000
 const DURATIONS = [1, 3, 7, 30] as const
 type Choice = (typeof DURATIONS)[number] | 'date'
 
-const length = (text: string) => [...text.trim()].length
+/** As the server counts: UTF-16 code units (an emoji is two). */
+const length = (text: string) => text.trim().length
 
 /** A time as `<input type="datetime-local">` holds it: local, to the minute. */
 function localInput(time: number): string {
@@ -75,7 +76,10 @@ export function BlockDialog({ open, name, initial, onSubmit, onCancel }: Props) 
   function until(): string | null {
     const now = Date.now()
     if (choice !== 'date') return new Date(now + choice * DAY).toISOString()
-    const end = new Date(date).getTime()
+    // The block's own end, the field untouched: as it is, not cut to the
+    // minute the field shows (a shorter block, and one more change logged).
+    const kept = initial && date === localInput(Date.parse(initial.until))
+    const end = kept ? Date.parse(initial.until) : new Date(date).getTime()
     return Number.isNaN(end) || end <= now || end > now + BLOCK_MAX_DAYS * DAY ? null : new Date(end).toISOString()
   }
 
@@ -150,7 +154,10 @@ export function BlockDialog({ open, name, initial, onSubmit, onCancel }: Props) 
         <TextAreaField
           label={t('moderation.block.reason')}
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => {
+            setReason(e.target.value)
+            setError('')
+          }}
           rows={3}
           required
           aside={
