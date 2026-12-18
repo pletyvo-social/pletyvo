@@ -2,16 +2,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
-import { Avatar } from '../components/Avatar'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
-import { initialOf } from '../lib/myProfile'
 import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
+import { actorName, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupMembersPage.module.css'
 
@@ -87,13 +86,7 @@ export function GroupMembersPage() {
             {items.map((m) => (
               <li key={m.actor.id} className={styles.row}>
                 <ActorLink actor={m.actor} className={styles.avatarLink} title={actorName(m.actor)}>
-                  <Avatar
-                    initial={initialOf(actorName(m.actor))}
-                    color={avatarColorOf(m.actor.handle ?? m.actor.id)}
-                    src={m.actor.avatar?.smallUrl}
-                    banned={m.actor.banned}
-                    size={44}
-                  />
+                  <ActorAvatar actor={m.actor} size={44} />
                 </ActorLink>
                 <div className={styles.info}>
                   <div className={styles.nameRow}>

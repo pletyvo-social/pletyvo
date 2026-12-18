@@ -3,11 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { changeRecoveryKey, loadE2ee, useE2ee } from '../lib/e2ee/account'
 import { type Blocked, listBlocks, unblock } from '../lib/messages/api'
-import { initialOf } from '../lib/myProfile'
-import { actorName, avatarOf } from '../lib/views'
+import { actorName } from '../lib/views'
 import { messagingErrorText } from '../pages/messages/errors'
 import { RecoveryKeyCard, StartOverDialog } from '../pages/messages/Setup'
-import { Avatar } from './Avatar'
+import { ActorAvatar } from './ActorAvatar'
 import { Button } from './Button'
 import { Card, CardTitle } from './Card'
 import { LoadState } from './LoadState'
@@ -116,10 +115,9 @@ function BlockedPeople() {
         <ul className={styles.people}>
           {items.map(({ actor }) => {
             const name = actorName(actor)
-            const avatar = avatarOf(actor)
             return (
               <li key={actor.id} className={styles.person}>
-                <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
+                <ActorAvatar actor={actor} size={36} />
                 <span className={styles.who}>
                   <b>{name}</b>
                   <span>{actor.handle}</span>

@@ -9,9 +9,10 @@ import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf } from '../lib/views'
+import { actorName, avatarColorOf, serverOf, signedName } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities'
+import { ActorAvatar } from './ActorAvatar'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -183,14 +184,13 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const author = comment.author
-  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const name = signedName(author)
   const server = author.type === 'person' ? serverOf(author.handle) : undefined
-  const look = avatarOf(author)
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
   const like = useLike(comment.id, comment.likes)
   return (
     <li className={styles.item}>
-      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={32} shape={look.shape} dashed={look.dashed} banned={look.banned} />
+      <ActorAvatar actor={author} size={32} />
       <div className={styles.body}>
         <div className={styles.bubble}>
           <div className={styles.byline}>
@@ -245,11 +245,10 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
 function AsSwitch({ identity, onNext }: { identity: Identity; onNext: () => void }) {
   const { t } = useTranslation()
   const name = actorName(identity.actor)
-  const look = avatarOf(identity.actor)
   const label = t('comments.commentAs', { name })
   return (
     <button type="button" className={styles.asSwitch} aria-label={label} title={label} onClick={onNext}>
-      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={28} shape={look.shape} dashed={look.dashed} />
+      <ActorAvatar actor={identity.actor} size={28} />
       <Icon name="chevronDown" size={12} />
     </button>
   )

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
 import { AddFriendDialog } from '../components/AddFriendDialog'
-import { Avatar } from '../components/Avatar'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -20,9 +20,9 @@ import {
   useFriendSummary,
 } from '../lib/friends'
 import { openConversation } from '../lib/messages/api'
-import { initialOf, useMyProfile } from '../lib/myProfile'
+import { useMyProfile } from '../lib/myProfile'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, type FriendSummary, type FriendView, type Page, serverOf } from '../lib/views'
+import { actorName, type FriendSummary, type FriendView, type Page, serverOf } from '../lib/views'
 import { messagingErrorText } from './messages/errors'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'
@@ -367,13 +367,7 @@ export function FriendsPage() {
                   const busy = busyIds.has(friend.actor.id)
                   return (
                     <li key={friend.actor.id} className={styles.row}>
-                      <Avatar
-                        initial={initialOf(name)}
-                        color={avatarColorOf(friend.actor.handle ?? friend.actor.id)}
-                        src={friend.actor.avatar?.smallUrl}
-                        banned={friend.actor.banned}
-                        size={48}
-                      />
+                      <ActorAvatar actor={friend.actor} size={48} />
                       <div className={styles.info}>
                         <div className={styles.nameLine}>
                           <ActorLink actor={friend.actor} className={styles.name}>

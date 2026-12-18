@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActorLink } from '../components/ActorLink'
-import { Avatar } from '../components/Avatar'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -9,9 +9,8 @@ import { LoadState } from '../components/LoadState'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
 import { banMember, outranks, removeMember } from '../lib/groups'
-import { initialOf } from '../lib/myProfile'
 import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
+import { actorName, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import members from './GroupMembersPage.module.css'
 import styles from './GroupSettingsPage.module.css'
 
@@ -215,13 +214,7 @@ function MemberList({
             {list.items.map((m) => (
               <li key={m.actor.id} className={`${members.row} ${styles.row}`}>
                 <ActorLink actor={m.actor} className={members.avatarLink} title={actorName(m.actor)}>
-                  <Avatar
-                    initial={initialOf(actorName(m.actor))}
-                    color={avatarColorOf(m.actor.handle ?? m.actor.id)}
-                    src={m.actor.avatar?.smallUrl}
-                    banned={m.actor.banned}
-                    size={44}
-                  />
+                  <ActorAvatar actor={m.actor} size={44} />
                 </ActorLink>
                 <div className={members.info}>
                   <div className={members.nameRow}>

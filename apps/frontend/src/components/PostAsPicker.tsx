@@ -1,10 +1,9 @@
 import { type KeyboardEvent, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { initialOf } from '../lib/myProfile'
 import type { Identity } from '../lib/personas'
-import { actorName, avatarOf } from '../lib/views'
-import { Avatar } from './Avatar'
+import { actorName } from '../lib/views'
+import { ActorAvatar } from './ActorAvatar'
 import styles from './PostAsPicker.module.css'
 
 type Props = {
@@ -50,7 +49,6 @@ export function PostAsPicker({ identities, value, onChange, newPersonaHref }: Pr
       </span>
       <div role="radiogroup" aria-labelledby={labelId} className={styles.choices} ref={group} onKeyDown={keys}>
         {identities.map((identity) => {
-          const look = avatarOf(identity.actor)
           const name = actorName(identity.actor)
           const checked = identity.key === value.key
           return (
@@ -63,7 +61,7 @@ export function PostAsPicker({ identities, value, onChange, newPersonaHref }: Pr
               className={styles.choice}
               onClick={() => onChange(identity.key)}
             >
-              <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} size={28} />
+              <ActorAvatar actor={identity.actor} size={28} />
               <span className={styles.name}>{name}</span>
               {identity.kind === 'persona' && <span className={styles.tag}>{t('post.chipPersona')}</span>}
               {identity.kind === 'group' && identity.moderatorsOnly && <span className={styles.tag}>{t('composer.tagGroup')}</span>}

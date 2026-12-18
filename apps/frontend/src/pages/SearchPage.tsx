@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
@@ -316,14 +317,7 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
   )
   return (
     <>
-      <Avatar
-        initial={initialOf(name)}
-        color={avatarColorOf(actor.handle ?? actor.id)}
-        src={actor.avatar?.smallUrl}
-        banned={actor.banned}
-        size={48}
-        shape={actor.type === 'group' ? 'square' : 'round'}
-      />
+      <ActorAvatar actor={actor} size={48} />
       <div className={styles.info}>
         <span className={styles.nameLine}>
           {nameLink}

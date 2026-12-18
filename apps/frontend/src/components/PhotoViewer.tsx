@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type CSSProperties,
   useEffect,
   useId,
@@ -14,6 +15,7 @@ import {
   dragResult,
   PULL_TO_CLOSE,
 } from "../lib/photoGesture";
+import { ActorAvatar } from "./ActorAvatar";
 import { Avatar, type AvatarColor } from "./Avatar";
 import { Icon } from "./Icon";
 import styles from "./PhotoViewer.module.css";
@@ -35,7 +37,8 @@ export type PhotoAbout = {
   name: string;
   /** A handle, or where and when: "Board games · 15 min ago". */
   detail?: string;
-  avatar: { initial: string; color: AvatarColor; src?: string; banned?: boolean };
+  /** A post's author, drawn as everywhere (`ActorAvatar`); or, for what isn't such an actor (a profile's own photos), a letter or picture. */
+  avatar: { actor: ComponentProps<typeof ActorAvatar>["actor"] } | { initial: string; color: AvatarColor; src?: string; banned?: boolean };
   /** The post's text, as plain text. */
   caption?: string;
 };
@@ -402,14 +405,11 @@ function Author({
   const Name = titleId ? "h2" : "span";
   return (
     <div className={`${styles.author} ${className}`}>
-      <Avatar
-        initial={about.avatar.initial}
-        color={about.avatar.color}
-        src={about.avatar.src}
-        banned={about.avatar.banned}
-        size={36}
-        className={styles.authorAvatar}
-      />
+      {"actor" in about.avatar ? (
+        <ActorAvatar actor={about.avatar.actor} size={36} className={styles.authorAvatar} />
+      ) : (
+        <Avatar {...about.avatar} size={36} className={styles.authorAvatar} />
+      )}
       <span className={styles.authorText}>
         <Name id={titleId} className={styles.authorName}>
           {about.name}

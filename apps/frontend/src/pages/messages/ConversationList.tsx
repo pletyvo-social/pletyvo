@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { Avatar } from '../../components/Avatar'
+import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { LoadState } from '../../components/LoadState'
@@ -13,9 +13,8 @@ import { previewOf } from '../../lib/messages/files'
 import { messagePlainText } from '../../lib/messages/markdown'
 import { type Preview, usePreviews, wantPreview } from '../../lib/messages/previews'
 import { useUnreadMessages } from '../../lib/messages/unread'
-import { initialOf } from '../../lib/myProfile'
 import { formatListTime } from '../../lib/time'
-import { actorName, avatarOf } from '../../lib/views'
+import { actorName } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { NewConversationDialog } from './NewConversationDialog'
 import { retentionSentence } from './retentionText'
@@ -152,7 +151,6 @@ function ConversationRow({
   const { t } = useTranslation()
   const other = conversation.with
   const name = actorName(other)
-  const avatar = avatarOf(other)
   const unread = conversation.unreadCount
   return (
     <Link
@@ -161,7 +159,7 @@ function ConversationRow({
       aria-current={selected ? 'page' : undefined}
       data-unread={unread > 0 || undefined}
     >
-      <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={44} banned={avatar.banned} />
+      <ActorAvatar actor={other} size={44} />
       <span className={styles.rowMain}>
         <span className={styles.rowTop}>
           <b className={styles.rowName}>{name}</b>

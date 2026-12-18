@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { Avatar } from '../../components/Avatar'
+import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { LoadState } from '../../components/LoadState'
@@ -10,9 +10,9 @@ import { ApiError } from '../../lib/api'
 import { type Device, ForgedRecordError } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
 import { setShownConversation, type Shown, type Thread, threadOf, useThread } from '../../lib/messages/thread'
-import { initialOf, useMyProfile } from '../../lib/myProfile'
+import { useMyProfile } from '../../lib/myProfile'
 import { formatDaySeparator } from '../../lib/time'
-import { actorName, actorPath, avatarOf, serverOf } from '../../lib/views'
+import { actorName, actorPath, serverOf } from '../../lib/views'
 import { isNotFederated, messagingErrorText, noFilesText } from './errors'
 import { MessageBubble } from './MessageBubble'
 import { MessageComposer } from './MessageComposer'
@@ -79,7 +79,6 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
 
   const other = conversation.with
   const name = actorName(other)
-  const avatar = avatarOf(other)
   // Back to the tab it was opened from, while it's still a request there.
   const back = params.get('list') === 'requests' && conversation.state === 'request_received' ? '/messages?list=requests' : '/messages'
   const otherRecord = state.changed ?? device.acceptedRecordOf(other.url) ?? null
@@ -114,7 +113,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         <Link to={back} className={styles.back} aria-label={t('messages.thread.back')}>
           <Icon name="chevronLeft" />
         </Link>
-        <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
+        <ActorAvatar actor={other} size={36} />
         <div className={styles.threadWho}>
           {remote || !other.username ? (
             <span className={styles.threadName}>{name}</span>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { Avatar } from '../components/Avatar'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { BlockDialog } from '../components/BlockDialog'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -22,9 +22,9 @@ import {
   unverifyUser,
   verifyUser,
 } from '../lib/moderation'
-import { initialOf, useMyProfile } from '../lib/myProfile'
+import { useMyProfile } from '../lib/myProfile'
 import { usePaged } from '../lib/usePaged'
-import { actorName, actorPath, avatarOf, serverOf } from '../lib/views'
+import { actorName, actorPath, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './ModerationPage.module.css'
 
@@ -168,7 +168,7 @@ export function ModerationPage() {
               const busy = pending.has(user.actor.id)
               return (
                 <li key={user.actor.id} className={styles.row} aria-busy={busy || undefined}>
-                  <Avatar initial={initialOf(name)} {...avatarOf(user.actor)} size={44} />
+                  <ActorAvatar actor={user.actor} size={44} />
                   <div className={styles.info}>
                     <div className={styles.nameRow}>
                       <h2 className={styles.name}>
