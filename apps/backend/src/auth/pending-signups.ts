@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Clock } from '../common/clock.js';
 import { REDIS } from '../common/redis.js';
 import { LOCALES } from '../i18n/locales.js';
-import { hashSignupCode } from './signup-code.js';
+import { SignupCodes } from './signup-code.js';
 import {
   CODE_TTL_MS,
   MAX_SENDS,
@@ -21,7 +21,6 @@ const pendingSignupSchema = z.object({
   locale: z.enum(LOCALES),
   passwordHash: z.string(),
   emailTaken: z.stringbool(),
-  codeHash: z.string(),
   codeIssuedAt: z.coerce.number(),
   codeExpiresAt: z.coerce.number(),
   wrongTries: z.coerce.number(),
@@ -61,19 +60,20 @@ export type CodeCheck =
 /**
  * Decides a code in one step, so guesses sent at once can't be compared
  * against a count read before the others were added. ARGV: now, the
- * guess's hash, max wrong tries, sign-up lifetime. A sign-up for a taken
+ * guess, max wrong tries, sign-up lifetime, then the code of each send
+ * (1, 2, ...): only the latest send's counts. A sign-up for a taken
  * address takes no code: it never got one.
  */
 const CHECK_CODE = `
 local f = redis.call('HMGET', KEYS[1], 'wrongTries', 'codeExpiresAt',
-  'createdAt', 'emailTaken', 'codeHash')
+  'createdAt', 'emailTaken', 'sends')
 if not f[1] then return {'gone'} end
 local now = tonumber(ARGV[1])
 if now > tonumber(f[3]) + tonumber(ARGV[4]) then return {'gone'} end
 if tonumber(f[1]) >= tonumber(ARGV[3]) or now > tonumber(f[2]) then
   return {'expired'}
 end
-if f[4] == 'false' and f[5] == ARGV[2] then
+if f[4] == 'false' and ARGV[2] == ARGV[4 + tonumber(f[5])] then
   local all = redis.call('HGETALL', KEYS[1])
   redis.call('DEL', KEYS[1])
   return {'ok', all}
@@ -82,9 +82,10 @@ return {'invalid', redis.call('HINCRBY', KEYS[1], 'wrongTries', 1)}
 `;
 
 /**
- * A new code, unless the last one went out less than the cooldown ago or
- * the sign-up has sent all it may. ARGV: now, codeHash, cooldown, max
- * sends, code lifetime, sign-up lifetime.
+ * A new code (the next send), unless the last one went out less than the
+ * cooldown ago or the sign-up has sent all it may; answers with the
+ * sign-up as this change left it. ARGV: now, cooldown, max sends, code
+ * lifetime, sign-up lifetime.
  */
 const REPLACE_CODE = `
 if redis.call('EXISTS', KEYS[1]) == 0 then return 'gone' end
@@ -92,20 +93,20 @@ local now = tonumber(ARGV[1])
 local last = tonumber(redis.call('HGET', KEYS[1], 'lastSentAt'))
 local sends = tonumber(redis.call('HGET', KEYS[1], 'sends'))
 local createdAt = tonumber(redis.call('HGET', KEYS[1], 'createdAt'))
-if now < last + tonumber(ARGV[3]) then return 'too-soon' end
-if sends >= tonumber(ARGV[4]) then return 'limit' end
-local expires = math.min(now + tonumber(ARGV[5]), createdAt + tonumber(ARGV[6]))
-redis.call('HSET', KEYS[1], 'codeHash', ARGV[2], 'codeIssuedAt', now,
-  'codeExpiresAt', expires, 'wrongTries', 0, 'sends', sends + 1,
-  'lastSentAt', now)
-return 'ok'
+if now < last + tonumber(ARGV[2]) then return 'too-soon' end
+if sends >= tonumber(ARGV[3]) then return 'limit' end
+local expires = math.min(now + tonumber(ARGV[4]), createdAt + tonumber(ARGV[5]))
+redis.call('HSET', KEYS[1], 'codeIssuedAt', now, 'codeExpiresAt', expires,
+  'wrongTries', 0, 'sends', sends + 1, 'lastSentAt', now)
+return redis.call('HGETALL', KEYS[1])
 `;
 
 /**
  * Sign-ups waiting for their emailed code (REQUIRE_EMAIL_CONFIRMATION), in
  * Redis, so nothing is in the database before the address is confirmed.
  * One hash per sign-up, `signup:<id>`, gone an hour after it began (the
- * TTL; `get()` also checks the time with `Clock`). Every change that
+ * TTL; `get()` also checks the time with `Clock`). It holds no code:
+ * `SignupCodes` works each one out from the id and the send number. Every change that
  * depends on what is stored is one atomic step: parallel guesses can't
  * get past the wrong-try limit, nor resends send two codes, nor one
  * sign-up be finished twice.
@@ -115,18 +116,16 @@ export class PendingSignups {
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     private readonly clock: Clock,
+    private readonly codes: SignupCodes,
   ) {}
 
-  async create(
-    details: PendingSignupDetails,
-    code: string,
-  ): Promise<PendingSignup> {
+  /** A sign-up at its first send: `SignupCodes.codeFor(id, 1)` is its code. */
+  async create(details: PendingSignupDetails): Promise<PendingSignup> {
     const id = randomBytes(16).toString('base64url');
     const now = this.clock.now();
     const signup: PendingSignup = {
       id,
       ...details,
-      codeHash: hashSignupCode(id, code),
       codeIssuedAt: now,
       codeExpiresAt: now + CODE_TTL_MS,
       wrongTries: 0,
@@ -155,24 +154,17 @@ export class PendingSignups {
         1,
         key(id),
         this.clock.now(),
-        hashSignupCode(id, code),
+        code,
         MAX_WRONG_TRIES,
         SIGNUP_TTL_MS,
+        ...Array.from({ length: MAX_SENDS }, (_, i) =>
+          this.codes.codeFor(id, i + 1),
+        ),
       ),
     );
     switch (answer[0]) {
-      case 'ok': {
-        const stored = Object.fromEntries(
-          Array.from({ length: answer[1].length / 2 }, (_, i) => [
-            answer[1][2 * i],
-            answer[1][2 * i + 1],
-          ]),
-        );
-        return {
-          result: 'ok',
-          signup: { id, ...pendingSignupSchema.parse(stored) },
-        };
-      }
+      case 'ok':
+        return { result: 'ok', signup: parseFields(id, answer[1]) };
       case 'invalid':
         return { result: 'invalid', tries: answer[1] };
       default:
@@ -180,35 +172,33 @@ export class PendingSignups {
     }
   }
 
-  /** A new code that replaces the last one; null when the sign-up is gone. */
+  /**
+   * The next send, whose code replaces the last one: the sign-up as it left
+   * it, or null when the sign-up is gone.
+   */
   async replaceCode(
     id: string,
-    code: string,
   ): Promise<PendingSignup | 'too-soon' | 'limit' | null> {
-    const result = await this.redis.eval(
-      REPLACE_CODE,
-      1,
-      key(id),
-      this.clock.now(),
-      hashSignupCode(id, code),
-      RESEND_COOLDOWN_MS,
-      MAX_SENDS,
-      CODE_TTL_MS,
-      SIGNUP_TTL_MS,
+    const result = replaceAnswer.parse(
+      await this.redis.eval(
+        REPLACE_CODE,
+        1,
+        key(id),
+        this.clock.now(),
+        RESEND_COOLDOWN_MS,
+        MAX_SENDS,
+        CODE_TTL_MS,
+        SIGNUP_TTL_MS,
+      ),
     );
     if (result === 'too-soon' || result === 'limit') return result;
     if (result === 'gone') return null;
-    return this.get(id);
+    return parseFields(id, result);
   }
 
   /** Puts a taken sign-up back, for its remaining time (after a failure). */
   async restore(signup: PendingSignup): Promise<void> {
     await this.write(signup);
-  }
-
-  /** Whether send number `send` is still the sign-up's latest code. */
-  async isCurrentSend(id: string, send: number): Promise<boolean> {
-    return (await this.redis.hget(key(id), 'sends')) === String(send);
   }
 
   private async write({ id, ...fields }: PendingSignup): Promise<void> {
@@ -221,6 +211,23 @@ export class PendingSignups {
     const failed = results?.find(([error]) => error)?.[0];
     if (failed) throw failed;
   }
+}
+
+/** REPLACE_CODE's reply: a word, or the hash's fields and values. */
+const replaceAnswer = z.union([
+  z.enum(['too-soon', 'limit', 'gone']),
+  z.array(z.string()),
+]);
+
+/** A sign-up from HGETALL's flat [field, value, ...] reply. */
+function parseFields(id: string, flat: string[]): PendingSignup {
+  const stored = Object.fromEntries(
+    Array.from({ length: flat.length / 2 }, (_, i) => [
+      flat[2 * i],
+      flat[2 * i + 1],
+    ]),
+  );
+  return { id, ...pendingSignupSchema.parse(stored) };
 }
 
 /** CHECK_CODE's reply, as ioredis gives it. */

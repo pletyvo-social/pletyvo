@@ -1,29 +1,30 @@
-import * as crypto from 'node:crypto';
-import { hashSignupCode, newSignupCode } from './signup-code.js';
+import type { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.schema.js';
+import { SignupCodes } from './signup-code.js';
 
-vi.mock('node:crypto', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:crypto')>();
-  return { ...actual, randomInt: vi.fn(actual.randomInt) };
-});
+const codesWith = (key: string) =>
+  new SignupCodes({ get: () => key } as unknown as ConfigService<Env, true>);
 
-describe('sign-up codes', () => {
-  afterEach(() => vi.mocked(crypto.randomInt).mockRestore());
+describe('SignupCodes', () => {
+  const codes = codesWith('a'.repeat(32));
 
-  it('pads codes to 6 digits', () => {
-    vi.mocked(crypto.randomInt).mockReturnValueOnce(4213 as never);
-    expect(newSignupCode()).toBe('004213');
+  it('gives one code per send of a sign-up, the same each time it is asked', () => {
+    expect(codes.codeFor('s1', 1)).toBe(codes.codeFor('s1', 1));
+    expect(codes.codeFor('s1', 2)).not.toBe(codes.codeFor('s1', 1));
+    expect(codes.codeFor('s2', 1)).not.toBe(codes.codeFor('s1', 1));
   });
 
-  it('makes 6-digit codes', () => {
-    for (let i = 0; i < 50; i++) expect(newSignupCode()).toMatch(/^\d{6}$/);
+  it('makes 6 digits, leading zeros kept', () => {
+    const all = Array.from({ length: 300 }, (_, i) =>
+      codes.codeFor(`s${i}`, 1),
+    );
+    for (const code of all) expect(code).toMatch(/^\d{6}$/);
+    expect(all.some((code) => code.startsWith('0'))).toBe(true);
   });
 
-  it('hashes each code apart, salted with its sign-up', () => {
-    const hash = hashSignupCode('s1', '004213');
-    expect(hash).not.toContain('004213');
-    expect(hashSignupCode('s1', '004213')).toBe(hash);
-    expect(hashSignupCode('s1', '4213')).not.toBe(hash);
-    expect(hashSignupCode('s1', '004214')).not.toBe(hash);
-    expect(hashSignupCode('s2', '004213')).not.toBe(hash);
+  it('gives other codes under another JWT_ACCESS_KEY: Redis alone tells none', () => {
+    expect(codesWith('b'.repeat(32)).codeFor('s1', 1)).not.toBe(
+      codes.codeFor('s1', 1),
+    );
   });
 });

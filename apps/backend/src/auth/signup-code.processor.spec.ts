@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { MailConnectionError, MailSmtpError, type Mailer } from '@nestjs/mail';
 import { type Job, UnrecoverableError } from 'bullmq';
 import type {
@@ -8,45 +9,63 @@ import type { Clock } from '../common/clock.js';
 import type { MailSettings } from '../mail/mail-settings.js';
 import { AccountExistsMail } from '../mail/account-exists.mail.js';
 import { SignupCodeMail } from '../mail/signup-code.mail.js';
-import type { PendingSignups } from './pending-signups.js';
+import type { PendingSignup, PendingSignups } from './pending-signups.js';
+import type { SignupCodes } from './signup-code.js';
 import type { SignupCodeJob } from './signup-code.jobs.js';
 import { SignupCodeProcessor } from './signup-code.processor.js';
 
 const NOW = Date.parse('2026-12-18T10:00:00Z');
 
-const job = (data: Partial<SignupCodeJob> = {}) =>
+const job = (data: Partial<SignupCodeJob> = {}, attemptsMade = 1) =>
   ({
     id: 'signup-code_abc_1',
-    data: {
-      kind: 'code',
-      signupId: 'abc',
-      send: 1,
-      to: 'ada@example.org',
-      code: '004213',
-      locale: 'uk',
-      expiresAt: NOW + 60_000,
-      ...data,
-    },
+    data: { signupId: 'abc', send: 1, ...data },
+    attemptsMade,
+    opts: { attempts: 6 },
   }) as Job<SignupCodeJob>;
+
+const pending = (fields: Partial<PendingSignup> = {}): PendingSignup => ({
+  id: 'abc',
+  email: 'ada@example.org',
+  username: 'ada',
+  locale: 'uk',
+  passwordHash: 'x',
+  emailTaken: false,
+  codeIssuedAt: NOW,
+  codeExpiresAt: NOW + 60_000,
+  wrongTries: 0,
+  sends: 1,
+  lastSentAt: NOW,
+  createdAt: NOW,
+  ...fields,
+});
 
 describe('SignupCodeProcessor', () => {
   const make = ({
     mail = true,
     jobs = true,
-    current = true,
-  }: { mail?: boolean; jobs?: boolean; current?: boolean } = {}) => {
+    signup = pending(),
+    clock = { now: () => NOW },
+  }: {
+    mail?: boolean;
+    jobs?: boolean;
+    signup?: PendingSignup | null;
+    clock?: { now: () => number };
+  } = {}) => {
     const mailer = { send: vi.fn().mockResolvedValue({ messageId: 'm' }) };
-    const signups = { isCurrentSend: vi.fn().mockResolvedValue(current) };
+    const signups = { get: vi.fn().mockResolvedValue(signup) };
+    const codes = { codeFor: vi.fn().mockReturnValue('004213') };
     const failures = { stopped: vi.fn() };
     const processor = new SignupCodeProcessor(
       mailer as unknown as Mailer,
       signups as unknown as PendingSignups,
-      { now: () => NOW } as Clock,
+      codes as unknown as SignupCodes,
+      clock as Clock,
       { enabled: mail } satisfies MailSettings,
       { enabled: jobs } satisfies BackgroundJobsSettings,
       failures as unknown as ConsumerFailures,
     );
-    return { processor, mailer, signups, failures };
+    return { processor, mailer, signups, codes, failures };
   };
 
   /** Boots it with a worker whose `run()` does what `run` says. */
@@ -85,9 +104,11 @@ describe('SignupCodeProcessor', () => {
     expect(closing.failures.stopped).not.toHaveBeenCalled();
   });
 
-  it("sends the code in the sign-up's language, keyed by the job", async () => {
-    const { processor, mailer } = make();
+  it("sends the code of the job's send, in the sign-up's language, keyed by the job", async () => {
+    const { processor, mailer, signups, codes } = make();
     await processor.process(job());
+    expect(signups.get).toHaveBeenCalledWith('abc');
+    expect(codes.codeFor).toHaveBeenCalledWith('abc', 1);
     expect(mailer.send).toHaveBeenCalledWith(SignupCodeMail, {
       to: 'ada@example.org',
       data: { code: '004213' },
@@ -97,8 +118,11 @@ describe('SignupCodeProcessor', () => {
   });
 
   it('tells the owner of a taken address instead, with no code', async () => {
-    const { processor, mailer } = make();
-    await processor.process(job({ kind: 'account-exists' }));
+    const { processor, mailer, codes } = make({
+      signup: pending({ emailTaken: true }),
+    });
+    await processor.process(job());
+    expect(codes.codeFor).not.toHaveBeenCalled();
     expect(mailer.send).toHaveBeenCalledWith(AccountExistsMail, {
       to: 'ada@example.org',
       data: {},
@@ -108,16 +132,31 @@ describe('SignupCodeProcessor', () => {
   });
 
   it('drops a job whose code has expired, sending nothing', async () => {
-    const { processor, mailer } = make();
-    await processor.process(job({ expiresAt: NOW - 1 }));
+    const { processor, mailer } = make({
+      signup: pending({ codeExpiresAt: NOW - 1 }),
+    });
+    await processor.process(job());
+    expect(mailer.send).not.toHaveBeenCalled();
+  });
+
+  it('checks the time once the sign-up is read, which can take a while', async () => {
+    let now = NOW;
+    const { processor, mailer, signups } = make({ clock: { now: () => now } });
+    signups.get.mockImplementation(async () => {
+      now = NOW + 61_000;
+      return pending();
+    });
+    await processor.process(job());
     expect(mailer.send).not.toHaveBeenCalled();
   });
 
   it('drops a job for a replaced code or a gone sign-up', async () => {
-    const { processor, mailer, signups } = make({ current: false });
-    await processor.process(job({ send: 1 }));
-    expect(signups.isCurrentSend).toHaveBeenCalledWith('abc', 1);
-    expect(mailer.send).not.toHaveBeenCalled();
+    const replaced = make({ signup: pending({ sends: 2 }) });
+    await replaced.processor.process(job({ send: 1 }));
+    expect(replaced.mailer.send).not.toHaveBeenCalled();
+    const gone = make({ signup: null });
+    await gone.processor.process(job());
+    expect(gone.mailer.send).not.toHaveBeenCalled();
   });
 
   it('gives up at once on a permanent refusal, without the address in the error', async () => {
@@ -146,5 +185,33 @@ describe('SignupCodeProcessor', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(UnrecoverableError);
     expect((error as Error).message).not.toContain('@');
+  });
+
+  it('logs a mail it gives up on, with the reason and without the address', () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    try {
+      const { processor } = make();
+      processor.onFailed(
+        job({}, 1),
+        new UnrecoverableError('Sign-up code mail refused: MailSmtpError 550'),
+      );
+      processor.onFailed(
+        job({}, 6),
+        new Error('Sign-up code mail failed: MailConnectionError'),
+      );
+      processor.onFailed(
+        job({}, 2),
+        new Error('Sign-up code mail failed: MailConnectionError'),
+      );
+      expect(warn).toHaveBeenCalledTimes(2);
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines[0]).toContain('signup-code_abc_1');
+      expect(lines[0]).toContain('550');
+      expect(lines.join('\n')).not.toContain('@');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

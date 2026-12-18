@@ -14,7 +14,6 @@ import { AuthService } from './auth.service.js';
 import type { PendingSignupView } from './auth.views.js';
 import { EmailSendLimit } from './email-send-limit.js';
 import { type PendingSignup, PendingSignups } from './pending-signups.js';
-import { newSignupCode } from './signup-code.js';
 import { SignupCodeJobs } from './signup-code.jobs.js';
 import {
   MAX_SENDS,
@@ -88,18 +87,14 @@ export class SignupService {
       this.hasher.hash(input.password),
     ]);
     if (!(await this.sendLimit.take(input.email))) throw emailLimit();
-    const code = newSignupCode();
-    const signup = await this.signups.create(
-      {
-        email: input.email,
-        username: input.username,
-        locale: this.auth.localeOf(input),
-        passwordHash,
-        emailTaken,
-      },
-      code,
-    );
-    await this.send(signup, code);
+    const signup = await this.signups.create({
+      email: input.email,
+      username: input.username,
+      locale: this.auth.localeOf(input),
+      passwordHash,
+      emailTaken,
+    });
+    await this.send(signup);
     this.activity.record('signup.started', { signupId: signup.id });
     return view(signup);
   }
@@ -146,27 +141,18 @@ export class SignupService {
       throw resendTooSoon();
     if (signup.sends >= MAX_SENDS) throw resendLimit();
     if (!(await this.sendLimit.take(signup.email))) throw emailLimit();
-    const code = newSignupCode();
-    const replaced = await this.signups.replaceCode(signupId, code);
+    const replaced = await this.signups.replaceCode(signupId);
     if (replaced === null) throw notFound();
     if (replaced === 'too-soon') throw resendTooSoon();
     if (replaced === 'limit') throw resendLimit();
-    await this.send(replaced, code);
+    await this.send(replaced);
     this.activity.record('signup.code_resent', { signupId });
     return view(replaced);
   }
 
-  private send(signup: PendingSignup, code: string): Promise<void> {
-    return this.jobs.queue({
-      kind: signup.emailTaken ? 'account-exists' : 'code',
-      signupId: signup.id,
-      send: signup.sends,
-      to: signup.email,
-      // The owner of a taken address gets no code: that sign-up can't finish.
-      code: signup.emailTaken ? '' : code,
-      locale: signup.locale,
-      expiresAt: signup.codeExpiresAt,
-    });
+  /** Queues the email of the sign-up's latest send, by reference. */
+  private send(signup: PendingSignup): Promise<void> {
+    return this.jobs.queue({ signupId: signup.id, send: signup.sends });
   }
 }
 

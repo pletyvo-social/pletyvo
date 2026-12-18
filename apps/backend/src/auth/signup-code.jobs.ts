@@ -1,31 +1,26 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import type { Locale } from '../i18n/locales.js';
 
 /** Emails the app sends from its background jobs: sign-up codes. */
 export const SIGNUP_MAIL_QUEUE = 'mail';
 
 /**
- * One email for a sign-up: its code, or, when the address already has an
- * account, a note telling the owner so (`account-exists`; no code). `send`
- * is the sign-up's send number it stands for.
+ * One email for a sign-up, by reference: send number `send` of sign-up
+ * `signupId`. The worker reads the address, the language and whether the
+ * address already has an account from the sign-up, which expires on its
+ * own, and works the code out (`SignupCodes`). So a job left in Redis (no
+ * worker running) holds no address and no code.
  */
 export interface SignupCodeJob {
-  kind: 'code' | 'account-exists';
   signupId: string;
   send: number;
-  to: string;
-  code: string;
-  locale: Locale;
-  /** Epoch ms: past it, the code is no use and the email isn't sent. */
-  expiresAt: number;
 }
 
 /**
  * How the queue keeps its jobs: tried about 5, 10, 20, 40 and 80 s apart
  * (a mail server down a while, well inside a code's 10 minutes), and gone
- * once done or failed, since a job holds the address and the code.
+ * once done or failed.
  */
 export const SIGNUP_MAIL_JOB_OPTIONS = {
   attempts: 6,

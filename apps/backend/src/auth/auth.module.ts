@@ -25,6 +25,7 @@ import {
 import { PostgresRefreshTokenStore } from './refresh-token.store.js';
 import { EmailSendLimit } from './email-send-limit.js';
 import { PendingSignups } from './pending-signups.js';
+import { SignupCodes } from './signup-code.js';
 import {
   SIGNUP_MAIL_JOB_OPTIONS,
   SIGNUP_MAIL_QUEUE,
@@ -67,6 +68,7 @@ import { SignupService } from './signup.service.js';
       useFactory: signupSettingsFrom,
     },
     PendingSignups,
+    SignupCodes,
     EmailSendLimit,
     SignupCodeJobs,
     SignupCodeProcessor,

@@ -1,6 +1,9 @@
 import { DataSource } from 'typeorm';
 import type { CaptchaResult } from '../src/captcha/captcha-verifier.js';
+import { SignupCodes } from '../src/auth/signup-code.js';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { REDIS } from '../src/common/redis.js';
+import type { Redis } from 'ioredis';
 import {
   createTestApp,
   type FakeCaptcha,
@@ -398,5 +401,60 @@ describe('Sign-up with email confirmation off (e2e)', () => {
     expect(res.body.accessToken).toEqual(expect.any(String));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(t.mailbox.mails).toHaveLength(0);
+  });
+});
+
+describe('Email confirmation: what Redis keeps (e2e)', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    // No background jobs: the mail job waits in the queue, to be looked at.
+    t = await createTestApp({ emailConfirmation: true, backgroundJobs: false });
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  /** Every string value under this app's Redis prefix, by key. */
+  const stored = async () => {
+    const redis = t.app.get<Redis>(REDIS);
+    const prefix = redis.options.keyPrefix ?? '';
+    const values: Record<string, string> = {};
+    let cursor = '0';
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', `${prefix}*`);
+      cursor = next;
+      for (const full of keys) {
+        const key = full.slice(prefix.length);
+        const type = await redis.type(key);
+        if (type === 'hash')
+          values[key] = JSON.stringify(await redis.hgetall(key));
+        else if (type === 'string') values[key] = (await redis.get(key)) ?? '';
+        else if (type === 'list')
+          values[key] = JSON.stringify(await redis.lrange(key, 0, -1));
+      }
+    } while (cursor !== '0');
+    return values;
+  };
+
+  it('holds no code, and no address in the mail queue', async () => {
+    const account = newAccount();
+    const res = await t
+      .http()
+      .post('/api/v1/auth/register')
+      .set('Origin', t.origin)
+      .send(account)
+      .expect(202);
+    const code = t.app.get(SignupCodes).codeFor(res.body.signupId as string, 1);
+    const values = await stored();
+    const queued = Object.entries(values).filter(([key]) =>
+      key.startsWith('bull:mail:'),
+    );
+    expect(queued.length).toBeGreaterThan(0);
+    for (const [key, value] of Object.entries(values))
+      expect(value, key).not.toContain(code);
+    for (const [key, value] of queued)
+      expect(value, key).not.toContain(account.email);
   });
 });
