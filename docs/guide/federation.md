@@ -121,7 +121,7 @@ Server B takes the message when its id is on its sender's server, it is attribut
 
 Two more activities name a message by its id. An `Accept` says that the request the message opened was accepted. A `Delete` from its sender takes the message back, and both servers delete its ciphertext and files.
 
-A message that changes how long the chat keeps messages also says the new value in `content`, as `retention`: `"0"` (kept), `"<n>m"` or `"<n>d"`, from `10m` to `3650d`. Its ciphertext says the same to the two people. Server B applies it to its own copy of the conversation, only in an accepted chat. Each server then gives every new message an expiry by its own copy's value, and deletes the message, its row and its files, once that time has passed. Older Pletyvo servers skip the field.
+A message that changes how long the chat keeps messages also says the new value in `content`, as `retention`: `"0"` (kept), `"<n>m"` or `"<n>d"`, from `10m` to `3650d`. Its ciphertext says the same to the two people. Once someone in the chat has chosen a value, every message also says the chat's value and when it was chosen, as `chatRetention: { "value": "7d", "chosenAt": "…" }`, and so does every page of the outbox below. Server B keeps the newest choice it is told of, only in an accepted chat, whatever order they come in: a change that arrives after a newer one adds its line and changes nothing. Until someone chooses, each server applies its own default. Each server gives every new message an expiry by its own copy's value, counted from when it stores the message, and deletes the message, its row and its files, once that time has passed. A value a server can't read is skipped, and the message is stored all the same (devices show the line as unreadable). Older Pletyvo servers skip both fields.
 
 ### What one server asks another
 
@@ -142,13 +142,14 @@ A server asks in the name of its own person, and only when that person's profile
 - **After a server was down.** Fedify stops delivering to a server once five deliveries to it have failed within ten minutes, and holds everything for it for the next 30 minutes, also when that server is back sooner. A message Alice sends meanwhile waits on server A, so Bob gets no live event and no push for it. He gets the message all the same by opening the chat: the catch-up above does not wait for the delivery. The numbers are Fedify's defaults, which Pletyvo does not change.
 - **A chat key.** A message whose key has not arrived is stored anyway. Server B asks for the key at once, and again each time a device asks for the chat's keys while one is missing.
 - **An `Accept`.** The outbox's answer also says whether the conversation is accepted, and a message from the person who received the request means the same.
-- **A change of retention.** The outbox names it on its message, as `retention`, so it arrives with the catch-up like the message itself.
+- **A change of retention.** The outbox names it on its message, as `retention`, and each page says the chat's value as `chatRetention`. So the newest choice counts even when its message is gone, and the next message says it again anyway.
 - **A file** stays on its sender's server until someone opens it. Then the reader's server fetches it with a signed request, checks its size against what the message announced, keeps its own copy and serves that. A browser never contacts the other server.
 
 What is not healed:
 
 - **A lost `Delete`.** The catch-up only moves forward, so a deletion that never arrived leaves the ciphertext on the other server.
-- **A message that expired first.** Server A deletes a message once its time is up, whether or not server B has it yet. One that was still lost by then never arrives.
+- **A message that expired first.** Server A deletes a message once its time is up, whether or not server B has it yet, and the catch-up no longer finds it. A delivery already queued before can still arrive while Fedify retries it; server B then keeps it for its own retention, from its arrival.
+- **A message stored again.** A server that deleted a message whose time was up no longer knows it had it. A send repeated with the same client id long after, or a catch-up from a server that keeps its copy longer, stores it again, with a new expiry.
 - **What was sent during a block or a declined request.** After Bob unblocks Alice, or writes to her after declining, server B first moves past everything she sent meanwhile without storing it. Those messages never arrive. A message she sends right after the unblock is lost with them if its delivery fails before that first pass.
 - **Order.** Messages of one chat leave in the order they were sent. If a delivery is retried, a later one may arrive first, and the receiving server orders by arrival. The real time is inside the encrypted message.
 
