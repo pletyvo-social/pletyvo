@@ -22,6 +22,9 @@ import { SIGNUP_MAIL_QUEUE, type SignupCodeJob } from './signup-code.jobs.js';
  * A code that expired or was replaced (a resend, or the sign-up confirmed
  * or gone) is dropped unsent. Errors it throws carry no address: BullMQ
  * keeps their message (`failedReason`), and a mail given up on is logged.
+ * So is each mail sent or dropped, by its job id
+ * (`signup-code_<signup id>_<send>`): never the address, nor which of the
+ * two mails it was, which would tell whether the address has an account.
  */
 @Processor(SIGNUP_MAIL_QUEUE, { concurrency: 5, autorun: false })
 export class SignupCodeProcessor
@@ -56,9 +59,15 @@ export class SignupCodeProcessor
     const { signupId, send } = job.data;
     const signup = await this.signups.get(signupId);
     // Gone (confirmed, or its hour over), or a later code replaced this one.
-    if (signup?.sends !== send) return;
+    if (signup?.sends !== send) {
+      this.logger.log(`Dropped ${job.id}: replaced, or the sign-up is over`);
+      return;
+    }
     // Read after the lookup, which may have taken a while.
-    if (this.clock.now() > signup.codeExpiresAt) return;
+    if (this.clock.now() > signup.codeExpiresAt) {
+      this.logger.log(`Dropped ${job.id}: the code expired`);
+      return;
+    }
     try {
       // Over SMTP, a retry keeps the Message-ID: receivers drop a duplicate.
       const delivery = {
@@ -82,6 +91,7 @@ export class SignupCodeProcessor
         throw new UnrecoverableError(`Sign-up code mail refused: ${reason}`);
       throw new Error(`Sign-up code mail failed: ${reason}`);
     }
+    this.logger.log(`Sent ${job.id}`);
   }
 
   /**

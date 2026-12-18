@@ -1,3 +1,4 @@
+import { LOG_LEVELS } from '@nestjs/common';
 import { z } from 'zod';
 import { LOCALES } from '../i18n/locales.js';
 import { retentionSchema } from '../conversations/message-retention.js';
@@ -46,6 +47,10 @@ const baseSchema = z.object({
     z.enum(['development', 'production', 'test']).default('development'),
   ),
   PORT: unsetIfEmpty(port.default(3000)),
+  // The least important lines the log keeps, with every level above it:
+  // `verbose`, `debug`, `log` (what the app does, each finished background
+  // job included), `warn`, `error` or `fatal`. `warn` keeps only problems.
+  LOG_LEVEL: unsetIfEmpty(z.enum(LOG_LEVELS).default('log')),
 
   // Postgres. The dev values in .env.example match compose-dev.yaml.
   DB_HOST: unsetIfEmpty(z.string().trim().min(1)),

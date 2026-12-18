@@ -1,6 +1,8 @@
 import {
   ConsoleLogger,
   type INestApplication,
+  LOG_LEVELS,
+  type LogLevel,
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -36,6 +38,11 @@ const REDACTED_KEYS = [
   'ip',
 ];
 
+/** The levels a log at `level` (LOG_LEVEL) writes: that one and every one above it. */
+export function logLevelsFrom(level: LogLevel): LogLevel[] {
+  return LOG_LEVELS.slice(LOG_LEVELS.indexOf(level));
+}
+
 /** The URLs routes get: shared with the OpenAPI generator, which has no running app. */
 export function configureRouting<T extends INestApplication>(app: T): T {
   return app.enableVersioning({
@@ -51,6 +58,7 @@ export function configureApp<T extends INestApplication>(app: T): T {
   app.useLogger(
     new ConsoleLogger({
       json: config.get('NODE_ENV', { infer: true }) === 'production',
+      logLevels: logLevelsFrom(config.get('LOG_LEVEL', { infer: true })),
       redact: REDACTED_KEYS,
     }),
   );

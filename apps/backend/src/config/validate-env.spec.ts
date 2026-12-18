@@ -49,6 +49,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       FEDERATION_ALLOW_INSECURE: false,
       PORT: 4000,
+      LOG_LEVEL: 'log',
       DB_PORT: 5432,
       DB_SSL: false,
       DB_RUN_MIGRATIONS: true,
@@ -263,6 +264,15 @@ describe('validateEnv', () => {
     ).toBe(false);
     expect(() => validateEnv({ ...valid, ALLOW_NEW_USERS: 'maybe' })).toThrow(
       /ALLOW_NEW_USERS/,
+    );
+  });
+
+  it("logs from LOG_LEVEL, `log` unless set, and only Nest's levels", () => {
+    expect(validateEnv(valid).LOG_LEVEL).toBe('log');
+    expect(validateEnv({ ...valid, LOG_LEVEL: '' }).LOG_LEVEL).toBe('log');
+    expect(validateEnv({ ...valid, LOG_LEVEL: 'warn' }).LOG_LEVEL).toBe('warn');
+    expect(() => validateEnv({ ...valid, LOG_LEVEL: 'info' })).toThrow(
+      /LOG_LEVEL/,
     );
   });
 

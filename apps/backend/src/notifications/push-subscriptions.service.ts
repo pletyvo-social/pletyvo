@@ -55,6 +55,15 @@ export type PushJob =
   | { message: MessagePushSource; userId: string; subscriptionId: string };
 
 /**
+ * What became of a queued push, which PushProcessor logs: sent; not needed
+ * (its subscription or notification gone, or the notification read); dropped
+ * with its subscription, for a sign-in that ended or an account disabled
+ * (`ended`) or a browser that unsubscribed (`gone`); or refused by the push
+ * service. One to try again later is thrown instead.
+ */
+export type PushDelivery = 'sent' | 'unneeded' | 'ended' | 'gone' | 'refused';
+
+/**
  * Refused sends in a row after which a subscription is dropped. A push
  * service that is busy or down (`retry`) doesn't count: the subscription is
  * still good when it's back.
@@ -258,11 +267,11 @@ export class PushSubscriptionsService {
    * account that's disabled (the subscription is dropped then), nor for a
    * notification read or gone meanwhile. Throws to be tried again later.
    */
-  async deliver(job: PushJob): Promise<void> {
+  async deliver(job: PushJob): Promise<PushDelivery> {
     const target = await this.subscriptions.findOneBy({
       id: job.subscriptionId,
     });
-    if (!target) return;
+    if (!target) return 'unneeded';
     const user = await this.users.findOneBy({
       id: target.userId,
       disabledAt: IsNull(),
@@ -275,18 +284,18 @@ export class PushSubscriptionsService {
       ))
     ) {
       await this.subscriptions.delete({ id: target.id });
-      return;
+      return 'ended';
     }
     let message: PushMessage;
     let urgent: boolean;
     if ('message' in job) {
       // A message is for one person: never to a browser that isn't theirs.
-      if (job.userId !== user.id) return;
+      if (job.userId !== user.id) return 'unneeded';
       message = await this.messagePush(user, job.message);
       urgent = true;
     } else {
       const line = await this.notifications.lineOf(user, job.notificationId);
-      if (!line || line.view.read) return;
+      if (!line || line.view.read) return 'unneeded';
       message = await this.message(user, line.view, line.groupKey);
       urgent = URGENT.has(line.view.type);
     }
@@ -300,15 +309,16 @@ export class PushSubscriptionsService {
         { id: target.id },
         { lastSuccessAt: () => 'now()', failureCount: 0 },
       );
-      return;
+      return 'sent';
     }
     if (outcome === 'retry')
       throw new PushRetry('The push service will take it later');
     if (outcome === 'gone') {
       await this.subscriptions.delete({ id: target.id });
-      return;
+      return 'gone';
     }
     await this.countFailure(target.id);
+    return 'refused';
   }
 
   /**

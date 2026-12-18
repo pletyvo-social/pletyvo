@@ -13,6 +13,7 @@ import {
 } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { OutboxDeadLettersCleanup } from './outbox-dead-letters.cleanup.js';
+import { OutboxRelayLog } from './outbox-relay.log.js';
 
 /**
  * The relay and its retries. A poll every second; claims leased for 30 s;
@@ -50,7 +51,7 @@ export const OUTBOX_OPTIONS = {
  * doubling up to 10 min, less by up to half at random): 25 tries over
  * about one and a quarter to two and a half hours, which a Redis restart
  * or a short outage fits in. Each failure is logged by the message's topic
- * and id. Then the message is set aside as a dead letter (logged too, and
+ * and id, as is each message handled (OutboxRelayLog). Then the message is set aside as a dead letter (logged too, and
  * kept in nest_outbox.dead_letters for 30 days, OutboxDeadLettersCleanup),
  * and the later messages of its key go on without it. While the database
  * itself is down nothing is claimed, so no try is spent.
@@ -85,6 +86,7 @@ export const OUTBOX_OPTIONS = {
         ),
     },
     OutboxDeadLettersCleanup,
+    OutboxRelayLog,
   ],
 })
 export class DatabaseOutboxModule {}
