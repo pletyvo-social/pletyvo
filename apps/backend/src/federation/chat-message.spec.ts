@@ -38,6 +38,42 @@ describe('a chat message between servers', () => {
     });
   });
 
+  it('names the retention a message sets, and nothing on any other', async () => {
+    const changed = buildChatMessage(
+      { ...message, retentionMinutes: 10_080 },
+      sender,
+      recipient,
+      [],
+    );
+    const object = await changed.getObject();
+    expect(JSON.parse(String(object?.content))).toMatchObject({
+      retention: '7d',
+    });
+    expect(readChatMessage(object)?.retention).toBe(10_080);
+
+    const plain = await buildChatMessage(
+      { ...message, retentionMinutes: null },
+      sender,
+      recipient,
+      [],
+    ).getObject();
+    expect(JSON.parse(String(plain?.content))).not.toHaveProperty('retention');
+    expect(readChatMessage(plain)?.retention).toBeUndefined();
+  });
+
+  it('is no message with a retention it can’t keep; a field it doesn’t know is skipped', () => {
+    expect(
+      readChatMessage(
+        chatMessage(JSON.stringify({ ...content, retention: '5m' })),
+      ),
+    ).toBeNull();
+    expect(
+      readChatMessage(
+        chatMessage(JSON.stringify({ ...content, reactions: ['👍'] })),
+      ),
+    ).not.toBeNull();
+  });
+
   it('is a Create of a ChatMessage for the one recipient, and nobody else', async () => {
     const create = buildChatMessage(message, sender, recipient, []);
     const json = (await create.toJsonLd()) as Record<string, unknown>;

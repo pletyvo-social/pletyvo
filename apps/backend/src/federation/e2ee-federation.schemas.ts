@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retentionTextSchema } from '../conversations/message-retention.js';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
@@ -88,6 +89,11 @@ const catchUpItemSchema = z
       .describe('Base64url; `null` once deleted.'),
     attachments: z.array(sentFileSchema).max(MAX_ATTACHMENTS),
     deleted: z.boolean(),
+    retention: retentionTextSchema
+      .optional()
+      .describe(
+        'On a message that changed the chat’s retention: the value it set (`0`, `<n>m` or `<n>d`).',
+      ),
   })
   // A message has its ciphertext until it is deleted, and none after.
   .refine((item) => item.deleted === (item.ciphertext === null));

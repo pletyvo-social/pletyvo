@@ -82,6 +82,7 @@ export class MessageFederation {
             keyId: message.keyId,
             createdAt: message.createdAt,
             ciphertext,
+            retentionMinutes: message.retentionMinutes,
           },
           people.sender.actor,
           people.recipient,

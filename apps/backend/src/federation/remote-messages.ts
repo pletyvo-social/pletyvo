@@ -98,6 +98,7 @@ export class RemoteMessages {
       keyId: content.keyId,
       ciphertext: content.ciphertext,
       attachments: content.attachments,
+      retentionMinutes: content.retention,
     });
     if (result.outcome !== 'stored')
       return ignore(

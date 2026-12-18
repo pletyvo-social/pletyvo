@@ -3,6 +3,10 @@ import { z } from 'zod';
 import type { Actor } from '../actors/actor.entity.js';
 import type { Message } from '../conversations/message.entity.js';
 import {
+  formatRetention,
+  retentionSchema,
+} from '../conversations/message-retention.js';
+import {
   E2EE_VERSION,
   MAX_ATTACHMENTS,
   MAX_MESSAGE_CIPHERTEXT_BYTES,
@@ -24,6 +28,8 @@ export const chatMessageContentSchema = z.object({
   keyId: z.uuid(),
   ciphertext: messageCiphertextSchema,
   attachments: z.array(sentFileSchema).max(MAX_ATTACHMENTS),
+  /** On a message that changes the chat's retention: the value it sets, in minutes once read. */
+  retention: retentionSchema.optional(),
 });
 export type ChatMessageContent = z.infer<typeof chatMessageContentSchema>;
 
@@ -53,6 +59,7 @@ const contentTextSchema = z
 export function buildChatMessage(
   message: Pick<Message, 'uri' | 'clientId' | 'keyId' | 'createdAt'> & {
     ciphertext: Buffer;
+    retentionMinutes?: number | null;
   },
   sender: Pick<Actor, 'uri'>,
   recipient: Pick<Actor, 'uri'>,
@@ -75,6 +82,9 @@ export function buildChatMessage(
         keyId: message.keyId,
         ciphertext: message.ciphertext.toString('base64url'),
         attachments: attachments.map(({ id, size }) => ({ id, size })),
+        ...(message.retentionMinutes == null
+          ? {}
+          : { retention: formatRetention(message.retentionMinutes) }),
       }),
       published: toInstant(message.createdAt),
     }),

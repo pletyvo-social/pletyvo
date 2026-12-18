@@ -3,6 +3,7 @@ import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import type { Conversation } from '../conversations/conversation.entity.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
+import { retentionSchema } from '../conversations/message-retention.js';
 import {
   CATCH_UP_PAGE_MAX,
   type CatchUpPage,
@@ -132,6 +133,10 @@ export class CatchUp {
         keyId: item.keyId,
         ciphertext: Buffer.from(item.ciphertext, 'base64url'),
         attachments: item.attachments,
+        retentionMinutes:
+          item.retention === undefined
+            ? undefined
+            : retentionSchema.parse(item.retention),
       });
       if (result.outcome === 'stored') keyIds.add(item.keyId);
     }

@@ -3,6 +3,7 @@ import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { Conversation } from '../conversations/conversation.entity.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
+import { formatRetention } from '../conversations/message-retention.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
 import type { AccountRecordView } from '../e2ee/e2ee.views.js';
@@ -106,6 +107,9 @@ export class E2eeFederation {
           size: file.byteSize,
         })),
         deleted: message.deletedAt !== null,
+        ...(message.retentionMinutes === null
+          ? {}
+          : { retention: formatRetention(message.retentionMinutes) }),
       })),
       next: hasMore ? (items.at(-1)?.id ?? null) : null,
     };

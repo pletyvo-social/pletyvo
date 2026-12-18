@@ -145,6 +145,17 @@ describe('CatchUp', () => {
     ]);
   });
 
+  it('passes on the retention a message set', async () => {
+    const run = setUp([
+      { items: [item('m1', { retention: '7d' }), item('m2')], next: null },
+    ]);
+    await run.catchUp.run(conversation, local, remote);
+    expect(run.received.map((input) => input.retentionMinutes)).toEqual([
+      10_080,
+      undefined,
+    ]);
+  });
+
   it('goes on from the cursor it was left at, page after page, five pages a run', async () => {
     const run = setUp(endless(9), { begun: { cursor: 'c', discard: false } });
 

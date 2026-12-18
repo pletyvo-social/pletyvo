@@ -360,6 +360,25 @@ describe('Encrypted messages between servers (e2e)', () => {
       expect((await unsigned(path)).status).toBe(401);
     });
 
+    it('the outbox names the retention a message set', async () => {
+      const { alice, id } = await friendOfBo();
+      const plain = await alice.send(id, 'перше');
+      const change = await http()
+        .post(`/api/v1/conversations/${id}/messages`)
+        .set(alice.person.auth)
+        .send({ ...(await alice.seal(id, 'notice')), retention: '7d' })
+        .expect(201);
+      const page = await bo.get(t, `/e2ee/outbox/${name(alice)}`);
+      expect(page.status).toBe(200);
+      const items = page.body.items as Record<string, unknown>[];
+      expect(items.map((item) => item.clientId)).toEqual([
+        plain.clientId,
+        change.body.clientId,
+      ]);
+      expect(items[0]).not.toHaveProperty('retention');
+      expect(items[1]).toMatchObject({ retention: '7d' });
+    });
+
     it('the outbox says whether the conversation is accepted, and is for its other person alone', async () => {
       const { alice, id } = await friendOfBo();
       await alice.send(id, 'для Бо');
@@ -584,6 +603,20 @@ describe('Encrypted messages between servers (e2e)', () => {
       });
       expect(JSON.stringify(create)).not.toContain('Привіт');
       expect((await readBy(bo, alice, content)).text).toBe('Привіт, Бо 👋');
+    });
+
+    it('a message that changes the retention names it to their server', async () => {
+      const { alice, id } = await friendOfBo();
+      const res = await http()
+        .post(`/api/v1/conversations/${id}/messages`)
+        .set(alice.person.auth)
+        .send({ ...(await alice.seal(id, 'notice')), retention: '30m' })
+        .expect(201);
+      const post = await arrival(remote, `${uriOf(res.body)}#create`);
+      expect(carried(post.activity).content).toMatchObject({
+        clientId: res.body.clientId,
+        retention: '30m',
+      });
     });
 
     it('names a message`s files by their ids here and their sizes', async () => {
@@ -1086,6 +1119,39 @@ describe('Encrypted messages between servers (e2e)', () => {
           url: `/messages/${id}`,
         });
         expect(JSON.stringify(told)).not.toContain(sealed.ciphertext);
+      },
+      LONG,
+    );
+
+    it(
+      'takes the retention a friend`s message sets, for this server`s copy too',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const sealed = await bo.sealedTo(alice.record, 'notice');
+        const activity = bo.message(sealed, alice.actor, {
+          content: JSON.stringify({
+            v: 1,
+            clientId: sealed.clientId,
+            keyId: sealed.keyId,
+            ciphertext: sealed.ciphertext,
+            attachments: [],
+            retention: '30m',
+          }),
+        });
+        expect((await taken(bo, alice, sealed, activity)).outcome).toBe(
+          'stored',
+        );
+        const chat = await http()
+          .get(`/api/v1/conversations/${id}`)
+          .set(alice.person.auth)
+          .expect(200);
+        expect(chat.body.messageRetention).toBe('30m');
+        const [row] = await alice.read(id);
+        expect(row.view).toMatchObject({
+          clientId: sealed.clientId,
+          retention: '30m',
+          expiresAt: expect.any(String),
+        });
       },
       LONG,
     );
