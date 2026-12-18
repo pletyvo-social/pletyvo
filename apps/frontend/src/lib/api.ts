@@ -12,18 +12,31 @@ export type FieldIssue = { path: string; message: string }
  * another account signed in in another tab (see `refreshSession`);
  * `message` is for people, in the app's language.
  */
+/** `ACCOUNT_BLOCKED`: until when an administrator blocked the account, and why. */
+export type AccountBlock = { until: string; reason: string }
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly issues: FieldIssue[]
+  /** `ACCOUNT_BLOCKED` only. */
+  readonly block: AccountBlock | undefined
 
-  constructor(status: number, code: string, message: string, issues: FieldIssue[] = []) {
+  constructor(status: number, code: string, message: string, issues: FieldIssue[] = [], block?: AccountBlock) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.issues = issues
+    this.block = block
   }
+}
+
+function blockOf(value: unknown): AccountBlock | undefined {
+  const block = value as Partial<AccountBlock> | null | undefined
+  return typeof block?.until === 'string' && typeof block.reason === 'string'
+    ? { until: block.until, reason: block.reason }
+    : undefined
 }
 
 /** What to tell people about a failure: the server's message and its field issues. */
@@ -246,9 +259,15 @@ async function read<T>(res: Response): Promise<T> {
 
   // { statusCode, errorCode, message, issues? } from the backend's error filter;
   // anything else (a proxy's HTML page) gets a generic message.
-  const error = json as { errorCode?: unknown; message?: unknown; issues?: unknown } | null
+  const error = json as { errorCode?: unknown; message?: unknown; issues?: unknown; block?: unknown } | null
   if (typeof error?.errorCode === 'string' && typeof error.message === 'string') {
-    throw new ApiError(res.status, error.errorCode, error.message, Array.isArray(error.issues) ? (error.issues as FieldIssue[]) : [])
+    throw new ApiError(
+      res.status,
+      error.errorCode,
+      error.message,
+      Array.isArray(error.issues) ? (error.issues as FieldIssue[]) : [],
+      blockOf(error.block),
+    )
   }
   throw new ApiError(res.status, 'HTTP_ERROR', i18n.t('app.errors.unexpected'))
 }

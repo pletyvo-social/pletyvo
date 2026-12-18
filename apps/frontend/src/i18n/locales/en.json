@@ -901,6 +901,10 @@
     "unavailable": {
       "title": "The server isn't answering",
       "retry": "Try again"
+    },
+    "blocked": {
+      "title": "Your account is blocked until {{date}}.",
+      "reason": "Reason from the administrators:"
     }
   },
   "composer": {

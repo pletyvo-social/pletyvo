@@ -30,6 +30,8 @@ export type ActorSummary = {
   verified: boolean
   /** The federated address. */
   url: string
+  /** Banned on this server: draw the banned picture (`avatar` is null). Absent: not banned. */
+  banned?: boolean
   avatar: Image | null
   /** For a persona: the colour of its letter avatar, and whether its owner deleted it. */
   persona: { accent: Accent; deleted: boolean } | null
@@ -69,6 +71,10 @@ export type ProfileView = {
   /** `photos`: in their albums, plus the pictures of their own posts the viewer may read. */
   counts: { posts: number; groups: number; friends: number; photos: number }
   isOwner: boolean
+  /** Banned on this server: a notice in place of the profile; only the name and handle are filled in. */
+  banned: boolean
+  /** The viewer's own profile only: they are one of this server's administrators. */
+  admin?: boolean
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship
   permissions: { post: boolean }

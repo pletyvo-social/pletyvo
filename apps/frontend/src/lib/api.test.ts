@@ -272,3 +272,24 @@ describe('register', () => {
     expect(requests()).toEqual(['POST /auth/register/verify'])
   })
 })
+
+describe('a blocked account', () => {
+  it('carries its block on the error of an ACCOUNT_BLOCKED answer', async () => {
+    const block = { until: '2026-12-21T14:00:00.000Z', reason: 'Spam in comments' }
+    server({
+      '/auth/login': json({ statusCode: 403, errorCode: 'ACCOUNT_BLOCKED', message: 'Blocked.', block }, 403),
+    })
+
+    const error = await signIn('/auth/login', { email: 'o@example.com', password: 'secret-secret' }).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ code: 'ACCOUNT_BLOCKED', block })
+  })
+
+  it('has no block on other errors', async () => {
+    server({ '/auth/login': json({ statusCode: 401, errorCode: 'INVALID_CREDENTIALS', message: 'Wrong.' }, 401) })
+
+    const error = await signIn('/auth/login', { email: 'o@example.com', password: 'secret-secret' }).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ code: 'INVALID_CREDENTIALS', block: undefined })
+  })
+})

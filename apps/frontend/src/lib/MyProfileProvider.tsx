@@ -21,6 +21,7 @@ const fromView = (v: ProfileView): ProfileFields => ({
   handle: v.handle,
   displayName: v.displayName ?? '',
   verified: v.verified,
+  admin: v.admin === true,
   summary: v.summary ?? '',
   location: v.location ?? '',
   birthDate: v.birthDate ?? '',

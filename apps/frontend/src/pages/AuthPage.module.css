@@ -43,6 +43,21 @@
   font-size: 13px;
 }
 
+.formError p {
+  margin: 0;
+}
+
+.formError p + p {
+  margin-top: var(--space-2);
+}
+
+/* The administrators' own words: kept as written, line breaks included. */
+.blockReason {
+  font-weight: 600;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .check {
   display: flex;
   align-items: flex-start;
