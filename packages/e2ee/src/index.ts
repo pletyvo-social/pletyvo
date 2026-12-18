@@ -54,6 +54,8 @@ export {
 export {
   type AttachmentRef,
   type MessageContext,
+  type MessagePayload,
+  type RetentionPayload,
   type TextPayload,
   decryptMessage,
   encryptMessage,

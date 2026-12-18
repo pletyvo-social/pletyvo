@@ -39,6 +39,22 @@ export interface TextPayload {
   attachments: AttachmentRef[];
 }
 
+/**
+ * A change of how long the chat keeps messages, as one of the two people
+ * made it: `value` is `0` (kept), `<n>m` minutes or `<n>d` days, as the
+ * server is told beside it. Devices show it as a line in the chat.
+ */
+export interface RetentionPayload {
+  v: 1;
+  type: 'retention';
+  value: string;
+  /** When it was sent, by the sender's clock (ISO). */
+  sentAt: string;
+}
+
+/** What a message can say. */
+export type MessagePayload = TextPayload | RetentionPayload;
+
 /** Where a message sits: its chat key, and what its ciphertext is bound to. */
 export interface MessageContext {
   chatKey: Uint8Array;
@@ -93,6 +109,43 @@ function isTextPayload(value: Record<string, unknown>): boolean {
   );
 }
 
+// The value's range is the app's to check: here only its form.
+const RETENTION_VALUE = /^(0|[1-9]\d*[md])$/;
+
+function isRetentionPayload(value: Record<string, unknown>): boolean {
+  return (
+    value.v === E2EE_VERSION &&
+    value.type === 'retention' &&
+    typeof value.value === 'string' &&
+    RETENTION_VALUE.test(value.value) &&
+    typeof value.sentAt === 'string'
+  );
+}
+
+/** The JSON this code writes for `payload`: its own fields only, in order. */
+function payloadJson(payload: MessagePayload): string {
+  if (payload.type === 'retention')
+    return JSON.stringify({
+      v: payload.v,
+      type: payload.type,
+      value: payload.value,
+      sentAt: payload.sentAt,
+    });
+  return JSON.stringify({
+    v: payload.v,
+    type: payload.type,
+    text: payload.text,
+    sentAt: payload.sentAt,
+    attachments: payload.attachments.map((ref) => ({
+      id: ref.id,
+      key: ref.key,
+      name: ref.name,
+      type: ref.type,
+      size: ref.size,
+    })),
+  });
+}
+
 // The payload's JSON behind its length, with zeros up to the next bucket.
 function pad(json: Uint8Array): Uint8Array {
   const bucket = PADDING_BUCKETS.find(
@@ -126,26 +179,16 @@ function unpad(padded: Uint8Array): Uint8Array {
  * bucket.
  */
 export async function encryptMessage(
-  input: MessageContext & { payload: TextPayload },
+  input: MessageContext & { payload: MessagePayload },
 ): Promise<Bytes> {
   const { payload } = input;
-  if (!isTextPayload(payload as unknown as Record<string, unknown>))
-    throw new E2eeError('invalid_input', 'expected a text payload');
-  const json = utf8(
-    JSON.stringify({
-      v: payload.v,
-      type: payload.type,
-      text: payload.text,
-      sentAt: payload.sentAt,
-      attachments: payload.attachments.map((ref) => ({
-        id: ref.id,
-        key: ref.key,
-        name: ref.name,
-        type: ref.type,
-        size: ref.size,
-      })),
-    }),
-  );
+  const fields = payload as unknown as Record<string, unknown>;
+  if (!isTextPayload(fields) && !isRetentionPayload(fields))
+    throw new E2eeError(
+      'invalid_input',
+      'expected a text or retention payload',
+    );
+  const json = utf8(payloadJson(payload));
   if (json.length > LARGEST_BUCKET - LENGTH_BYTES)
     throw new E2eeError('message_too_long');
   return seal(messageKey(input), pad(json), boundTo(input));
@@ -160,7 +203,7 @@ export async function encryptMessage(
  */
 export async function decryptMessage(
   input: MessageContext & { ciphertext: Uint8Array },
-): Promise<TextPayload> {
+): Promise<MessagePayload> {
   const failed = () => new E2eeError('decrypt_failed');
   const padded = await open(
     messageKey(input),
@@ -180,8 +223,12 @@ export async function decryptMessage(
   const payload = parsed as Record<string, unknown>;
   if (typeof payload.v === 'number' && payload.v !== E2EE_VERSION)
     throw new E2eeError('unsupported_version');
-  if (typeof payload.type === 'string' && payload.type !== 'text')
+  if (
+    typeof payload.type === 'string' &&
+    payload.type !== 'text' &&
+    payload.type !== 'retention'
+  )
     throw new E2eeError('unsupported_type');
-  if (!isTextPayload(payload)) throw failed();
-  return payload as unknown as TextPayload;
+  if (!isTextPayload(payload) && !isRetentionPayload(payload)) throw failed();
+  return payload as unknown as MessagePayload;
 }

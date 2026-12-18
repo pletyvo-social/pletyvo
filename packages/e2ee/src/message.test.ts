@@ -10,7 +10,12 @@ import {
   uuidBytes,
 } from './bytes.js';
 import { PADDING_BUCKETS } from './constants.js';
-import { type TextPayload, decryptMessage, encryptMessage } from './message.js';
+import {
+  type RetentionPayload,
+  type TextPayload,
+  decryptMessage,
+  encryptMessage,
+} from './message.js';
 import { codeOf, counting, flip, unhex } from './testing.js';
 import vectors from './vectors.json' with { type: 'json' };
 
@@ -176,6 +181,41 @@ describe('a message', () => {
   });
 });
 
+describe('a retention change', () => {
+  const change = (value: string): RetentionPayload => ({
+    v: 1,
+    type: 'retention',
+    value,
+    sentAt: '2026-12-18T12:00:00.000Z',
+  });
+
+  it('decrypts to what was encrypted', async () => {
+    for (const value of ['0', '10m', '7d', '3650d']) {
+      const ciphertext = await encryptMessage({
+        ...where,
+        payload: change(value),
+      });
+      expect(await decryptMessage({ ...where, ciphertext })).toEqual(
+        change(value),
+      );
+    }
+  });
+
+  it('is refused with a value that is no retention', async () => {
+    for (const value of ['3h', '07d', '', '1.5d']) {
+      expect(
+        await codeOf(() =>
+          encryptMessage({ ...where, payload: change(value) }),
+        ),
+      ).toBe('invalid_input');
+      const ciphertext = await sealedByHand(change(value));
+      expect(await codeOf(() => decryptMessage({ ...where, ciphertext }))).toBe(
+        'decrypt_failed',
+      );
+    }
+  });
+});
+
 describe('a message at the edges', () => {
   it('with no text: 284 bytes', async () => {
     const ciphertext = await encryptMessage({ ...where, payload: payload('') });
@@ -204,6 +244,7 @@ describe('a message at the edges', () => {
       payload: payload(text),
     });
     const back = await decryptMessage({ ...where, ciphertext });
+    if (back.type !== 'text') throw new Error('expected a text payload');
     expect(back.text).toBe(text);
     expect(utf8(back.text)).toEqual(utf8(text));
   });
@@ -224,6 +265,19 @@ describe('a message at the edges', () => {
 describe('the fixed vector', () => {
   it('decrypts to the stored payload', async () => {
     const stored = vectors.message;
+    expect(
+      await decryptMessage({
+        chatKey: unhex(stored.chatKey),
+        keyId: stored.keyId,
+        clientId: stored.clientId,
+        sender: stored.sender,
+        ciphertext: fromBase64Url(stored.ciphertext),
+      }),
+    ).toEqual(stored.payload);
+  });
+
+  it('decrypts the retention change to its stored payload', async () => {
+    const stored = vectors.retentionMessage;
     expect(
       await decryptMessage({
         chatKey: unhex(stored.chatKey),
