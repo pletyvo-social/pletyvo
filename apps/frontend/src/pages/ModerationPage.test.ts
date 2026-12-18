@@ -131,4 +131,52 @@ describe('ModerationPage', () => {
 
     expect(container.querySelector('[role="alert"]')!.textContent).toContain('An administrator can’t be acted on here.')
   })
+
+  it('drops a person from a filtered list once they no longer match it', async () => {
+    answers['GET /admin/users?filter=banned&limit=20'] = () => json({ items: [taras], nextCursor: null })
+    answers['DELETE /admin/users/taras/ban'] = () => json({ ...taras, banned: false, actor: { ...taras.actor, banned: false } })
+    await press('Banned')
+    expect(row('Taras')).toBeDefined()
+
+    await openActions('Taras')
+    await press('Lift ban')
+
+    expect(row('Taras')).toBeUndefined()
+  })
+
+  it('takes one action at a time for a person, and shows it is under way', async () => {
+    let answer: (response: Response) => void = () => {}
+    answers['DELETE /admin/users/ivan/verified'] = (() =>
+      new Promise<Response>((resolve) => (answer = resolve))) as unknown as () => Response
+    const actionsOf = () => row('Ivan').querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+
+    await openActions('Ivan')
+    await press('Remove verification')
+
+    expect(actionsOf().disabled).toBe(true)
+    expect(row('Ivan').getAttribute('aria-busy')).toBe('true')
+    await act(async () => answer(json({ ...ivan, verified: false, actor: { ...ivan.actor, verified: false } })))
+    expect(actionsOf().disabled).toBe(false)
+    expect(row('Ivan').hasAttribute('aria-busy')).toBe(false)
+  })
+
+  it('keeps a failed block in its dialog, with the answer there alone', async () => {
+    answers['PUT /admin/users/ivan/block'] = () =>
+      json({ statusCode: 409, errorCode: 'USER_BANNED', message: 'This person is banned. Lift the ban first.' }, 409)
+    await openActions('Ivan')
+    await press('Block…')
+    const dialog = container.querySelector('dialog[open]')!
+    const reason = dialog.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Spam')
+      reason.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+
+    expect(container.querySelector('dialog[open]')).toBe(dialog)
+    const alerts = [...container.querySelectorAll('[role="alert"]')].filter((alert) => alert.textContent)
+    expect(alerts.map((alert) => dialog.contains(alert))).toEqual([true])
+  })
 })
+

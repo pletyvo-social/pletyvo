@@ -19,6 +19,8 @@ type Props = {
   onOpenChange?: (open: boolean) => void
   /** Where in the window to open the list (a right click, a tap), instead of under the button. */
   at?: { x: number; y: number } | null
+  /** The button can't be pressed (an action from the list is under way, say). */
+  disabled?: boolean
 }
 
 /** The least room kept between an open list and the window's edge. */
@@ -55,7 +57,7 @@ function limitsOf(element: HTMLElement) {
 }
 
 /** A button that opens a list of actions. Arrow keys move, Escape closes. */
-export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange, at }: Props) {
+export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange, at, disabled }: Props) {
   const [ownOpen, setOwnOpen] = useState(false)
   const open = openFromOutside ?? ownOpen
   const setOpen = (value: boolean) => {
@@ -148,6 +150,7 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >

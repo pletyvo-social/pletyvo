@@ -36,6 +36,22 @@ const FILTERS: ModerationFilter[] = ['all', 'blocked', 'banned', 'verified', 'ad
 /** Administrators see the real name: "Banned User" is what everyone else sees. */
 const realName = (user: ModeratedUser) => actorName({ ...user.actor, banned: false })
 
+/** Whether the person belongs under the filter, as the server would list them. */
+function matches(user: ModeratedUser, filter: ModerationFilter): boolean {
+  switch (filter) {
+    case 'all':
+      return true
+    case 'blocked':
+      return user.blockedUntil !== null
+    case 'banned':
+      return user.banned
+    case 'verified':
+      return user.verified
+    case 'admins':
+      return user.role === 'admin'
+  }
+}
+
 /**
  * The people of this server, for its administrators: find someone, verify
  * them, block them for a while, ban them, and undo each. Other
@@ -51,6 +67,8 @@ export function ModerationPage() {
   const [error, setError] = useState('')
   const [blocking, setBlocking] = useState<ModeratedUser | null>(null)
   const [banning, setBanning] = useState<ModeratedUser | null>(null)
+  /** The people an action is under way for: one at a time each, so an older answer can't undo a newer one. */
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(typed.trim()), SEARCH_DELAY_MS)
@@ -61,19 +79,29 @@ export function ModerationPage() {
   if (query) search.set('q', query)
   const list = usePaged<ModeratedUser>(`/admin/users?${search.toString()}`, PAGE_SIZE, (user) => user.actor.id)
 
-  /** Puts the person as the server now has them in their row. */
-  const show = (next: ModeratedUser) =>
-    list.update(
-      (user) => user.actor.id === next.actor.id,
-      () => next,
-    )
+  /** Puts the person as the server now has them in their row, or drops the row when the filter no longer takes them. */
+  function show(next: ModeratedUser) {
+    const same = (user: ModeratedUser) => user.actor.id === next.actor.id
+    if (matches(next, filter)) list.update(same, () => next)
+    else list.remove(same)
+  }
 
-  async function run(action: () => Promise<ModeratedUser>) {
+  /** Runs an action for the person; a failure shows above the list, or, with `rethrow`, goes to the dialog that asked. */
+  async function run(user: ModeratedUser, action: () => Promise<ModeratedUser>, { rethrow = false } = {}) {
+    const id = user.actor.id
     setError('')
+    setPending((ids) => new Set(ids).add(id))
     try {
       show(await action())
     } catch (failure) {
+      if (rethrow) throw failure
       setError(errorText(failure))
+    } finally {
+      setPending((ids) => {
+        const rest = new Set(ids)
+        rest.delete(id)
+        return rest
+      })
     }
   }
 
@@ -82,19 +110,19 @@ export function ModerationPage() {
   function actions(user: ModeratedUser): MenuEntry[] {
     const username = user.actor.username ?? ''
     const verify: MenuEntry = user.verified
-      ? { id: 'unverify', label: t('moderation.actions.unverify'), icon: 'close', onSelect: () => void run(() => unverifyUser(username)) }
-      : { id: 'verify', label: t('moderation.actions.verify'), icon: 'check', onSelect: () => void run(() => verifyUser(username)) }
+      ? { id: 'unverify', label: t('moderation.actions.unverify'), icon: 'close', onSelect: () => void run(user, () => unverifyUser(username)) }
+      : { id: 'verify', label: t('moderation.actions.verify'), icon: 'check', onSelect: () => void run(user, () => verifyUser(username)) }
     // A banned person can't be blocked for a while as well: the ban is lifted first.
     const block: MenuEntry[] = user.banned
       ? []
       : user.blockedUntil
         ? [
             { id: 'changeBlock', label: t('moderation.actions.changeBlock'), icon: 'pencil', onSelect: () => setBlocking(user) },
-            { id: 'unblock', label: t('moderation.actions.unblock'), icon: 'clock', onSelect: () => void run(() => unblockUser(username)) },
+            { id: 'unblock', label: t('moderation.actions.unblock'), icon: 'clock', onSelect: () => void run(user, () => unblockUser(username)) },
           ]
         : [{ id: 'block', label: t('moderation.actions.block'), icon: 'clock', onSelect: () => setBlocking(user) }]
     const ban: MenuEntry = user.banned
-      ? { id: 'unban', label: t('moderation.actions.unban'), icon: 'key', onSelect: () => void run(() => unbanUser(username)) }
+      ? { id: 'unban', label: t('moderation.actions.unban'), icon: 'key', onSelect: () => void run(user, () => unbanUser(username)) }
       : { id: 'ban', label: t('moderation.actions.ban'), icon: 'lock', onSelect: () => setBanning(user) }
     return [verify, ...block, { id: 'banAbove', separator: true }, ban]
   }
@@ -137,8 +165,9 @@ export function ModerationPage() {
           <ul className={styles.list} aria-busy={list.stale || undefined}>
             {list.items.map((user) => {
               const name = realName(user)
+              const busy = pending.has(user.actor.id)
               return (
-                <li key={user.actor.id} className={styles.row}>
+                <li key={user.actor.id} className={styles.row} aria-busy={busy || undefined}>
                   <Avatar initial={initialOf(name)} {...avatarOf(user.actor)} size={44} />
                   <div className={styles.info}>
                     <div className={styles.nameRow}>
@@ -167,7 +196,9 @@ export function ModerationPage() {
                       <p className={styles.reason}>{t('moderation.reason', { reason: user.blockReason })}</p>
                     )}
                   </div>
-                  {user.role !== 'admin' && <Menu label={t('moderation.actionsFor', { name })} items={actions(user)} />}
+                  {user.role !== 'admin' && (
+                    <Menu label={t('moderation.actionsFor', { name })} items={actions(user)} disabled={busy} />
+                  )}
                 </li>
               )
             })}
@@ -193,7 +224,9 @@ export function ModerationPage() {
         }
         onSubmit={async (input) => {
           if (!blocking) return
-          show(await blockUser(blocking.actor.username ?? '', input))
+          const user = blocking
+          // Failed: the dialog stays open, with the answer in it.
+          await run(user, () => blockUser(user.actor.username ?? '', input), { rethrow: true })
           setBlocking(null)
         }}
         onCancel={() => setBlocking(null)}
@@ -205,7 +238,7 @@ export function ModerationPage() {
         onConfirm={() => {
           const user = banning
           setBanning(null)
-          if (user) void run(() => banUser(user.actor.username ?? ''))
+          if (user) void run(user, () => banUser(user.actor.username ?? ''))
         }}
         onCancel={() => setBanning(null)}
       >
