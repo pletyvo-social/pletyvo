@@ -1,7 +1,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { avatarOf, type ActorSummary } from '../lib/views'
+import i18n from '../i18n'
+import { actorName, avatarOf, type ActorSummary } from '../lib/views'
 import { Avatar } from './Avatar'
 
 // React's act() outside a test renderer.
@@ -45,5 +46,14 @@ describe('the banned avatar', () => {
     }
     expect(avatarOf(olena).banned).toBe(true)
     expect(avatarOf({ ...olena, banned: undefined }).banned).toBe(false)
+  })
+
+  it("names a banned person 'Banned User', in the app's language", async () => {
+    const olena = { displayName: 'Olena', username: 'olena', handle: '@olena@pletyvo.example' }
+    await i18n.changeLanguage('en')
+    expect(actorName({ ...olena, banned: true })).toBe('Banned User')
+    expect(actorName(olena)).toBe('Olena')
+    await i18n.changeLanguage('uk')
+    expect(actorName({ ...olena, banned: true })).toBe('Заблокований користувач')
   })
 })

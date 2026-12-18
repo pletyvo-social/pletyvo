@@ -1,4 +1,5 @@
 import type { AvatarColor } from '../components/Avatar'
+import i18n from '../i18n'
 import { ACCENT_TOKEN, type Accent, type BirthDateVisibility, type CoverPattern, type ProfileLink, type ProfileSection } from './myProfile'
 
 /*
@@ -204,7 +205,9 @@ export type NotificationView = {
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
 /** The name to show: the display name, else the username or handle. */
-export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle'>): string {
+export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle' | 'banned'>): string {
+  // Banned: the name goes with the avatar; the handle still says which account it is.
+  if (actor.banned) return i18n.t('profile.bannedName')
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
 }
 

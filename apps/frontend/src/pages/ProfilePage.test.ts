@@ -79,7 +79,8 @@ describe('ProfilePage: a banned person', () => {
     await open('en')
 
     expect(container.textContent).toContain('This account is banned on this server.')
-    expect(container.textContent).toContain('Olena')
+    expect(container.querySelector('h1')!.textContent).toBe('Banned User')
+    expect(container.textContent).not.toContain('Olena')
     expect(container.textContent).toContain('@olena@pletyvo.example')
     expect(container.querySelector('svg')).not.toBeNull()
   })
@@ -87,7 +88,7 @@ describe('ProfilePage: a banned person', () => {
   it('in Ukrainian too, with no wall, photos or friends', async () => {
     const fetch = await open('uk')
 
-    expect(container.textContent).toContain('Цей обліковий запис забанено на цьому сервері.')
+    expect(container.textContent).toContain('Цей обліковий запис заблоковано на цьому сервері.')
     expect(container.querySelector('form, textarea')).toBeNull()
     expect(fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/albums'))).toEqual([])
   })

@@ -141,7 +141,8 @@
       "music": "Music",
       "quote": "Quote"
     },
-    "banned": "This account is banned on this server."
+    "banned": "This account is banned on this server.",
+    "bannedName": "Banned User"
   },
   "profileEdit": {
     "title": "Edit profile",
