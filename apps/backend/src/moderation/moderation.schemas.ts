@@ -54,7 +54,7 @@ export const blockInputSchema = strictObject({
     .describe(
       `When the block ends: in the future, at most ${BLOCK_MAX_DAYS} days ahead.`,
     ),
-  reason: plainText(BLOCK_REASON_MAX).describe(
+  reason: plainText(BLOCK_REASON_MAX, { multiline: true }).describe(
     'Why, in the words the person reads when they try to sign in.',
   ),
 });

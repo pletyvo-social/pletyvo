@@ -283,6 +283,19 @@ describe('Moderation (e2e)', () => {
       expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'block']);
     });
 
+    it('block: keeps the line breaks of the reason, as the person reads it', async () => {
+      const { admin, name } = await adminAndOlena();
+
+      const res = await as(admin)
+        .put(`/users/${name}/block`, {
+          until: inADay(),
+          reason: '  Spam in comments.\r\n\r\n\r\nRead the rules.  ',
+        })
+        .expect(200);
+
+      expect(res.body.blockReason).toBe('Spam in comments.\n\nRead the rules.');
+    });
+
     it('unblock: the person signs in again; lifting an ended block logs nothing', async () => {
       const { admin, olena, name } = await adminAndOlena();
       await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
