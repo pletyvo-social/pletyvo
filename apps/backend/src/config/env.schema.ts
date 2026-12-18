@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LOCALES } from '../i18n/locales.js';
+import { retentionSchema } from '../conversations/message-retention.js';
 import { durationSchema } from './duration.js';
 
 // ConfigModule checks the environment against this schema when the app
@@ -115,6 +116,10 @@ const baseSchema = z.object({
   REFRESH_TOKEN_TTL: unsetIfEmpty(durationSchema.default('7d')),
   // One sign-in, however often it refreshes: then the user signs in again.
   REFRESH_FAMILY_TTL: unsetIfEmpty(durationSchema.default('30d')),
+  // How long a new chat keeps its messages, read as minutes: `0` keeps them,
+  // `<n>m` or `<n>d` from `10m` to `3650d`. People change it per chat; a chat
+  // keeps what it had when this changes.
+  DEFAULT_MESSAGE_RETENTION: unsetIfEmpty(retentionSchema.prefault('90d')),
 
   // The web app's origin: allowed by CORS, with credentials, and the only
   // origin (besides INSTANCE_URL) that may use the refresh cookie. On the same
