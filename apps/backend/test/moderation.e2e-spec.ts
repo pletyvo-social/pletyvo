@@ -283,6 +283,22 @@ describe('Moderation (e2e)', () => {
       expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'block']);
     });
 
+    it('ban: others still end a friendship or turn down a request, but start none', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const ivan = await registerUser(t, newAccount('ivan'));
+      const taras = await registerUser(t, newAccount('taras'));
+      const friends = (path: string, by: Person) => t.http().post(`/api/v1/friends${path}`).set(by.auth);
+      await friends('/requests', olena).send({ address: ivan.account.username }).expect(200);
+      await friends(`/requests/${name}/accept`, ivan).expect(200);
+      await friends('/requests', olena).send({ address: taras.account.username }).expect(200);
+      await as(admin).put(`/users/${name}/ban`).expect(200);
+
+      await friends('/requests', taras).send({ address: name }).expect(404);
+      await friends(`/requests/${name}/accept`, taras).expect(404);
+      await t.http().delete(`/api/v1/friends/requests/${name}`).set(taras.auth).expect(204);
+      await t.http().delete(`/api/v1/friends/${name}`).set(ivan.auth).expect(204);
+    });
+
     it('shows administrators the mark a banned person keeps, though others no longer see it', async () => {
       const { admin, name } = await adminAndOlena();
 
