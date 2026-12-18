@@ -1,6 +1,7 @@
-import { createHmac, hkdfSync } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { derivedKey } from '../common/derived-key.js';
 import type { Env } from '../config/env.schema.js';
 
 /**
@@ -16,15 +17,7 @@ export class SignupCodes {
   private readonly key: Buffer;
 
   constructor(config: ConfigService<Env, true>) {
-    this.key = Buffer.from(
-      hkdfSync(
-        'sha256',
-        config.get('JWT_ACCESS_KEY', { infer: true }),
-        '',
-        'pletyvo signup code',
-        32,
-      ),
-    );
+    this.key = derivedKey(config, 'pletyvo signup code');
   }
 
   /** Six digits, leading zeros kept: what the person types. */

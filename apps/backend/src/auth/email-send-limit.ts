@@ -1,7 +1,8 @@
-import { createHmac, hkdfSync } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Redis } from 'ioredis';
+import { derivedKey } from '../common/derived-key.js';
 import { REDIS } from '../common/redis.js';
 import type { Env } from '../config/env.schema.js';
 import { EMAIL_DAILY_LIMIT, EMAIL_LIMIT_WINDOW_S } from './signup-limits.js';
@@ -21,15 +22,7 @@ export class EmailSendLimit {
     @Inject(REDIS) private readonly redis: Redis,
     config: ConfigService<Env, true>,
   ) {
-    this.key = Buffer.from(
-      hkdfSync(
-        'sha256',
-        config.get('JWT_ACCESS_KEY', { infer: true }),
-        '',
-        'pletyvo signup email limit',
-        32,
-      ),
-    );
+    this.key = derivedKey(config, 'pletyvo signup email limit');
   }
 
   /** Counts one email to `email`; false when it is one too many. */
