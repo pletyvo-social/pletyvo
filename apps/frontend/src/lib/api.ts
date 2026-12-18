@@ -1,4 +1,5 @@
 import i18n from '../i18n'
+import type { PendingSignup } from './pendingSignup'
 import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
@@ -180,9 +181,30 @@ export function refreshSession(): Promise<string | null> {
  * tab or another, ends first, in the sign-in it was for, so the cookie it
  * sets or clears can't land after this sign-in's.
  */
-export async function signIn(path: '/auth/login' | '/auth/register', body: unknown): Promise<void> {
+export async function signIn(path: '/auth/login' | '/auth/register' | '/auth/register/verify', body: unknown): Promise<void> {
   const send = async () => signedIn(await api<AccessToken>(path, { method: 'POST', auth: false, body }))
   await (navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send())
+}
+
+/**
+ * Signs up. Resolves with null once signed in, or, when the server first
+ * emails a code (202), with the sign-up waiting for it: then nobody is
+ * signed in yet, and `signIn('/auth/register/verify', ...)` finishes it.
+ * Under the refresh lock, as `signIn()`.
+ */
+export async function register(body: unknown): Promise<PendingSignup | null> {
+  const send = async () => {
+    const answer = await api<AccessToken | PendingSignup>('/auth/register', { method: 'POST', auth: false, body })
+    if ('signupId' in answer) return answer
+    signedIn(answer)
+    return null
+  }
+  return navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send()
+}
+
+/** A new code for a pending sign-up; the last one stops working. */
+export function resendSignupCode(body: { signupId: string; captchaToken?: string }): Promise<PendingSignup> {
+  return api<PendingSignup>('/auth/register/resend', { method: 'POST', auth: false, body })
 }
 
 /**

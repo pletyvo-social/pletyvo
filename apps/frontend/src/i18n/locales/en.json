@@ -837,6 +837,17 @@
       "haveAccount": "Already have an account?",
       "toLogin": "Sign in"
     },
+    "code": {
+      "title": "Check your email",
+      "sentTo": "We sent a 6-digit code to <b>{{email}}</b>. Enter it to finish signing up.",
+      "label": "Code",
+      "hint": "The code works for 10 minutes. No email? Check spam.",
+      "submit": "Confirm",
+      "resend": "Send a new code",
+      "resendIn": "Send a new code in {{seconds}} s",
+      "resent": "A new code is on its way.",
+      "back": "Change details"
+    },
     "closed": {
       "title": "Sign-ups are closed",
       "text": "The admin of <b>{{host}}</b> is not accepting new members right now.",
@@ -855,7 +866,8 @@
       "invalidCredentials": "Wrong email or password.",
       "emailTaken": "This email is already in use.",
       "nameTaken": "This username is taken.",
-      "captchaRequired": "Confirm that you're not a robot."
+      "captchaRequired": "Confirm that you're not a robot.",
+      "codeLength": "Enter all 6 digits."
     },
     "intro": {
       "tagline": "A cosy social network, like it used to be",
