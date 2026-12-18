@@ -25,6 +25,8 @@ Secret=pletyvo-jwt-access-key,type=env,target=JWT_ACCESS_KEY
 # With Web Push and hCaptcha on: their private halves.
 #Secret=pletyvo-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
 #Secret=pletyvo-hcaptcha-secret,type=env,target=HCAPTCHA_SECRET
+# With an SMTP login (SMTP_USER): its password.
+#Secret=pletyvo-smtp-password,type=env,target=SMTP_PASSWORD
 # With MEDIA_STORAGE=s3: the bucket's key pair.
 #Secret=pletyvo-s3-access-key-id,type=env,target=S3_ACCESS_KEY_ID
 #Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY

@@ -1,6 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import { ConfigService } from '@nestjs/config';
+import {
+  InMemoryMailTransport,
+  MAIL_MODULE_OPTIONS,
+  MailTransport,
+} from '@nestjs/mail';
 import { OUTBOX_MODULE_OPTIONS, type OutboxRelayOptions } from '@nestjs/outbox';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -9,6 +14,10 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
+import {
+  SIGNUP_SETTINGS,
+  type SignupSettings,
+} from '../../src/auth/signup-settings.js';
 import { CaptchaVerifier } from '../../src/captcha/captcha-verifier.js';
 import { Registration } from '../../src/instance/registration.js';
 import {
@@ -18,6 +27,10 @@ import {
 import { Clock } from '../../src/common/clock.js';
 import type { Env } from '../../src/config/env.schema.js';
 import { OUTBOX_OPTIONS } from '../../src/database/outbox.module.js';
+import {
+  MAIL_SETTINGS,
+  type MailSettings,
+} from '../../src/mail/mail-settings.js';
 import {
   FEDERATION_SETTINGS,
   type FederationSettings,
@@ -46,6 +59,8 @@ export interface TestApp {
   http: () => ReturnType<typeof request>;
   /** The web app's origin: what sign-in and refresh requests must come from. */
   origin: string;
+  /** Every email the app sent, instead of an SMTP server. */
+  mailbox: InMemoryMailTransport;
 }
 
 /** ALLOW_NEW_USERS, which a test can flip between requests. */
@@ -67,7 +82,8 @@ export type FakeCaptcha = Pick<
  * anywhere (a fake one on localhost). The outbox's relay runs as in
  * production, with `relay` over its settings (a shorter time per try).
  * The background jobs run unless `backgroundJobs` is false (a web instance
- * that leaves them to a worker).
+ * that leaves them to a worker). Mail is on, into `mailbox`; sign-up waits
+ * for an emailed code only with `emailConfirmation`.
  */
 export async function createTestApp({
   throttle = false,
@@ -76,6 +92,7 @@ export async function createTestApp({
   vapid = null,
   relay,
   backgroundJobs = true,
+  emailConfirmation = false,
 }: {
   throttle?: boolean;
   captcha?: FakeCaptcha;
@@ -83,8 +100,10 @@ export async function createTestApp({
   vapid?: VapidKeys | null;
   relay?: OutboxRelayOptions;
   backgroundJobs?: boolean;
+  emailConfirmation?: boolean;
 } = {}): Promise<TestApp> {
   const clock = new FakeClock();
+  const mailbox = new InMemoryMailTransport();
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(Clock)
     .useValue(clock)
@@ -104,7 +123,22 @@ export async function createTestApp({
     .useValue({ anyEndpoint: true } satisfies PushSettings)
     // On unless asked for, even when the developer's .env sets BACKGROUND_JOBS=false.
     .overrideProvider(BACKGROUND_JOBS)
-    .useValue({ enabled: backgroundJobs } satisfies BackgroundJobsSettings);
+    .useValue({ enabled: backgroundJobs } satisfies BackgroundJobsSettings)
+    // Mail into memory, whatever the developer's .env says about SMTP.
+    .overrideProvider(MAIL_SETTINGS)
+    .useValue({ enabled: true } satisfies MailSettings)
+    .overrideProvider(MailTransport)
+    .useValue(mailbox)
+    // With a sender, which the app takes only from SMTP_FROM.
+    .overrideProvider(MAIL_MODULE_OPTIONS)
+    .useValue({
+      transport: mailbox,
+      from: 'Плетиво <no-reply@localhost>',
+      retry: false,
+    })
+    // Off unless asked for, even when .env sets REQUIRE_EMAIL_CONFIRMATION.
+    .overrideProvider(SIGNUP_SETTINGS)
+    .useValue({ emailConfirmation } satisfies SignupSettings);
   if (relay) {
     builder = builder.overrideProvider(OUTBOX_MODULE_OPTIONS).useValue({
       ...OUTBOX_OPTIONS,
@@ -142,7 +176,27 @@ export async function createTestApp({
     clock,
     http: () => request(app.getHttpServer()),
     origin: config.get('FRONTEND_ORIGIN', { infer: true }),
+    mailbox,
   };
+}
+
+/**
+ * The code of the latest sign-up email to `email`, once the mail sender
+ * (a background job) has sent it: the 6 digits that lead its subject.
+ */
+export async function waitForCode(
+  mailbox: InMemoryMailTransport,
+  email: string,
+): Promise<string> {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const mail = mailbox.filter({ to: email.trim().toLowerCase() }).at(-1);
+    const code = mail?.subject.match(/^\d{6}/)?.[0];
+    if (code) return code;
+    if (Date.now() > deadline)
+      throw new Error(`No sign-up code was mailed to ${email}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 export const TEST_PASSWORD = 'correct horse battery';

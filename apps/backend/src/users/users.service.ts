@@ -13,6 +13,8 @@ export interface NewUser {
   email: string;
   passwordHash: string;
   locale: Locale;
+  /** When the address was confirmed (a sign-up code); unset: it wasn't. */
+  emailVerifiedAt?: Date | null;
 }
 
 @Injectable()
@@ -26,7 +28,7 @@ export class UsersService {
     const user = manager.create(User, {
       id: newId(),
       ...input,
-      emailVerifiedAt: null,
+      emailVerifiedAt: input.emailVerifiedAt ?? null,
       disabledAt: null,
     });
     try {
@@ -43,6 +45,11 @@ export class UsersService {
     }
     delete user.passwordHash;
     return user;
+  }
+
+  /** Whether an account uses this (normalized) address. */
+  isEmailTaken(email: string): Promise<boolean> {
+    return this.users.existsBy({ email });
   }
 
   /** The account and its password hash, for sign-in only. */

@@ -96,13 +96,16 @@ Start the worker before turning the work off on the backend, so the work never s
    docker compose logs backend | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, and the sign-up emails (with `SMTP_HOST` set):
 
    ```bash
    docker compose exec postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
    docker compose exec redis redis-cli ZCARD pletyvo:fedify:queue
    docker compose exec redis redis-cli LLEN pletyvo:bull:push:wait
+   docker compose exec redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
+
+   With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
 
    If they keep growing, set `BACKGROUND_JOBS=true` again and `docker compose up -d`, so the backend takes the work again, and look at the worker's log.
 

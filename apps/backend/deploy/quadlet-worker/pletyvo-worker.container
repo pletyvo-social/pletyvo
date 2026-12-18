@@ -31,6 +31,7 @@ Secret=pletyvo-db-password,type=env,target=DB_PASSWORD
 Secret=pletyvo-jwt-access-key,type=env,target=JWT_ACCESS_KEY
 #Secret=pletyvo-vapid-private-key,type=env,target=VAPID_PRIVATE_KEY
 #Secret=pletyvo-hcaptcha-secret,type=env,target=HCAPTCHA_SECRET
+#Secret=pletyvo-smtp-password,type=env,target=SMTP_PASSWORD
 #Secret=pletyvo-s3-access-key-id,type=env,target=S3_ACCESS_KEY_ID
 #Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY
 # The cleanups delete uploads attached nowhere from it.

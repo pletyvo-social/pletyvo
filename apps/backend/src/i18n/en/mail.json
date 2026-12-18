@@ -1,0 +1,17 @@
+{
+  "signupCode": {
+    "subject": "{code} is your sign-up code for {instanceName}",
+    "title": "Confirm your email",
+    "intro": "Enter this code to finish signing up to {instanceName}:",
+    "expires": "The code works for 10 minutes.",
+    "ignore": "If you didn't sign up, ignore this email: no account is created without the code."
+  },
+  "accountExists": {
+    "subject": "You already have an account on {instanceName}",
+    "title": "You already have an account",
+    "text": "Someone tried to sign up to {instanceName} with this email address, which already has an account. No new account was made.",
+    "signIn": "Sign in",
+    "forgot": "If it was you, sign in with this address.",
+    "ignore": "If it wasn't you, ignore this email: nothing has changed."
+  }
+}

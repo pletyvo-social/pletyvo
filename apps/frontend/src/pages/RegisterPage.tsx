@@ -8,12 +8,14 @@ import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
 import { languages, type Language } from '../i18n'
-import { ApiError, signIn } from '../lib/api'
+import { ApiError, register } from '../lib/api'
 import { offerInstall } from '../lib/installPrompt'
 import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
+import { loadPendingSignup, savePendingSignup, type PendingSignup } from '../lib/pendingSignup'
 import { returnPath } from '../lib/returnTo'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
+import { SignupCodeStep } from './SignupCodeStep'
 
 /** Same rule as the backend's localNameSchema. */
 const USERNAME = /^[a-z0-9_]{3,30}$/
@@ -51,6 +53,8 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string>()
   const [busy, setBusy] = useState(false)
+  // On a server that confirms addresses: the sign-up waiting for its code.
+  const [pending, setPending] = useState<PendingSignup | null>(loadPendingSignup)
   const rulesErrorId = useId()
   const errorText = (field: Field) => {
     const error = errors[field]
@@ -78,22 +82,33 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
     setBusy(true)
     try {
       const language = i18n.resolvedLanguage as Language | undefined
-      await signIn('/auth/register', {
+      const waiting = await register({
         email: email.trim(),
         password,
         username,
         locale: language && languages.includes(language) ? language : undefined,
         captchaToken: captcha.token ?? undefined,
       })
-      // The app opens with the offer to install it, unless they've answered it before.
-      offerInstall()
-      void navigate(returnPath(location.state), { replace: true })
+      if (waiting) {
+        // The code is on its way: the next step asks for it.
+        captcha.reset()
+        setBusy(false)
+        savePendingSignup(waiting)
+        return setPending(waiting)
+      }
+      signedUp()
     } catch (error) {
       // The server has seen this token: it can't be used again.
       captcha.reset()
       setBusy(false)
       showError(error)
     }
+  }
+
+  function signedUp() {
+    // The app opens with the offer to install it, unless they've answered it before.
+    offerInstall()
+    void navigate(returnPath(location.state), { replace: true })
   }
 
   function showError(error: unknown) {
@@ -116,6 +131,25 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
   }
 
   const address = `@${username || t('auth.register.addressPlaceholder')}@${server.host}`
+
+  if (pending) {
+    return (
+      <SignupCodeStep
+        pending={pending}
+        captchaSiteKey={server.captcha?.siteKey ?? null}
+        onPending={(next) => {
+          savePendingSignup(next)
+          setPending(next)
+        }}
+        onBack={(message, field) => {
+          setPending(null)
+          setFormError(message)
+          setErrors(field ? { [field]: field === 'email' ? 'emailTaken' : 'nameTaken' } : {})
+        }}
+        onSignedIn={signedUp}
+      />
+    )
+  }
 
   return (
     <Card as="main" className={styles.card}>

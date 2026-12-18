@@ -16,6 +16,30 @@ export const accessTokenSchema = z
   .meta({ id: 'AccessToken' });
 export type AccessToken = z.infer<typeof accessTokenSchema>;
 
+/** A sign-up waiting for the code emailed to its address. */
+export const pendingSignupSchema = z
+  .object({
+    signupId: z
+      .string()
+      .describe('For `register/verify` and `register/resend`.'),
+    email: z.string().describe('Where the code went.'),
+    codeExpiresAt: z
+      .date()
+      .describe('When the code stops working (10 minutes after it was sent).'),
+    resendAvailableAt: z
+      .date()
+      .describe('From when `register/resend` sends another code.'),
+    resendInSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        "Seconds from this answer until `register/resend` sends another code. Count them on the device: its clock may differ from the server's.",
+      ),
+  })
+  .meta({ id: 'PendingSignup' });
+export type PendingSignupView = z.infer<typeof pendingSignupSchema>;
+
 /** The signed-in user's own account. The email is shown to them only. */
 export const meSchema = z
   .object({

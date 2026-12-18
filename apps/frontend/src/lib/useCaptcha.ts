@@ -12,5 +12,14 @@ export function useCaptcha() {
     ref.current?.resetCaptcha()
     setToken(null)
   }
-  return { ref, token, setToken, reset }
+  /**
+   * Runs the widget now (an invisible one shows a challenge only when it
+   * must) and resolves with a fresh token; rejects when it is closed.
+   */
+  async function execute(): Promise<string> {
+    if (!ref.current) throw new Error('The captcha is not ready')
+    const { response } = await ref.current.execute({ async: true })
+    return response
+  }
+  return { ref, token, setToken, reset, execute }
 }

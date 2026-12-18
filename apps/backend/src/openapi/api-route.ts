@@ -38,11 +38,11 @@ export interface ApiRouteOptions {
     contentType?: string;
     headers?: Record<string, { description: string }>;
     /**
-     * Another success status the route answers with the same body, by
-     * returning a web `Response` (a repeated request that made nothing
-     * new: 200 beside 201).
+     * Another success status the route answers with: with the same body (a
+     * repeated request that made nothing new: 200 beside 201, by returning
+     * a web `Response`), or with its own `schema`.
      */
-    also?: { status: HttpStatus; description: string };
+    also?: { status: HttpStatus; description: string; schema?: z.ZodType };
   };
   /**
    * The body is multipart/form-data with a file in this field, beside the
@@ -91,7 +91,13 @@ export function ApiRoute({
         ...errors[HttpStatus.UNAUTHORIZED],
       },
     }),
-    ...(limited && { [HttpStatus.TOO_MANY_REQUESTS]: rateLimited }),
+    ...(limited && {
+      // The route's own 429s (a resend too soon, a daily cap) stay listed.
+      [HttpStatus.TOO_MANY_REQUESTS]: {
+        ...rateLimited,
+        ...errors[HttpStatus.TOO_MANY_REQUESTS],
+      },
+    }),
   };
   const security: Record<string, string[]>[] = {
     'signed-in': [{ [BEARER_AUTH]: [] }],
@@ -129,7 +135,7 @@ export function ApiRoute({
           ApiResponse({
             status: response.also.status,
             description: response.also.description,
-            standardSchema: response.schema,
+            standardSchema: response.also.schema ?? response.schema,
           }),
         ]
       : []),

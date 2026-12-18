@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpStatus,
+  Inject,
   Param,
   Post,
   Req,
@@ -26,6 +27,10 @@ import {
   loginSchema,
   type RegisterInput,
   registerSchema,
+  type ResendSignupInput,
+  resendSignupSchema,
+  type VerifySignupInput,
+  verifySignupSchema,
 } from './auth.schemas.js';
 import { AuthService } from './auth.service.js';
 import {
@@ -33,11 +38,15 @@ import {
   accessTokenSchema,
   type Me,
   meSchema,
+  type PendingSignupView,
+  pendingSignupSchema,
   type Session,
   sessionListSchema,
 } from './auth.views.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { RefreshCookie } from './refresh-cookie.js';
+import { SIGNUP_SETTINGS, type SignupSettings } from './signup-settings.js';
+import { SignupService } from './signup.service.js';
 
 /**
  * Access tokens go in the body (the client keeps them in memory), refresh
@@ -52,36 +61,53 @@ const REFRESH_COOKIE = {
 const ORIGIN_CHECK = {
   ORIGIN_NOT_ALLOWED: "The request's Origin isn't the instance's web app.",
 };
+const REGISTRATION_CLOSED = {
+  REGISTRATION_CLOSED:
+    'The instance takes no new accounts (ALLOW_NEW_USERS=false).',
+};
+const SIGNUP_NOT_FOUND = {
+  SIGNUP_NOT_FOUND:
+    'No such sign-up: it expired (an hour after it began), was finished, or never existed.',
+};
+const EMAIL_LIMIT = {
+  EMAIL_LIMIT: 'The address got 10 codes in the last day; try again later.',
+};
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly signups: SignupService,
     private readonly cookie: RefreshCookie,
+    @Inject(SIGNUP_SETTINGS) private readonly settings: SignupSettings,
   ) {}
 
   @ApiRoute({
     summary: 'Create an account and sign in',
     description:
-      'Creates the person with an empty profile and signs them in. `locale` defaults to the language of the request.',
+      "Creates the person with an empty profile and signs them in. `locale` defaults to the language of the request. With REQUIRE_EMAIL_CONFIRMATION, creates nothing yet: answers 202 and emails a 6-digit code (valid 10 minutes) for `register/verify`. Then an address that already has an account gets the same answer, so sign-up never tells who is here; its owner is emailed a note instead of a code, and that sign-up can't finish.",
     access: 'public',
     response: {
       status: HttpStatus.CREATED,
       description: 'Signed in.',
       schema: accessTokenSchema,
       headers: REFRESH_COOKIE,
+      also: {
+        status: HttpStatus.ACCEPTED,
+        description:
+          'REQUIRE_EMAIL_CONFIRMATION is on: a code is on its way to the address. No cookie.',
+        schema: pendingSignupSchema,
+      },
     },
     errors: {
       ...CAPTCHA_ERRORS,
       [HttpStatus.CONFLICT]: {
-        EMAIL_TAKEN: 'An account already uses this email.',
+        EMAIL_TAKEN:
+          'An account already uses this email (only without REQUIRE_EMAIL_CONFIRMATION).',
         NAME_TAKEN: 'The username is taken (or reserved).',
       },
-      [HttpStatus.FORBIDDEN]: {
-        REGISTRATION_CLOSED:
-          'The instance takes no new accounts (ALLOW_NEW_USERS=false).',
-        ...ORIGIN_CHECK,
-      },
+      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
+      [HttpStatus.TOO_MANY_REQUESTS]: EMAIL_LIMIT,
     },
   })
   @Throttle(AUTH_THROTTLE)
@@ -90,8 +116,77 @@ export class AuthController {
   async register(
     @Body({ schema: registerSchema }) input: RegisterInput,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AccessToken> {
+  ): Promise<AccessToken | PendingSignupView> {
+    if (this.settings.emailConfirmation) {
+      const pending = await this.signups.start(input);
+      res.status(HttpStatus.ACCEPTED);
+      return pending;
+    }
     return this.signedIn(res, await this.auth.register(input));
+  }
+
+  @ApiRoute({
+    summary: 'Finish a sign-up with its emailed code',
+    description:
+      'Creates the account of a sign-up that `register` answered with 202, its email confirmed, and signs in. A code works for 10 minutes and takes 5 wrong tries.',
+    access: 'public',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'Signed in.',
+      schema: accessTokenSchema,
+      headers: REFRESH_COOKIE,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: SIGNUP_NOT_FOUND,
+      [HttpStatus.BAD_REQUEST]: {
+        CODE_INVALID: 'Not the code that was sent. The code still works.',
+        CODE_EXPIRED:
+          'The code is older than 10 minutes or took 5 wrong tries: `register/resend` sends a new one.',
+      },
+      [HttpStatus.CONFLICT]: {
+        EMAIL_TAKEN: 'Someone else confirmed this email first.',
+        NAME_TAKEN: 'Someone else took this username first.',
+      },
+      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
+    },
+  })
+  @Throttle(AUTH_THROTTLE)
+  @UseGuards(AllowedOriginGuard, RegistrationOpenGuard)
+  @Post('register/verify')
+  async verifySignup(
+    @Body({ schema: verifySignupSchema }) input: VerifySignupInput,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AccessToken> {
+    return this.signedIn(res, await this.signups.verify(input));
+  }
+
+  @ApiRoute({
+    summary: 'Send a new sign-up code',
+    description:
+      'A new code for a sign-up that `register` answered with 202; the last one stops working. One a minute, 5 per sign-up (the first included).',
+    access: 'public',
+    response: {
+      description: 'A new code is on its way.',
+      schema: pendingSignupSchema,
+    },
+    errors: {
+      ...CAPTCHA_ERRORS,
+      [HttpStatus.NOT_FOUND]: SIGNUP_NOT_FOUND,
+      [HttpStatus.TOO_MANY_REQUESTS]: {
+        RESEND_TOO_SOON: 'Less than a minute since the last code.',
+        RESEND_LIMIT: 'The sign-up sent its 5 codes: start again.',
+        ...EMAIL_LIMIT,
+      },
+      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
+    },
+  })
+  @Throttle(AUTH_THROTTLE)
+  @UseGuards(AllowedOriginGuard, RegistrationOpenGuard, CaptchaGuard)
+  @Post('register/resend')
+  resendSignupCode(
+    @Body({ schema: resendSignupSchema }) input: ResendSignupInput,
+  ): Promise<PendingSignupView> {
+    return this.signups.resend(input);
   }
 
   @ApiRoute({

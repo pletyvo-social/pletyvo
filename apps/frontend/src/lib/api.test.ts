@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
-import { api, refreshSession, signIn } from './api'
+import { api, refreshSession, register, signIn } from './api'
 import { accessToken, clearSession, onSignedOut, signedIn, switchedAccount } from './session'
 
 const OLENA = '0193a1c2-7d4e-7000-8000-000000000001'
@@ -238,5 +238,37 @@ describe('signIn', () => {
     await expect(before).rejects.toMatchObject(ended)
     expect(requests()).toEqual(['POST /auth/login'])
     expect(accessToken()).toBe(tokenFor(TARAS))
+  })
+})
+
+describe('register', () => {
+  const pending = {
+    signupId: 'AbCdEfGhIjKlMnOpQrStUv',
+    email: 'taras@example.com',
+    codeExpiresAt: '2026-12-18T10:10:00.000Z',
+    resendAvailableAt: '2026-12-18T10:01:00.000Z',
+    resendInSeconds: 60,
+  }
+  const details = { email: 'taras@example.com', password: 'secret12', username: 'taras' }
+
+  it('signs in at once when the server needs no code', async () => {
+    server({ '/auth/register': json({ accessToken: tokenFor(TARAS), expiresIn: 900 }, 201) })
+    await expect(register(details)).resolves.toBeNull()
+    expect(accessToken()).toBe(tokenFor(TARAS))
+  })
+
+  it('gives the pending sign-up, signed in as nobody, when the server mails a code', async () => {
+    server({ '/auth/register': json(pending, 202) })
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    await expect(register(details)).resolves.toEqual({ ...pending, resendAt: 1_060_000 })
+    now.mockRestore()
+    expect(accessToken()).toBeNull()
+  })
+
+  it('signs in with the emailed code', async () => {
+    const { requests } = server({ '/auth/register/verify': json({ accessToken: tokenFor(TARAS), expiresIn: 900 }, 201) })
+    await signIn('/auth/register/verify', { signupId: pending.signupId, code: '004213' })
+    expect(accessToken()).toBe(tokenFor(TARAS))
+    expect(requests()).toEqual(['POST /auth/register/verify'])
   })
 })

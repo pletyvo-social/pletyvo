@@ -9,19 +9,23 @@ type Props = {
   onToken: (token: string | null) => void
   error?: string
   ref?: Ref<HCaptcha>
+  /** No checkbox: it runs on `execute()`, showing a challenge only when needed. */
+  invisible?: boolean
 }
 
 /**
  * hCaptcha's widget, shown only when the server turns it on. A third-party
  * script from hcaptcha.com; its Sentry error reporting is off.
  */
-export function Captcha({ siteKey, onToken, error, ref }: Props) {
+export function Captcha({ siteKey, onToken, error, ref, invisible = false }: Props) {
   const { i18n } = useTranslation()
   return (
-    <div className={styles.captcha}>
+    // An invisible widget takes no room: only the checkbox needs it kept.
+    <div className={invisible ? undefined : styles.captcha}>
       <HCaptcha
         ref={ref}
         sitekey={siteKey}
+        size={invisible ? 'invisible' : 'normal'}
         languageOverride={i18n.resolvedLanguage}
         sentry={false}
         onVerify={(token) => onToken(token)}

@@ -189,6 +189,33 @@ const baseSchema = z.object({
   // accounts still sign in); the web app shows that instead of the form.
   ALLOW_NEW_USERS: unsetIfEmpty(z.stringbool().default(true)),
 
+  // Whether sign-up waits for a 6-digit code sent to the new email address:
+  // the account is created only once the code comes back. Needs SMTP_HOST.
+  REQUIRE_EMAIL_CONFIRMATION: unsetIfEmpty(z.stringbool().default(false)),
+
+  // The mail server email goes out through (sign-up codes). Empty: no
+  // email is sent. Port 465 is TLS from the first byte; any other port
+  // upgrades with STARTTLS, which is required except to localhost.
+  SMTP_HOST: unsetIfEmpty(z.string().trim().min(1).optional()),
+  SMTP_PORT: unsetIfEmpty(port.default(587)),
+  // The SMTP login, a pair: both or neither. Never commit the password.
+  SMTP_USER: unsetIfEmpty(z.string().min(1).optional()),
+  SMTP_PASSWORD: unsetIfEmpty(z.string().min(1).optional()),
+  // The sender: `Pletyvo <no-reply@example.org>`. Required with SMTP_HOST.
+  SMTP_FROM: unsetIfEmpty(
+    z
+      .string()
+      .trim()
+      .regex(
+        // As the mailer reads it (@nestjs/mail), which otherwise stops the
+        // app at startup: one local@domain address, bare or after a display
+        // name, and a name with ( ) < > [ ] : ; @ \ , or " in double quotes.
+        /^(?:(?:"(?:[^"\\]|\\.)*"|[^()<>[\]:;@\\,"]*)\s*<[^<>\s@]+@[^<>\s@]+>|[^<>,;\s@]+@[^<>,;\s@]+)$/,
+        'must be one address, or a name and an address; a name with ( ) , : ; @ or " goes in double quotes, such as "Pletyvo (test)" <no-reply@example.org>',
+      )
+      .optional(),
+  ),
+
   // hCaptcha on sign-up and sign-in: off unless both are set. A third-party
   // service: when on, the web app loads hCaptcha's widget and the backend
   // sends each token to hCaptcha to check (never the visitor's address).
@@ -261,6 +288,7 @@ export const envSchema = baseSchema.superRefine((env, ctx) => {
   checkMedia(env, ctx);
   checkCaptcha(env, ctx);
   checkVapid(env, ctx);
+  checkMail(env, ctx);
   if (env.NODE_ENV === 'production' && env.FEDERATION_ALLOW_INSECURE) {
     ctx.addIssue({
       code: 'custom',
@@ -292,6 +320,40 @@ function checkCaptcha(env: Env, ctx: z.RefinementCtx): void {
   const pair = [
     ['HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET'],
     ['HCAPTCHA_SECRET', 'HCAPTCHA_SITE_KEY'],
+  ] as const;
+  for (const [present, missing] of pair) {
+    if (env[present] && !env[missing]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [missing],
+        message: `is required with ${present}`,
+      });
+    }
+  }
+}
+
+/**
+ * Confirmation can't work without a mail server, a mail server needs a
+ * sender, and the SMTP login comes as a pair.
+ */
+function checkMail(env: Env, ctx: z.RefinementCtx): void {
+  if (env.REQUIRE_EMAIL_CONFIRMATION && !env.SMTP_HOST) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SMTP_HOST'],
+      message: 'is required with REQUIRE_EMAIL_CONFIRMATION=true',
+    });
+  }
+  if (env.SMTP_HOST && !env.SMTP_FROM) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SMTP_FROM'],
+      message: 'is required with SMTP_HOST',
+    });
+  }
+  const pair = [
+    ['SMTP_USER', 'SMTP_PASSWORD'],
+    ['SMTP_PASSWORD', 'SMTP_USER'],
   ] as const;
   for (const [present, missing] of pair) {
     if (env[present] && !env[missing]) {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { parseEnv as parseDotenv } from 'node:util';
 import { dbEnvSchema } from './env.schema.js';
 import { parseEnv, validateEnv } from './validate-env.js';
 
@@ -63,6 +65,85 @@ describe('validateEnv', () => {
       DEFAULT_LOCALE: 'uk',
       TRUST_PROXY: false,
       ALLOW_NEW_USERS: true,
+      REQUIRE_EMAIL_CONFIRMATION: false,
+      SMTP_PORT: 587,
+    });
+  });
+
+  describe('email', () => {
+    const smtp = {
+      SMTP_HOST: 'smtp.example.org',
+      SMTP_FROM: 'Pletyvo <no-reply@example.org>',
+    };
+
+    it('needs no SMTP while confirmation is off', () => {
+      const env = validateEnv(valid);
+      expect(env.REQUIRE_EMAIL_CONFIRMATION).toBe(false);
+      expect(env.SMTP_HOST).toBeUndefined();
+      expect(env.SMTP_PORT).toBe(587);
+    });
+
+    it('refuses REQUIRE_EMAIL_CONFIRMATION=true without SMTP_HOST', () => {
+      expect(() =>
+        validateEnv({ ...valid, REQUIRE_EMAIL_CONFIRMATION: 'true' }),
+      ).toThrow(/SMTP_HOST: is required with REQUIRE_EMAIL_CONFIRMATION/);
+      expect(
+        validateEnv({ ...valid, ...smtp, REQUIRE_EMAIL_CONFIRMATION: 'true' }),
+      ).toMatchObject({ REQUIRE_EMAIL_CONFIRMATION: true, ...smtp });
+    });
+
+    it('refuses an SMTP_FROM the mailer would refuse at startup, naming it', () => {
+      for (const from of [
+        'Плетиво (dev) <no-reply@localhost>',
+        'Doe, Jane <jane@example.org>',
+        'no-reply@example.org, other@example.org',
+        'Pletyvo',
+        'no-reply',
+        'Pletyvo <no-reply>',
+      ])
+        expect(() =>
+          validateEnv({ ...valid, ...smtp, SMTP_FROM: from }),
+        ).toThrow(/SMTP_FROM: .*double quotes/);
+      for (const from of [
+        '"Плетиво (dev)" <no-reply@localhost>',
+        'Плетиво <no-reply@localhost>',
+        '<no-reply@localhost>',
+        'no-reply@localhost',
+      ])
+        expect(
+          validateEnv({ ...valid, ...smtp, SMTP_FROM: from }),
+        ).toMatchObject({ SMTP_FROM: from });
+    });
+
+    it('takes the settings in .env.example, which CI starts the tests with', () => {
+      const example = parseDotenv(readFileSync('.env.example', 'utf8'));
+      // The one secret, left empty there: CI sets it.
+      const env = { ...example, JWT_ACCESS_KEY: valid.JWT_ACCESS_KEY };
+      expect(() => validateEnv(env)).not.toThrow();
+    });
+
+    it('refuses SMTP_HOST without SMTP_FROM', () => {
+      expect(() =>
+        validateEnv({ ...valid, SMTP_HOST: 'smtp.example.org' }),
+      ).toThrow(/SMTP_FROM: is required with SMTP_HOST/);
+    });
+
+    it('takes SMTP_USER and SMTP_PASSWORD only as a pair', () => {
+      expect(() => validateEnv({ ...valid, ...smtp, SMTP_USER: 'u' })).toThrow(
+        /SMTP_PASSWORD: is required with SMTP_USER/,
+      );
+      expect(() =>
+        validateEnv({ ...valid, ...smtp, SMTP_PASSWORD: 'p' }),
+      ).toThrow(/SMTP_USER: is required with SMTP_PASSWORD/);
+      expect(
+        validateEnv({
+          ...valid,
+          ...smtp,
+          SMTP_PORT: '465',
+          SMTP_USER: 'u',
+          SMTP_PASSWORD: 'p',
+        }),
+      ).toMatchObject({ SMTP_PORT: 465, SMTP_USER: 'u', SMTP_PASSWORD: 'p' });
     });
   });
 

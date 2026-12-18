@@ -147,6 +147,16 @@ read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-hcaptcha-secre
 
 In `pletyvo-backend.container`, remove the `#` in front of the matching `Secret=pletyvo-vapid-private-key` and `Secret=pletyvo-hcaptcha-secret` lines, and in `pletyvo-worker.container` too if you run one.
 
+### Email (optional)
+
+Sign-up codes (`REQUIRE_EMAIL_CONFIRMATION=true`) need a mail server ([configuration](./configuration.md)). `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_FROM` go in `pletyvo.env`; the password goes in a Podman secret:
+
+```bash
+read -rs KEY && printf '%s' "$KEY" | podman secret create pletyvo-smtp-password - && unset KEY
+```
+
+In `pletyvo-backend.container`, remove the `#` in front of the `Secret=pletyvo-smtp-password` line, and in `pletyvo-worker.container` too if you run one: the worker is what sends the mail.
+
 ### Pictures in S3 (optional)
 
 By default pictures go to the `pletyvo-media` volume. To keep them in an S3-compatible bucket instead ([Media storage](./media-storage.md)), put the key pair in Podman secrets. `read -rs` asks for the value without showing it or keeping it in the shell's history: paste it and press Enter.
@@ -257,13 +267,16 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    journalctl --user -u pletyvo-backend -o cat | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, and the sign-up emails (with `SMTP_HOST` set):
 
    ```bash
    podman exec pletyvo-postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
    podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
+
+   With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
 
    If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
 

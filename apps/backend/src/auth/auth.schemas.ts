@@ -46,3 +46,25 @@ export const familyIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,64}$/)
   .describe('A sign-in id from `GET /api/v1/auth/sessions`.');
+
+/** A pending sign-up's id, as `POST /auth/register` gives it (base64url). */
+const signupIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{22}$/)
+  .describe('The `signupId` of `POST /api/v1/auth/register`.');
+
+export const verifySignupSchema = z.object({
+  signupId: signupIdSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/)
+    .describe('The 6 digits the email gave.'),
+});
+export type VerifySignupInput = z.infer<typeof verifySignupSchema>;
+
+export const resendSignupSchema = z.object({
+  signupId: signupIdSchema,
+  captchaToken: captchaTokenField,
+});
+export type ResendSignupInput = z.infer<typeof resendSignupSchema>;

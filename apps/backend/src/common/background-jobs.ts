@@ -13,8 +13,9 @@ import type { Env } from '../config/env.schema.js';
 /**
  * Whether this instance does the background work (BACKGROUND_JOBS): the
  * outbox's relay (DatabaseOutboxModule), federation's queue
- * (FederationService), the Web Push sender (PushProcessor) and the
- * scheduled cleanups (ScheduledJobsSwitch). Off, it answers HTTP only and
+ * (FederationService), the Web Push sender (PushProcessor), the mail
+ * sender (SignupCodeProcessor) and the scheduled cleanups
+ * (ScheduledJobsSwitch). Off, it answers HTTP only and
  * still records that work (outbox messages, queued activities and pushes)
  * for a worker, an instance with it on, to do. Tests replace it:
  * `.overrideProvider(BACKGROUND_JOBS).useValue({ enabled: false })`.
@@ -45,7 +46,7 @@ export class ScheduledJobsSwitch implements OnApplicationBootstrap {
   onApplicationBootstrap(): void {
     if (this.settings.enabled) {
       this.logger.log(
-        'Background jobs on: this instance runs the outbox relay, the federation queue, Web Push and the cleanups',
+        'Background jobs on: this instance runs the outbox relay, the federation queue, Web Push, the mail sender and the cleanups',
       );
       return;
     }

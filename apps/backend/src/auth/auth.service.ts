@@ -23,6 +23,15 @@ import {
   PostgresRefreshTokenStore,
 } from './refresh-token.store.js';
 
+export interface NewAccount {
+  /** Normalized: trimmed, lower-cased. */
+  email: string;
+  username: string;
+  passwordHash: string;
+  locale: Locale;
+  emailVerifiedAt: Date | null;
+}
+
 const sessionEnded = () =>
   new AppException(
     HttpStatus.UNAUTHORIZED,
@@ -47,11 +56,39 @@ export class AuthService {
 
   /** Creates the person, its keys and the account in one transaction, and signs in. */
   async register(input: RegisterInput): Promise<TokenPair> {
-    // Both CPU-heavy: done before the transaction, so it doesn't hold a connection.
+    // Both CPU-heavy: side by side, before the transaction.
     const [passwordHash, keys] = await Promise.all([
       this.hasher.hash(input.password),
       generateActorKeys(),
     ]);
+    return this.createAccount(
+      {
+        email: input.email,
+        username: input.username,
+        passwordHash,
+        // Unset: the request's language (Accept-Language, else DEFAULT_LOCALE).
+        locale: this.localeOf(input),
+        emailVerifiedAt: null,
+      },
+      keys,
+    );
+  }
+
+  /** The account language: the one asked for, else the request's. */
+  localeOf(input: Pick<RegisterInput, 'locale'>): Locale {
+    return input.locale ?? (this.i18n.locale as Locale);
+  }
+
+  /**
+   * The person, its keys, profile and account in one transaction, then a
+   * sign-in: what sign-up does at once, or once its emailed code is back.
+   */
+  async createAccount(
+    input: NewAccount,
+    given?: Awaited<ReturnType<typeof generateActorKeys>>,
+  ): Promise<TokenPair> {
+    // CPU-heavy: done before the transaction, so it doesn't hold a connection.
+    const keys = given ?? (await generateActorKeys());
     const { user, actor } = await this.db.transaction(async (manager) => {
       const actor = await this.actors.createLocal(
         { type: 'person', name: input.username },
@@ -61,9 +98,9 @@ export class AuthService {
         {
           actorId: actor.id,
           email: input.email,
-          passwordHash,
-          // Unset: the request's language (Accept-Language, else DEFAULT_LOCALE).
-          locale: input.locale ?? (this.i18n.locale as Locale),
+          passwordHash: input.passwordHash,
+          locale: input.locale,
+          emailVerifiedAt: input.emailVerifiedAt,
         },
         manager,
       );
