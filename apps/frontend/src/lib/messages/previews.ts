@@ -25,6 +25,8 @@ const wanted = new Map<string, { conversation: Conversation; device: Device }>()
 let expiryTimer: ReturnType<typeof setTimeout> | null = null
 /** How far back to look for a message still in time when the newest is past it (the server deletes within a minute). */
 const LOOKBACK = 20
+/** At most this many pages of `LOOKBACK`: past them the list shows the address, as for a chat with nothing in time. */
+const LOOKBACK_PAGES = 5
 
 const pastItsTime = (expiresAt: string | null, now = Date.now()) => expiresAt !== null && Date.parse(expiresAt) <= now
 
@@ -111,13 +113,21 @@ async function drain() {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { conversation, device } = next
       const asked = sessionGeneration()
+      const known = previews.get(conversation.id)
       try {
         let page = await messagesOf(conversation.id, { limit: 1 })
-        // Past its time and not yet deleted: the newest still in time, if any is near.
+        // Past its time and not yet deleted: the newest still in time, a few pages back at most.
         if (page.items[0] && pastItsTime(page.items[0].expiresAt)) page = await messagesOf(conversation.id, { limit: LOOKBACK })
-        const row = page.items.find((item) => !pastItsTime(item.expiresAt))
+        let row = page.items.find((item) => !pastItsTime(item.expiresAt))
+        for (let pages = 1; !row && page.hasMore && pages < LOOKBACK_PAGES; pages++) {
+          const before = page.items.at(-1)?.id
+          if (!before) break
+          page = await messagesOf(conversation.id, { before, limit: LOOKBACK })
+          row = page.items.find((item) => !pastItsTime(item.expiresAt))
+        }
         if (!row) {
-          if (previews.delete(conversation.id)) publish()
+          // Not one a chat open meanwhile showed, newer than this read.
+          if (asked === sessionGeneration() && previews.get(conversation.id) === known && previews.delete(conversation.id)) publish()
           continue
         }
         const keys = await device.chatKeys(conversation)

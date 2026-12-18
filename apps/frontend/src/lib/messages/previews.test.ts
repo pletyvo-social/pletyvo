@@ -107,4 +107,50 @@ describe('previews', () => {
       setPreview('p6', { messageId: '20', mine: false, readout: ok('still here'), files: 0, expiresAt: null })
       expect(text('p6')).toBe('still here')
     }))
+
+  it('keeps the preview an open chat showed while a read that found nothing was on its way', async () => {
+    let answer!: (page: { items: MessageRow[]; hasMore: boolean }) => void
+    vi.mocked(messagesOf).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    wantPreview(conversation('p7', '30'), deviceWith(readout))
+    await vi.waitFor(() => expect(messagesOf).toHaveBeenCalledWith('p7', { limit: 1 }))
+
+    // The person writes in the chat open meanwhile.
+    setPreview('p7', { messageId: '31', mine: true, readout: ok('just sent'), files: 0, expiresAt: null })
+    answer({ items: [], hasMore: false })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(text('p7')).toBe('just sent')
+  })
+
+  const expired = (id: string) => row(id, false, '2026-12-18T11:59:00Z')
+
+  it('looks further back for a message still in time when a whole lookback is past its time', () =>
+    onFakeClock(async () => {
+      // 40 to 21 are past their time and not yet deleted; 20 is not.
+      vi.mocked(messagesOf).mockImplementation(async (_id, query) => {
+        if (query?.limit === 1) return { items: [expired('40')], hasMore: true }
+        if (query?.before === '21') return { items: [row('20'), row('19')], hasMore: false }
+        return { items: Array.from({ length: 20 }, (_, i) => expired(`${40 - i}`)), hasMore: true }
+      })
+      wantPreview(conversation('p8', '40'), deviceWith(readout))
+
+      await vi.waitFor(() => expect(text('p8')).toBe('text of 20'))
+    }))
+
+  it('stops looking back after a few pages all past their time', () =>
+    onFakeClock(async () => {
+      vi.mocked(messagesOf).mockClear()
+      let next = 9000
+      vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+        items: Array.from({ length: query?.limit ?? 30 }, () => expired(`${next--}`)),
+        hasMore: true,
+      }))
+      wantPreview(conversation('p9', '9000'), deviceWith(readout))
+
+      await vi.waitFor(() => expect(vi.mocked(messagesOf).mock.calls.length).toBeGreaterThan(1))
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(vi.mocked(messagesOf).mock.calls.length).toBeLessThanOrEqual(10)
+      expect(previewsNow().get('p9')).toBeUndefined()
+    }))
 })
