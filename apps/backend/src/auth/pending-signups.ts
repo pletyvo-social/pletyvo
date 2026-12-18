@@ -19,6 +19,7 @@ const pendingSignupSchema = z.object({
   username: z.string(),
   locale: z.enum(LOCALES),
   passwordHash: z.string(),
+  emailTaken: z.stringbool(),
   codeHash: z.string(),
   codeIssuedAt: z.coerce.number(),
   codeExpiresAt: z.coerce.number(),
@@ -37,6 +38,11 @@ export interface PendingSignupDetails {
   username: string;
   locale: PendingSignup['locale'];
   passwordHash: string;
+  /**
+   * The address already has an account: the sign-up answers like any other,
+   * so it doesn't tell, but it can't finish, and its emails say so.
+   */
+  emailTaken: boolean;
 }
 
 /** Adds a wrong try only to a sign-up that exists (HINCRBY alone would make one). */
@@ -156,7 +162,7 @@ export class PendingSignups {
     const left = fields.createdAt + SIGNUP_TTL_MS - this.clock.now();
     const results = await this.redis
       .multi()
-      .hset(key(id), fields)
+      .hset(key(id), { ...fields, emailTaken: String(fields.emailTaken) })
       .pexpire(key(id), Math.max(left, 1))
       .exec();
     const failed = results?.find(([error]) => error)?.[0];

@@ -7,6 +7,7 @@ import {
   mailSettingsFrom,
   mailTransportFrom,
 } from './mail-settings.js';
+import { AccountExistsMail } from './account-exists.mail.js';
 import { SignupCodeMail } from './signup-code.mail.js';
 
 /**
@@ -34,7 +35,8 @@ import { SignupCodeMail } from './signup-code.mail.js';
       useFactory: mailSettingsFrom,
     },
     SignupCodeMail,
+    AccountExistsMail,
   ],
-  exports: [MAIL_SETTINGS, SignupCodeMail],
+  exports: [MAIL_SETTINGS, SignupCodeMail, AccountExistsMail],
 })
 export class AppMailModule {}

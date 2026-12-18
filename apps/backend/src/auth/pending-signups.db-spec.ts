@@ -14,6 +14,7 @@ describe('PendingSignups (Redis)', () => {
     username: 'ada',
     locale: 'en' as const,
     passwordHash: '$argon2id$v=19$m=1$x$y',
+    emailTaken: false,
   };
 
   beforeAll(() => {
@@ -46,6 +47,14 @@ describe('PendingSignups (Redis)', () => {
     const ttl = await redis.pttl(`signup:${created.id}`);
     expect(ttl).toBeGreaterThan(59 * MINUTE);
     expect(ttl).toBeLessThanOrEqual(60 * MINUTE);
+  });
+
+  it('remembers that the address already had an account', async () => {
+    const created = await signups.create(
+      { ...details, emailTaken: true },
+      '004213',
+    );
+    expect((await signups.get(created.id))?.emailTaken).toBe(true);
   });
 
   it('forgets a sign-up an hour after it began', async () => {

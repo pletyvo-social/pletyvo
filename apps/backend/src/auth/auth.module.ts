@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
@@ -30,6 +31,8 @@ import {
   SignupCodeJobs,
 } from './signup-code.jobs.js';
 import { SignupCodeProcessor } from './signup-code.processor.js';
+import { SIGNUP_SETTINGS, signupSettingsFrom } from './signup-settings.js';
+import { SignupService } from './signup.service.js';
 
 @Module({
   imports: [
@@ -58,10 +61,16 @@ import { SignupCodeProcessor } from './signup-code.processor.js';
     RefreshCookie,
     AllowedOriginGuard,
     RegistrationOpenGuard,
+    {
+      provide: SIGNUP_SETTINGS,
+      inject: [ConfigService],
+      useFactory: signupSettingsFrom,
+    },
     PendingSignups,
     EmailSendLimit,
     SignupCodeJobs,
     SignupCodeProcessor,
+    SignupService,
   ],
   exports: [PostgresRefreshTokenStore, RefreshCookie, AllowedOriginGuard],
 })

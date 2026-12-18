@@ -6,8 +6,13 @@ import type { Locale } from '../i18n/locales.js';
 /** Emails the app sends from its background jobs: sign-up codes. */
 export const SIGNUP_MAIL_QUEUE = 'mail';
 
-/** One code email. `send` is the sign-up's send number this code has. */
+/**
+ * One email for a sign-up: its code, or, when the address already has an
+ * account, a note telling the owner so (`account-exists`; no code). `send`
+ * is the sign-up's send number it stands for.
+ */
 export interface SignupCodeJob {
+  kind: 'code' | 'account-exists';
   signupId: string;
   send: number;
   to: string;

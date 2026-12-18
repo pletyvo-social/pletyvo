@@ -6,6 +6,9 @@ import { Global, Injectable, Logger, Module } from '@nestjs/common';
  */
 export type ActivityEvent =
   | 'user.registered'
+  | 'signup.started'
+  | 'signup.code_resent'
+  | 'signup.code_rejected'
   | 'user.signed_in'
   | 'user.sign_in_failed'
   | 'user.signed_out'
@@ -136,6 +139,8 @@ export interface ActivityIds {
   attachmentId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
+  /** A sign-up waiting for its emailed code (no user exists yet). */
+  signupId?: string;
 }
 
 const WARNINGS: ReadonlySet<ActivityEvent> = new Set([
@@ -176,6 +181,7 @@ const ACTIVITY_ID_KEYS = [
   'messageId',
   'attachmentId',
   'sessionId',
+  'signupId',
 ] as const satisfies readonly (keyof ActivityIds)[];
 
 @Global()

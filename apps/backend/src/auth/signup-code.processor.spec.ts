@@ -6,6 +6,7 @@ import type {
 } from '../common/background-jobs.js';
 import type { Clock } from '../common/clock.js';
 import type { MailSettings } from '../mail/mail-settings.js';
+import { AccountExistsMail } from '../mail/account-exists.mail.js';
 import { SignupCodeMail } from '../mail/signup-code.mail.js';
 import type { PendingSignups } from './pending-signups.js';
 import type { SignupCodeJob } from './signup-code.jobs.js';
@@ -17,6 +18,7 @@ const job = (data: Partial<SignupCodeJob> = {}) =>
   ({
     id: 'signup-code_abc_1',
     data: {
+      kind: 'code',
       signupId: 'abc',
       send: 1,
       to: 'ada@example.org',
@@ -89,6 +91,17 @@ describe('SignupCodeProcessor', () => {
     expect(mailer.send).toHaveBeenCalledWith(SignupCodeMail, {
       to: 'ada@example.org',
       data: { code: '004213' },
+      locale: 'uk',
+      idempotencyKey: 'signup-code_abc_1',
+    });
+  });
+
+  it('tells the owner of a taken address instead, with no code', async () => {
+    const { processor, mailer } = make();
+    await processor.process(job({ kind: 'account-exists' }));
+    expect(mailer.send).toHaveBeenCalledWith(AccountExistsMail, {
+      to: 'ada@example.org',
+      data: {},
       locale: 'uk',
       idempotencyKey: 'signup-code_abc_1',
     });

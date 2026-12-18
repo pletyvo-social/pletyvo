@@ -9,6 +9,7 @@ import {
 } from '../common/background-jobs.js';
 import { Clock } from '../common/clock.js';
 import { MAIL_SETTINGS, type MailSettings } from '../mail/mail-settings.js';
+import { AccountExistsMail } from '../mail/account-exists.mail.js';
 import { SignupCodeMail } from '../mail/signup-code.mail.js';
 import { PendingSignups } from './pending-signups.js';
 import { SIGNUP_MAIL_QUEUE, type SignupCodeJob } from './signup-code.jobs.js';
@@ -48,17 +49,16 @@ export class SignupCodeProcessor
   }
 
   async process(job: Job<SignupCodeJob>): Promise<void> {
-    const { signupId, send, to, code, locale, expiresAt } = job.data;
+    const { kind, signupId, send, to, code, locale, expiresAt } = job.data;
     if (this.clock.now() > expiresAt) return;
     if (!(await this.signups.isCurrentSend(signupId, send))) return;
     try {
-      await this.mailer.send(SignupCodeMail, {
-        to,
-        data: { code },
-        locale,
-        // Over SMTP, a retry keeps the Message-ID: receivers drop a duplicate.
-        idempotencyKey: job.id,
-      });
+      // Over SMTP, a retry keeps the Message-ID: receivers drop a duplicate.
+      const delivery = { to, locale, idempotencyKey: job.id };
+      if (kind === 'account-exists')
+        await this.mailer.send(AccountExistsMail, { ...delivery, data: {} });
+      else
+        await this.mailer.send(SignupCodeMail, { ...delivery, data: { code } });
     } catch (error) {
       if (!(error instanceof MailError)) throw new Error('Sending failed');
       // The class and the reply code only: the message may hold the address.

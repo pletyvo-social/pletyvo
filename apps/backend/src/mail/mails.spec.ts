@@ -4,9 +4,10 @@ import { InMemoryMailTransport, Mailer, MailModule } from '@nestjs/mail';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { join } from 'node:path';
 import { LOCALES } from '../i18n/locales.js';
+import { AccountExistsMail } from './account-exists.mail.js';
 import { SignupCodeMail } from './signup-code.mail.js';
 
-describe('SignupCodeMail', () => {
+describe('Sign-up mails', () => {
   const mailbox = new InMemoryMailTransport();
   let moduleRef: TestingModule;
 
@@ -15,7 +16,12 @@ describe('SignupCodeMail', () => {
       imports: [
         ConfigModule.forRoot({
           ignoreEnvFile: true,
-          load: [() => ({ INSTANCE_NAME: 'Плетиво' })],
+          load: [
+            () => ({
+              INSTANCE_NAME: 'Плетиво',
+              FRONTEND_ORIGIN: 'https://pletyvo.example',
+            }),
+          ],
         }),
         I18nModule.forRoot({
           loader: new JsonI18nLoader({
@@ -31,7 +37,7 @@ describe('SignupCodeMail', () => {
           retry: false,
         }),
       ],
-      providers: [SignupCodeMail],
+      providers: [SignupCodeMail, AccountExistsMail],
     }).compile();
   });
 
@@ -57,6 +63,25 @@ describe('SignupCodeMail', () => {
       expect(mail.html).toContain('004213');
       expect(mail.html).toContain(expires);
       expect(mail.text).toContain('004213');
+    },
+  );
+
+  it.each([
+    ['en', 'You already have an account on Плетиво'],
+    ['uk', 'У вас уже є обліковий запис на Плетиво'],
+  ])(
+    'tells the owner of a taken address in %s, with no code and a sign-in link',
+    async (locale, subject) => {
+      await moduleRef.get(Mailer).send(AccountExistsMail, {
+        to: 'ada@example.org',
+        data: {},
+        locale,
+      });
+      const mail = mailbox.assertSent({ to: 'ada@example.org' });
+      expect(mail.subject).toBe(subject);
+      expect(mail.subject).not.toMatch(/\d{6}/);
+      expect(mail.html).not.toMatch(/\d{6}/);
+      expect(mail.link('/login').href).toBe('https://pletyvo.example/login');
     },
   );
 });
