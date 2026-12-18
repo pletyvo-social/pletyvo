@@ -1,7 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import { ConfigService } from '@nestjs/config';
-import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import {
+  InMemoryMailTransport,
+  MAIL_MODULE_OPTIONS,
+  MailTransport,
+} from '@nestjs/mail';
 import { OUTBOX_MODULE_OPTIONS, type OutboxRelayOptions } from '@nestjs/outbox';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -125,6 +129,13 @@ export async function createTestApp({
     .useValue({ enabled: true } satisfies MailSettings)
     .overrideProvider(MailTransport)
     .useValue(mailbox)
+    // With a sender, which the app takes only from SMTP_FROM.
+    .overrideProvider(MAIL_MODULE_OPTIONS)
+    .useValue({
+      transport: mailbox,
+      from: 'Плетиво <no-reply@localhost>',
+      retry: false,
+    })
     // Off unless asked for, even when .env sets REQUIRE_EMAIL_CONFIRMATION.
     .overrideProvider(SIGNUP_SETTINGS)
     .useValue({ emailConfirmation } satisfies SignupSettings);

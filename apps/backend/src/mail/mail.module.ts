@@ -21,9 +21,9 @@ import { SignupCodeMail } from './signup-code.mail.js';
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
         transport: mailTransportFrom(config),
-        from:
-          config.get('SMTP_FROM', { infer: true }) ??
-          `no-reply@${config.get('INSTANCE_DOMAIN', { infer: true }).split(':')[0]}`,
+        // Set whenever SMTP_HOST is: without it nothing is sent, and the
+        // mailer would refuse a made-up sender (a one-label domain) at boot.
+        from: config.get('SMTP_FROM', { infer: true }),
         retry: false,
       }),
     }),
