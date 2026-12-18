@@ -50,5 +50,9 @@
   },
   "messages": {
     "beforeOrAfter": "Use `before` or `after`, not both."
+  },
+  "block": {
+    "untilPast": "Pick a time in the future.",
+    "untilTooFar": "A block lasts at most 365 days; ban instead."
   }
 }

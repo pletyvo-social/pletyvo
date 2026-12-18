@@ -131,6 +131,9 @@
     "attachmentUnavailable": "This file can't be fetched from the other server right now. Try again later."
   },
   "moderation": {
-    "adminOnly": "Only this server's administrators can do this."
+    "adminOnly": "Only this server's administrators can do this.",
+    "userNotFound": "There is no such person on this server.",
+    "targetIsAdmin": "Administrators can't be moderated here.",
+    "userBanned": "This person is banned. Lift the ban first."
   }
 }

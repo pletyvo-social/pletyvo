@@ -1,6 +1,9 @@
 import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { ModulesContainer } from '@nestjs/core';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
+import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import { AdminGuard } from '../src/moderation/admin.guard.js';
 import {
   createTestApp,
@@ -8,19 +11,30 @@ import {
   registerUser,
   type TestApp,
 } from './support/app.js';
+import { EventReader } from './support/event-reader.js';
+
+type Person = Awaited<ReturnType<typeof registerUser>>;
 
 const DAY = 24 * 60 * 60 * 1000;
 
 describe('Moderation (e2e)', () => {
   let t: TestApp;
   let db: DataSource;
+  let base: string;
+  const readers: EventReader[] = [];
 
   beforeAll(async () => {
     t = await createTestApp();
     db = t.app.get(DataSource);
+    await t.app.listen(0, '127.0.0.1');
+    const { port } = (
+      t.app.getHttpServer() as unknown as Server
+    ).address() as AddressInfo;
+    base = `http://127.0.0.1:${port}`;
   });
 
   afterAll(async () => {
+    await Promise.all(readers.map((reader) => reader.close()));
     await t.app.close();
   });
 
@@ -166,5 +180,224 @@ describe('Moderation (e2e)', () => {
       .set(other.auth)
       .expect(200);
     expect(seen.body).not.toHaveProperty('admin');
+  });
+
+  describe('the admin routes', () => {
+    /** An administrator and a person of the server to act on. */
+    async function adminAndOlena() {
+      const admin = await registerUser(t, newAccount('admin'));
+      await makeAdmin(admin.account.username);
+      const olena = await registerUser(t, newAccount('olena'));
+      return { admin, olena, name: olena.account.username };
+    }
+
+    const as = (person: Person) => ({
+      get: (path: string) =>
+        t.http().get(`/api/v1/admin${path}`).set(person.auth).set('Accept-Language', 'en'),
+      put: (path: string, body?: object) =>
+        t.http().put(`/api/v1/admin${path}`).set(person.auth).set('Accept-Language', 'en').send(body),
+      delete: (path: string) =>
+        t.http().delete(`/api/v1/admin${path}`).set(person.auth).set('Accept-Language', 'en'),
+    });
+
+    const inADay = () => new Date(t.clock.now() + DAY).toISOString();
+    const actionsOn = (username: string) =>
+      db.query<{ action: string; reason: string | null; ends_at: Date | null; moderator: string | null }[]>(
+        `SELECT a.action, a.reason, a.ends_at, m.username AS moderator
+         FROM moderation_actions a
+         JOIN actors t ON t.id = a.target_actor_id
+         LEFT JOIN actors m ON m.id = a.moderator_actor_id
+         WHERE t.username = $1 AND t.domain IS NULL
+         ORDER BY a.id`,
+        [username],
+      );
+
+    const routes = (name: string): [string, string, object?][] => [
+      ['get', '/users'],
+      ['put', `/users/${name}/block`, { until: inADay(), reason: 'Spam' }],
+      ['delete', `/users/${name}/block`],
+      ['put', `/users/${name}/ban`],
+      ['delete', `/users/${name}/ban`],
+      ['put', `/users/${name}/verified`],
+      ['delete', `/users/${name}/verified`],
+    ];
+
+    it('answer a guest 401 and someone who is not an administrator 403 ADMIN_ONLY', async () => {
+      const { olena, name } = await adminAndOlena();
+      for (const [method, path, body] of routes(name)) {
+        await t
+          .http()
+          [method as 'get'](`/api/v1/admin${path}`)
+          .send(body)
+          .expect(401);
+        const res = await (as(olena)[method as 'put'])(path, body).expect(403);
+        expect(res.body.errorCode, `${method} ${path}`).toBe('ADMIN_ONLY');
+      }
+    });
+
+    it('block: answers the person, logs it, ends their sign-ins and their stream', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const stream = await EventReader.open(base, olena.access);
+      readers.push(stream);
+      const until = inADay();
+
+      const res = await as(admin)
+        .put(`/users/${name}/block`, { until, reason: '  Spam in comments ' })
+        .expect(200);
+
+      expect(res.body).toMatchObject({
+        actor: { username: name },
+        role: 'user',
+        blockedUntil: until,
+        blockReason: 'Spam in comments',
+        banned: false,
+      });
+      expect(await actionsOn(name)).toEqual([
+        {
+          action: 'block',
+          reason: 'Spam in comments',
+          ends_at: new Date(until),
+          moderator: admin.account.username,
+        },
+      ]);
+      await t
+        .http()
+        .post('/api/v1/auth/refresh')
+        .set('Origin', t.origin)
+        .set('Cookie', `${t.app.get(RefreshCookie).name}=${olena.refresh}`)
+        .expect(401);
+      await stream.end(4000);
+    });
+
+    it('block again: changes the end and the reason, and logs it again', async () => {
+      const { admin, name } = await adminAndOlena();
+      await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+      const later = new Date(t.clock.now() + 3 * DAY).toISOString();
+
+      const res = await as(admin)
+        .put(`/users/${name}/block`, { until: later, reason: 'Spam, again' })
+        .expect(200);
+
+      expect(res.body).toMatchObject({ blockedUntil: later, blockReason: 'Spam, again' });
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'block']);
+    });
+
+    it('unblock: the person signs in again; lifting an ended block logs nothing', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+
+      const res = await as(admin).delete(`/users/${name}/block`).expect(200);
+
+      expect(res.body).toMatchObject({ blockedUntil: null, blockReason: null });
+      await signIn(olena.account).expect(200);
+      await as(admin).delete(`/users/${name}/block`).expect(200);
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'unblock']);
+    });
+
+    it.each([
+      ['an end in the past', () => ({ until: new Date(t.clock.now() - 1000).toISOString(), reason: 'Spam' })],
+      ['an end over 365 days ahead', () => ({ until: new Date(t.clock.now() + 366 * DAY).toISOString(), reason: 'Spam' })],
+      ['an empty reason', () => ({ until: inADay(), reason: '   ' })],
+      ['a reason of 501 characters', () => ({ until: inADay(), reason: 'x'.repeat(501) })],
+    ])('block: refuses %s', async (_, body) => {
+      const { admin, name } = await adminAndOlena();
+      const res = await as(admin).put(`/users/${name}/block`, body()).expect(400);
+      expect(res.body.errorCode).toBe('VALIDATION_FAILED');
+      expect(await actionsOn(name)).toEqual([]);
+    });
+
+    it('ban: the person is refused at sign-in, a block goes, and lifting it lets them in', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+
+      const banned = await as(admin).put(`/users/${name}/ban`).expect(200);
+
+      expect(banned.body).toMatchObject({ banned: true, blockedUntil: null, blockReason: null });
+      expect((await signIn(olena.account).expect(403)).body.errorCode).toBe('ACCOUNT_DISABLED');
+      const blocking = await as(admin)
+        .put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' })
+        .expect(409);
+      expect(blocking.body.errorCode).toBe('USER_BANNED');
+
+      const unbanned = await as(admin).delete(`/users/${name}/ban`).expect(200);
+      expect(unbanned.body.banned).toBe(false);
+      await signIn(olena.account).expect(200);
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'ban', 'unban']);
+    });
+
+    it('verify and unverify: the mark follows, and repeating logs nothing', async () => {
+      const { admin, name } = await adminAndOlena();
+
+      expect((await as(admin).put(`/users/${name}/verified`).expect(200)).body.verified).toBe(true);
+      await as(admin).put(`/users/${name}/verified`).expect(200);
+      const profile = await t.http().get(`/api/v1/profiles/${name}`).set(admin.auth).expect(200);
+      expect(profile.body.verified).toBe(true);
+      expect((await as(admin).delete(`/users/${name}/verified`).expect(200)).body.verified).toBe(false);
+
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['verify', 'unverify']);
+    });
+
+    it('refuse to act on an administrator, oneself included', async () => {
+      const { admin } = await adminAndOlena();
+      const other = await registerUser(t, newAccount('admin'));
+      await makeAdmin(other.account.username);
+
+      for (const name of [admin.account.username, other.account.username]) {
+        for (const [method, path, body] of [
+          ['put', `/users/${name}/block`, { until: inADay(), reason: 'Spam' }],
+          ['put', `/users/${name}/ban`],
+          ['delete', `/users/${name}/verified`],
+        ] as [string, string, object?][]) {
+          const res = await (as(admin)[method as 'put'])(path, body).expect(403);
+          expect(res.body.errorCode, `${method} ${path}`).toBe('TARGET_IS_ADMIN');
+        }
+      }
+    });
+
+    it('answer USER_NOT_FOUND for an unknown name and for a group', async () => {
+      const { admin } = await adminAndOlena();
+      const slug = `mod_group_${process.pid}`.slice(0, 30);
+      await t
+        .http()
+        .post('/api/v1/groups')
+        .set(admin.auth)
+        .send({ name: 'Moderated group', slug })
+        .expect(201);
+
+      for (const name of ['nobody_here_at_all', slug]) {
+        const res = await as(admin).put(`/users/${name}/ban`).expect(404);
+        expect(res.body.errorCode).toBe('USER_NOT_FOUND');
+      }
+    });
+
+    it('list people by state and name, page by page, with no email', async () => {
+      const { admin, name, olena } = await adminAndOlena();
+      await t
+        .http()
+        .patch('/api/v1/profiles/me')
+        .set(olena.auth)
+        .send({ displayName: 'Олена Модерована' })
+        .expect(200);
+      await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+
+      const blocked = await as(admin).get('/users?filter=blocked').expect(200);
+      expect(blocked.body.items.map((u: { actor: { username: string } }) => u.actor.username)).toContain(name);
+      expect(blocked.body.items.every((u: { blockedUntil: string | null }) => u.blockedUntil)).toBe(true);
+
+      const admins = await as(admin).get('/users?filter=admins').expect(200);
+      expect(admins.body.items.every((u: { role: string }) => u.role === 'admin')).toBe(true);
+
+      const byName = await as(admin).get(`/users?q=${encodeURIComponent('модерована')}`).expect(200);
+      expect(byName.body.items.map((u: { actor: { username: string } }) => u.actor.username)).toEqual([name]);
+
+      const first = await as(admin).get('/users?limit=1').expect(200);
+      expect(first.body.items).toHaveLength(1);
+      expect(first.body.nextCursor).toEqual(expect.any(String));
+      const second = await as(admin).get(`/users?limit=1&cursor=${first.body.nextCursor}`).expect(200);
+      expect(second.body.items[0].actor.username).not.toBe(first.body.items[0].actor.username);
+
+      const everyone = await as(admin).get('/users?limit=50').expect(200);
+      expect(JSON.stringify(everyone.body)).not.toContain('@example.com');
+    });
   });
 });

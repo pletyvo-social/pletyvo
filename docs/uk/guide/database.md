@@ -37,6 +37,7 @@ erDiagram
   actors ||--o| users : "actor_id"
   users ||--o{ refresh_tokens : "user_id"
   refresh_tokens }o..o| refresh_token_family_revocations : "family_id"
+  actors ||--o{ moderation_actions : "target_actor_id, moderator_actor_id"
   actors {
     uuid id PK
     text type "person | group"
@@ -67,7 +68,10 @@ erDiagram
     timestamptz email_verified_at
     text locale "en | uk"
     timestamptz created_at
-    timestamptz disabled_at
+    timestamptz disabled_at "бан"
+    text role "user | admin"
+    timestamptz blocked_until
+    text block_reason
   }
   refresh_tokens {
     bigint id PK
@@ -84,6 +88,15 @@ erDiagram
     bigint id PK
     text family_id UK
     timestamptz family_expires_at
+  }
+  moderation_actions {
+    uuid id PK
+    text action "block | unblock | ban | unban | verify | unverify"
+    uuid target_actor_id FK
+    uuid moderator_actor_id FK "NULL, коли актора немає"
+    text reason "block"
+    timestamptz ends_at "block"
+    timestamptz created_at
   }
 ```
 
@@ -363,7 +376,7 @@ erDiagram
 | `username`, `domain` | У локальних `domain` — `NULL`. Унікальні в межах сервера, без урахування регістру |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id та inbox'и; для локальних акторів їх будує `InstanceUrls`, і вони ніколи не змінюються |
 | `display_name`, `summary` | Показуване ім'я і біо (для групи — назва й опис) |
-| `verified` | Локальна людина, яку підтвердила адміністрація цього сервера: галочка біля імені. Ставиться вручну ([Обслуговування](/self-hosting/operations#verifying-people)); для груп і віддалених акторів база її не дозволяє |
+| `verified` | Локальна людина, яку підтвердила адміністрація цього сервера: галочка біля імені. Ставлять адміністратори на сторінці «Модерація» ([Обслуговування](/self-hosting/operations#administrators-and-moderation)); для груп і віддалених акторів база її не дозволяє |
 | `public_key_pem` | Ключ віддаленого актора, як його востаннє отримано |
 
 `actor_keys` тримає дві пари ключів локального актора, `rsa` (HTTP Signatures) і `ed25519` (Object Integrity Proofs), з ключем `(actor_id, algorithm)`. Fedify нумерує ключі за позицією, тож RSA-пара лишається першою. Їхні публічні id — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).
@@ -371,6 +384,12 @@ erDiagram
 ### `users` і `refresh_tokens`
 
 `users` — локальний обліковий запис: `email` (у нижньому регістрі, унікальний), `password_hash`, `locale` (`en` або `uk`), `email_verified_at` і `disabled_at`. `actor_id` унікальний — один запис на актора-людину, — і актора не можна видалити, поки запис існує (`ON DELETE RESTRICT`).
+
+Модерація теж живе в обліковому записі. `role` — `user` або `admin`: адміністратор бачить сторінку «Модерація». `disabled_at` — бан: увійти не можна, доки адміністратор його не зніме. `blocked_until` і `block_reason` — блокування на час, задаються разом: до цього часу людина не може увійти й читає причину, коли пробує; коли час минув, блокування скінчилося (колонки лишаються до наступної дії модерації). Причина — від 1 до 500 символів.
+
+### `moderation_actions`
+
+Журнал того, що робили адміністратори: рядок на кожне блокування, розблокування, бан, розбан, верифікацію та її зняття, з причиною й кінцем блокування. Застосунок пише рядок у тій самій транзакції, що й зміну, і ніколи не читає таблицю, щоб щось вирішити: стан — у `users` і `actors`. `target_actor_id` вказує на актора (`ON DELETE CASCADE`), тож згодом ціллю може стати й група; `moderator_actor_id` — людина-адміністратор, порожня, коли цього актора вже немає. Нові види дій приходять із міграцією, що розширює `moderation_actions_action_check`.
 
 `refresh_tokens` зберігає лише хеш кожного refresh-токена. Токени одного входу мають спільний `family_id`; кожне оновлення позначає старий токен `used_at` і видає новий. Токен, використаний двічі, означає витік, тож відкликається вся родина (`refresh_token_family_revocations`). `expires_at` обмежує один токен (типово 7 днів), `family_expires_at` — увесь вхід (30 днів). Прострочені рядки видаляє запланована задача.
 

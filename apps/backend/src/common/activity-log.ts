@@ -58,6 +58,16 @@ export type ActivityEvent =
   | 'album.photos_added'
   | 'album.photo_updated'
   | 'album.photo_removed'
+  // An administrator acted on a person of this server (`userId` and
+  // `actorId` the administrator's, `targetActorId` the person's; never the
+  // reason).
+  | 'moderation.blocked'
+  | 'moderation.block_changed'
+  | 'moderation.unblocked'
+  | 'moderation.banned'
+  | 'moderation.unbanned'
+  | 'moderation.verified'
+  | 'moderation.unverified'
   // A person turned encrypted messages on, started over with new keys, or
   // sealed their root secret under a new recovery key.
   | 'e2ee.set_up'

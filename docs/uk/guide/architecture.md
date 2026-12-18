@@ -47,6 +47,7 @@ flowchart TD
   Conversations --> Follows
   Conversations --> Media
   E2ee --> Actors
+  Moderation[ModerationModule] --> Profiles
 ```
 
 Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: жоден модуль не імпортує того, хто імпортує його, ніхто не імпортує `MessagesModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
@@ -85,6 +86,7 @@ flowchart TD
 | `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: записи ключів людей для зашифрованих повідомлень і те, що пристрої людини пам'ятають про чужі ключі | `/e2ee/account*` |
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: шифротекст, запити на розмову й блокування, прибирання невикористаних завантажень | немає |
 | `MessagesModule` | `src/messages` | Нічим власним: API зашифрованих повідомлень для клієнта | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
+| `ModerationModule` | `src/moderation` | `moderation_actions` (журнал) і колонки модерації в `users`: адміністратори цього сервера блокують людей на час (з причиною, яку людина читає під час входу), банять і розбанюють їх, верифікують. Усі маршрути — в одному контролері за `AdminGuard`, який пропускає лише облікові записи з `role = 'admin'`; тест падає, якщо маршрут під `/admin` обійшовся без нього | `/admin/*` |
 
 ## Домовленості всередині модуля
 

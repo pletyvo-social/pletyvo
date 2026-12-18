@@ -47,6 +47,7 @@ flowchart TD
   Conversations --> Follows
   Conversations --> Media
   E2ee --> Actors
+  Moderation[ModerationModule] --> Profiles
 ```
 
 The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: no module imports one that imports it, nothing imports `MessagesModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
