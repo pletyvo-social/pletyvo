@@ -97,6 +97,9 @@ describe('validateEnv', () => {
         'Плетиво (dev) <no-reply@localhost>',
         'Doe, Jane <jane@example.org>',
         'no-reply@example.org, other@example.org',
+        'Pletyvo',
+        'no-reply',
+        'Pletyvo <no-reply>',
       ])
         expect(() =>
           validateEnv({ ...valid, ...smtp, SMTP_FROM: from }),

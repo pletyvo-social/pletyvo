@@ -208,9 +208,9 @@ const baseSchema = z.object({
       .trim()
       .regex(
         // As the mailer reads it (@nestjs/mail), which otherwise stops the
-        // app at startup: one address, bare or after a display name, and a
-        // name with ( ) < > [ ] : ; @ \ , or " in double quotes.
-        /^(?:(?:"(?:[^"\\]|\\.)*"|[^()<>[\]:;@\\,"]*)\s*<[^<>]+>|[^<>,;]+)$/,
+        // app at startup: one local@domain address, bare or after a display
+        // name, and a name with ( ) < > [ ] : ; @ \ , or " in double quotes.
+        /^(?:(?:"(?:[^"\\]|\\.)*"|[^()<>[\]:;@\\,"]*)\s*<[^<>\s@]+@[^<>\s@]+>|[^<>,;\s@]+@[^<>,;\s@]+)$/,
         'must be one address, or a name and an address; a name with ( ) , : ; @ or " goes in double quotes, such as "Pletyvo (test)" <no-reply@example.org>',
       )
       .optional(),
