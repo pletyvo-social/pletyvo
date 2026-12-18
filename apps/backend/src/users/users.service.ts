@@ -88,6 +88,15 @@ export class UsersService {
     });
   }
 
+  /**
+   * Whether a sign-in of `generation` still holds: the account is active,
+   * and no block or ban raised its generation since.
+   */
+  async isSessionCurrent(id: string, generation: number): Promise<boolean> {
+    const user = await this.findActiveById(id);
+    return user?.sessionGeneration === generation;
+  }
+
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.users.update({ id }, { passwordHash });
   }

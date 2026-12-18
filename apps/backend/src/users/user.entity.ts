@@ -88,4 +88,11 @@ export class User {
   /** The administrator's reason, shown to the person at sign-in; set with `blockedUntil`. */
   @Column('text', { name: 'block_reason', nullable: true })
   blockReason: string | null;
+
+  /**
+   * Raised by a block or a ban: tokens carry the generation they were
+   * issued under (`gen`), and older ones are refused, lifted or not.
+   */
+  @Column('integer', { name: 'session_generation', default: 0 })
+  sessionGeneration: number;
 }

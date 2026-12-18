@@ -3,11 +3,15 @@ import { ModulesContainer } from '@nestjs/core';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
 import { AdminGuard } from '../src/moderation/admin.guard.js';
+import { NotificationsService } from '../src/notifications/notifications.service.js';
+import { ProfilesService } from '../src/profiles/profiles.service.js';
 import {
   createTestApp,
   newAccount,
+  refreshCookieFrom,
   registerUser,
   type TestApp,
 } from './support/app.js';
@@ -144,26 +148,30 @@ describe('Moderation (e2e)', () => {
     );
     const guardsOf = (target: object) =>
       (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[];
-    const isAdmin = (controller: object) =>
-      /^\/?admin(\/|$)/.test(
-        String(Reflect.getMetadata(PATH_METADATA, controller) ?? ''),
-      );
+    /** A controller's or a handler's own path, without its slashes. */
+    const pathOf = (target: object) =>
+      String(Reflect.getMetadata(PATH_METADATA, target) ?? '').replace(/^\/+|\/+$/g, '');
+    const underAdmin = (path: string) => /^admin(\/|$)/.test(path);
+    let adminRoutes = 0;
 
-    expect(controllers.filter(isAdmin)).not.toHaveLength(0);
     for (const controller of controllers) {
-      expect(
-        guardsOf(controller).includes(AdminGuard),
-        controller.name,
-      ).toBe(isAdmin(controller));
+      const guarded = guardsOf(controller).includes(AdminGuard);
       const proto = controller.prototype as Record<string, unknown>;
-      for (const name of Object.getOwnPropertyNames(proto)) {
+      const handlers = Object.getOwnPropertyNames(proto).flatMap((name) => {
         const handler = proto[name];
-        if (name === 'constructor' || typeof handler !== 'function') continue;
-        expect(guardsOf(handler), `${controller.name}.${name}`).not.toContain(
-          AdminGuard,
-        );
+        return name !== 'constructor' && typeof handler === 'function' ? [{ name, handler }] : [];
+      });
+      for (const { name, handler } of handlers) {
+        // On the controller only, where a route added later can't miss it.
+        expect(guardsOf(handler), `${controller.name}.${name}`).not.toContain(AdminGuard);
+        if (Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue;
+        // The route's whole path: `admin/x` on a controller of no prefix is under /admin too.
+        const route = [pathOf(controller), pathOf(handler)].filter(Boolean).join('/');
+        if (underAdmin(route)) adminRoutes++;
+        expect(guarded, `${controller.name}.${name}: ${route}`).toBe(underAdmin(route));
       }
     }
+    expect(adminRoutes).toBeGreaterThan(0);
   });
 
   it("tells administrators so in their own profile, and nobody else's", async () => {
@@ -281,6 +289,164 @@ describe('Moderation (e2e)', () => {
 
       expect(res.body).toMatchObject({ blockedUntil: later, blockReason: 'Spam, again' });
       expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'block']);
+    });
+
+    const refresh = (token: string) =>
+      t
+        .http()
+        .post('/api/v1/auth/refresh')
+        .set('Origin', t.origin)
+        .set('Cookie', `${t.app.get(RefreshCookie).name}=${token}`);
+    const me = (accessToken: string) =>
+      t.http().get('/api/v1/profiles/me').set('Authorization', `Bearer ${accessToken}`);
+
+    it('lift: the sign-ins a block ended stay ended, access tokens included', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+
+      await as(admin).delete(`/users/${name}/block`).expect(200);
+
+      await me(olena.access).expect(401);
+      await refresh(olena.refresh).expect(401);
+      const again = await signIn(olena.account).expect(200);
+      await me(again.body.accessToken).expect(200);
+    });
+
+    it('ban: sign-ins stay ended though revoking them failed, and repeating it ends the streams', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const stream = await EventReader.open(base, olena.access);
+      readers.push(stream);
+      vi.spyOn(t.app.get(TokenService), 'revokeAll').mockRejectedValueOnce(
+        new Error('the database went away'),
+      );
+      vi.spyOn(t.app.get(NotificationsService), 'endStreams').mockRejectedValueOnce(
+        new Error('Redis went away'),
+      );
+
+      await as(admin).put(`/users/${name}/ban`).expect(500);
+      await as(admin).put(`/users/${name}/ban`).expect(200);
+
+      await stream.end(4000);
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['ban']);
+      await as(admin).delete(`/users/${name}/ban`).expect(200);
+      await refresh(olena.refresh).expect(401);
+      await me(olena.access).expect(401);
+    });
+
+    it('sign-in: a block made while the password is checked refuses it', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const hasher = t.app.get(PasswordHasher);
+      const verify = hasher.verify.bind(hasher);
+      vi.spyOn(hasher, 'verify').mockImplementationOnce(async (...args) => {
+        const valid = await verify(...args);
+        await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+        return valid;
+      });
+
+      const res = await signIn(olena.account).expect(403);
+
+      expect(res.body.errorCode).toBe('ACCOUNT_BLOCKED');
+    });
+
+    it('sign-in: tokens issued as a block lands stay refused once it is lifted', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const tokens = t.app.get(TokenService);
+      const issue = tokens.issue.bind(tokens);
+      vi.spyOn(tokens, 'issue').mockImplementationOnce(async (...args) => {
+        await as(admin).put(`/users/${name}/block`, { until: inADay(), reason: 'Spam' }).expect(200);
+        return issue(...args);
+      });
+      const res = await signIn(olena.account).expect(200);
+      const lateRefresh = refreshCookieFrom(t.app, res)!;
+
+      await as(admin).delete(`/users/${name}/block`).expect(200);
+
+      await me(res.body.accessToken).expect(401);
+      await refresh(lateRefresh).expect(401);
+    });
+
+    /** Holds the person's account row locked, as another moderation would, until released. */
+    async function holdAccount(username: string) {
+      const runner = db.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      await runner.query(
+        `SELECT 1 FROM users
+         WHERE actor_id = (SELECT id FROM actors WHERE domain IS NULL AND username = $1)
+         FOR UPDATE`,
+        [username],
+      );
+      return {
+        /** Waits until `count` requests wait for the lock. */
+        waiting: (count: number) =>
+          vi.waitFor(async () => {
+            const [{ n }] = await db.query<{ n: number }[]>(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            );
+            expect(n).toBe(count);
+          }),
+        release: async () => {
+          await runner.commitTransaction();
+          await runner.release();
+        },
+      };
+    }
+
+    it('block: checks the end against the time once the account is locked', async () => {
+      const { admin, name } = await adminAndOlena();
+      const lock = await holdAccount(name);
+      const until = new Date(t.clock.now() + 1000).toISOString();
+      const blocking = as(admin).put(`/users/${name}/block`, { until, reason: 'Spam' }).then((res) => res);
+      await lock.waiting(1);
+
+      t.clock.advance(2000);
+      await lock.release();
+
+      expect((await blocking).status).toBe(400);
+      expect(await actionsOn(name)).toEqual([]);
+    });
+
+    it('verify: two at once log one verification', async () => {
+      const { admin, name } = await adminAndOlena();
+      const lock = await holdAccount(name);
+      const verifying = Promise.all(
+        [1, 2].map(() => as(admin).put(`/users/${name}/verified`).then((res) => res.status)),
+      );
+      await lock.waiting(2);
+
+      await lock.release();
+
+      expect(await verifying).toEqual([200, 200]);
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['verify']);
+    });
+
+    it('list: shows a block that ends while it lists under Blocked, with its end', async () => {
+      const { admin, name } = await adminAndOlena();
+      const until = new Date(t.clock.now() + 1000).toISOString();
+      await as(admin).put(`/users/${name}/block`, { until, reason: 'Spam' }).expect(200);
+      const profiles = t.app.get(ProfilesService);
+      const summaries = profiles.summaries.bind(profiles);
+      vi.spyOn(profiles, 'summaries').mockImplementationOnce(async (...args) => {
+        t.clock.advance(2000);
+        return summaries(...args);
+      });
+
+      const res = await as(admin).get(`/users?filter=blocked&q=${name}`).expect(200);
+
+      expect(res.body.items).toMatchObject([{ blockedUntil: until, blockReason: 'Spam' }]);
+    });
+
+    it('unblock: lifting a block that has ended logs nothing', async () => {
+      const { admin, name } = await adminAndOlena();
+      const until = new Date(t.clock.now() + 1000).toISOString();
+      await as(admin).put(`/users/${name}/block`, { until, reason: 'Spam' }).expect(200);
+      t.clock.advance(2000);
+
+      const res = await as(admin).delete(`/users/${name}/block`).expect(200);
+
+      expect(res.body).toMatchObject({ blockedUntil: null, blockReason: null });
+      expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block']);
     });
 
     it('ban: others still end a friendship or turn down a request, but start none', async () => {

@@ -35,7 +35,11 @@ type Change = {
   verified?: boolean;
   reason?: string;
   endsAt?: Date;
-  /** The person loses every sign-in and open stream. */
+  /**
+   * The person loses every sign-in and open stream: their session
+   * generation goes up with the change, which ends every token issued
+   * before, lifted or not.
+   */
   signOut?: boolean;
 } | null;
 
@@ -81,10 +85,11 @@ export class ModerationService {
         { pattern: likePattern(q) },
       );
     }
+    // One time for the filter and the rows: a block ending meanwhile still
+    // shows under Blocked, with its end.
+    const now = this.clock.now();
     if (filter === 'blocked') {
-      query.andWhere('account.blockedUntil > :now', {
-        now: new Date(this.clock.now()),
-      });
+      query.andWhere('account.blockedUntil > :now', { now: new Date(now) });
     } else if (filter === 'banned') {
       query.andWhere('account.disabledAt IS NOT NULL');
     } else if (filter === 'verified') {
@@ -95,7 +100,7 @@ export class ModerationService {
     const rows = await query.getMany();
     const page = rows.slice(0, limit);
     return {
-      items: await this.views(page),
+      items: await this.views(page, now),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     };
   }
@@ -103,11 +108,12 @@ export class ModerationService {
   /** Blocks the person until `until`, or changes their block. */
   block(admin: User, username: string, input: BlockInput): Promise<ModeratedUser> {
     const until = new Date(input.until);
-    const now = this.clock.now();
-    if (until.getTime() <= now) this.invalidUntil('validation.block.untilPast');
-    if (until.getTime() > now + BLOCK_MAX_DAYS * DAY_MS)
-      this.invalidUntil('validation.block.untilTooFar');
-    return this.change(admin, username, (user) => {
+    return this.change(admin, username, { restricts: true }, (user, _, now) => {
+      // Against the time once the account is locked: waiting for the lock
+      // can't let an end through that has passed meanwhile.
+      if (until.getTime() <= now) this.invalidUntil('validation.block.untilPast');
+      if (until.getTime() > now + BLOCK_MAX_DAYS * DAY_MS)
+        this.invalidUntil('validation.block.untilTooFar');
       if (user.disabledAt) {
         throw new AppException(
           HttpStatus.CONFLICT,
@@ -135,8 +141,8 @@ export class ModerationService {
 
   /** Lifts a block in force; one that has ended is left as it is. */
   unblock(admin: User, username: string): Promise<ModeratedUser> {
-    return this.change(admin, username, (user) =>
-      isBlocked(user, this.clock.now())
+    return this.change(admin, username, {}, (user, _, now) =>
+      isBlocked(user, now)
         ? {
             action: 'unblock',
             event: 'moderation.unblocked',
@@ -148,14 +154,14 @@ export class ModerationService {
 
   /** Bans the person (and drops a block: the ban covers it). */
   ban(admin: User, username: string): Promise<ModeratedUser> {
-    return this.change(admin, username, (user) =>
+    return this.change(admin, username, { restricts: true }, (user, _, now) =>
       user.disabledAt
         ? null
         : {
             action: 'ban',
             event: 'moderation.banned',
             user: {
-              disabledAt: new Date(this.clock.now()),
+              disabledAt: new Date(now),
               blockedUntil: null,
               blockReason: null,
             },
@@ -165,7 +171,7 @@ export class ModerationService {
   }
 
   unban(admin: User, username: string): Promise<ModeratedUser> {
-    return this.change(admin, username, (user) =>
+    return this.change(admin, username, {}, (user) =>
       user.disabledAt
         ? {
             action: 'unban',
@@ -182,7 +188,7 @@ export class ModerationService {
     username: string,
     verified: boolean,
   ): Promise<ModeratedUser> {
-    return this.change(admin, username, (_, actor) =>
+    return this.change(admin, username, {}, (_, actor) =>
       actor.verified === verified
         ? null
         : verified
@@ -192,22 +198,34 @@ export class ModerationService {
   }
 
   /**
-   * Locks the person's account, decides with `decide`, and writes the change
-   * with its log row in one transaction; then signs them out if it says so.
+   * Locks the person's account and actor, decides with `decide` (given the
+   * time then), and writes the change with its log row in one transaction;
+   * then signs them out if it says so. `restricts`: a block or a ban, which,
+   * when it is so already, signs them out again: a sign-out cut short (Redis
+   * or the database gone in between) finishes when the administrator
+   * repeats the action.
    */
   private async change(
     admin: User,
     username: string,
-    decide: (user: User, actor: Actor) => Change,
+    { restricts = false }: { restricts?: boolean },
+    decide: (user: User, actor: Actor, now: number) => Change,
   ): Promise<ModeratedUser> {
     const { user, change } = await this.db.transaction(async (manager) => {
       const user = await this.lockTarget(manager, username);
       const actor = user.actor!;
-      const change = decide(user, actor);
+      const change = decide(user, actor, this.clock.now());
       if (change) {
-        if (change.user) {
-          await manager.update(User, { id: user.id }, change.user);
-          Object.assign(user, change.user);
+        const update = {
+          ...change.user,
+          // The account is locked: no other change raises it meanwhile.
+          ...(change.signOut && {
+            sessionGeneration: user.sessionGeneration + 1,
+          }),
+        };
+        if (Object.keys(update).length > 0) {
+          await manager.update(User, { id: user.id }, update);
+          Object.assign(user, update);
         }
         if (change.verified !== undefined) {
           await manager.update(Actor, { id: actor.id }, { verified: change.verified });
@@ -225,18 +243,27 @@ export class ModerationService {
       return { user, change };
     });
     if (change) {
-      if (change.signOut) {
-        await this.tokens.revokeAll(user.id);
-        await this.notifications.endStreams(user.id);
-      }
       this.activity.record(change.event, {
         userId: admin.id,
         actorId: admin.actorId,
         targetActorId: user.actorId,
       });
     }
-    const [view] = await this.views([user]);
+    if (change ? change.signOut : restricts) await this.signOut(user);
+    const [view] = await this.views([user], this.clock.now());
     return view;
+  }
+
+  /**
+   * Ends what is left of the person's sign-ins: their refresh tokens (which
+   * their older generation refuses already, but would still be listed) and
+   * their open streams. Each is done even if the other fails.
+   */
+  private async signOut(user: User): Promise<void> {
+    await Promise.all([
+      this.tokens.revokeAll(user.id),
+      this.notifications.endStreams(user.id, user.sessionGeneration),
+    ]);
   }
 
   /** The local person's account, locked for the change; 404 and 403 as documented. */
@@ -252,7 +279,9 @@ export class ModerationService {
       .where('lower(actor.username) = lower(:username)', { username })
       .andWhere(`coalesce(actor.domain, '') = ''`)
       .andWhere(`actor.type = 'person'`)
-      .setLock('pessimistic_write', undefined, ['account'])
+      // The actor too: a verification changes it alone, and a decision on
+      // a row read before another one's commit would be stale.
+      .setLock('pessimistic_write', undefined, ['account', 'actor'])
       .getOne();
     if (!user) {
       throw new AppException(
@@ -284,11 +313,11 @@ export class ModerationService {
     );
   }
 
-  private async views(users: User[]): Promise<ModeratedUser[]> {
+  /** The rows as of `now`: a block that has ended shows as none. */
+  private async views(users: User[], now: number): Promise<ModeratedUser[]> {
     const summaries = await this.profiles.summaries(
       users.map((user) => user.actorId),
     );
-    const now = this.clock.now();
     return users.flatMap((user) => {
       const actor = summaries.get(user.actorId);
       if (!actor) return [];

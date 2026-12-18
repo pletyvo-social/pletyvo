@@ -9,6 +9,25 @@ describe('NotificationStream', () => {
     get: (key: string) =>
       ({ REDIS_URL: 'redis://127.0.0.1:1', REDIS_PREFIX: 'test:' })[key],
   } as unknown as ConfigService<Env, true>;
+  /** A sign-in no administrator has ended. */
+  const session = { generation: 1, stillValid: () => Promise.resolve(true) };
+
+  /** A stream service whose Redis subscriber says yes to everything. */
+  function subscribed() {
+    const live = new NotificationStream(config, new Clock());
+    const internals = live as unknown as {
+      publisher: { publish: (...args: unknown[]) => Promise<number> };
+      subscriber: {
+        subscribe: () => Promise<unknown>;
+        unsubscribe: () => Promise<unknown>;
+        emit: (event: string, ...args: unknown[]) => boolean;
+      };
+      open: Set<unknown>;
+    };
+    vi.spyOn(internals.subscriber, 'subscribe').mockResolvedValue(1);
+    vi.spyOn(internals.subscriber, 'unsubscribe').mockResolvedValue(0);
+    return { live, internals };
+  }
 
   it('keeps no one waiting on a publish while Redis is unreachable, and reports its failure', async () => {
     const warn = vi
@@ -46,7 +65,7 @@ describe('NotificationStream', () => {
     ).mockRejectedValue(new Error('Redis is down'));
 
     const reader = live
-      .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+      .stream('user', Date.now() + 60_000, () => Promise.resolve(null), session)
       .getReader();
     const chunks: string[] = [];
     for (;;) {
@@ -75,7 +94,7 @@ describe('NotificationStream', () => {
       );
 
     const reader = live
-      .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+      .stream('user', Date.now() + 60_000, () => Promise.resolve(null), session)
       .getReader();
     let first: string | undefined;
     const reading = reader.read().then(({ value }) => (first = value));
@@ -106,7 +125,7 @@ describe('NotificationStream', () => {
         );
       const open = () =>
         live
-          .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+          .stream('user', Date.now() + 60_000, () => Promise.resolve(null), session)
           .getReader();
 
       // One tab is left by its client, the other ended by shutdown, both
@@ -145,7 +164,7 @@ describe('NotificationStream', () => {
       for (;;) if ((await reader.read()).done) return;
     };
     const open = () =>
-      live.stream('user', Date.now() + 60_000, () => Promise.resolve(null));
+      live.stream('user', Date.now() + 60_000, () => Promise.resolve(null), session);
 
     // Two tabs open while Redis is down: the second joins the first's attempt.
     const first = drain(open());
@@ -187,7 +206,7 @@ describe('NotificationStream', () => {
         .mockResolvedValue(0);
       const open = () =>
         live
-          .stream('user', Date.now() + 60_000, () => Promise.resolve(null))
+          .stream('user', Date.now() + 60_000, () => Promise.resolve(null), session)
           .getReader();
 
       // Two tabs, live on one subscription.
@@ -219,7 +238,7 @@ describe('NotificationStream', () => {
     }
   });
 
-  it("ends the person's open streams on an ended event, rendering nothing", async () => {
+  it("ends the person's open streams on an ended event (one with no generation: all), rendering nothing", async () => {
     const live = new NotificationStream(config, new Clock());
     const internals = live as unknown as {
       subscriber: {
@@ -233,7 +252,7 @@ describe('NotificationStream', () => {
     vi.spyOn(internals.subscriber, 'unsubscribe').mockResolvedValue(0);
     const render = vi.fn(() => Promise.resolve('data\n\n'));
     const reader = live
-      .stream('user', Date.now() + 60_000, render)
+      .stream('user', Date.now() + 60_000, render, session)
       .getReader();
     expect((await reader.read()).value).toBe(': connected\n\n');
 
@@ -247,6 +266,54 @@ describe('NotificationStream', () => {
     expect(await reader.read()).toEqual({ done: true, value: undefined });
     expect(render).not.toHaveBeenCalled();
     expect(internals.open.size).toBe(0);
+    await live.onModuleDestroy();
+  });
+
+  it('ends only the streams of sign-ins older than the generation an ended event names', async () => {
+    const { live, internals } = subscribed();
+    const older = live.stream('user', Date.now() + 60_000, () => Promise.resolve(null), session).getReader();
+    const newer = live
+      .stream('user', Date.now() + 60_000, () => Promise.resolve(null), { ...session, generation: 2 })
+      .getReader();
+    expect((await older.read()).value).toBe(': connected\n\n');
+    expect((await newer.read()).value).toBe(': connected\n\n');
+
+    // A ban raised the generation to 2; the person signed in again after the unban.
+    internals.subscriber.emit(
+      'message',
+      'test:notifications:user',
+      JSON.stringify({ event: 'ended', generation: 2 }),
+    );
+
+    expect(await older.read()).toEqual({ done: true, value: undefined });
+    expect(internals.open.size).toBe(1);
+    await newer.cancel();
+    await live.onModuleDestroy();
+  });
+
+  it('ends a stream whose sign-in was ended while it subscribed, saying nothing', async () => {
+    const { live } = subscribed();
+
+    const reader = live
+      .stream('user', Date.now() + 60_000, () => Promise.resolve(null), {
+        generation: 1,
+        stillValid: () => Promise.resolve(false),
+      })
+      .getReader();
+
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    await live.onModuleDestroy();
+  });
+
+  it("ends this instance's streams at once, and fails when Redis won't take the event for the others", async () => {
+    const { live, internals } = subscribed();
+    vi.spyOn(internals.publisher, 'publish').mockRejectedValue(new Error('Redis is down'));
+    const reader = live.stream('user', Date.now() + 60_000, () => Promise.resolve(null), session).getReader();
+    expect((await reader.read()).value).toBe(': connected\n\n');
+
+    await expect(live.endFor('user', 2)).rejects.toThrow('Redis is down');
+
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
     await live.onModuleDestroy();
   });
 });

@@ -72,6 +72,7 @@ erDiagram
     text role "user | admin"
     timestamptz blocked_until
     text block_reason
+    integer session_generation
   }
   refresh_tokens {
     bigint id PK
@@ -385,7 +386,7 @@ erDiagram
 
 `users` is a local account: `email` (stored lower-case, unique), `password_hash`, `locale` (`en` or `uk`), `email_verified_at` and `disabled_at`. `actor_id` is unique, one account per person actor, and can't be deleted while the account exists (`ON DELETE RESTRICT`).
 
-Moderation lives on the account too. `role` is `user` or `admin`: an administrator sees the Moderation page. `disabled_at` is a ban: no sign-in until an administrator lifts it. `blocked_until` and `block_reason` are a block for a while, set together: until that time the person can't sign in and reads the reason when they try; once it has passed, the block is over (the columns stay until the next moderation action). The reason is 1 to 500 characters.
+Moderation lives on the account too. `role` is `user` or `admin`: an administrator sees the Moderation page. `disabled_at` is a ban: no sign-in until an administrator lifts it. `blocked_until` and `block_reason` are a block for a while, set together: until that time the person can't sign in and reads the reason when they try; once it has passed, the block is over (the columns stay until the next moderation action). The reason is 1 to 500 characters. `session_generation` goes up with every block and ban: each access and refresh token carries the generation it was issued under (its `gen` claim), and one from an older generation is refused, also once the block or ban is lifted, so those sign-ins stay ended.
 
 ### `moderation_actions`
 
