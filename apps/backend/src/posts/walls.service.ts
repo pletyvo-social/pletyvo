@@ -137,7 +137,7 @@ export class WallsService {
     }
     if (actor.domain !== null) return this.remoteWall(actor, viewer);
     const [settings, friendship] = await Promise.all([
-      this.profiles.settingsIfVisible(actor.id, viewer),
+      this.profiles.settingsIfShown(actor.id, viewer),
       viewer ? this.follows.friendship(viewer.actorId, actor.id) : null,
     ]);
     if (!settings) return null;

@@ -12,6 +12,7 @@ import {
   type TestApp,
 } from './support/app.js';
 import { EventReader } from './support/event-reader.js';
+import { geotaggedJpeg } from './support/images.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -398,6 +399,75 @@ describe('Moderation (e2e)', () => {
 
       const everyone = await as(admin).get('/users?limit=50').expect(200);
       expect(JSON.stringify(everyone.body)).not.toContain('@example.com');
+    });
+
+    it("ban: replaces the person's profile with a notice and their avatar everywhere", async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const media = await t
+        .http()
+        .post('/api/v1/media')
+        .set(olena.auth)
+        .field('kind', 'avatar')
+        .attach('file', await geotaggedJpeg(800, 800), 'me.jpg')
+        .expect(201);
+      await t
+        .http()
+        .patch('/api/v1/profiles/me')
+        .set(olena.auth)
+        .send({ avatarMediaId: media.body.id, displayName: 'Olena' })
+        .expect(200);
+      await t
+        .http()
+        .post('/api/v1/walls/me/posts')
+        .set(olena.auth)
+        .send({ content: 'My own post' })
+        .expect(201);
+      const post = await t
+        .http()
+        .post('/api/v1/walls/me/posts')
+        .set(admin.auth)
+        .send({ content: 'Rules of the server' })
+        .expect(201);
+      await t
+        .http()
+        .post(`/api/v1/posts/${post.body.id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Spam spam spam' })
+        .expect(201);
+      const commentAuthor = async () => {
+        const res = await t
+          .http()
+          .get(`/api/v1/posts/${post.body.id}/comments`)
+          .set(admin.auth)
+          .expect(200);
+        return res.body.items[0].author;
+      };
+      expect((await commentAuthor()).avatar).not.toBeNull();
+
+      await as(admin).put(`/users/${name}/ban`).expect(200);
+
+      const profile = await t.http().get(`/api/v1/profiles/${name}`).set(admin.auth).expect(200);
+      expect(profile.body).toMatchObject({
+        username: name,
+        displayName: 'Olena',
+        banned: true,
+        summary: null,
+        links: [],
+        appearance: { avatar: null, cover: null },
+        counts: { posts: 0, groups: 0, friends: 0, photos: 0 },
+      });
+      await t.http().get(`/api/v1/walls/${name}/posts`).set(admin.auth).expect(404);
+      await t.http().get(`/api/v1/profiles/${name}/albums`).set(admin.auth).expect(404);
+      expect(await commentAuthor()).toMatchObject({ banned: true, avatar: null });
+
+      await as(admin).delete(`/users/${name}/ban`).expect(200);
+
+      const back = await t.http().get(`/api/v1/profiles/${name}`).set(admin.auth).expect(200);
+      expect(back.body.banned).toBe(false);
+      expect(back.body.appearance.avatar).not.toBeNull();
+      await t.http().get(`/api/v1/walls/${name}/posts`).set(admin.auth).expect(200);
+      expect(await commentAuthor()).toMatchObject({ banned: false });
+      expect((await commentAuthor()).avatar).not.toBeNull();
     });
   });
 });

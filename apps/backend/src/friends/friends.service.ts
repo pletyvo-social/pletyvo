@@ -503,7 +503,7 @@ export class FriendsService {
         'FRIEND_SELF',
         'errors.friends.self',
       );
-    if (!(await this.profiles.settingsIfVisible(actor.id, user)))
+    if (!(await this.profiles.settingsIfShown(actor.id, user)))
       throw personNotFound();
     return actor;
   }

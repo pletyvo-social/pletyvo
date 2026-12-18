@@ -7795,6 +7795,9 @@ components:
           additionalProperties: false
         isOwner:
           type: boolean
+        banned:
+          type: boolean
+          description: "Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404."
         admin:
           description: "The owner's own profile only: they are one of this server's administrators."
           type: boolean
@@ -7833,6 +7836,7 @@ components:
         - appearance
         - counts
         - isOwner
+        - banned
         - permissions
         - createdAt
       additionalProperties: false
@@ -7993,6 +7997,9 @@ components:
         url:
           type: string
           description: The actor's federated address.
+        banned:
+          type: boolean
+          description: "A person of this server whose account is banned: show the banned picture, not an avatar (`avatar` is null, and so is the mark)."
         avatar:
           nullable: true
           allOf:
@@ -8025,6 +8032,7 @@ components:
         - displayName
         - verified
         - url
+        - banned
         - avatar
         - persona
       additionalProperties: false

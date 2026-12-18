@@ -27,6 +27,11 @@ export const actorSummarySchema = z
         'Vouched for by the administrators of this server; always false for people from other servers.',
       ),
     url: z.string().describe("The actor's federated address."),
+    banned: z
+      .boolean()
+      .describe(
+        "A person of this server whose account is banned: show the banned picture, not an avatar (`avatar` is null, and so is the mark).",
+      ),
     avatar: imageSchema.nullable(),
     persona: z
       .object({
@@ -123,6 +128,11 @@ export const profileViewSchema = z
         ),
     }),
     isOwner: z.boolean(),
+    banned: z
+      .boolean()
+      .describe(
+        'Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404.',
+      ),
     admin: z
       .boolean()
       .optional()
