@@ -339,7 +339,13 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         ) : (
           <>
             {actor.type === 'person' && actor.handle && (
-              <FriendButton handle={actor.handle} name={name} friendship={result.friendship} onChange={onFriendship} />
+              <FriendButton
+                handle={actor.handle}
+                name={name}
+                friendship={result.friendship}
+                banned={actor.banned}
+                onChange={onFriendship}
+              />
             )}
             {!result.local && (
               <a href={actor.url} className={styles.external} target="_blank" rel="noopener noreferrer">

@@ -16,6 +16,8 @@ type Props = {
   /** Their name, for the confirmation. */
   name: string
   friendship: Friendship
+  /** Banned on this server: nothing starts a tie with them (the server would refuse), but one can still be ended. */
+  banned?: boolean
   onChange: (friendship: Friendship) => void
 }
 
@@ -23,7 +25,7 @@ type Props = {
  * Where the user stands with someone, and the next step: ask, take back the
  * request, accept or turn down theirs, or stop being friends (after asking).
  */
-export function FriendButton({ handle, name, friendship, onChange }: Props) {
+export function FriendButton({ handle, name, friendship, banned = false, onChange }: Props) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,7 +60,7 @@ export function FriendButton({ handle, name, friendship, onChange }: Props) {
   return (
     <div className={styles.root}>
       <div className={styles.buttons}>
-        {friendship === 'none' && (
+        {friendship === 'none' && !banned && (
           <Button disabled={busy} onClick={() => void ask()}>
             <Icon name="userPlus" size={18} />
             {t('friends.add')}
@@ -79,10 +81,12 @@ export function FriendButton({ handle, name, friendship, onChange }: Props) {
         )}
         {friendship === 'incoming' && (
           <>
-            <Button disabled={busy} onClick={() => void accept()}>
-              <Icon name="check" size={18} />
-              {t('friends.accept')}
-            </Button>
+            {!banned && (
+              <Button disabled={busy} onClick={() => void accept()}>
+                <Icon name="check" size={18} />
+                {t('friends.accept')}
+              </Button>
+            )}
             <Button variant="secondary" disabled={busy} onClick={() => void drop()}>
               {t('friends.decline')}
             </Button>
