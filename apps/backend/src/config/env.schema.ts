@@ -202,7 +202,19 @@ const baseSchema = z.object({
   SMTP_USER: unsetIfEmpty(z.string().min(1).optional()),
   SMTP_PASSWORD: unsetIfEmpty(z.string().min(1).optional()),
   // The sender: `Pletyvo <no-reply@example.org>`. Required with SMTP_HOST.
-  SMTP_FROM: unsetIfEmpty(z.string().trim().min(1).optional()),
+  SMTP_FROM: unsetIfEmpty(
+    z
+      .string()
+      .trim()
+      .regex(
+        // As the mailer reads it (@nestjs/mail), which otherwise stops the
+        // app at startup: one address, bare or after a display name, and a
+        // name with ( ) < > [ ] : ; @ \ , or " in double quotes.
+        /^(?:(?:"(?:[^"\\]|\\.)*"|[^()<>[\]:;@\\,"]*)\s*<[^<>]+>|[^<>,;]+)$/,
+        'must be one address, or a name and an address; a name with ( ) , : ; @ or " goes in double quotes, such as "Pletyvo (test)" <no-reply@example.org>',
+      )
+      .optional(),
+  ),
 
   // hCaptcha on sign-up and sign-in: off unless both are set. A third-party
   // service: when on, the web app loads hCaptcha's widget and the backend

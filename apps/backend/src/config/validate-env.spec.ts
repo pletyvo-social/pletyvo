@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { parseEnv as parseDotenv } from 'node:util';
 import { dbEnvSchema } from './env.schema.js';
 import { parseEnv, validateEnv } from './validate-env.js';
 
@@ -88,6 +90,33 @@ describe('validateEnv', () => {
       expect(
         validateEnv({ ...valid, ...smtp, REQUIRE_EMAIL_CONFIRMATION: 'true' }),
       ).toMatchObject({ REQUIRE_EMAIL_CONFIRMATION: true, ...smtp });
+    });
+
+    it('refuses an SMTP_FROM the mailer would refuse at startup, naming it', () => {
+      for (const from of [
+        'Плетиво (dev) <no-reply@localhost>',
+        'Doe, Jane <jane@example.org>',
+        'no-reply@example.org, other@example.org',
+      ])
+        expect(() =>
+          validateEnv({ ...valid, ...smtp, SMTP_FROM: from }),
+        ).toThrow(/SMTP_FROM: .*double quotes/);
+      for (const from of [
+        '"Плетиво (dev)" <no-reply@localhost>',
+        'Плетиво <no-reply@localhost>',
+        '<no-reply@localhost>',
+        'no-reply@localhost',
+      ])
+        expect(
+          validateEnv({ ...valid, ...smtp, SMTP_FROM: from }),
+        ).toMatchObject({ SMTP_FROM: from });
+    });
+
+    it('takes the settings in .env.example, which CI starts the tests with', () => {
+      const example = parseDotenv(readFileSync('.env.example', 'utf8'));
+      // The one secret, left empty there: CI sets it.
+      const env = { ...example, JWT_ACCESS_KEY: valid.JWT_ACCESS_KEY };
+      expect(() => validateEnv(env)).not.toThrow();
     });
 
     it('refuses SMTP_HOST without SMTP_FROM', () => {
