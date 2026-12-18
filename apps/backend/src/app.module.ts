@@ -11,6 +11,7 @@ import { ActorsModule } from './actors/actors.module.js';
 import { AlbumsModule } from './albums/albums.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { authenticationOptions } from './auth/authentication.options.js';
+import { AppMailModule } from './mail/mail.module.js';
 import { ActivityLogModule } from './common/activity-log.js';
 import { BackgroundJobsModule } from './common/background-jobs.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
@@ -58,6 +59,8 @@ import { UsersModule } from './users/users.module.js';
         prefix: `${config.get('REDIS_PREFIX', { infer: true })}bull`,
       }),
     }),
+    // Email over SMTP (SMTP_*): sign-up codes, sent by the background jobs.
+    AppMailModule,
     ActivityLogModule,
     // Global guards run in import order: authentication sets the user,
     // authorization reads it, and the rate limiter counts per user.

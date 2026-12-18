@@ -1,0 +1,9 @@
+{
+  "signupCode": {
+    "subject": "{code} is your sign-up code for {instanceName}",
+    "title": "Confirm your email",
+    "intro": "Enter this code to finish signing up to {instanceName}:",
+    "expires": "The code works for 10 minutes.",
+    "ignore": "If you didn't sign up, ignore this email: no account is created without the code."
+  }
+}
