@@ -47,6 +47,14 @@ export const moderatedUsersQuerySchema = z.object({
 });
 export type ModeratedUsersQuery = z.infer<typeof moderatedUsersQuerySchema>;
 
+/** The person acted on, in a URL; any other string simply isn't found. */
+export const moderatedUsernameParamSchema = z
+  .string()
+  .max(64)
+  .describe(
+    'The username of a person of this server. Not `me`: administrators are not acted on.',
+  );
+
 /** `PUT /admin/users/:username/block`. */
 export const blockInputSchema = strictObject({
   until: z.iso
@@ -55,7 +63,7 @@ export const blockInputSchema = strictObject({
       `When the block ends: in the future, at most ${BLOCK_MAX_DAYS} days ahead.`,
     ),
   reason: plainText(BLOCK_REASON_MAX, { multiline: true }).describe(
-    'Why, in the words the person reads when they try to sign in.',
+    'Why, in the words the person reads when they try to sign in. Trimmed; empty, or only spaces, is refused.',
   ),
 });
 export type BlockInput = z.infer<typeof blockInputSchema>;

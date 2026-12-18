@@ -33,15 +33,15 @@ export function normalizePlainText(
 }
 
 /**
- * Normalized text of 1 to `max` characters. (The limit applies after
- * normalizing; `maxLength` tells API readers about it.)
+ * Normalized text of 1 to `max` characters. (The limits apply after
+ * normalizing; `minLength` and `maxLength` tell API readers about them.)
  */
 export const plainText = (max: number, options?: { multiline?: boolean }) =>
   z
     .string()
     .transform((value) => normalizePlainText(value, options))
     .pipe(z.string().min(1).max(max))
-    .meta({ maxLength: max });
+    .meta({ minLength: 1, maxLength: max });
 
 /** Like `plainText`, but empty (or `null`) clears the field: `null`. */
 export const optionalPlainText = (

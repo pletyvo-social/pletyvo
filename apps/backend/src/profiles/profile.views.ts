@@ -30,7 +30,7 @@ export const actorSummarySchema = z
     banned: z
       .boolean()
       .describe(
-        "A person of this server whose account is banned: show the banned picture, not an avatar (`avatar` is null, and so is the mark).",
+        'A person of this server whose account is banned: show the banned picture, not an avatar (`avatar` is null, and `verified` is false).',
       ),
     avatar: imageSchema.nullable(),
     persona: z

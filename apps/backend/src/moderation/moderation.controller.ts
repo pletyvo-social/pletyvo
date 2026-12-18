@@ -12,12 +12,12 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiRoute } from '../openapi/api-route.js';
-import { usernameParamSchema } from '../profiles/profile.schemas.js';
 import type { User } from '../users/user.entity.js';
 import { AdminGuard } from './admin.guard.js';
 import {
   type BlockInput,
   blockInputSchema,
+  moderatedUsernameParamSchema,
   type ModeratedUsersQuery,
   moderatedUsersQuerySchema,
 } from './moderation.schemas.js';
@@ -91,7 +91,7 @@ export class ModerationController {
   @Put('users/:username/block')
   block(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
     @Body({ schema: blockInputSchema }) input: BlockInput,
   ): Promise<ModeratedUser> {
     return this.moderation.block(admin, username, input);
@@ -105,7 +105,7 @@ export class ModerationController {
   @Delete('users/:username/block')
   unblock(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
   ): Promise<ModeratedUser> {
     return this.moderation.unblock(admin, username);
   }
@@ -120,7 +120,7 @@ export class ModerationController {
   @Put('users/:username/ban')
   ban(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
   ): Promise<ModeratedUser> {
     return this.moderation.ban(admin, username);
   }
@@ -133,7 +133,7 @@ export class ModerationController {
   @Delete('users/:username/ban')
   unban(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
   ): Promise<ModeratedUser> {
     return this.moderation.unban(admin, username);
   }
@@ -146,7 +146,7 @@ export class ModerationController {
   @Put('users/:username/verified')
   verify(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
   ): Promise<ModeratedUser> {
     return this.moderation.setVerified(admin, username, true);
   }
@@ -159,7 +159,7 @@ export class ModerationController {
   @Delete('users/:username/verified')
   unverify(
     @CurrentUser() admin: User,
-    @Param('username', { schema: usernameParamSchema }) username: string,
+    @Param('username', { schema: moderatedUsernameParamSchema }) username: string,
   ): Promise<ModeratedUser> {
     return this.moderation.setVerified(admin, username, false);
   }
