@@ -2,9 +2,8 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { useTranslation } from 'react-i18next'
 import { ApiError, errorText } from '../lib/api'
 import { acceptFriend, askFriend, FRIEND_MESSAGE_MAX, lookupFriend, refreshFriendSummary } from '../lib/friends'
-import { initialOf } from '../lib/myProfile'
-import { actorName, avatarColorOf, type FriendLookup, type FriendView, serverOf } from '../lib/views'
-import { Avatar } from './Avatar'
+import { actorName, type FriendLookup, type FriendView, serverOf } from '../lib/views'
+import { ActorAvatar } from './ActorAvatar'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import { TextAreaField } from './TextAreaField'
@@ -245,13 +244,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
             {lookup.status === 'found' && (
               <form className={styles.person} onSubmit={send}>
                 <div className={styles.personHead}>
-                  <Avatar
-                    initial={initialOf(actorName(lookup.person.actor))}
-                    color={avatarColorOf(lookup.person.actor.handle ?? lookup.person.actor.id)}
-                    src={lookup.person.actor.avatar?.smallUrl}
-                    banned={lookup.person.actor.banned}
-                    size={48}
-                  />
+                  <ActorAvatar actor={lookup.person.actor} size={48} />
                   <div className={styles.personInfo}>
                     <span className={styles.personName}>{actorName(lookup.person.actor)}</span>
                     <span className={styles.muted}>{lookup.person.actor.handle}</span>

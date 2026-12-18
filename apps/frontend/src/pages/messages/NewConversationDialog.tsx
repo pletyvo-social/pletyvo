@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { Avatar } from '../../components/Avatar'
+import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import { openConversation } from '../../lib/messages/api'
 import { recipientOf } from '../../lib/messages/format'
-import { initialOf, useMyProfile } from '../../lib/myProfile'
-import { actorName, avatarOf, type FriendView, type Page, serverOf } from '../../lib/views'
+import { useMyProfile } from '../../lib/myProfile'
+import { actorName, type FriendView, type Page, serverOf } from '../../lib/views'
 import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 
@@ -105,12 +105,11 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
         {friends.length > 0 && (
           <ul className={styles.people} aria-label={t('messages.new.friends')}>
             {friends.map(({ actor }) => {
-              const avatar = avatarOf(actor)
               const name = actorName(actor)
               return (
                 <li key={actor.id}>
                   <button type="button" className={styles.person} disabled={busy !== null} onClick={() => actor.handle && write(actor.handle)}>
-                    <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
+                    <ActorAvatar actor={actor} size={36} />
                     <span className={styles.personText}>
                       <b>{name}</b>
                       <span>{actor.handle}</span>

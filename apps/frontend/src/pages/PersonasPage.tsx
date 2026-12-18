@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
@@ -24,7 +25,7 @@ import {
   updatePersona,
 } from '../lib/personas'
 import { useResource } from '../lib/useResource'
-import { avatarOf, serverOf, type GroupView } from '../lib/views'
+import { serverOf, type GroupView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PersonasPage.module.css'
 
@@ -414,16 +415,9 @@ export function PersonasPage() {
             ) : (
               <ul className={styles.list}>
                 {live.map((persona) => {
-                  const look = avatarOf(persona.actor)
                   return (
                     <li key={persona.actor.id} className={styles.row}>
-                      <Avatar
-                        initial={initialOf(persona.actor.displayName ?? '?')}
-                        color={look.color}
-                        src={look.src}
-                        size={40}
-                        dashed
-                      />
+                      <ActorAvatar actor={persona.actor} size={40} />
                       <div className={styles.rowText}>
                         <Link to={`/persona/${persona.actor.username}`} className={styles.rowName}>
                           {persona.actor.displayName}

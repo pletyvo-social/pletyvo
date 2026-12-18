@@ -35,7 +35,8 @@ export type PhotoAbout = {
   name: string;
   /** A handle, or where and when: "Board games · 15 min ago". */
   detail?: string;
-  avatar: { initial: string; color: AvatarColor; src?: string; banned?: boolean };
+  /** As `Avatar` draws it: a post's author as `avatarOf()` gives them, a group square, a persona ringed. */
+  avatar: { initial: string; color: AvatarColor; src?: string; banned?: boolean; shape?: "round" | "square"; dashed?: boolean };
   /** The post's text, as plain text. */
   caption?: string;
 };
@@ -402,14 +403,7 @@ function Author({
   const Name = titleId ? "h2" : "span";
   return (
     <div className={`${styles.author} ${className}`}>
-      <Avatar
-        initial={about.avatar.initial}
-        color={about.avatar.color}
-        src={about.avatar.src}
-        banned={about.avatar.banned}
-        size={36}
-        className={styles.authorAvatar}
-      />
+      <Avatar {...about.avatar} size={36} className={styles.authorAvatar} />
       <span className={styles.authorText}>
         <Name id={titleId} className={styles.authorName}>
           {about.name}

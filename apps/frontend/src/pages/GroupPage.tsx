@@ -5,6 +5,7 @@ import { PostAsPicker } from '../components/PostAsPicker'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
+import { ActorAvatar } from '../components/ActorAvatar'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
@@ -333,13 +334,7 @@ export function GroupPage() {
             {memberList.slice(0, MEMBERS_SHOWN).map((m) => (
               <li key={m.actor.id}>
                 <ActorLink actor={m.actor} title={actorName(m.actor)}>
-                  <Avatar
-                    initial={initialOf(actorName(m.actor))}
-                    color={avatarColorOf(m.actor.handle ?? m.actor.id)}
-                    src={m.actor.avatar?.smallUrl}
-                    banned={m.actor.banned}
-                    size={48}
-                  />
+                  <ActorAvatar actor={m.actor} size={48} />
                 </ActorLink>
               </li>
             ))}

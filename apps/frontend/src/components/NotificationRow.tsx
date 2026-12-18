@@ -3,11 +3,10 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
 import { acceptFriend, dropFriendRequest } from '../lib/friends'
-import { initialOf } from '../lib/myProfile'
 import { notificationMessage, notificationPath, readNotification, requestAnswered } from '../lib/notifications'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, type Friendship, type NotificationView } from '../lib/views'
-import { Avatar } from './Avatar'
+import type { Friendship, NotificationView } from '../lib/views'
+import { ActorAvatar } from './ActorAvatar'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import styles from './NotificationRow.module.css'
@@ -73,14 +72,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   }
 
   const avatar = (actor: NonNullable<typeof first>, size: number, className?: string) => (
-    <Avatar
-      initial={initialOf(actorName(actor))}
-      color={avatarColorOf(actor.handle ?? actor.id)}
-      src={actor.avatar?.smallUrl}
-      banned={actor.banned}
-      size={size}
-      className={className}
-    />
+    <ActorAvatar actor={actor} size={size} className={className} />
   )
 
   return (

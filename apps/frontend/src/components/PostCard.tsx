@@ -6,10 +6,10 @@ import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { deleteRight, placeOf, setPinned, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, avatarOf, isDeletedPersona, serverOf, type Image } from '../lib/views'
+import { actorName, avatarOf, isDeletedPersona, serverOf, type Image } from '../lib/views'
 import { ActorLink } from './ActorLink'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
-import { Avatar } from './Avatar'
+import { ActorAvatar } from './ActorAvatar'
 import { Card } from './Card'
 import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -48,7 +48,6 @@ export function PostCard({
   const { profile: mine } = useMyProfile()
   const author = post.author
   const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
-  const look = avatarOf(author)
   const [pinError, setPinError] = useState(false)
   // As the last pin or unpin from here left it, until the post comes again.
   const [pinnedHere, setPinnedHere] = useState<{ of: Post; pinned: boolean } | null>(null)
@@ -168,7 +167,7 @@ export function PostCard({
         </p>
       )}
       <header className={styles.head}>
-        <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} banned={look.banned} />
+        <ActorAvatar actor={author} />
         <div className={styles.meta}>
           <div className={styles.byline}>
             <AuthorName actor={author} className={styles.author} />
@@ -226,12 +225,7 @@ export function PostCard({
             name,
             // The viewer covers the page, so it names the wall even where the card leaves it out.
             detail: [onOtherWall && actorName(post.wall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
-            avatar: {
-              initial: initialOf(name),
-              color: avatarColorOf(author.handle ?? author.id),
-              src: author.avatar?.smallUrl,
-              banned: author.banned,
-            },
+            avatar: { initial: initialOf(name), ...avatarOf(author) },
             caption: postPlainText(post.content) || undefined,
           })}
         />
@@ -421,14 +415,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
   return (
     <div className={styles.embed} role="group" aria-label={t('share.embedLabel')} data-preview={preview || undefined}>
       <div className={styles.embedHead}>
-        <Avatar
-          initial={initialOf(name)}
-          color={avatarColorOf(author.handle ?? author.id)}
-          src={author.avatar?.smallUrl}
-          size={28}
-          shape={author.type === 'group' ? 'square' : 'round'}
-          banned={author.banned}
-        />
+        <ActorAvatar actor={author} size={28} />
         <div className={styles.embedByline}>
           <span className={styles.author}>{name}</span>
           {author.verified && <VerifiedBadge server={serverOf(author.handle)} />}
@@ -462,12 +449,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
           about={() => ({
             name,
             detail: timeText,
-            avatar: {
-              initial: initialOf(name),
-              color: avatarColorOf(author.handle ?? author.id),
-              src: author.avatar?.smallUrl,
-              banned: author.banned,
-            },
+            avatar: { initial: initialOf(name), ...avatarOf(author) },
             caption: postPlainText(post.content) || undefined,
           })}
         />

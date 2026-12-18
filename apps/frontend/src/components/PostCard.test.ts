@@ -188,6 +188,39 @@ describe('PostCard sharing', () => {
     expect(link.getAttribute('target')).toBe('_blank')
   })
 
+  /** A persona in the oak accent: its avatar is drawn in `header-control`, with a dashed ring. */
+  const torvald = {
+    ...olena,
+    id: 'p9',
+    type: 'persona' as const,
+    username: 'p_abc123def456',
+    handle: '@p_abc123def456@example.org',
+    displayName: 'Torvald',
+    persona: { accent: 'oak' as const, deleted: false },
+  }
+  const personaAvatarIn = (scope: Element) =>
+    scope.querySelector<HTMLElement>('[data-persona]')?.style.getPropertyValue('--avatar-bg')
+
+  it("draws a shared persona post's author as everywhere: in its accent, with the dashed ring", () => {
+    render({ ...post, id: 's1', share: { post: { ...post, author: torvald } } })
+    expect(personaAvatarIn(embed()!)).toBe('var(--color-header-control)')
+  })
+
+  it("draws a persona as everywhere over the photos of its post, and of a post it shared", async () => {
+    const photo = { id: 'm1', url: 'https://example.org/m1.webp', smallUrl: 'https://example.org/m1-s.webp', width: 800, height: 600, blurhash: null, altText: null }
+    const open = async () => act(async () => host.querySelector<HTMLAnchorElement>('a[aria-haspopup="dialog"]')!.click())
+
+    render({ ...post, author: torvald, media: [photo] })
+    await open()
+    expect(personaAvatarIn(host.querySelector('dialog')!)).toBe('var(--color-header-control)')
+
+    act(() => root.unmount())
+    root = createRoot(host)
+    render({ ...post, id: 's1', share: { post: { ...post, author: torvald, media: [photo] } } })
+    await open()
+    expect(personaAvatarIn(host.querySelector('dialog')!)).toBe('var(--color-header-control)')
+  })
+
   it('says the shared post is gone, without words of its own', () => {
     render({ ...post, id: 's1', content: '', share: { post: null }, permissions: { ...post.permissions, share: false } })
     const gone = [...host.querySelector('article')!.children].find(
