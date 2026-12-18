@@ -20,7 +20,8 @@ type Props = {
 export function Captcha({ siteKey, onToken, error, ref, invisible = false }: Props) {
   const { i18n } = useTranslation()
   return (
-    <div className={styles.captcha}>
+    // An invisible widget takes no room: only the checkbox needs it kept.
+    <div className={invisible ? undefined : styles.captcha}>
       <HCaptcha
         ref={ref}
         sitekey={siteKey}
