@@ -388,7 +388,7 @@ export class ProfilesService {
   }
 
   /** Of these actor ids, the people of this server whose account is banned. */
-  private async bannedAmong(
+  async bannedAmong(
     actorIds: readonly string[],
     manager?: EntityManager,
   ): Promise<Set<string>> {

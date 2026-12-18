@@ -608,6 +608,29 @@ describe('Moderation (e2e)', () => {
       expect(JSON.stringify(everyone.body)).not.toContain('@example.com');
     });
 
+    it("ban: the person's own wall leaves feeds, post search and shares, until the unban", async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      const ivan = await registerUser(t, newAccount('ivan'));
+      const get = (path: string) => t.http().get(`/api/v1${path}`).set(ivan.auth).expect(200);
+      await t.http().post('/api/v1/friends/requests').set(olena.auth).send({ address: ivan.account.username }).expect(200);
+      await t.http().post(`/api/v1/friends/requests/${name}/accept`).set(ivan.auth).expect(200);
+      const post = await t.http().post('/api/v1/walls/me/posts').set(olena.auth).send({ content: 'Olena reads Zabuzhko' }).expect(201);
+      const share = await t.http().post(`/api/v1/posts/${post.body.id}/shares`).set(ivan.auth).send({}).expect(201);
+      const shown = async () => {
+        const [feed, found] = await Promise.all([get('/feed'), get('/search/posts?q=Zabuzhko')]);
+        const ids = (page: { body: { items: { id: string }[] } }) => page.body.items.map((item) => item.id);
+        const shared = feed.body.items.find((item: { id: string }) => item.id === share.body.id);
+        return { feed: ids(feed).includes(post.body.id), search: ids(found).includes(post.body.id), share: shared.share.post !== null };
+      };
+      expect(await shown()).toEqual({ feed: true, search: true, share: true });
+
+      await as(admin).put(`/users/${name}/ban`).expect(200);
+      expect(await shown()).toEqual({ feed: false, search: false, share: false });
+
+      await as(admin).delete(`/users/${name}/ban`).expect(200);
+      expect(await shown()).toEqual({ feed: true, search: true, share: true });
+    });
+
     it('ban: shows the notice only to those who could see the profile', async () => {
       const { admin, olena, name } = await adminAndOlena();
       await t

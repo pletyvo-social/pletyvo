@@ -853,6 +853,13 @@ export class PostsService {
     { cursor, limit }: PageQuery,
   ): Promise<PostPage> {
     whereVisible(query, 'post', viewer?.actorId ?? null);
+    // A banned person's wall is hidden, and so are its posts in feeds and
+    // search; what they wrote on other walls stays there, under the
+    // banned picture.
+    query.andWhere(
+      `NOT EXISTS (SELECT 1 FROM users banned
+        WHERE banned.actor_id = post.wallActorId AND banned.disabled_at IS NOT NULL)`,
+    );
     if (cursor) query.andWhere('post.id < :cursor', { cursor });
     // One extra row says whether there is a next page.
     const rows = await query
@@ -1009,8 +1016,8 @@ export class PostsService {
 
   /**
    * The posts the given ones share, by id: those still there that the viewer
-   * may read, on a wall they may see. Three queries for a page, however many
-   * walls the posts it shares are on.
+   * may read, on a wall they may see. A few queries for a page, however
+   * many walls the posts it shares are on.
    */
   private async sharedPosts(
     posts: Post[],
