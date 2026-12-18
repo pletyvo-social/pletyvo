@@ -91,7 +91,13 @@ export function ApiRoute({
         ...errors[HttpStatus.UNAUTHORIZED],
       },
     }),
-    ...(limited && { [HttpStatus.TOO_MANY_REQUESTS]: rateLimited }),
+    ...(limited && {
+      // The route's own 429s (a resend too soon, a daily cap) stay listed.
+      [HttpStatus.TOO_MANY_REQUESTS]: {
+        ...rateLimited,
+        ...errors[HttpStatus.TOO_MANY_REQUESTS],
+      },
+    }),
   };
   const security: Record<string, string[]>[] = {
     'signed-in': [{ [BEARER_AUTH]: [] }],

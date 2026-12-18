@@ -63,6 +63,18 @@ describe('docs/openapi.yaml', () => {
     );
   });
 
+  it("keeps a route's own 429 codes beside the rate limit's", async () => {
+    const { paths } = await generated();
+    const tooMany = (path: string) =>
+      paths[path].post.responses['429'].description;
+    expect(tooMany('/api/v1/auth/register')).toMatch(/EMAIL_LIMIT/);
+    for (const code of ['RESEND_TOO_SOON', 'RESEND_LIMIT', 'EMAIL_LIMIT'])
+      expect(tooMany('/api/v1/auth/register/resend')).toContain(code);
+    expect(tooMany('/api/v1/auth/register/resend')).toContain(
+      'TOO_MANY_REQUESTS',
+    );
+  });
+
   it('documents the address pattern as the API reads it', async () => {
     const { paths } = await generated();
     const address = paths['/api/v1/search/address'].get.parameters?.find(

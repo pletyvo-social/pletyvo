@@ -274,7 +274,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          description: |-
+            - `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again.
+            - `EMAIL_LIMIT`: The address got 10 codes in the last day; try again later.
           content:
             application/json:
               schema:
@@ -430,7 +432,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          description: |-
+            - `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again.
+            - `RESEND_TOO_SOON`: Less than a minute since the last code.
+            - `RESEND_LIMIT`: The sign-up sent its 5 codes: start again.
+            - `EMAIL_LIMIT`: The address got 10 codes in the last day; try again later.
           content:
             application/json:
               schema:
