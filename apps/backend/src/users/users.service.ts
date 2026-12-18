@@ -30,6 +30,9 @@ export class UsersService {
       ...input,
       emailVerifiedAt: input.emailVerifiedAt ?? null,
       disabledAt: null,
+      role: 'user',
+      blockedUntil: null,
+      blockReason: null,
     });
     try {
       await manager.insert(User, user);
