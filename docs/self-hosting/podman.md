@@ -267,13 +267,16 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    journalctl --user -u pletyvo-backend -o cat | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, and the pushes to send:
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, and the sign-up emails (with `SMTP_HOST` set):
 
    ```bash
    podman exec pletyvo-postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
    podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
+
+   With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
 
    If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
 

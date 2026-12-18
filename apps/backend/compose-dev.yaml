@@ -33,8 +33,9 @@ services:
     image: axllent/mailpit:v1
     restart: unless-stopped
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      # This machine only: the inbox holds sign-up codes, with no password.
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres-data:

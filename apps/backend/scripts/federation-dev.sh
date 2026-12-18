@@ -73,6 +73,12 @@ S3_FORCE_PATH_STYLE=false
 S3_PREFIX=
 DEFAULT_LOCALE=en
 ALLOW_NEW_USERS=true
+REQUIRE_EMAIL_CONFIRMATION=false
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
 HCAPTCHA_SITE_KEY=
 HCAPTCHA_SECRET=
 VAPID_PUBLIC_KEY=
@@ -202,7 +208,8 @@ register() { # server username email
     -H "Origin: http://$s.localhost:$(web_port "$s")" -H 'Content-Type: application/json' \
     -d "{\"email\":\"$3\",\"password\":\"$password\",\"username\":\"$2\",\"locale\":\"en\"}")
   case "$code" in
-    2??) echo "created $2 on $s" ;;
+    201) echo "created $2 on $s" ;;
+    202) die "$s waits for an emailed code (REQUIRE_EMAIL_CONFIRMATION): set it to false in $var_dir/$s.env" ;;
     409) echo "$2 already exists on $s" ;;
     *) die "registering $2 on $s answered HTTP $code" ;;
   esac
