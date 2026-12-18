@@ -190,7 +190,7 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const like = useLike(comment.id, comment.likes)
   return (
     <li className={styles.item}>
-      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={32} shape={look.shape} dashed={look.dashed} />
+      <Avatar initial={initialOf(name)} color={look.color} src={look.src} size={32} shape={look.shape} dashed={look.dashed} banned={look.banned} />
       <div className={styles.body}>
         <div className={styles.bubble}>
           <div className={styles.byline}>

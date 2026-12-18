@@ -227,9 +227,11 @@ export function isDeletedPersona(actor: Pick<ActorSummary, 'persona' | 'displayN
   return actor.persona?.deleted === true && !actor.displayName
 }
 
-/** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour. */
-export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona'>) {
+/** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour; a banned person's is the banned picture. */
+export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona' | 'banned'>) {
   return {
+    /** Draw the banned picture (`<Avatar banned>`). */
+    banned: actor.banned === true,
     color: actor.persona ? ACCENT_TOKEN[actor.persona.accent] : avatarColorOf(actor.handle ?? actor.id),
     src: actor.avatar?.smallUrl,
     shape: actor.type === 'group' ? ('square' as const) : ('round' as const),

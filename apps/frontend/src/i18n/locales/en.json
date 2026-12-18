@@ -140,7 +140,8 @@
     "blocks": {
       "music": "Music",
       "quote": "Quote"
-    }
+    },
+    "banned": "This account is banned on this server."
   },
   "profileEdit": {
     "title": "Edit profile",

@@ -337,6 +337,7 @@ export function GroupPage() {
                     initial={initialOf(actorName(m.actor))}
                     color={avatarColorOf(m.actor.handle ?? m.actor.id)}
                     src={m.actor.avatar?.smallUrl}
+                    banned={m.actor.banned}
                     size={48}
                   />
                 </ActorLink>

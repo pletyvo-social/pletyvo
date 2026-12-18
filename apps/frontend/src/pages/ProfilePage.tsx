@@ -87,6 +87,7 @@ export function ProfilePage() {
   }
 
   const view = loaded.data;
+  if (view.banned) return <BannedProfile view={view} />;
   const isMe = view.isOwner;
   const photos = photosPath(isMe ? undefined : view.username);
   const name = actorName(view);
@@ -317,6 +318,33 @@ export function ProfilePage() {
  * there are photos, and in their shape while they load, so the wall under
  * it stays put.
  */
+/**
+ * A banned person's page: their name and handle beside the banned picture,
+ * and the notice. The server sends nothing else; the wall, photos and
+ * friends answer 404, so none of them is shown.
+ */
+function BannedProfile({ view }: { view: ProfileView }) {
+  const { t } = useTranslation();
+  const name = actorName(view);
+  return (
+    <main className={page.stack}>
+      <Card className={styles.banned}>
+        <Avatar
+          initial={initialOf(name)}
+          color="neutral"
+          size={96}
+          banned
+        />
+        <div className={styles.names}>
+          <h1 className={styles.name}>{name}</h1>
+          <div className={styles.handle}>{view.handle}</div>
+          <p className={styles.bannedNotice}>{t("profile.banned")}</p>
+        </div>
+      </Card>
+    </main>
+  );
+}
+
 function ProfilePhotos({
   who,
   to,

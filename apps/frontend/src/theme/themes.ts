@@ -37,6 +37,10 @@ export const themeTokens = [
   'shadow',
   /** Text on that dim over a photo. */
   'on-shadow',
+  /** The banned picture (a ball of yarn on `neutral`): the ball and its thread, its eyes, its mouth. */
+  'yarn',
+  'yarn-eyes',
+  'yarn-mouth',
 ] as const
 
 export type ThemeToken = (typeof themeTokens)[number]
@@ -86,6 +90,9 @@ export const zatyshok: Theme = {
     'field-border': '#E2D9CC',
     shadow: '#4A3F35',
     'on-shadow': '#FAF7F2',
+    yarn: '#FAF7F2',
+    'yarn-eyes': '#73665A',
+    'yarn-mouth': '#4A3F35',
   },
 }
 
@@ -117,6 +124,9 @@ export const zharyna: Theme = {
     'field-border': '#5A4F44',
     shadow: '#000000',
     'on-shadow': '#EDE3D6',
+    yarn: '#EDE3D6',
+    'yarn-eyes': '#5A4F44',
+    'yarn-mouth': '#2A231D',
   },
 }
 

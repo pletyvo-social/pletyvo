@@ -119,7 +119,7 @@ function BlockedPeople() {
             const avatar = avatarOf(actor)
             return (
               <li key={actor.id} className={styles.person}>
-                <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} />
+                <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
                 <span className={styles.who}>
                   <b>{name}</b>
                   <span>{actor.handle}</span>

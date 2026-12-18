@@ -320,6 +320,7 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         initial={initialOf(name)}
         color={avatarColorOf(actor.handle ?? actor.id)}
         src={actor.avatar?.smallUrl}
+        banned={actor.banned}
         size={48}
         shape={actor.type === 'group' ? 'square' : 'round'}
       />

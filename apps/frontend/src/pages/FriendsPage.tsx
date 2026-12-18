@@ -371,6 +371,7 @@ export function FriendsPage() {
                         initial={initialOf(name)}
                         color={avatarColorOf(friend.actor.handle ?? friend.actor.id)}
                         src={friend.actor.avatar?.smallUrl}
+                        banned={friend.actor.banned}
                         size={48}
                       />
                       <div className={styles.info}>

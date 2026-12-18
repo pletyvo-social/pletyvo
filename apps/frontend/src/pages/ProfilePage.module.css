@@ -88,6 +88,23 @@
   overflow-wrap: anywhere;
 }
 
+/* A banned person's page: the banned picture beside the name and the notice. */
+.banned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.bannedNotice {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-active);
+  border-left: 3px solid var(--color-like);
+  font-size: 14px;
+}
+
 .bio {
   font-size: 15px;
   /* The bio is plain text with the line breaks its author typed. */

@@ -114,7 +114,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         <Link to={back} className={styles.back} aria-label={t('messages.thread.back')}>
           <Icon name="chevronLeft" />
         </Link>
-        <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} />
+        <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
         <div className={styles.threadWho}>
           {remote || !other.username ? (
             <span className={styles.threadName}>{name}</span>
