@@ -300,6 +300,7 @@ erDiagram
     uuid opened_by_actor_id FK
     timestamptz accepted_at
     timestamptz declined_at
+    integer message_retention_minutes
     timestamptz created_at
   }
   conversation_participants {
@@ -330,6 +331,8 @@ erDiagram
     boolean undelivered
     timestamptz created_at
     timestamptz deleted_at
+    timestamptz expires_at
+    integer retention_minutes
   }
   message_attachments {
     uuid id PK
@@ -436,7 +439,7 @@ A conversation is two actors, stored in a fixed order (`actor_low_id < actor_hig
 
 `conversation_keys` keeps chat key envelopes as devices made them (`envelope`, JSON of at most 16 KiB): the key wrapped to both people and signed by its creator, under the creator's `creator_key_version`. Its `id` is the key id messages name. A conversation gets a new one when either person starts over with new keys; the old ones stay, for the history.
 
-`messages` has one row per message. The `id` gives the order and the paging. `client_id` is the id the sender's device gave it: unique per conversation and sender, so a repeated send answers the same row. `key_id` has no foreign key, because between servers a message may arrive before its chat key. `ciphertext` is at most 32768 bytes; `uri` is the message's permanent id between servers, unique, so a second delivery is dropped. `undelivered` marks a message sent while its receiver had blocked the sender or declined the request: only its sender ever sees it. When a request from another server is declined, its messages are marked so too and emptied (no ciphertext, `deleted_at` set); the rows stay so that accepting it later can name its first message. A deleted message keeps its row with `deleted_at` set and no ciphertext, so a device that was away learns of the deletion.
+`messages` has one row per message. The `id` gives the order and the paging. `client_id` is the id the sender's device gave it: unique per conversation and sender, so a repeated send answers the same row. `key_id` has no foreign key, because between servers a message may arrive before its chat key. `ciphertext` is at most 32768 bytes; `uri` is the message's permanent id between servers, unique, so a second delivery is dropped. `undelivered` marks a message sent while its receiver had blocked the sender or declined the request: only its sender ever sees it. When a request from another server is declined, its messages are marked so too and emptied (no ciphertext, `deleted_at` set); the rows stay so that accepting it later can name its first message. A deleted message keeps its row with `deleted_at` set and no ciphertext, so a device that was away learns of the deletion. `expires_at` is set when the row is stored, from its conversation's `message_retention_minutes` (null: kept, also in every conversation from before there was a retention; a new conversation takes `DEFAULT_MESSAGE_RETENTION`). A job deletes expired rows every minute, tombstones and undelivered ones too, with their files (`messages_expires_at_idx`, partial). A message that changed the retention carries the value it set in `retention_minutes` (0: deleting turned off): its ciphertext says the same to the two people, and this is what servers read and pass on.
 
 `message_attachments` has one row per encrypted file: uploaded here, or announced by a message from another server. `message_id` is empty until a message takes the upload, and uploads that none took within a day are deleted every hour. `storage_key` is where this server keeps the ciphertext (`e2ee/` and 64 random hex characters); it is empty for a file still on its sender's server only, which is fetched when someone first opens it (`remote_id` is its id there). `byte_size` is the encrypted size.
 

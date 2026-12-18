@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -8,6 +9,7 @@ import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
 import { newId, newIdAfter } from '../common/ids.js';
+import type { Env } from '../config/env.schema.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import {
   FILE_MAGIC_HEX,
@@ -50,12 +52,14 @@ import {
   conversationWithSelf,
   messageNotFound,
   notYoursToAnswer,
+  retentionRequest,
   sendRefused,
   uploadInvalid,
 } from './conversation.errors.js';
 import { MESSAGE_EVENTS, type MessageEvents } from './conversation.events.js';
 import { MessageAttachment } from './message-attachment.entity.js';
 import { Message } from './message.entity.js';
+import { retentionOf } from './message-retention.js';
 
 /** A conversation in one of a person's lists. */
 export interface ConversationRow {
@@ -81,6 +85,11 @@ export interface SendInput {
   ciphertext: Buffer;
   /** Files the sender uploaded for this conversation, each used once. */
   attachmentIds: string[];
+  /**
+   * A message that changes how long the conversation keeps messages:
+   * the new retention in minutes, 0 to turn deleting off.
+   */
+  retentionMinutes?: number;
 }
 
 /** A message as another server delivered it, already checked to be from `sender`. */
@@ -95,6 +104,8 @@ export interface ReceiveInput {
   ciphertext: Buffer;
   /** Its files, by their ids on the sender's server, with their encrypted sizes. */
   attachments: { id: string; size: number }[];
+  /** The retention it sets, in minutes (0: off), for a change of it. */
+  retentionMinutes?: number;
 }
 
 export type ReceiveResult =
@@ -165,6 +176,7 @@ interface ListRow {
   accepted_at: Date | null;
   declined_at: Date | null;
   created_at: Date;
+  message_retention_minutes: number | null;
   last_message_id: string | null;
   last_message_at: Date | null;
   blocked_by_me: boolean;
@@ -221,6 +233,7 @@ export class ConversationsService {
     private readonly events: EventEmitter2,
     private readonly outbox: Outbox<EntityManager>,
     private readonly files: OpaqueFiles,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /**
@@ -453,6 +466,7 @@ export class ConversationsService {
     const pending: Pending = [];
     let accepts = false;
     let recorded = false;
+    let retentionChanged = false;
 
     const result = await this.db.transaction(async (manager) => {
       const { conversation, local } = await this.lockFor(
@@ -506,6 +520,14 @@ export class ConversationsService {
         hasAttachments: input.attachmentIds.length > 0,
       });
       if (!decision.allow) throw sendRefused(decision.reason);
+      const change = input.retentionMinutes;
+      // A request is the other person's to answer first, in what it keeps too.
+      if (change !== undefined && !accepted && !decision.accepts)
+        throw retentionRequest();
+      // One the other person doesn't get changes nothing for them to see.
+      retentionChanged = change !== undefined && decision.delivered;
+      if (retentionChanged)
+        conversation.messageRetentionMinutes = retentionOf(change ?? 0);
       const files = input.attachmentIds;
       if (
         files.length > MAX_ATTACHMENTS ||
@@ -523,7 +545,15 @@ export class ConversationsService {
         ciphertext: input.ciphertext,
         uri: this.urls.message(id),
         undelivered: !decision.delivered,
+        expiresAt: this.expiresAt(conversation.messageRetentionMinutes),
+        retentionMinutes: change ?? null,
       });
+      if (retentionChanged)
+        await manager.update(
+          Conversation,
+          { id: conversationId },
+          { messageRetentionMinutes: conversation.messageRetentionMinutes },
+        );
       if (files.length > 0) {
         // The sender's own uploads for this conversation, not in a message yet.
         const claimed = await manager
@@ -588,6 +618,11 @@ export class ConversationsService {
         ...ids,
         messageId: result.message.id,
       });
+      if (retentionChanged)
+        this.activity.record('conversation.retention_changed', {
+          ...ids,
+          messageId: result.message.id,
+        });
     }
     this.emit(pending);
     return result;
@@ -674,6 +709,15 @@ export class ConversationsService {
           hasAttachments,
         });
         if (decision === 'drop') return { outcome: 'dropped' };
+        // Only in a chat: a request is the person here's to answer first.
+        const change =
+          accepted || decision === 'store_and_accept'
+            ? (input.retentionMinutes ?? null)
+            : null;
+        const retention =
+          change === null
+            ? conversation.messageRetentionMinutes
+            : retentionOf(change);
 
         const id = newIdAfter(await this.newestId(manager, conversationId));
         const inserted = await manager
@@ -689,6 +733,8 @@ export class ConversationsService {
             ciphertext: input.ciphertext,
             uri: input.uri,
             undelivered: false,
+            expiresAt: this.expiresAt(retention),
+            retentionMinutes: change,
           })
           .orIgnore()
           .returning('id')
@@ -696,6 +742,14 @@ export class ConversationsService {
         // Stored meanwhile, or the sender's server reused a client id.
         if ((inserted.raw as unknown[]).length === 0)
           return { outcome: 'duplicate' };
+        if (change !== null) {
+          await manager.update(
+            Conversation,
+            { id: conversationId },
+            { messageRetentionMinutes: retention },
+          );
+          conversation.messageRetentionMinutes = retention;
+        }
         if (hasAttachments)
           await manager
             .createQueryBuilder()
@@ -1510,6 +1564,7 @@ export class ConversationsService {
         openedByActorId: row.opened_by_actor_id,
         acceptedAt: row.accepted_at,
         declinedAt: row.declined_at,
+        messageRetentionMinutes: row.message_retention_minutes,
         createdAt: row.created_at,
       });
       return {
@@ -1549,6 +1604,9 @@ export class ConversationsService {
         openedByActorId: opener.id,
         acceptedAt: accepted ? new Date(this.clock.now()) : null,
         declinedAt: null,
+        messageRetentionMinutes: retentionOf(
+          this.config.get('DEFAULT_MESSAGE_RETENTION', { infer: true }),
+        ),
       })
       // Both may ask at once: the pair has one row, whoever made it.
       .orIgnore()
@@ -1570,6 +1628,13 @@ export class ConversationsService {
    * NO KEY UPDATE`, so rows that only refer to it (a new message) don't
    * wait for the lock.
    */
+  /** When a message stored now expires under `retentionMinutes`; null: kept. */
+  private expiresAt(retentionMinutes: number | null): Date | null {
+    return retentionMinutes === null
+      ? null
+      : new Date(this.clock.now() + retentionMinutes * 60_000);
+  }
+
   private lock(
     manager: EntityManager,
     where: { id: string } | { actorLowId: string; actorHighId: string },

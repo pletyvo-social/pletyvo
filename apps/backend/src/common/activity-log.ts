@@ -66,6 +66,7 @@ export type ActivityEvent =
   // key, sent or deleted a message, uploaded an encrypted file.
   | 'conversation.opened'
   | 'conversation.accepted'
+  | 'conversation.retention_changed'
   | 'conversation.declined'
   | 'conversation.key_added'
   | 'message.sent'

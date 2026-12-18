@@ -109,6 +109,7 @@
     "blockedByYou": "You blocked this person. Unblock them to write.",
     "requestLimit": "You can send up to {max} messages until this person answers.",
     "requestNoFiles": "You can send files once this person answers.",
+    "retentionRequest": "Message deletion can be changed once the request is accepted.",
     "chatKeyUnknown": "This message is encrypted with a key this conversation doesn't have.",
     "chatKeyInvalid": "This chat key isn't yours, or isn't for this conversation.",
     "messageNotFound": "This message doesn't exist.",

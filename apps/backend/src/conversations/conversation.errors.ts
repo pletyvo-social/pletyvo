@@ -104,6 +104,14 @@ export const attachmentUnavailable = () =>
     'errors.messages.attachmentUnavailable',
   );
 
+/** A retention changes in a chat, not in a request that waits. */
+export const retentionRequest = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'CHAT_RETENTION_REQUEST',
+    'errors.messages.retentionRequest',
+  );
+
 /** Why `sendDecision()` refused. Never because of what the other person did. */
 export function sendRefused(
   reason: Extract<SendDecision, { allow: false }>['reason'],

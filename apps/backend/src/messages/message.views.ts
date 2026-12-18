@@ -33,6 +33,11 @@ export const conversationViewSchema = z
       .describe(
         'The other person’s messages after the last one the user read.',
       ),
+    messageRetention: z
+      .string()
+      .describe(
+        'How long this server keeps new messages of the chat: `0` (kept), `<n>m` or `<n>d`. A message with `retention` changes it.',
+      ),
     createdAt: z.date(),
   })
   .meta({ id: 'Conversation' });
@@ -132,6 +137,18 @@ export const messageViewSchema = z
       .describe('Its encrypted files.'),
     createdAt: z.date(),
     deletedAt: z.date().nullable(),
+    expiresAt: z
+      .date()
+      .nullable()
+      .describe(
+        'When this server deletes it for good; null when it is kept. Devices stop showing it then.',
+      ),
+    retention: z
+      .string()
+      .nullable()
+      .describe(
+        'On a message that changed the chat’s retention, the value it set (`0`, `<n>m` or `<n>d`), which its decrypted notice must match; null on any other.',
+      ),
   })
   .meta({ id: 'Message' });
 export type MessageView = z.infer<typeof messageViewSchema>;

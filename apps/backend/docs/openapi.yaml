@@ -4721,6 +4721,10 @@ paths:
                   items:
                     type: string
                     format: uuid
+                retention:
+                  description: "For a message that changes how long the chat keeps messages (its ciphertext says the same to the other person): `0` to keep them, or `<n>m` / `<n>d`, from `10m` to `3650d`. New messages expire by it, the ones before keep their time. Only in an accepted chat."
+                  type: string
+                  pattern: ^(0|[1-9]\d*[md])$
               required:
                 - clientId
                 - keyId
@@ -4758,6 +4762,7 @@ paths:
             - `MESSAGES_BLOCKED_BY_YOU`: The user blocked the other person.
             - `CHAT_REQUEST_LIMIT`: The user’s request has its 5 messages and no answer yet.
             - `CHAT_REQUEST_NO_FILES`: Files can’t be sent until the other person answers the request.
+            - `CHAT_RETENTION_REQUEST`: `retention` was given in a request that still waits for an answer.
           content:
             application/json:
               schema:
@@ -8011,6 +8016,9 @@ components:
                   additionalProperties: false
               deleted:
                 type: boolean
+              retention:
+                description: "On a message that changed the chat’s retention: the value it set (`0`, `<n>m` or `<n>d`)."
+                type: string
             required:
               - cursor
               - uri
@@ -8365,6 +8373,9 @@ components:
         unreadCount:
           type: integer
           description: The other person’s messages after the last one the user read.
+        messageRetention:
+          type: string
+          description: "How long this server keeps new messages of the chat: `0` (kept), `<n>m` or `<n>d`. A message with `retention` changes it."
         createdAt:
           type: string
           format: date-time
@@ -8376,6 +8387,7 @@ components:
         - lastMessageId
         - lastMessageAt
         - unreadCount
+        - messageRetention
         - createdAt
       additionalProperties: false
     UnreadMessages:
@@ -8484,6 +8496,15 @@ components:
           nullable: true
           type: string
           format: date-time
+        expiresAt:
+          nullable: true
+          description: When this server deletes it for good; null when it is kept. Devices stop showing it then.
+          type: string
+          format: date-time
+        retention:
+          nullable: true
+          description: On a message that changed the chat’s retention, the value it set (`0`, `<n>m` or `<n>d`), which its decrypted notice must match; null on any other.
+          type: string
       required:
         - id
         - conversationId
@@ -8495,6 +8516,8 @@ components:
         - attachments
         - createdAt
         - deletedAt
+        - expiresAt
+        - retention
       additionalProperties: false
     MessageAttachment:
       type: object

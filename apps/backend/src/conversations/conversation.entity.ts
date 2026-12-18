@@ -30,6 +30,10 @@ import { Actor } from '../actors/actor.entity.js';
   'conversations_answer_check',
   `"accepted_at" IS NULL OR "declined_at" IS NULL`,
 )
+@Check(
+  'conversations_message_retention_minutes_check',
+  `"message_retention_minutes" BETWEEN 10 AND 5256000`,
+)
 @Unique('conversations_actor_pair_key', ['actorLowId', 'actorHighId'])
 // For the foreign keys: deleting an actor looks for their conversations.
 @Index('conversations_actor_high_id_idx', ['actorHighId'])
@@ -77,6 +81,15 @@ export class Conversation {
   /** The other person turned the request down. Who asked is not told. */
   @Column('timestamptz', { name: 'declined_at', nullable: true })
   declinedAt: Date | null;
+
+  /**
+   * How long its messages are kept, in minutes: each new message expires
+   * that long after it is stored. Null: kept (also every conversation
+   * from before there was a retention). A new one takes
+   * DEFAULT_MESSAGE_RETENTION; a message of either person changes it.
+   */
+  @Column('integer', { name: 'message_retention_minutes', nullable: true })
+  messageRetentionMinutes: number | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

@@ -91,6 +91,8 @@ export interface MessageView {
   attachments: AttachmentView[];
   createdAt: string;
   deletedAt: string | null;
+  expiresAt: string | null;
+  retention: string | null;
 }
 
 /** The body of `POST /conversations/{id}/messages`. */

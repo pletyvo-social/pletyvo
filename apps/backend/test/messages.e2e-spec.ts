@@ -623,4 +623,67 @@ describe('Encrypted messages between people of one server (e2e)', () => {
       expect(refused.body.errorCode).toBe('E2EE_SETUP_REQUIRED');
     });
   });
+
+  describe('retention', () => {
+    const conversation = async (id: string, by: Device) =>
+      (
+        await http()
+          .get(`/api/v1/conversations/${id}`)
+          .set(by.person.auth)
+          .expect(200)
+      ).body as { messageRetention: string; state: string };
+
+    /** A message from `by` that sets the chat's retention to `retention`. */
+    const change = async (
+      id: string,
+      by: Device,
+      retention: string,
+      status: number,
+    ) =>
+      post(id, by, { ...(await by.seal(id, 'notice')), retention }).expect(
+        status,
+      );
+
+    it('a new chat keeps messages for the server’s default', async () => {
+      const { alice, id } = await pair();
+      expect((await conversation(id, alice)).messageRetention).toBe('90d');
+      const sent = await alice.send(id, 'Привіт');
+      expect(sent.retention).toBeNull();
+      expect(sent.expiresAt).toEqual(expect.any(String));
+    });
+
+    it('a message changes it for both, and what follows expires by it', async () => {
+      const { alice, bob, id } = await pair();
+      const res = await change(id, alice, '7d', 201);
+      expect(res.body).toMatchObject({ retention: '7d' });
+      const sentAt = Date.parse(res.body.createdAt as string);
+      const expiresAt = Date.parse(res.body.expiresAt as string);
+      expect(expiresAt - sentAt).toBeGreaterThan(7 * 86_400_000 - 60_000);
+      expect(expiresAt - sentAt).toBeLessThan(7 * 86_400_000 + 60_000);
+      expect((await conversation(id, bob)).messageRetention).toBe('7d');
+      const [got] = await bob.read(id);
+      expect(got.view).toMatchObject({ id: res.body.id, retention: '7d' });
+    });
+
+    it('0 turns deleting off', async () => {
+      const { alice, id } = await pair();
+      await change(id, alice, '0', 201);
+      expect((await conversation(id, alice)).messageRetention).toBe('0');
+      expect((await alice.send(id, 'kept')).expiresAt).toBeNull();
+    });
+
+    it('refuses a value it can’t keep', async () => {
+      const { alice, id } = await pair();
+      const res = await change(id, alice, '5m', 400);
+      expect(res.body.errorCode).toBe('VALIDATION_FAILED');
+    });
+
+    it('refuses a change in the user’s own request that waits', async () => {
+      const alice = await Device.setUp(t, await registerUser(t));
+      const carol = await Device.setUp(t, await registerUser(t));
+      const { id } = await alice.open(name(carol.person));
+      const res = await change(id, alice, '7d', 403);
+      expect(res.body.errorCode).toBe('CHAT_RETENTION_REQUEST');
+    });
+  });
 });

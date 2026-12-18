@@ -17,6 +17,7 @@ import {
 } from '../conversations/conversations.service.js';
 import type { MessageAttachment } from '../conversations/message-attachment.entity.js';
 import type { Message } from '../conversations/message.entity.js';
+import { formatRetention } from '../conversations/message-retention.js';
 import type { E2eeAccount } from '../e2ee/e2ee-account.entity.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { notAvailable, setupRequired } from '../e2ee/e2ee.errors.js';
@@ -333,10 +334,11 @@ export class MessagesService {
       await this.remoteRecord(self, other).catch((error: unknown) => {
         if (!(error instanceof AppException)) throw error;
       });
+    const { retention, ...rest } = input;
     const { message, created } = await this.conversations.send(
       conversationId,
       self,
-      input,
+      { ...rest, retentionMinutes: retention },
     );
     const files = await this.conversations.attachmentsOf([message.id]);
     return {
@@ -537,6 +539,9 @@ export class MessagesService {
         lastMessageId: row.lastMessageId,
         lastMessageAt: row.lastMessageAt,
         unreadCount: row.unreadCount,
+        messageRetention: formatRetention(
+          row.conversation.messageRetentionMinutes,
+        ),
         createdAt: row.conversation.createdAt,
       };
     });
@@ -577,6 +582,11 @@ export class MessagesService {
       attachments: files.map(attachmentView),
       createdAt: message.createdAt,
       deletedAt: message.deletedAt,
+      expiresAt: message.expiresAt,
+      retention:
+        message.retentionMinutes === null
+          ? null
+          : formatRetention(message.retentionMinutes),
     };
   }
 }

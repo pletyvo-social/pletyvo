@@ -328,6 +328,8 @@ export class ConversationsController {
           'The user’s request has its 5 messages and no answer yet.',
         CHAT_REQUEST_NO_FILES:
           'Files can’t be sent until the other person answers the request.',
+        CHAT_RETENTION_REQUEST:
+          '`retention` was given in a request that still waits for an answer.',
       },
       [HttpStatus.CONFLICT]: { ...SETUP_REQUIRED, ...KEY_VERSION_STALE },
       [HttpStatus.UNPROCESSABLE_ENTITY]: {
