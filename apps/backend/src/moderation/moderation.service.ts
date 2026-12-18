@@ -209,8 +209,10 @@ export class ModerationService {
           await manager.update(User, { id: user.id }, change.user);
           Object.assign(user, change.user);
         }
-        if (change.verified !== undefined)
+        if (change.verified !== undefined) {
           await manager.update(Actor, { id: actor.id }, { verified: change.verified });
+          actor.verified = change.verified;
+        }
         await manager.insert(ModerationAction, {
           id: newId(),
           action: change.action,
@@ -295,7 +297,8 @@ export class ModerationService {
         {
           actor,
           role: user.role,
-          verified: actor.verified,
+          // The stored mark: the summary hides a banned person's from everyone else.
+          verified: user.actor!.verified,
           blockedUntil: blocked ? user.blockedUntil : null,
           blockReason: blocked ? user.blockReason : null,
           banned: user.disabledAt !== null,

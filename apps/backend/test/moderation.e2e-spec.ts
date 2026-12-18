@@ -283,6 +283,18 @@ describe('Moderation (e2e)', () => {
       expect((await actionsOn(name)).map((a) => a.action)).toEqual(['block', 'block']);
     });
 
+    it('shows administrators the mark a banned person keeps, though others no longer see it', async () => {
+      const { admin, name } = await adminAndOlena();
+
+      const verified = await as(admin).put(`/users/${name}/verified`).expect(200);
+      expect(verified.body.verified).toBe(true);
+      const banned = await as(admin).put(`/users/${name}/ban`).expect(200);
+      expect(banned.body).toMatchObject({ banned: true, verified: true, actor: { verified: false } });
+
+      const list = await as(admin).get(`/users?filter=verified&q=${name}`).expect(200);
+      expect(list.body.items).toMatchObject([{ banned: true, verified: true }]);
+    });
+
     it('block: keeps the line breaks of the reason, as the person reads it', async () => {
       const { admin, name } = await adminAndOlena();
 
