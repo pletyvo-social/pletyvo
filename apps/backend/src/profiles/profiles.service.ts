@@ -339,6 +339,8 @@ export class ProfilesService {
         photos: albumPhotos + postPhotoCount,
       },
       isOwner,
+      // Their own page only: what the app needs to show the Moderation page.
+      ...(isOwner && { admin: viewer.role === 'admin' }),
       ...(friendship && { friendship }),
       permissions: {
         post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),

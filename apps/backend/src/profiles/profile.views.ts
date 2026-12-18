@@ -123,6 +123,12 @@ export const profileViewSchema = z
         ),
     }),
     isOwner: z.boolean(),
+    admin: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner's own profile only: they are one of this server's administrators.",
+      ),
     friendship: z
       .enum(FRIENDSHIPS)
       .optional()

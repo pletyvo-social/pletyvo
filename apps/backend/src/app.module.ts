@@ -30,6 +30,7 @@ import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
 import { MessagesModule } from './messages/messages.module.js';
+import { ModerationModule } from './moderation/moderation.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
@@ -73,6 +74,7 @@ import { UsersModule } from './users/users.module.js';
     MediaModule,
     UsersModule,
     AuthModule,
+    ModerationModule,
     ProfilesModule,
     GroupsModule,
     PersonasModule,

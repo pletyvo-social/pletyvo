@@ -86,6 +86,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: people's key records for encrypted messages, and what a person's devices remember of other people's keys | `/e2ee/account*` |
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: ciphertext, chat requests and blocks, cleanup of unused uploads | none |
 | `MessagesModule` | `src/messages` | Nothing of its own: the client API of encrypted messages | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
+| `ModerationModule` | `src/moderation` | `moderation_actions` (a log), and the moderation columns of `users`: this server's administrators block people for a while (with a reason they read at sign-in), ban and unban them, and verify them. Every route sits in one controller behind `AdminGuard`, which lets only accounts with `role = 'admin'` through; a test fails if a route under `/admin` goes without it | `/admin/*` |
 
 ## Conventions inside a module
 

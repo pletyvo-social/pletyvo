@@ -129,5 +129,8 @@
     "attachmentNotFound": "This file doesn't exist.",
     "attachmentTooLarge": "This file is too large: up to {max} MB.",
     "attachmentUnavailable": "This file can't be fetched from the other server right now. Try again later."
+  },
+  "moderation": {
+    "adminOnly": "Only this server's administrators can do this."
   }
 }

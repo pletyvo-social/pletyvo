@@ -7356,6 +7356,9 @@ components:
           additionalProperties: false
         isOwner:
           type: boolean
+        admin:
+          description: "The owner's own profile only: they are one of this server's administrators."
+          type: boolean
         friendship:
           description: "Where the viewer and this person stand: none, friends, requested (the viewer asked) or incoming (they asked the viewer). Left out for the owner and when signed out."
           type: string

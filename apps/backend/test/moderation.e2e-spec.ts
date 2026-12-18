@@ -1,4 +1,7 @@
+import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
+import { ModulesContainer } from '@nestjs/core';
 import { DataSource } from 'typeorm';
+import { AdminGuard } from '../src/moderation/admin.guard.js';
 import {
   createTestApp,
   newAccount,
@@ -28,6 +31,15 @@ describe('Moderation (e2e)', () => {
       .set('Origin', t.origin)
       .set('Accept-Language', 'en')
       .send({ email: account.email, password: account.password });
+
+  /** Makes the person behind `username` an administrator, as an operator would. */
+  async function makeAdmin(username: string) {
+    await db.query(
+      `UPDATE users SET role = 'admin'
+       WHERE actor_id = (SELECT id FROM actors WHERE domain IS NULL AND username = $1)`,
+      [username],
+    );
+  }
 
   /** Blocks the person behind `username` straight in the database. */
   async function blockInDb(username: string, until: Date, reason: string) {
@@ -106,5 +118,53 @@ describe('Moderation (e2e)', () => {
 
     expect(res.body.errorCode).toBe('ACCOUNT_DISABLED');
     expect(res.body.message).toBe('This account is banned on this server.');
+  });
+
+  it('puts AdminGuard on every route under /admin, and nowhere else', () => {
+    const controllers = [...t.app.get(ModulesContainer).values()].flatMap(
+      (module) =>
+        [...module.controllers.values()].map(
+          (wrapper) => wrapper.metatype as abstract new () => object,
+        ),
+    );
+    const guardsOf = (target: object) =>
+      (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[];
+    const isAdmin = (controller: object) =>
+      /^\/?admin(\/|$)/.test(
+        String(Reflect.getMetadata(PATH_METADATA, controller) ?? ''),
+      );
+
+    expect(controllers.filter(isAdmin)).not.toHaveLength(0);
+    for (const controller of controllers) {
+      expect(
+        guardsOf(controller).includes(AdminGuard),
+        controller.name,
+      ).toBe(isAdmin(controller));
+      const proto = controller.prototype as Record<string, unknown>;
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        const handler = proto[name];
+        if (name === 'constructor' || typeof handler !== 'function') continue;
+        expect(guardsOf(handler), `${controller.name}.${name}`).not.toContain(
+          AdminGuard,
+        );
+      }
+    }
+  });
+
+  it("tells administrators so in their own profile, and nobody else's", async () => {
+    const admin = await registerUser(t, newAccount('admin'));
+    const other = await registerUser(t, newAccount('person'));
+    const own = () => t.http().get('/api/v1/profiles/me').set(admin.auth);
+
+    expect((await own().expect(200)).body.admin).toBe(false);
+    await makeAdmin(admin.account.username);
+    expect((await own().expect(200)).body.admin).toBe(true);
+
+    const seen = await t
+      .http()
+      .get(`/api/v1/profiles/${admin.account.username}`)
+      .set(other.auth)
+      .expect(200);
+    expect(seen.body).not.toHaveProperty('admin');
   });
 });
