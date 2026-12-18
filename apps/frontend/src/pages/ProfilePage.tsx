@@ -328,17 +328,19 @@ function BannedProfile({ view }: { view: ProfileView }) {
   const name = actorName(view);
   return (
     <main className={page.stack}>
-      <Card className={styles.banned}>
-        <Avatar
-          initial={initialOf(name)}
-          color="neutral"
-          size={96}
-          banned
-        />
-        <div className={styles.names}>
-          <h1 className={styles.name}>{name}</h1>
-          <div className={styles.handle}>{view.handle}</div>
-          <p className={styles.bannedNotice}>{t("profile.banned")}</p>
+      <Card>
+        <div className={styles.banned}>
+          <Avatar
+            initial={initialOf(name)}
+            color="neutral"
+            size={96}
+            banned
+          />
+          <div className={styles.bannedInfo}>
+            <h1 className={styles.name}>{name}</h1>
+            <div className={styles.handle}>{view.handle}</div>
+            <p className={styles.bannedNotice}>{t("profile.banned")}</p>
+          </div>
         </div>
       </Card>
     </main>
