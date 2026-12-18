@@ -31,7 +31,8 @@
     "unread_one": "{{count}} unread",
     "unread_other": "{{count}} unread",
     "friendRequests_one": "{{count}} new friend request",
-    "friendRequests_other": "{{count}} new friend requests"
+    "friendRequests_other": "{{count}} new friend requests",
+    "moderation": "Moderation"
   },
   "header": {
     "search": "Search",
@@ -1312,6 +1313,55 @@
       "forged": "The server answered keys that don't check out. Nothing was sent.",
       "ownKeysReplaced": "Your keys were replaced on another device. Open your messages again with the new recovery key.",
       "encryption": "This couldn't be encrypted or decrypted on this device."
+    }
+  },
+  "moderation": {
+    "title": "Moderation",
+    "search": "Search people",
+    "filtersLabel": "Show",
+    "filters": {
+      "all": "All",
+      "blocked": "Blocked",
+      "banned": "Banned",
+      "verified": "Verified",
+      "admins": "Admins"
+    },
+    "marks": {
+      "admin": "Admin",
+      "blockedUntil": "Blocked until {{date}}",
+      "banned": "Banned"
+    },
+    "reason": "Reason: {{reason}}",
+    "actionsFor": "Actions for {{name}}",
+    "actions": {
+      "verify": "Verify",
+      "unverify": "Remove verification",
+      "block": "Block…",
+      "changeBlock": "Change block…",
+      "unblock": "Lift block",
+      "ban": "Ban…",
+      "unban": "Lift ban"
+    },
+    "ban": {
+      "title": "Ban {{name}}?",
+      "body": "They are signed out everywhere and can't sign in until an administrator lifts the ban. Their profile is replaced by a notice.",
+      "confirm": "Ban"
+    },
+    "empty": "Nobody here.",
+    "more": "Show more",
+    "block": {
+      "title": "Block {{name}}",
+      "duration": "How long",
+      "days1": "1 day",
+      "days3": "3 days",
+      "days7": "7 days",
+      "days30": "30 days",
+      "untilDate": "Until a date…",
+      "dateLabel": "Until",
+      "reason": "Reason (they will see it)",
+      "submit": "Block",
+      "save": "Save",
+      "dateInvalid": "Pick a time within the next 365 days."
     }
   }
 }

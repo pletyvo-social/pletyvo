@@ -6,7 +6,7 @@ import { Icon, type IconName } from '../components/Icon'
 import { InstallPrompt } from '../components/InstallPrompt'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
-import { Menu } from '../components/Menu'
+import { Menu, type MenuEntry } from '../components/Menu'
 import { NotificationBell } from '../components/NotificationBell'
 import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
@@ -142,6 +142,14 @@ export function AppShell() {
               items={[
                 { id: 'me', label: t('nav.myPage'), icon: 'me', onSelect: () => void navigate('/me') },
                 { id: 'settings', label: t('nav.settings'), icon: 'settings', onSelect: () => void navigate('/settings') },
+                // Administrators only, set apart: on phones this is their way to it.
+                ...(profile.admin
+                  ? ([
+                      { id: 'moderationAbove', separator: true },
+                      { id: 'moderation', label: t('nav.moderation'), icon: 'shield', onSelect: () => void navigate('/moderation') },
+                      { id: 'moderationBelow', separator: true },
+                    ] satisfies MenuEntry[])
+                  : []),
                 {
                   id: 'signOut',
                   label: t('header.signOut'),
@@ -179,6 +187,14 @@ export function AppShell() {
               ) : null}
             </NavLink>
           ))}
+          {profile.admin && (
+            <>
+              <hr className={styles.navDivider} />
+              <NavLink to="/moderation" className={cx('/moderation')}>
+                {t('nav.moderation')}
+              </NavLink>
+            </>
+          )}
         </nav>
 
         <div className={styles.content}>

@@ -3,9 +3,12 @@ import { Icon, type IconName } from './Icon'
 import styles from './Menu.module.css'
 
 export type MenuItem = { id: string; label: string; icon: IconName; onSelect: () => void }
+/** A line between groups of items: not an item, the arrow keys pass over it. */
+export type MenuSeparator = { id: string; separator: true }
+export type MenuEntry = MenuItem | MenuSeparator
 
 type Props = {
-  items: MenuItem[]
+  items: MenuEntry[]
   /** Names the button for screen readers. */
   label: string
   /** What the button shows; "⋯" by default. */
@@ -163,24 +166,28 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
             ...(place.maxHeight !== null ? { maxHeight: place.maxHeight, overflowY: 'auto' } : {}),
           }}
         >
-          {items.map((item) => (
-            <li key={item.id} role="none">
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                className={styles.item}
-                onClick={() => {
-                  // The keyboard's place goes back to the button, before the item takes it anywhere else.
-                  close()
-                  item.onSelect()
-                }}
-              >
-                <Icon name={item.icon} size={18} />
-                {item.label}
-              </button>
-            </li>
-          ))}
+          {items.map((item) =>
+            'separator' in item ? (
+              <li key={item.id} role="separator" className={styles.separator} />
+            ) : (
+              <li key={item.id} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className={styles.item}
+                  onClick={() => {
+                    // The keyboard's place goes back to the button, before the item takes it anywhere else.
+                    close()
+                    item.onSelect()
+                  }}
+                >
+                  <Icon name={item.icon} size={18} />
+                  {item.label}
+                </button>
+              </li>
+            ),
+          )}
         </ul>
       )}
     </div>

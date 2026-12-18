@@ -1,0 +1,115 @@
+.dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: min(480px, calc(100vw - 32px));
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-shadow) 22%, transparent);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--color-shadow) 35%, transparent);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  /* As tall as the modal <dialog> may be, so the buttons stay in view. */
+  max-height: calc(100dvh - 2em - 8px);
+  overflow-y: auto;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.durations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* A pill per length of time; the radio inside is hidden, the pill shows its state. */
+.duration {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-field-border);
+  border-radius: 999px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.duration:hover {
+  background: var(--color-surface-muted);
+}
+
+.duration:has(input:checked) {
+  border-color: var(--color-selected);
+  background: var(--color-selected);
+  font-weight: 600;
+}
+
+.duration:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.counter {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 9ch;
+  text-align: end;
+}
+
+.counter[data-over] {
+  color: var(--color-like);
+  font-weight: 600;
+}
+
+/* Holds its line even when empty, so an error doesn't move the buttons. */
+.error {
+  min-height: 1.4em;
+  margin-top: calc(-1 * var(--space-2));
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-like);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (max-width: 599px) {
+  .box {
+    padding: var(--space-5);
+  }
+
+  .buttons {
+    flex-direction: column-reverse;
+  }
+
+  .buttons > * {
+    width: 100%;
+  }
+}

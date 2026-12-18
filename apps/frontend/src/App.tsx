@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
+import { RequireAdmin } from './app/RequireAdmin'
 import { RequireSession } from './app/RequireSession'
 import { AlbumPage } from './pages/AlbumPage'
 import { CreateGroupPage } from './pages/CreateGroupPage'
@@ -16,6 +17,7 @@ import { MyProfileProvider } from './lib/MyProfileProvider'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { EditProfilePage } from './pages/EditProfilePage'
 import { MessagesPage } from './pages/MessagesPage'
+import { ModerationPage } from './pages/ModerationPage'
 import { PhotosPage } from './pages/PhotosPage'
 import { PostPhotosPage } from './pages/PostPhotosPage'
 import { PostPage } from './pages/PostPage'
@@ -71,6 +73,14 @@ export default function App() {
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="messages" element={<MessagesPage />} />
             <Route path="messages/:id" element={<MessagesPage />} />
+            <Route
+              path="moderation"
+              element={
+                <RequireAdmin>
+                  <ModerationPage />
+                </RequireAdmin>
+              }
+            />
             <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />
