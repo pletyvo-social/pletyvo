@@ -9,7 +9,7 @@ import { cleanPostHtml } from '../lib/postHtml'
 import type { Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, isDeletedPersona, serverOf } from '../lib/views'
+import { actorName, avatarColorOf, serverOf, signedName } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities'
 import { ActorAvatar } from './ActorAvatar'
@@ -184,7 +184,7 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const author = comment.author
-  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const name = signedName(author)
   const server = author.type === 'person' ? serverOf(author.handle) : undefined
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
   const like = useLike(comment.id, comment.likes)

@@ -230,6 +230,11 @@ export function isDeletedPersona(actor: Pick<ActorSummary, 'persona' | 'displayN
   return actor.persona?.deleted === true && !actor.displayName
 }
 
+/** The name a post, a comment or an avatar's letter goes by: "Deleted profile" for such a persona, else `actorName()`. */
+export function signedName(actor: Pick<ActorSummary, 'persona' | 'displayName' | 'username' | 'handle' | 'banned'>): string {
+  return isDeletedPersona(actor) ? i18n.t('persona.deleted') : actorName(actor)
+}
+
 /** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour; a banned person's is the banned picture. */
 export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona' | 'banned'>) {
   return {

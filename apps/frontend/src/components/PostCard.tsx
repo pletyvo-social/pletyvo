@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { initialOf, useMyProfile } from '../lib/myProfile'
+import { useMyProfile } from '../lib/myProfile'
 import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { deleteRight, placeOf, setPinned, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarOf, isDeletedPersona, serverOf, type Image } from '../lib/views'
+import { actorName, serverOf, signedName, type Image } from '../lib/views'
 import { ActorLink } from './ActorLink'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { ActorAvatar } from './ActorAvatar'
@@ -47,7 +47,7 @@ export function PostCard({
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
   const author = post.author
-  const name = isDeletedPersona(author) ? t('persona.deleted') : actorName(author)
+  const name = signedName(author)
   const [pinError, setPinError] = useState(false)
   // As the last pin or unpin from here left it, until the post comes again.
   const [pinnedHere, setPinnedHere] = useState<{ of: Post; pinned: boolean } | null>(null)
@@ -225,7 +225,7 @@ export function PostCard({
             name,
             // The viewer covers the page, so it names the wall even where the card leaves it out.
             detail: [onOtherWall && actorName(post.wall), formatTime(post.createdAt)].filter(Boolean).join(' · '),
-            avatar: { initial: initialOf(name), ...avatarOf(author) },
+            avatar: { actor: author },
             caption: postPlainText(post.content) || undefined,
           })}
         />
@@ -449,7 +449,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
           about={() => ({
             name,
             detail: timeText,
-            avatar: { initial: initialOf(name), ...avatarOf(author) },
+            avatar: { actor: author },
             caption: postPlainText(post.content) || undefined,
           })}
         />

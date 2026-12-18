@@ -1,13 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { type ActorSummary, type WrittenBy, actorName, isDeletedPersona } from '../lib/views'
+import { type ActorSummary, type WrittenBy, actorName, isDeletedPersona, signedName } from '../lib/views'
 import { ActorLink } from './ActorLink'
 import { Icon } from './Icon'
 import styles from './AuthorMarks.module.css'
 
 /** The name a post or comment is signed with: a link, or "Deleted profile". */
 export function AuthorName({ actor, className }: { actor: ActorSummary; className?: string }) {
-  const { t } = useTranslation()
-  if (isDeletedPersona(actor)) return <span className={`${className ?? ''} ${styles.deleted}`}>{t('persona.deleted')}</span>
+  if (isDeletedPersona(actor)) return <span className={`${className ?? ''} ${styles.deleted}`}>{signedName(actor)}</span>
   return (
     <ActorLink actor={actor} className={className}>
       {actorName(actor)}

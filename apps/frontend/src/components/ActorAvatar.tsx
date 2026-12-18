@@ -1,6 +1,5 @@
-import { useTranslation } from 'react-i18next'
 import { initialOf } from '../lib/myProfile'
-import { actorName, avatarOf, isDeletedPersona, type ActorSummary } from '../lib/views'
+import { avatarOf, signedName, type ActorSummary } from '../lib/views'
 import { Avatar } from './Avatar'
 
 type Props = {
@@ -17,8 +16,5 @@ type Props = {
  * dashed ring, and the banned picture for someone banned here.
  */
 export function ActorAvatar({ actor, size, className }: Props) {
-  const { t } = useTranslation()
-  const look = avatarOf(actor)
-  const name = isDeletedPersona(actor) ? t('persona.deleted') : actorName(actor)
-  return <Avatar initial={initialOf(name)} {...look} size={size} className={className} />
+  return <Avatar initial={initialOf(signedName(actor))} {...avatarOf(actor)} size={size} className={className} />
 }
