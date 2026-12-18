@@ -152,6 +152,8 @@ export function SignupCodeStep({ pending, captchaSiteKey, onBack, onPending, onS
         <button
           type="button"
           className={styles.linkButton}
+          // While a check or a resend is out: its answer would bring the step back.
+          disabled={busy}
           onClick={() => {
             clearPendingSignup()
             onBack()

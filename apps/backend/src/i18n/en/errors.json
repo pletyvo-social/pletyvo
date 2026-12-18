@@ -30,7 +30,7 @@
     "codeInvalid": "That code isn't right. Check the email and try again.",
     "codeExpired": "This code no longer works. Ask for a new one.",
     "resendTooSoon": "A new code can be sent a minute after the last one.",
-    "resendLimit": "No more codes for this sign-up. Start again.",
+    "resendLimit": "No more codes for this sign-up. Enter the last one, or start again.",
     "emailLimit": "Too many codes went to this address today. Try again tomorrow."
   },
   "captcha": {

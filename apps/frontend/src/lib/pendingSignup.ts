@@ -78,8 +78,9 @@ export function digitsOnly(value: string): string {
 
 /**
  * Where an error of the code step shows: `code` under the input, `step` as
- * a message on the step, `back` on the form (the sign-up is gone or used
- * up: start again), `field` on the form's field that someone took first.
+ * a message on the step (RESEND_LIMIT too: the last code may still work),
+ * `back` on the form (the sign-up is gone: start again), `field` on the
+ * form's field that someone took first.
  */
 export type SignupErrorAction = { kind: 'code' | 'step' | 'back' } | { kind: 'field'; field: 'email' | 'username' }
 
@@ -89,7 +90,6 @@ export function signupErrorAction(code: string): SignupErrorAction {
     case 'CODE_EXPIRED':
       return { kind: 'code' }
     case 'SIGNUP_NOT_FOUND':
-    case 'RESEND_LIMIT':
       return { kind: 'back' }
     case 'EMAIL_TAKEN':
       return { kind: 'field', field: 'email' }

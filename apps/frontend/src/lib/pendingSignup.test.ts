@@ -56,9 +56,8 @@ describe('pending sign-up', () => {
 })
 
 describe('signupErrorAction', () => {
-  it('sends a stale or used-up sign-up back to the form, and a taken name to its field', () => {
+  it('sends a sign-up that is gone back to the form, and a taken name to its field', () => {
     expect(signupErrorAction('SIGNUP_NOT_FOUND')).toEqual({ kind: 'back' })
-    expect(signupErrorAction('RESEND_LIMIT')).toEqual({ kind: 'back' })
     expect(signupErrorAction('NAME_TAKEN')).toEqual({ kind: 'field', field: 'username' })
     expect(signupErrorAction('EMAIL_TAKEN')).toEqual({ kind: 'field', field: 'email' })
   })
@@ -68,6 +67,8 @@ describe('signupErrorAction', () => {
     expect(signupErrorAction('CODE_EXPIRED')).toEqual({ kind: 'code' })
     expect(signupErrorAction('EMAIL_LIMIT')).toEqual({ kind: 'step' })
     expect(signupErrorAction('RESEND_TOO_SOON')).toEqual({ kind: 'step' })
+    // No more codes, but the last one may still work for minutes.
+    expect(signupErrorAction('RESEND_LIMIT')).toEqual({ kind: 'step' })
     expect(signupErrorAction('NETWORK_ERROR')).toEqual({ kind: 'step' })
   })
 })

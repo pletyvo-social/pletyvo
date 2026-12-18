@@ -186,3 +186,9 @@
   color: var(--color-link-hover);
   text-decoration: underline;
 }
+
+.linkButton:disabled {
+  color: var(--color-text-muted);
+  text-decoration: none;
+  cursor: default;
+}
