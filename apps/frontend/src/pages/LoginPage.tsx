@@ -5,7 +5,7 @@ import { Button } from '../components/Button'
 import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { TextField } from '../components/TextField'
-import { ApiError, signIn } from '../lib/api'
+import { type AccountBlock, ApiError, signIn } from '../lib/api'
 import { offerInstall } from '../lib/installPrompt'
 import { useInstance } from '../lib/instance'
 import { returnPath } from '../lib/returnTo'
@@ -14,7 +14,7 @@ import styles from './AuthPage.module.css'
 
 /** Mirrors the backend's loginSchema: email + password. */
 export function LoginPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const server = useInstance()
   const navigate = useNavigate()
   const location = useLocation()
@@ -27,6 +27,7 @@ export function LoginPage() {
     captcha?: 'captchaRequired' | { server: string }
   }>({})
   const [formError, setFormError] = useState<'invalidCredentials' | { server: string }>()
+  const [block, setBlock] = useState<AccountBlock>()
   const [busy, setBusy] = useState(false)
 
   async function onSubmit(e: FormEvent) {
@@ -38,6 +39,7 @@ export function LoginPage() {
     }
     setErrors(next)
     setFormError(undefined)
+    setBlock(undefined)
     if (next.email || next.password || next.captcha) return
 
     setBusy(true)
@@ -53,6 +55,7 @@ export function LoginPage() {
       if (!(error instanceof ApiError)) setFormError({ server: t('app.errors.unexpected') })
       else if (error.code === 'INVALID_CREDENTIALS') setFormError('invalidCredentials')
       else if (error.code === 'CAPTCHA_FAILED') setErrors({ captcha: { server: error.message } })
+      else if (error.code === 'ACCOUNT_BLOCKED' && error.block) setBlock(error.block)
       else setFormError({ server: error.message })
     }
   }
@@ -69,6 +72,18 @@ export function LoginPage() {
       </div>
 
       <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
+        {block && (
+          <div className={styles.formError} role="alert">
+            <p>
+              {t('auth.blocked.title', {
+                date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long', timeStyle: 'short' }).format(new Date(block.until)),
+              })}
+            </p>
+            <p>
+              {t('auth.blocked.reason')} <span className={styles.blockReason}>{block.reason}</span>
+            </p>
+          </div>
+        )}
         {formError && (
           <p className={styles.formError} role="alert">
             {typeof formError === 'string' ? t(`auth.errors.${formError}`) : formError.server}

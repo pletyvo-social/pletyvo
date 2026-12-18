@@ -37,6 +37,7 @@ erDiagram
   actors ||--o| users : "actor_id"
   users ||--o{ refresh_tokens : "user_id"
   refresh_tokens }o..o| refresh_token_family_revocations : "family_id"
+  actors ||--o{ moderation_actions : "target_actor_id, moderator_actor_id"
   actors {
     uuid id PK
     text type "person | group"
@@ -67,7 +68,11 @@ erDiagram
     timestamptz email_verified_at
     text locale "en | uk"
     timestamptz created_at
-    timestamptz disabled_at
+    timestamptz disabled_at "banned"
+    text role "user | admin"
+    timestamptz blocked_until
+    text block_reason
+    integer session_generation
   }
   refresh_tokens {
     bigint id PK
@@ -84,6 +89,15 @@ erDiagram
     bigint id PK
     text family_id UK
     timestamptz family_expires_at
+  }
+  moderation_actions {
+    uuid id PK
+    text action "block | unblock | ban | unban | verify | unverify"
+    uuid target_actor_id FK
+    uuid moderator_actor_id FK "NULL once gone"
+    text reason "block"
+    timestamptz ends_at "block"
+    timestamptz created_at
   }
 ```
 
@@ -363,7 +377,7 @@ erDiagram
 | `username`, `domain` | Local: `domain` is `NULL`. Unique per server, case ignored |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id and inboxes; for local actors they are built by `InstanceUrls` and never change |
 | `display_name`, `summary` | Shown name and bio (a group's name and description) |
-| `verified` | A local person this server's administrators vouch for: a check mark after their name. Set by hand ([Operations](/self-hosting/operations#verifying-people)); the database refuses it for groups and remote actors |
+| `verified` | A local person this server's administrators vouch for: a check mark after their name. Set by administrators on the Moderation page ([Operations](/self-hosting/operations#administrators-and-moderation)); the database refuses it for groups and remote actors |
 | `public_key_pem` | A remote actor's key, as last fetched |
 
 `actor_keys` holds a local actor's two key pairs, `rsa` (HTTP Signatures) and `ed25519` (Object Integrity Proofs), keyed by `(actor_id, algorithm)`. Fedify numbers keys by position, so the RSA pair stays first. Their public ids are listed in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).
@@ -371,6 +385,12 @@ erDiagram
 ### `users` and `refresh_tokens`
 
 `users` is a local account: `email` (stored lower-case, unique), `password_hash`, `locale` (`en` or `uk`), `email_verified_at` and `disabled_at`. `actor_id` is unique, one account per person actor, and can't be deleted while the account exists (`ON DELETE RESTRICT`).
+
+Moderation lives on the account too. `role` is `user` or `admin`: an administrator sees the Moderation page. `disabled_at` is a ban: no sign-in until an administrator lifts it. `blocked_until` and `block_reason` are a block for a while, set together: until that time the person can't sign in and reads the reason when they try; once it has passed, the block is over (the columns stay until the next moderation action). The reason is 1 to 500 characters. `session_generation` goes up with every block and ban: each access and refresh token carries the generation it was issued under (its `gen` claim), and one from an older generation is refused, also once the block or ban is lifted, so those sign-ins stay ended.
+
+### `moderation_actions`
+
+A log of what administrators did: one row per block, unblock, ban, unban, verification and its removal, with the reason and end of a block. The app writes a row in the same transaction as the change and never reads the table to decide anything: the state is on `users` and `actors`. `target_actor_id` points at an actor (`ON DELETE CASCADE`), so a group can be a target later; `moderator_actor_id` is the administrator's person, empty once that actor is gone. New kinds of action come with a migration that widens `moderation_actions_action_check`.
 
 `refresh_tokens` stores only a hash of each refresh token. Tokens of one sign-in share a `family_id`; each refresh marks the old token `used_at` and issues a new one. A token used twice means it leaked, so the whole family is revoked (`refresh_token_family_revocations`). `expires_at` limits one token (7 days by default), `family_expires_at` the whole sign-in (30 days). A scheduled job deletes expired rows.
 

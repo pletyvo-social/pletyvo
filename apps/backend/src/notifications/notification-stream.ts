@@ -56,8 +56,23 @@ const streamEventSchema = z.discriminatedUnion('event', [
     conversationId: z.uuid(),
     upTo: z.uuid(),
   }),
+  // The person was blocked or banned: their streams from sign-ins before
+  // `generation` end, on every instance (all of them, from an instance of
+  // an older release, which sends none). Never sent to the client.
+  z.object({
+    event: z.literal('ended'),
+    generation: z.number().int().nonnegative().optional(),
+  }),
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
+
+/** The sign-in a stream belongs to. */
+export interface StreamSession {
+  /** The account's session generation its access token was issued under. */
+  generation: number;
+  /** Whether that sign-in still holds: no block or ban ended it since. */
+  stillValid: () => Promise<boolean>;
+}
 
 /** A comment line this often keeps proxies from closing a quiet stream. */
 const HEARTBEAT_MS = 25_000;
@@ -139,15 +154,30 @@ export class NotificationStream
   }
 
   /**
+   * Ends the person's open streams of sign-ins before `generation` (they
+   * were blocked or banned, and an access token may still be good for
+   * minutes): this instance's at once, the others' through Redis. Unlike
+   * `publish()`, it waits for Redis and fails if Redis does not take it: the
+   * administrator's action then fails, and repeating it sends this again.
+   */
+  async endFor(userId: string, generation: number): Promise<void> {
+    const event: StreamEvent = { event: 'ended', generation };
+    const channel = this.channel(userId);
+    this.dispatch(channel, event);
+    await this.publisher.publish(channel, JSON.stringify(event));
+  }
+
+  /**
    * The person's stream until `endsAt` (their access token's expiry: the
-   * client then signs the next one with a fresh token). `render` turns each
-   * event into a message; null sends nothing. A comment every 25 seconds
-   * keeps it open through proxies.
+   * client then signs the next one with a fresh token), or until a block or
+   * a ban ends its `session`. `render` turns each event into a message; null
+   * sends nothing. A comment every 25 seconds keeps it open through proxies.
    */
   stream(
     userId: string,
     endsAt: number,
     render: (event: StreamEvent) => Promise<string | null>,
+    session: StreamSession,
   ): ReadableStream<string> {
     let ended = false;
     let cleanup = () => {};
@@ -159,6 +189,15 @@ export class NotificationStream
         // In order, even when one takes longer to render than the next.
         let queue = Promise.resolve();
         const listener = (event: StreamEvent) => {
+          if (event.event === 'ended') {
+            // A sign-in after the lift keeps its stream.
+            if (
+              event.generation === undefined ||
+              session.generation < event.generation
+            )
+              end();
+            return;
+          }
           queue = queue
             .then(async () => {
               const message = await render(event);
@@ -197,6 +236,20 @@ export class NotificationStream
           return;
         }
         // Expired, shut down or left by the client while subscribing.
+        if (ended) return;
+        // A block or a ban since the stream's authentication published its
+        // `ended` before anyone here listened: asked now, after subscribing,
+        // one of the two sees it.
+        const valid = await session.stillValid().catch((error: unknown) => {
+          this.logger.warn(
+            `Checking a stream's sign-in failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return false;
+        });
+        if (!valid) {
+          end();
+          return;
+        }
         if (ended) return;
         // The first bytes send the headers: the client knows it's connected
         // and asks for what came meanwhile. Only once subscribed, so that
@@ -265,8 +318,7 @@ export class NotificationStream
   }
 
   private deliver(channel: string, message: string): void {
-    const listeners = this.listeners.get(channel);
-    if (!listeners) return;
+    if (!this.listeners.has(channel)) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(message);
@@ -274,7 +326,12 @@ export class NotificationStream
       return;
     }
     const event = streamEventSchema.safeParse(parsed);
-    if (!event.success) return;
-    for (const listener of listeners) listener(event.data);
+    if (event.success) this.dispatch(channel, event.data);
+  }
+
+  private dispatch(channel: string, event: StreamEvent): void {
+    // A listener that ends its stream leaves the set: a Set's iteration
+    // goes on safely past an entry deleted at it.
+    for (const listener of this.listeners.get(channel) ?? []) listener(event);
   }
 }

@@ -249,6 +249,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                     initial={initialOf(actorName(lookup.person.actor))}
                     color={avatarColorOf(lookup.person.actor.handle ?? lookup.person.actor.id)}
                     src={lookup.person.actor.avatar?.smallUrl}
+                    banned={lookup.person.actor.banned}
                     size={48}
                   />
                   <div className={styles.personInfo}>

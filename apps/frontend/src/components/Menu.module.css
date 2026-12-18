@@ -14,10 +14,15 @@
   color: var(--color-text-muted);
 }
 
-.button:hover,
+.button:hover:not(:disabled),
 .button[aria-expanded='true'] {
   background: var(--color-surface-muted);
   color: var(--color-text);
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .menu {
@@ -73,4 +78,11 @@
   .item {
     min-height: 44px;
   }
+}
+
+/* Between groups of items (MenuSeparator). */
+.separator {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--color-border);
 }

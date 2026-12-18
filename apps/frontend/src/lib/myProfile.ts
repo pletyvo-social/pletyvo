@@ -73,6 +73,8 @@ export type MyProfile = {
   displayName: string
   /** Set by the server's administrators, not in the editor. */
   verified: boolean
+  /** One of this server's administrators: the Moderation page is theirs. */
+  admin: boolean
   summary: string
   location: string
   /** `YYYY-MM-DD` or empty. */

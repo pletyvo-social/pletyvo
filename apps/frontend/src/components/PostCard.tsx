@@ -168,7 +168,7 @@ export function PostCard({
         </p>
       )}
       <header className={styles.head}>
-        <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} />
+        <Avatar initial={initialOf(name)} color={look.color} src={look.src} shape={look.shape} dashed={look.dashed} banned={look.banned} />
         <div className={styles.meta}>
           <div className={styles.byline}>
             <AuthorName actor={author} className={styles.author} />
@@ -230,6 +230,7 @@ export function PostCard({
               initial: initialOf(name),
               color: avatarColorOf(author.handle ?? author.id),
               src: author.avatar?.smallUrl,
+              banned: author.banned,
             },
             caption: postPlainText(post.content) || undefined,
           })}
@@ -426,6 +427,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
           src={author.avatar?.smallUrl}
           size={28}
           shape={author.type === 'group' ? 'square' : 'round'}
+          banned={author.banned}
         />
         <div className={styles.embedByline}>
           <span className={styles.author}>{name}</span>
@@ -464,6 +466,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
               initial: initialOf(name),
               color: avatarColorOf(author.handle ?? author.id),
               src: author.avatar?.smallUrl,
+              banned: author.banned,
             },
             caption: postPlainText(post.content) || undefined,
           })}

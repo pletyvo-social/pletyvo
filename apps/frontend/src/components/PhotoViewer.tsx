@@ -35,7 +35,7 @@ export type PhotoAbout = {
   name: string;
   /** A handle, or where and when: "Board games · 15 min ago". */
   detail?: string;
-  avatar: { initial: string; color: AvatarColor; src?: string };
+  avatar: { initial: string; color: AvatarColor; src?: string; banned?: boolean };
   /** The post's text, as plain text. */
   caption?: string;
 };
@@ -406,6 +406,7 @@ function Author({
         initial={about.avatar.initial}
         color={about.avatar.color}
         src={about.avatar.src}
+        banned={about.avatar.banned}
         size={36}
         className={styles.authorAvatar}
       />

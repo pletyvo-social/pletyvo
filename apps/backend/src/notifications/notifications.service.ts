@@ -11,6 +11,7 @@ import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { User } from '../users/user.entity.js';
+import { UsersService } from '../users/users.service.js';
 import { NotificationSettings } from './notification-settings.entity.js';
 import {
   NotificationStream,
@@ -132,6 +133,7 @@ export class NotificationsService {
     private readonly activity: ActivityLog,
     private readonly live: NotificationStream,
     private readonly events: EventEmitter2,
+    private readonly accounts: UsersService,
   ) {}
 
   /**
@@ -310,14 +312,31 @@ export class NotificationsService {
    * dismissed.
    */
   stream(user: User, endsAt: number): ReadableStream<string> {
-    return this.live.stream(user.id, endsAt, async (event: StreamEvent) => {
-      if (event.event !== 'notification') {
-        const { event: name, ...data } = event;
-        return sseMessage(name, data);
-      }
-      const view = await this.viewOf(user, event.id);
-      return view && sseMessage('notification', view);
-    });
+    const generation = user.sessionGeneration;
+    return this.live.stream(
+      user.id,
+      endsAt,
+      async (event: StreamEvent) => {
+        if (event.event !== 'notification') {
+          const { event: name, ...data } = event;
+          return sseMessage(name, data);
+        }
+        const view = await this.viewOf(user, event.id);
+        return view && sseMessage('notification', view);
+      },
+      {
+        generation,
+        stillValid: () => this.accounts.isSessionCurrent(user.id, generation),
+      },
+    );
+  }
+
+  /**
+   * Ends the person's open streams of sign-ins before `generation`, on
+   * every instance (blocked or banned).
+   */
+  endStreams(userId: string, generation: number): Promise<void> {
+    return this.live.endFor(userId, generation);
   }
 
   /** Unread lines of the list (a group counts once), at most UNREAD_COUNT_LIMIT. */

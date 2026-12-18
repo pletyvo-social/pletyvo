@@ -320,6 +320,7 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         initial={initialOf(name)}
         color={avatarColorOf(actor.handle ?? actor.id)}
         src={actor.avatar?.smallUrl}
+        banned={actor.banned}
         size={48}
         shape={actor.type === 'group' ? 'square' : 'round'}
       />
@@ -338,7 +339,13 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         ) : (
           <>
             {actor.type === 'person' && actor.handle && (
-              <FriendButton handle={actor.handle} name={name} friendship={result.friendship} onChange={onFriendship} />
+              <FriendButton
+                handle={actor.handle}
+                name={name}
+                friendship={result.friendship}
+                banned={actor.banned}
+                onChange={onFriendship}
+              />
             )}
             {!result.local && (
               <a href={actor.url} className={styles.external} target="_blank" rel="noopener noreferrer">

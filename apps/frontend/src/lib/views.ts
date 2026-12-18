@@ -1,4 +1,5 @@
 import type { AvatarColor } from '../components/Avatar'
+import i18n from '../i18n'
 import { ACCENT_TOKEN, type Accent, type BirthDateVisibility, type CoverPattern, type ProfileLink, type ProfileSection } from './myProfile'
 
 /*
@@ -30,6 +31,8 @@ export type ActorSummary = {
   verified: boolean
   /** The federated address. */
   url: string
+  /** Banned on this server: draw the banned picture (`avatar` is null). Absent: not banned. */
+  banned?: boolean
   avatar: Image | null
   /** For a persona: the colour of its letter avatar, and whether its owner deleted it. */
   persona: { accent: Accent; deleted: boolean } | null
@@ -69,6 +72,10 @@ export type ProfileView = {
   /** `photos`: in their albums, plus the pictures of their own posts the viewer may read. */
   counts: { posts: number; groups: number; friends: number; photos: number }
   isOwner: boolean
+  /** Banned on this server: a notice in place of the profile; only the name and handle are filled in. */
+  banned: boolean
+  /** The viewer's own profile only: they are one of this server's administrators. */
+  admin?: boolean
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship
   permissions: { post: boolean }
@@ -198,7 +205,9 @@ export type NotificationView = {
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
 /** The name to show: the display name, else the username or handle. */
-export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle'>): string {
+export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle' | 'banned'>): string {
+  // Banned: the name goes with the avatar; the handle still says which account it is.
+  if (actor.banned) return i18n.t('profile.bannedName')
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
 }
 
@@ -221,9 +230,11 @@ export function isDeletedPersona(actor: Pick<ActorSummary, 'persona' | 'displayN
   return actor.persona?.deleted === true && !actor.displayName
 }
 
-/** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour. */
-export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona'>) {
+/** How an actor's avatar looks: a group's is square, a persona's ringed, in its own colour; a banned person's is the banned picture. */
+export function avatarOf(actor: Pick<ActorSummary, 'id' | 'type' | 'handle' | 'avatar' | 'persona' | 'banned'>) {
   return {
+    /** Draw the banned picture (`<Avatar banned>`). */
+    banned: actor.banned === true,
     color: actor.persona ? ACCENT_TOKEN[actor.persona.accent] : avatarColorOf(actor.handle ?? actor.id),
     src: actor.avatar?.smallUrl,
     shape: actor.type === 'group' ? ('square' as const) : ('round' as const),

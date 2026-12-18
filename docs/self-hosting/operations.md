@@ -28,7 +28,7 @@ docker run --rm ghcr.io/pletyvo-social/pletyvo-backend:OLDER_TAG ls dist/databas
 docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:show
 ```
 
-The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Stop the backend and the workers, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
+The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Reverting `Moderation1798300000000` drops who is an administrator, the blocks in force with their reasons, and the whole moderation log (`moderation_actions`); bans stay (they are `disabled_at`), but the older release has no way to lift them. Upgrading again doesn't bring the rest back either: keep the backup taken before the upgrade, or dump that table and the `users` columns `role`, `blocked_until` and `block_reason` before you revert it. Stop the backend and the workers, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
 
 ```bash
 docker compose stop backend worker
@@ -78,29 +78,50 @@ docker compose exec -T postgres pg_restore -U pletyvo -d pletyvo --clean --if-ex
 
 To bring the delivery queue along, unpack `redis.tar.gz` into the `pletyvo_redis-data` volume before the last command (`docker run --rm -v pletyvo_redis-data:/data -v "$PWD":/backup alpine tar xzf /backup/redis.tar.gz -C /data`).
 
-## Verifying people
+## Administrators and moderation
 
-A verified person has a check mark after their name. Hovering over it, tapping it or reaching it with the keyboard says that the administrators of your server confirmed them. Pletyvo has no screen for this yet: you set it in the database, by username.
+Administrators of your server have a Moderation page in the app (under a line in the side menu; on a phone, in the account menu). There they find people of your server and:
+
+- **block** someone for a while (1, 3, 7 or 30 days, or until a date, at most 365 days), with a reason they read when they try to sign in. They are signed out everywhere at once, and sign in again by themselves when the time is up. An administrator can change the block or lift it early.
+- **ban** someone: signed out everywhere and refused at sign-in until an administrator lifts the ban. Others see a notice in place of their profile, and a drawing of a ball of yarn in place of their avatar. What they wrote stays.
+- **verify** someone: a check mark after their name. Hovering over it, tapping it or reaching it with the keyboard says that the administrators of your server confirmed them. Only people from your own server can be verified; verification isn't sent to other servers, since ActivityPub carries no verified status that a server could trust.
+
+Administrators can't act on other administrators, or on themselves. Nothing here reaches other servers: a banned person's posts that other servers already have stay there.
+
+### Making the first administrator
+
+The app has no screen for this: you set it in the database, by username.
 
 ```bash
-# Mark @olena as verified
+# Make @olena an administrator
 docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
-  "UPDATE actors SET verified = true WHERE domain IS NULL AND type = 'person' AND username = 'olena';"
+  "UPDATE users SET role = 'admin' WHERE actor_id = (SELECT id FROM actors WHERE domain IS NULL AND type = 'person' AND username = 'olena');"
 
 # Take it back
 docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
-  "UPDATE actors SET verified = false WHERE domain IS NULL AND type = 'person' AND username = 'olena';"
+  "UPDATE users SET role = 'user' WHERE actor_id = (SELECT id FROM actors WHERE domain IS NULL AND type = 'person' AND username = 'olena');"
 
-# Everyone verified
+# Every administrator
 docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
-  "SELECT username, display_name FROM actors WHERE verified ORDER BY username;"
+  "SELECT a.username FROM users u JOIN actors a ON a.id = u.actor_id WHERE u.role = 'admin' ORDER BY a.username;"
 ```
 
 With Podman Quadlets, run the same statements with `podman exec -i pletyvo-postgres psql -U pletyvo -d pletyvo -c "..."`.
 
-`UPDATE 1` means it worked; `UPDATE 0` means no local person has that username (usernames are stored in lower case). The change shows the next time a page loads.
+`UPDATE 1` means it worked; `UPDATE 0` means no local person has that username (usernames are stored in lower case). The role counts from the person's next request: the Moderation item shows the next time the app loads.
 
-Only people from your own server can be verified: the database refuses it for groups and for people from other servers, since ActivityPub carries no verified status that this server could trust. Verification stays on this server; it isn't sent to other servers.
+### What administrators did
+
+Every block, ban, verification and their removal is kept in `moderation_actions`, with the administrator, the reason and the end of a block. The app writes it and doesn't show it; read it with:
+
+```bash
+docker compose exec -T postgres psql -U pletyvo -d pletyvo -c \
+  "SELECT a.created_at, a.action, t.username AS person, m.username AS administrator, a.reason, a.ends_at
+   FROM moderation_actions a
+   JOIN actors t ON t.id = a.target_actor_id
+   LEFT JOIN actors m ON m.id = a.moderator_actor_id
+   ORDER BY a.created_at DESC LIMIT 50;"
+```
 
 ## Logs
 

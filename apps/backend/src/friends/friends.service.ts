@@ -376,7 +376,7 @@ export class FriendsService {
     handle: string,
     direction?: RequestDirection,
   ): Promise<void> {
-    const other = await this.person(user, handle, 'known');
+    const other = await this.person(user, handle, 'known', true);
     const { event, changed } = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.follows.pair(
         manager,
@@ -421,7 +421,7 @@ export class FriendsService {
    * nobody here is one (`forgetPostsForFriends()`).
    */
   async unfriend(user: User, handle: string): Promise<void> {
-    const other = await this.person(user, handle, 'known');
+    const other = await this.person(user, handle, 'known', true);
     const { removed, forgotten } = await this.db.transaction(
       async (manager) => {
         const { mine, theirs } = await this.follows.pair(
@@ -486,12 +486,14 @@ export class FriendsService {
    * One on another server (`@name@host`) is asked of their server
    * (`resolve`: to look them up or ask them), or taken as already known
    * here (`known`: to answer or end what is between them, with no wait on
-   * their server).
+   * their server). A person banned here is not found, except to end what is
+   * between them (`ending`: turn down a request, unfriend).
    */
   private async person(
     user: User,
     address: string,
     mode: 'resolve' | 'known',
+    ending = false,
   ): Promise<Actor> {
     const name = this.urls.localName(address);
     if (name === null) return this.remotePerson(user, address, mode);
@@ -503,8 +505,10 @@ export class FriendsService {
         'FRIEND_SELF',
         'errors.friends.self',
       );
-    if (!(await this.profiles.settingsIfVisible(actor.id, user)))
-      throw personNotFound();
+    const settings = ending
+      ? await this.profiles.settingsIfVisible(actor.id, user)
+      : await this.profiles.settingsIfShown(actor.id, user);
+    if (!settings) throw personNotFound();
     return actor;
   }
 

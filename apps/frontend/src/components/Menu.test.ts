@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Menu, type MenuItem } from './Menu'
+import { Menu, type MenuEntry, type MenuItem } from './Menu'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -199,6 +199,26 @@ describe('Menu', () => {
       open()
       // jsdom writes `58px 0` back as `58px`.
       expect(list()!.style.translate.split(' ')[0]).toBe('58px')
+    })
+  })
+
+  describe('with a separator', () => {
+    const entries: MenuEntry[] = [
+      { id: 'copy', label: 'Copy', icon: 'copy', onSelect },
+      { id: 'sep', separator: true },
+      { id: 'delete', label: 'Delete', icon: 'trash', onSelect: vi.fn() },
+    ]
+
+    it('a separator is not a menu item and arrow keys skip it', () => {
+      act(() => root.render(createElement(Menu, { label: 'Actions', items: entries, open: true, onOpenChange: vi.fn() })))
+      const separators = host.querySelectorAll('[role="separator"]')
+      const menuItems = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      expect(separators).toHaveLength(1)
+      expect(menuItems.map((item) => item.textContent)).toEqual(['Copy', 'Delete'])
+
+      expect(document.activeElement).toBe(menuItems[0])
+      act(() => list()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+      expect(document.activeElement).toBe(menuItems[1])
     })
   })
 })

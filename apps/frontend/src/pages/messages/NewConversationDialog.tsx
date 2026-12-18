@@ -110,7 +110,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
               return (
                 <li key={actor.id}>
                   <button type="button" className={styles.person} disabled={busy !== null} onClick={() => actor.handle && write(actor.handle)}>
-                    <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} />
+                    <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={36} banned={avatar.banned} />
                     <span className={styles.personText}>
                       <b>{name}</b>
                       <span>{actor.handle}</span>

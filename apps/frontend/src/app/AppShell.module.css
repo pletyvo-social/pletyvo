@@ -136,6 +136,13 @@
   background: var(--color-active);
 }
 
+/* Sets the administrators' Moderation link apart from the rest of the menu. */
+.navDivider {
+  margin: var(--space-2) var(--space-3);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
 .badge {
   background: var(--color-badge);
   color: var(--color-text);

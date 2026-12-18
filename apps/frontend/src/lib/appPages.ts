@@ -32,6 +32,7 @@ const PAGES = [
   '/messages/:id',
   '/search',
   '/settings',
+  '/moderation',
 ]
 
 /** Whether `pathname` is a page the app's router shows. */

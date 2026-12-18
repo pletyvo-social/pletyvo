@@ -21,8 +21,13 @@ export interface PushMessage {
   unread: number;
 }
 
-/** The name to show: the display name, else the username or handle. */
-export function actorName(actor: ActorSummary): string {
+/**
+ * The name to show: the display name, else the username or handle; for a
+ * banned person, `bannedName` (the app's "Banned User", in the reader's
+ * language), as the app shows them.
+ */
+export function actorName(actor: ActorSummary, bannedName: string): string {
+  if (actor.banned) return bannedName;
   return actor.displayName?.trim() || actor.username || actor.handle || '?';
 }
 
@@ -72,8 +77,8 @@ export function messageBodyKey(request: boolean): 'chatRequest' | 'message' {
 
 /**
  * The push for a new encrypted message: who wrote (their display name, else
- * their handle, which also says from which server), the fixed line `body`,
- * and the conversation to open. Nothing of the message, which the server
+ * their handle, which also says from which server; `bannedName` for a
+ * banned person), the fixed line `body`, and the conversation to open. Nothing of the message, which the server
  * can't read anyway, and no id of it. One conversation's pushes share a
  * tag: a newer one replaces the one shown.
  */
@@ -82,17 +87,20 @@ export function messagePush({
   sender,
   body,
   unread,
+  bannedName,
 }: {
   conversationId: string;
   sender: ActorSummary | undefined;
   body: string;
   unread: number;
+  bannedName: string;
 }): PushMessage {
   return {
     id: conversationId,
     type: 'message',
-    title:
-      sender?.displayName?.trim() || sender?.handle || sender?.username || '?',
+    title: sender?.banned
+      ? bannedName
+      : sender?.displayName?.trim() || sender?.handle || sender?.username || '?',
     body,
     url: `/messages/${conversationId}`,
     tag: `message:${conversationId}`,

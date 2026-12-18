@@ -27,6 +27,9 @@
   --color-field-border: #e2d9cc;
   --color-shadow: #4a3f35;
   --color-on-shadow: #faf7f2;
+  --color-yarn: #faf7f2;
+  --color-yarn-eyes: #73665a;
+  --color-yarn-mouth: #4a3f35;
 
   --font-ui: 'Inter Variable', Inter, system-ui, sans-serif;
   --font-logo: Comfortaa, var(--font-ui);

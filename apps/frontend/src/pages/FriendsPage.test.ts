@@ -129,6 +129,15 @@ describe('FriendsPage', () => {
     expect(button('Accept')).toBeDefined()
   }
 
+  it("offers a banned person's request only to turn it down", async () => {
+    await tab('Requests')
+    await answer(INCOMING, page([{ ...olena, actor: { ...olena.actor, banned: true } }]))
+
+    expect(text()).toContain('Banned User')
+    expect(button('Accept')).toBeUndefined()
+    expect(button('Decline')).toBeDefined()
+  })
+
   it('keeps an accept made while the list loads again, even if that answer predates it', async () => {
     await requestsLoadingAgain()
     await click(button('Accept')!)

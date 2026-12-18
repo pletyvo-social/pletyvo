@@ -11,6 +11,7 @@ import {
 import { Actor } from '../actors/actor.entity.js';
 import type { Locale } from '../i18n/locales.js';
 import type { ColorScheme } from './color-schemes.js';
+import type { UserRole } from './user-role.js';
 
 /**
  * A local account: how a person signs in. Its public side is its actor
@@ -23,6 +24,11 @@ import type { ColorScheme } from './color-schemes.js';
 @Check(
   'users_color_scheme_check',
   `"color_scheme" IN ('zatyshok', 'zharyna')`,
+)
+@Check('users_role_check', `"role" IN ('user', 'admin')`)
+@Check(
+  'users_block_check',
+  `("blocked_until" IS NULL) = ("block_reason" IS NULL) AND ("block_reason" IS NULL OR char_length("block_reason") BETWEEN 1 AND 500)`,
 )
 @Unique('users_email_key', ['email'])
 @Unique('users_actor_id_key', ['actorId'])
@@ -61,7 +67,32 @@ export class User {
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
-  /** Set: the account can't sign in, and its tokens stop working. */
+  /**
+   * Set: the account can't sign in, and its tokens stop working. An
+   * administrator's ban.
+   */
   @Column('timestamptz', { name: 'disabled_at', nullable: true })
   disabledAt: Date | null;
+
+  /** `admin`: one of this server's administrators. */
+  @Column('text', { default: 'user' })
+  role: UserRole;
+
+  /**
+   * Blocked by an administrator until then: no sign-in, no tokens. Past, it
+   * is over (and stays until the next moderation action).
+   */
+  @Column('timestamptz', { name: 'blocked_until', nullable: true })
+  blockedUntil: Date | null;
+
+  /** The administrator's reason, shown to the person at sign-in; set with `blockedUntil`. */
+  @Column('text', { name: 'block_reason', nullable: true })
+  blockReason: string | null;
+
+  /**
+   * Raised by a block or a ban: tokens carry the generation they were
+   * issued under (`gen`), and older ones are refused, lifted or not.
+   */
+  @Column('integer', { name: 'session_generation', default: 0 })
+  sessionGeneration: number;
 }

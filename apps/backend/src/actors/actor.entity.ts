@@ -66,8 +66,9 @@ export class Actor {
   summary: string | null;
 
   /**
-   * A local person this server's administrators vouch for. Set by hand in
-   * the database for now; never true for remote actors or groups.
+   * A local person this server's administrators vouch for, set on the
+   * Moderation page (`ModerationService`); never true for remote actors or
+   * groups.
    */
   @Column('boolean', { default: false })
   verified: boolean;

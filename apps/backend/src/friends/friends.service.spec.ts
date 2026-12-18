@@ -60,6 +60,7 @@ function setUp() {
     {} as RemoteActors,
     {
       settingsIfVisible: async () => ({}),
+      settingsIfShown: async () => ({}),
       summaries: async (ids: string[]) =>
         new Map(ids.map((id) => [id, { id }])),
     } as unknown as ProfilesService,

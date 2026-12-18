@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { NotificationView } from './notification.views.js';
 import {
+  actorName,
   actorPath,
   messageBodyKey,
   messagePush,
@@ -134,6 +135,7 @@ describe('the push for a message', () => {
           sender: sender as never,
           body: lines(locale).message,
           unread: 4,
+          bannedName: lines(locale).bannedName,
         }),
       ).toEqual({
         id: conversationId,
@@ -153,11 +155,36 @@ describe('the push for a message', () => {
         sender: from as never,
         body: 'New message',
         unread: 0,
+        bannedName: 'Banned User',
       }).title;
 
     expect(push({ ...sender, displayName: null })).toBe('@olena@here.example');
     expect(push({ ...sender, displayName: '  ' })).toBe('@olena@here.example');
     expect(push({ ...sender, displayName: null, handle: null })).toBe('olena');
     expect(push(undefined)).toBe('?');
+  });
+
+  it('names a banned sender as the app does, in the reader’s language, not by their own name', () => {
+    expect(lines('en').bannedName).toBe('Banned User');
+    expect(lines('uk').bannedName).toBe('Заблокований користувач');
+    for (const locale of ['en', 'uk'])
+      expect(
+        messagePush({
+          conversationId,
+          sender: { ...sender, banned: true } as never,
+          body: lines(locale).message,
+          unread: 0,
+          bannedName: lines(locale).bannedName,
+        }).title,
+      ).toBe(lines(locale).bannedName);
+  });
+});
+
+describe('actorName', () => {
+  const olena = { username: 'olena', handle: '@olena@here.example', displayName: 'Olena' };
+
+  it('names a banned person by the label given, anyone else by their name', () => {
+    expect(actorName({ ...olena, banned: true } as never, 'Banned User')).toBe('Banned User');
+    expect(actorName({ ...olena, banned: false } as never, 'Banned User')).toBe('Olena');
   });
 });

@@ -6,6 +6,7 @@
     },
     "message": "New message",
     "chatRequest": "Wants to write to you",
+    "bannedName": "Banned User",
     "body": {
       "friend_request": "wants to be friends",
       "friend_accepted": "accepted your friend request",

@@ -371,6 +371,7 @@ export function FriendsPage() {
                         initial={initialOf(name)}
                         color={avatarColorOf(friend.actor.handle ?? friend.actor.id)}
                         src={friend.actor.avatar?.smallUrl}
+                        banned={friend.actor.banned}
                         size={48}
                       />
                       <div className={styles.info}>
@@ -419,13 +420,16 @@ export function FriendsPage() {
                               >
                                 {t('friends.decline')}
                               </Button>
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void act(friend, () => acceptFriend(handleOf(friend)), 'accepted')}
-                              >
-                                {t('friends.accept')}
-                              </Button>
+                              {/* The server refuses a tie with someone banned; turning them down still works. */}
+                              {!friend.actor.banned && (
+                                <Button
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => void act(friend, () => acceptFriend(handleOf(friend)), 'accepted')}
+                                >
+                                  {t('friends.accept')}
+                                </Button>
+                              )}
                             </>
                           ))}
                         {tab === 'outgoing' && (

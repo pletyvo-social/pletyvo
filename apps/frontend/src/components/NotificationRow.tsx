@@ -77,6 +77,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
       initial={initialOf(actorName(actor))}
       color={avatarColorOf(actor.handle ?? actor.id)}
       src={actor.avatar?.smallUrl}
+      banned={actor.banned}
       size={size}
       className={className}
     />

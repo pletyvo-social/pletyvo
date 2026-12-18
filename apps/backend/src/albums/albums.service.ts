@@ -210,7 +210,7 @@ export class AlbumsService {
     const album = await this.db.getRepository(PhotoAlbum).findOneBy({ id });
     if (!album) throw albumNotFound();
     const owner = await this.actors.findById(album.ownerActorId);
-    if (!owner || !(await this.profiles.settingsIfVisible(owner.id, viewer))) {
+    if (!owner || !(await this.profiles.settingsIfShown(owner.id, viewer))) {
       throw albumNotFound();
     }
     return this.view(album, owner, viewer);
@@ -465,7 +465,7 @@ export class AlbumsService {
       .getOne();
     if (!album) throw albumNotFound();
     if (album.ownerActorId !== user.actorId) {
-      const visible = await this.profiles.settingsIfVisible(
+      const visible = await this.profiles.settingsIfShown(
         album.ownerActorId,
         user,
         manager,

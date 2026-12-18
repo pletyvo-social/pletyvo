@@ -15,6 +15,7 @@ import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import type { Locale } from '../i18n/locales.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { isBlocked } from '../users/account-state.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 import type { Session } from './auth.views.js';
@@ -22,6 +23,7 @@ import {
   hashRefreshToken,
   PostgresRefreshTokenStore,
 } from './refresh-token.store.js';
+import { generationClaims, isCurrentGeneration } from './session-generation.js';
 
 export interface NewAccount {
   /** Normalized: trimmed, lower-cased. */
@@ -131,32 +133,60 @@ export class AuthService {
         'errors.auth.invalidCredentials',
       );
     }
-    if (found.user.disabledAt) {
+    // Read again: a block or a ban may have come while the password was
+    // checked. A later one raises the generation the tokens carry, which
+    // ends them.
+    const user = await this.users.findById(found.user.id);
+    if (!user) {
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'INVALID_CREDENTIALS',
+        'errors.auth.invalidCredentials',
+      );
+    }
+    if (user.disabledAt) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'ACCOUNT_DISABLED',
         'errors.auth.accountDisabled',
       );
     }
+    // Told only now, to whoever knows the password: the reason is the person's.
+    const { blockedUntil, blockReason } = user;
+    if (isBlocked(user, this.clock.now()) && blockedUntil && blockReason) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_BLOCKED',
+        'errors.auth.accountBlocked',
+        undefined,
+        undefined,
+        { block: { until: blockedUntil.toISOString(), reason: blockReason } },
+      );
+    }
     if (this.hasher.needsRehash(found.passwordHash)) {
       await this.users.updatePasswordHash(
-        found.user.id,
+        user.id,
         await this.hasher.hash(password),
       );
     }
-    return this.tokens.issue(found.user.id, { method: 'pwd' });
+    return this.tokens.issue(user.id, {
+      method: 'pwd',
+      claims: generationClaims(user),
+    });
   }
 
   /**
    * Spends the refresh token for a new pair. A reused token revokes its
-   * family; a token of a disabled or deleted account is refused unspent.
+   * family; a token of a disabled or deleted account, or of a sign-in a
+   * block or ban ended (an older `gen`), is refused unspent.
    */
   async refresh(token: string | undefined): Promise<TokenPair> {
     if (!token) throw sessionEnded();
     try {
       return await this.tokens.refresh(token, {
         claims: async (claims, userId) => {
-          if (!(await this.users.findActiveById(userId)))
+          const user = await this.users.findActiveById(userId);
+          if (!user || !isCurrentGeneration(claims, user))
             throw new RefreshTokenError('invalid');
           return claims;
         },

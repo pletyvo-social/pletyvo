@@ -161,7 +161,7 @@ function ConversationRow({
       aria-current={selected ? 'page' : undefined}
       data-unread={unread > 0 || undefined}
     >
-      <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={44} />
+      <Avatar initial={initialOf(name)} color={avatar.color} src={avatar.src} size={44} banned={avatar.banned} />
       <span className={styles.rowMain}>
         <span className={styles.rowTop}>
           <b className={styles.rowName}>{name}</b>

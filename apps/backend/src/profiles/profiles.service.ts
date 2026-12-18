@@ -1,7 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, In, Repository } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { Persona } from '../personas/persona.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
@@ -70,7 +77,15 @@ export class ProfilesService {
   async view(username: string, viewer: User | null): Promise<ProfileView> {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
-    return this.viewOf(actor, viewer);
+    // A ban replaces the whole profile with a notice, for everyone who may
+    // see the profile: to the others it stays a 404, ban or not.
+    const [settings, banned] = await Promise.all([
+      this.settingsIfVisible(actor.id, viewer),
+      this.bannedAmong([actor.id]),
+    ]);
+    if (!settings) throw notFound();
+    if (banned.size > 0) return this.bannedView(actor);
+    return this.viewOf(actor, viewer, settings);
   }
 
   /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
@@ -78,9 +93,26 @@ export class ProfilesService {
     actorId: string,
     viewer: User | null,
   ): Promise<ProfileSettings> {
-    const settings = await this.settingsIfVisible(actorId, viewer);
+    const settings = await this.settingsIfShown(actorId, viewer);
     if (!settings) throw notFound();
     return settings;
+  }
+
+  /**
+   * `settingsIfVisible`, and null for a banned person: what shows their
+   * wall, albums, photos and friends. Federation keeps `settingsIfVisible`:
+   * a ban isn't told to other servers.
+   */
+  async settingsIfShown(
+    actorId: string,
+    viewer: User | null,
+    manager?: EntityManager,
+  ): Promise<ProfileSettings | null> {
+    const [settings, banned] = await Promise.all([
+      this.settingsIfVisible(actorId, viewer, manager),
+      this.bannedAmong([actorId], manager),
+    ]);
+    return banned.size > 0 ? null : settings;
   }
 
   /**
@@ -109,13 +141,14 @@ export class ProfilesService {
   async summaries(ids: readonly string[]): Promise<Map<string, ActorSummary>> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return new Map();
-    const [actors, appearances, personas] = await Promise.all([
+    const [actors, appearances, personas, banned] = await Promise.all([
       this.db.getRepository(Actor).findBy({ id: In(unique) }),
       this.appearances.findBy({ actorId: In(unique) }),
       this.db.getRepository(Persona).find({
         select: { actorId: true, deletedAt: true },
         where: { actorId: In(unique) },
       }),
+      this.bannedAmong(unique),
     ]);
     const accents = new Map(appearances.map((a) => [a.actorId, a.accent]));
     const deleted = new Map(
@@ -139,9 +172,11 @@ export class ProfilesService {
           username: actor.username,
           handle: this.handleOf(actor),
           displayName: actor.displayName,
-          verified: actor.verified,
+          // Banned: the banned picture stands in for the avatar, and no mark.
+          verified: actor.verified && !banned.has(actor.id),
           url: actor.uri,
-          avatar: avatars.get(actor.id) ?? null,
+          banned: banned.has(actor.id),
+          avatar: banned.has(actor.id) ? null : (avatars.get(actor.id) ?? null),
           // A persona's row is gone only with its owner's account: as deleted.
           persona:
             actor.type === 'persona'
@@ -254,11 +289,13 @@ export class ProfilesService {
     };
   }
 
+  /** `settings`: the profile's, already read for this viewer. */
   private async viewOf(
     actor: Actor,
     viewer: User | null,
+    settings?: ProfileSettings,
   ): Promise<ProfileView> {
-    const settings = await this.visibleSettings(actor.id, viewer);
+    settings ??= await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
     const [
       profile,
@@ -339,10 +376,54 @@ export class ProfilesService {
         photos: albumPhotos + postPhotoCount,
       },
       isOwner,
+      banned: false,
+      // Their own page only: what the app needs to show the Moderation page.
+      ...(isOwner && { admin: viewer.role === 'admin' }),
       ...(friendship && { friendship }),
       permissions: {
         post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),
       },
+      createdAt: actor.createdAt,
+    };
+  }
+
+  /** Of these actor ids, the people of this server whose account is banned. */
+  async bannedAmong(
+    actorIds: readonly string[],
+    manager?: EntityManager,
+  ): Promise<Set<string>> {
+    const rows = await (manager ?? this.db).getRepository(User).find({
+      select: { actorId: true },
+      where: { actorId: In([...actorIds]), disabledAt: Not(IsNull()) },
+    });
+    return new Set(rows.map((row) => row.actorId));
+  }
+
+  /** A banned person's profile: their name and handle, and nothing else. */
+  private bannedView(actor: Actor): ProfileView {
+    const username = actor.username ?? '';
+    return {
+      username,
+      handle: this.urls.handle(username),
+      url: actor.uri,
+      displayName: actor.displayName,
+      verified: false,
+      summary: null,
+      links: [],
+      location: null,
+      music: null,
+      quote: null,
+      appearance: {
+        accent: 'sand',
+        coverPattern: 'weave',
+        layout: { sections: [] },
+        avatar: null,
+        cover: null,
+      },
+      counts: { posts: 0, groups: 0, friends: 0, photos: 0 },
+      isOwner: false,
+      banned: true,
+      permissions: { post: false },
       createdAt: actor.createdAt,
     };
   }

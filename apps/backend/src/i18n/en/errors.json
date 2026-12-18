@@ -19,7 +19,8 @@
   "auth": {
     "invalidCredentials": "Wrong email or password.",
     "emailTaken": "An account with this email already exists.",
-    "accountDisabled": "This account is disabled.",
+    "accountDisabled": "This account is banned on this server.",
+    "accountBlocked": "This account is blocked for a while.",
     "sessionEnded": "Your session has ended. Sign in again.",
     "originNotAllowed": "This request isn't allowed from this site.",
     "sessionNotFound": "This session doesn't exist or has already ended.",
@@ -128,5 +129,11 @@
     "attachmentNotFound": "This file doesn't exist.",
     "attachmentTooLarge": "This file is too large: up to {max} MB.",
     "attachmentUnavailable": "This file can't be fetched from the other server right now. Try again later."
+  },
+  "moderation": {
+    "adminOnly": "Only this server's administrators can do this.",
+    "userNotFound": "There is no such person on this server.",
+    "targetIsAdmin": "Administrators can't be moderated here.",
+    "userBanned": "This person is banned. Lift the ban first."
   }
 }
