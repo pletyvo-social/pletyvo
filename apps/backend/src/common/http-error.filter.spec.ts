@@ -90,6 +90,26 @@ describe('HttpErrorFilter', () => {
     );
   });
 
+  it('adds what an AppException carries beside its code to the body', () => {
+    const block = {
+      until: '2026-12-21T14:00:00.000Z',
+      reason: 'Spam in comments',
+    };
+    const exception = new AppException(
+      HttpStatus.FORBIDDEN,
+      'ACCOUNT_BLOCKED',
+      'errors.http.forbidden',
+      undefined,
+      undefined,
+      { block },
+    );
+    expect(respond(exception)).toMatchObject({
+      statusCode: 403,
+      errorCode: 'ACCOUNT_BLOCKED',
+      block,
+    });
+  });
+
   it("replaces Nest's English text with the status name and a translated message", () => {
     expect(respond(new NotFoundException('Cannot GET /nope'), 'uk')).toEqual({
       statusCode: 404,

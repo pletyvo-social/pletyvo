@@ -506,7 +506,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "403":
           description: |-
-            - `ACCOUNT_DISABLED`: The account is disabled.
+            - `ACCOUNT_DISABLED`: The account is banned on this server.
+            - `ACCOUNT_BLOCKED`: An administrator blocked the account for a while: `block` says until when, and why. Told only for the right password.
             - `ORIGIN_NOT_ALLOWED`: The request's Origin isn't the instance's web app.
           content:
             application/json:
@@ -6991,6 +6992,21 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FieldIssue"
+        block:
+          description: "ACCOUNT_BLOCKED only: the block, told once the password is right."
+          type: object
+          properties:
+            until:
+              type: string
+              format: date-time
+              description: When the block ends.
+            reason:
+              type: string
+              description: The administrators' reason, as they wrote it.
+          required:
+            - until
+            - reason
+          additionalProperties: false
       required:
         - statusCode
         - errorCode

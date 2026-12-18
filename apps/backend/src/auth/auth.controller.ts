@@ -203,7 +203,9 @@ export class AuthController {
         INVALID_CREDENTIALS: 'No account has this email and password.',
       },
       [HttpStatus.FORBIDDEN]: {
-        ACCOUNT_DISABLED: 'The account is disabled.',
+        ACCOUNT_DISABLED: 'The account is banned on this server.',
+        ACCOUNT_BLOCKED:
+          'An administrator blocked the account for a while: `block` says until when, and why. Told only for the right password.',
         ...ORIGIN_CHECK,
       },
     },

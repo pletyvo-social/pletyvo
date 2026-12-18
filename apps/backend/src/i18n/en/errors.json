@@ -19,7 +19,8 @@
   "auth": {
     "invalidCredentials": "Wrong email or password.",
     "emailTaken": "An account with this email already exists.",
-    "accountDisabled": "This account is disabled.",
+    "accountDisabled": "This account is banned on this server.",
+    "accountBlocked": "This account is blocked for a while.",
     "sessionEnded": "Your session has ended. Sign in again.",
     "originNotAllowed": "This request isn't allowed from this site.",
     "sessionNotFound": "This session doesn't exist or has already ended.",

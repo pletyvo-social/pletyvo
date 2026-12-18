@@ -4,7 +4,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { I18nService } from '@nestjs/i18n';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { Queue } from 'bullmq';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { PostgresRefreshTokenStore } from '../auth/refresh-token.store.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
@@ -14,6 +14,7 @@ import { newId } from '../common/ids.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { activeAccountWhere } from '../users/account-state.js';
 import { User } from '../users/user.entity.js';
 import { NotificationSettings } from './notification-settings.entity.js';
 import type { NotificationType } from './notification-types.js';
@@ -272,10 +273,10 @@ export class PushSubscriptionsService {
       id: job.subscriptionId,
     });
     if (!target) return 'unneeded';
-    const user = await this.users.findOneBy({
-      id: target.userId,
-      disabledAt: IsNull(),
-    });
+    // Banned or blocked: nothing reaches the device until the block ends.
+    const user = await this.users.findOneBy(
+      activeAccountWhere(new Date(this.clock.now()), { id: target.userId }),
+    );
     if (
       !user ||
       !(await this.sessions.isFamilyActive(

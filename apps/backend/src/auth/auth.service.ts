@@ -15,6 +15,7 @@ import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import type { Locale } from '../i18n/locales.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { isBlocked } from '../users/account-state.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 import type { Session } from './auth.views.js';
@@ -136,6 +137,18 @@ export class AuthService {
         HttpStatus.FORBIDDEN,
         'ACCOUNT_DISABLED',
         'errors.auth.accountDisabled',
+      );
+    }
+    // Told only now, to whoever knows the password: the reason is the person's.
+    const { blockedUntil, blockReason } = found.user;
+    if (isBlocked(found.user, this.clock.now()) && blockedUntil && blockReason) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_BLOCKED',
+        'errors.auth.accountBlocked',
+        undefined,
+        undefined,
+        { block: { until: blockedUntil.toISOString(), reason: blockReason } },
       );
     }
     if (this.hasher.needsRehash(found.passwordHash)) {

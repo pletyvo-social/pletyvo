@@ -1,10 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { type EntityManager, IsNull, Repository } from 'typeorm';
+import { type EntityManager, Repository } from 'typeorm';
 import { AppException } from '../common/app.exception.js';
+import { Clock } from '../common/clock.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import type { Locale } from '../i18n/locales.js';
+import { activeAccountWhere } from './account-state.js';
 import { User } from './user.entity.js';
 
 export interface NewUser {
@@ -21,6 +23,7 @@ export interface NewUser {
 export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly clock: Clock,
   ) {}
 
   /** Inside the caller's transaction. A taken email is a 409. */
@@ -74,11 +77,13 @@ export class UsersService {
     return this.users.findOneBy({ id });
   }
 
-  /** The account, unless it is disabled: what authentication loads on every request. */
-  /** With its actor: what authentication puts on the request. */
+  /**
+   * The account, unless it is banned or blocked: what authentication loads
+   * on every request (and every refresh), with its actor.
+   */
   findActiveById(id: string): Promise<User | null> {
     return this.users.findOne({
-      where: { id, disabledAt: IsNull() },
+      where: activeAccountWhere(new Date(this.clock.now()), { id }),
       relations: { actor: true },
     });
   }

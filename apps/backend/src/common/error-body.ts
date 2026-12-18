@@ -28,6 +28,20 @@ export const errorBodySchema = z
       .array(fieldIssueSchema)
       .optional()
       .describe('VALIDATION_FAILED only: one entry per invalid field.'),
+    block: z
+      .object({
+        until: z.iso.datetime().describe('When the block ends.'),
+        reason: z
+          .string()
+          .describe("The administrators' reason, as they wrote it."),
+      })
+      .optional()
+      .describe(
+        'ACCOUNT_BLOCKED only: the block, told once the password is right.',
+      ),
   })
   .meta({ id: 'Error' });
 export type ErrorBody = z.infer<typeof errorBodySchema>;
+
+/** What an error body carries beside its code and message, for some codes. */
+export type ErrorExtra = Pick<ErrorBody, 'block'>;

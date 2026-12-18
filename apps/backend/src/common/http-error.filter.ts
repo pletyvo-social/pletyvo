@@ -65,6 +65,7 @@ export class HttpErrorFilter implements ExceptionFilter {
           exception.messageArgs,
         ),
         ...(exception.issues && { issues: exception.issues }),
+        ...exception.extra,
       };
     }
     const statusCode = statusOf(exception);
