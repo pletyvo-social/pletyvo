@@ -297,8 +297,8 @@ export class RemotePletyvo {
     return openChatKey(parsed, { self: this.holder, other, creatorRecord });
   }
 
-  /** What a message says, read with a chat key this person opened. */
-  read(
+  /** What a text message says, read with a chat key this person opened. */
+  async read(
     chatKey: Uint8Array,
     message: {
       keyId: string;
@@ -307,13 +307,16 @@ export class RemotePletyvo {
       sender: string;
     },
   ): Promise<TextPayload> {
-    return decryptMessage({
+    const said = await decryptMessage({
       chatKey,
       keyId: message.keyId,
       clientId: message.clientId,
       sender: message.sender,
       ciphertext: fromBase64Url(message.ciphertext),
     });
+    if (said.type !== 'text')
+      throw new Error(`Not a text message: ${said.type}`);
+    return said;
   }
 }
 
