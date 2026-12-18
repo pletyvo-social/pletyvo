@@ -34,6 +34,7 @@ const conversation: Conversation = {
   lastMessageId: '02',
   lastMessageAt: null,
   unreadCount: 1,
+  messageRetention: '90d',
   createdAt: '2026-12-16T10:00:00Z',
 }
 
@@ -48,6 +49,8 @@ const row = (id: string, mine: boolean): MessageRow => ({
   attachments: [],
   createdAt: '2026-12-16T10:00:00Z',
   deletedAt: null,
+  expiresAt: null,
+  retention: null,
 })
 
 const changedRecord = { actor: TARAS, keyVersion: 2 } as AccountRecord
@@ -69,6 +72,10 @@ function fakeDevice(calls: string[]) {
       changed = false
     }),
     send: vi.fn(),
+    sendRetention: vi.fn(async (_c: Conversation, { value, clientId }: { value: string; clientId: string }) => ({
+      row: { ...row('03', true), clientId, retention: value },
+      payload: { v: 1, type: 'retention', value, sentAt: '' },
+    })),
     keysChange: () => {
       changed = true
     },
@@ -76,7 +83,15 @@ function fakeDevice(calls: string[]) {
 }
 
 const texts = (state: ReturnType<ReturnType<typeof threadOf>['snapshot']>) =>
-  state.messages.map((m) => (m.kind === 'row' ? (m.readout.status === 'ok' ? m.readout.payload.text : m.readout.status) : `outgoing:${m.outgoing.state}`))
+  state.messages.map((m) =>
+    m.kind === 'row'
+      ? m.readout.status === 'ok'
+        ? m.readout.payload.type === 'text'
+          ? m.readout.payload.text
+          : `retention:${m.readout.payload.value}`
+        : m.readout.status
+      : `outgoing:${m.outgoing.state}`,
+  )
 
 let calls: string[]
 
@@ -90,6 +105,48 @@ beforeEach(() => {
 })
 
 describe('Thread', () => {
+  it('stops showing a message once its time is up', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-18T12:00:00Z'))
+      vi.mocked(messagesOf).mockResolvedValue({
+        items: [{ ...row('12', false), expiresAt: '2026-12-18T12:00:05Z' }, { ...row('11', true), expiresAt: '2026-12-18T11:59:00Z' }],
+        hasMore: false,
+      })
+      const thread = threadOf('expiring', fakeDevice(calls) as unknown as Device)
+      await thread.open()
+      // One was past its time when it came.
+      expect(texts(thread.snapshot())).toEqual(['text of 12'])
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(texts(thread.snapshot())).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('changes the retention with a message, and reads the conversation again', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('retention', device as unknown as Device)
+    await thread.open()
+    vi.mocked(conversationById).mockResolvedValue({ ...conversation, messageRetention: '7d' })
+    await thread.setRetention('7d')
+    expect(device.sendRetention).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), { value: '7d', clientId: expect.any(String) })
+    expect(texts(thread.snapshot()).at(-1)).toBe('retention:7d')
+    expect(thread.snapshot().conversation?.messageRetention).toBe('7d')
+  })
+
+  it("reads the conversation again when the other person's change of retention comes", async () => {
+    const thread = threadOf('their-retention', fakeDevice(calls) as unknown as Device)
+    await thread.open()
+    vi.mocked(conversationById).mockResolvedValue({ ...conversation, messageRetention: '1d' })
+    vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+      items: query?.after ? [{ ...row('03', false), retention: '1d' }] : [row('02', false), row('01', true)],
+      hasMore: false,
+    }))
+    await thread.loadNewer()
+    await vi.waitFor(() => expect(thread.snapshot().conversation?.messageRetention).toBe('1d'))
+  })
+
   it("reads the other person's record, then the messages, then the chat keys, and shows them oldest first", async () => {
     const device = fakeDevice(calls)
     const thread = threadOf('c1', device as unknown as Device)

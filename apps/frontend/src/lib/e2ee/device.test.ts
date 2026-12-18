@@ -59,6 +59,7 @@ class World {
       lastMessageId: null,
       lastMessageAt: null,
       unreadCount: 0,
+      messageRetention: '90d',
       createdAt: new Date().toISOString(),
     }
   }
@@ -106,6 +107,8 @@ class World {
           attachments: [],
           createdAt: new Date().toISOString(),
           deletedAt: null,
+          expiresAt: null,
+          retention: body.retention ?? null,
           from: actor,
         }
         this.rows.push(row)
@@ -133,6 +136,34 @@ const send = (world: World, device: Device, text: string) =>
   device.send(world.conversationFor(device.actor), { text, files: [], attachmentIds: [], clientId: crypto.randomUUID() })
 
 describe('Device', () => {
+  it('reads a retention change only when the server names the same value beside it', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    const sent = await olena.sendRetention(world.conversationFor(OLENA), { value: '7d', clientId: crypto.randomUUID() })
+    expect(sent.payload).toMatchObject({ type: 'retention', value: '7d' })
+    expect(world.rows[0].retention).toBe('7d')
+    const [read] = await readAll(world, taras)
+    expect(read).toMatchObject({ status: 'ok', payload: { type: 'retention', value: '7d' } })
+
+    // The same time in other words is the same value.
+    world.rows[0].retention = '10080m'
+    expect((await readAll(world, taras))[0].status).toBe('ok')
+    for (const retention of ['30d', null]) {
+      world.rows[0].retention = retention
+      expect((await readAll(world, taras))[0].status).toBe('unreadable')
+    }
+  })
+
+  it('never reads a text message on a row that says it changed the retention', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    await send(world, olena, 'just text')
+    world.rows[0].retention = '7d'
+    expect((await readAll(world, taras))[0].status).toBe('unreadable')
+  })
+
   it('sends and reads between two people, marking each first contact', async () => {
     const world = new World()
     const olena = await world.device(OLENA)
@@ -142,7 +173,7 @@ describe('Device', () => {
     expect(world.marks.get(`${OLENA}|${TARAS}`)).toHaveLength(1)
     expect(world.marks.get(`${TARAS}|${OLENA}`)).toHaveLength(1)
     const read = await readAll(world, taras)
-    expect(read.map((r) => (r.status === 'ok' ? r.payload.text : r.status))).toEqual(['Привіт!', 'Hi'])
+    expect(read.map((r) => (r.status === 'ok' && r.payload.type === 'text' ? r.payload.text : r.status))).toEqual(['Привіт!', 'Hi'])
     expect(world.envelopes).toHaveLength(1)
   })
 
@@ -161,7 +192,7 @@ describe('Device', () => {
     await send(world, olena, 'after')
     const read = await readAll(world, taras)
     // What was sent to his old keys stays shut to him.
-    expect(read.map((r) => (r.status === 'ok' ? r.payload.text : r.status))).toEqual(['unreadable', 'after'])
+    expect(read.map((r) => (r.status === 'ok' && r.payload.type === 'text' ? r.payload.text : r.status))).toEqual(['unreadable', 'after'])
   })
 
   it("doesn't open a key made under someone's changed keys before the person accepts them", async () => {

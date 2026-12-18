@@ -1243,6 +1243,25 @@
       "none": "Your device hasn't accepted {{name}}'s keys yet, so there's nothing to compare.",
       "close": "Close"
     },
+    "retention": {
+      "menu": "Delete messages after…",
+      "title": "Delete messages",
+      "intro": "Messages sent from now on are deleted for good, for both of you, once this time has passed. Messages already sent keep their time. {{name}} will see the change in the chat.",
+      "never": "Never",
+      "after": "After {{time}}",
+      "week": "a week",
+      "year": "a year",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "setByMe": "You set messages to be deleted after {{time}}",
+      "setBy": "{{name}} set messages to be deleted after {{time}}",
+      "offByMe": "You turned off deleting messages",
+      "offBy": "{{name}} turned off deleting messages",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
     "settings": {
       "title": "Messages",
       "on": "Private messages are end-to-end encrypted and open on this device (keys, version {{version}}).",
@@ -1265,6 +1284,7 @@
       "privacyLink": "Change who sees your profile",
       "requestLimit": "Wait for an answer: up to 5 messages before they accept.",
       "requestNoFiles": "Files can be sent once they accept.",
+      "retentionRequest": "Message deletion can be changed once the request is accepted.",
       "blockedByYou": "You blocked this person. Unblock them to write.",
       "attachmentUnavailable": "The file can't be fetched from the other server right now. Try again later.",
       "tooLarge": "A file can be up to 25 MB.",

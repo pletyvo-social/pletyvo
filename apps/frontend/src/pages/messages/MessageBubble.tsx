@@ -86,10 +86,11 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             ? t('messages.bubble.unreadable')
             : null
 
-  const text = readout.status === 'ok' ? readout.payload.text : ''
+  const said = readout.status === 'ok' && readout.payload.type === 'text' ? readout.payload : null
+  const text = said?.text ?? ''
   const items: MenuItem[] = []
-  if (readout.status === 'ok' && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
-  if (readout.status === 'ok' && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
+  if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
+  if (said && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
   const hasMenu = items.length > 0
 
   async function copy() {
@@ -140,12 +141,10 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
             {notice}
           </p>
-        ) : readout.status === 'ok' ? (
+        ) : said ? (
           <>
-            {readout.payload.text && <MessageText text={readout.payload.text} />}
-            {readout.payload.attachments.length > 0 && (
-              <Attachments conversationId={row.conversationId} row={row} refs={readout.payload.attachments as FileRef[]} remote={remote} />
-            )}
+            {said.text && <MessageText text={said.text} />}
+            {said.attachments.length > 0 && <Attachments conversationId={row.conversationId} row={row} refs={said.attachments as FileRef[]} remote={remote} />}
           </>
         ) : null}
         <span className={styles.meta}>

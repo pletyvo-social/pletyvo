@@ -95,6 +95,8 @@ export class Thread {
    */
   private pagedUpTo: string | null = null
   private opening: Promise<void> | null = null
+  /** Wakes the thread when the next shown message's time is up. */
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null
   /** The sign-in it is of: what it reads after a sign-out is shown nowhere. */
   private readonly session = sessionGeneration()
 
@@ -117,9 +119,32 @@ export class Thread {
     for (const listener of this.listeners) listener()
   }
 
+  /**
+   * Lets go of rows whose time is up (the server deletes them within a
+   * minute, and pages no longer bring them), and sets a timer for the
+   * next one to go.
+   */
+  private dropExpired() {
+    if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
+    this.expiryTimer = null
+    const now = Date.now()
+    let next = Infinity
+    for (const row of [...this.rows.values()]) {
+      if (row.expiresAt === null) continue
+      const at = Date.parse(row.expiresAt)
+      if (at <= now) {
+        this.rows.delete(row.id)
+        this.readouts.delete(row.id)
+      } else next = Math.min(next, at)
+    }
+    // Timers wait at most about 24.8 days: a longer one wakes early and sets the next.
+    if (next !== Infinity) this.expiryTimer = setTimeout(() => this.publish(), Math.min(next - now, 2 ** 31 - 1))
+  }
+
   /** Rebuilds `messages` from the rows and what's on its way. */
   private publish(change: Partial<ThreadState> = {}) {
     if (this.session !== sessionGeneration()) return
+    this.dropExpired()
     const rows = [...this.rows.values()].sort((a, b) => (a.id < b.id ? -1 : 1))
     const messages: Shown[] = rows.map((row) => ({
       kind: 'row',
@@ -133,7 +158,7 @@ export class Thread {
     const newest = rows.at(-1)
     if (newest) {
       const readout = this.readouts.get(newest.id)
-      if (readout) setPreview(this.id, { messageId: newest.id, mine: newest.mine, readout, files: newest.attachments.length })
+      if (readout) setPreview(this.id, { messageId: newest.id, mine: newest.mine, readout, files: newest.attachments.length, expiresAt: newest.expiresAt })
     }
   }
 
@@ -242,13 +267,20 @@ export class Thread {
     let after = this.pagedUpTo ?? [...this.rows.keys()].sort().at(-1)
     if (!after) return this.open()
     try {
+      let retentionChanged = false
       for (;;) {
         const page = await messagesOf(this.id, { after, limit: PAGE })
-        for (const row of page.items) this.take(row)
+        for (const row of page.items) {
+          if (row.retention !== null && !this.rows.has(row.id)) retentionChanged = true
+          this.take(row)
+        }
         after = page.items.at(-1)?.id ?? after
         this.pagedUpTo = after
         if (!page.hasMore || page.items.length === 0) break
       }
+      // A change of retention (theirs, or one from another device) has no
+      // event of its own: the chat menu would offer the old value.
+      if (retentionChanged) void this.refreshConversation()
       await this.readAll(false)
       this.publish()
     } catch {
@@ -421,6 +453,25 @@ export class Thread {
     this.set({ changed: null })
     await this.keysCame()
     for (const outgoing of this.outgoing.values()) if (outgoing.error instanceof KeysChangedError) this.retry(outgoing.clientId)
+  }
+
+  /**
+   * Changes how long the chat keeps messages (`value`: `0`, `<n>m` or
+   * `<n>d`), with a message that tells the other person. Throws what the
+   * send threw, for the person to see.
+   */
+  async setRetention(value: string): Promise<void> {
+    try {
+      const { row, payload } = await this.device.sendRetention(this.conversation, { value, clientId: crypto.randomUUID() })
+      this.take(row)
+      if (row.ciphertext !== null && row.deletedAt === null) this.readouts.set(row.id, { status: 'ok', payload })
+      this.publish()
+    } catch (error) {
+      if (error instanceof KeysChangedError) this.set({ changed: error.record })
+      if (error instanceof OwnKeysReplacedError) ownKeysReplaced()
+      throw error
+    }
+    await this.refreshConversation()
   }
 
   /** The sender deletes a message, for both people. */

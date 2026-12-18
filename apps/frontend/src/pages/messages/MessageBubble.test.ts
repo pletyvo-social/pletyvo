@@ -25,6 +25,8 @@ const row = (mine: boolean): MessageRow => ({
   attachments: [],
   createdAt: '2026-12-17T10:00:00.000Z',
   deletedAt: null,
+  expiresAt: null,
+  retention: null,
 })
 
 const ok = (text: string, attachments: FileRef[] = []): Readout => ({

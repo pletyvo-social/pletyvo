@@ -26,6 +26,8 @@ import {
   safetyCode,
   sealRoot,
   type AttachmentRef,
+  type MessagePayload,
+  type RetentionPayload,
   type TextPayload,
   toBase64Url,
   type TrustMark,
@@ -34,6 +36,7 @@ import {
 import { ApiError } from '../api'
 import * as http from '../messages/api'
 import type { Conversation, MessageRow, TrustMarkJson } from '../messages/api'
+import { retentionMinutes } from '../messages/retention'
 
 /** The routes a device calls: the API, or a fake one in tests. */
 export type DeviceServer = Pick<typeof http, 'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage'>
@@ -150,7 +153,7 @@ export type ChatKeys = {
 
 /** What a message row says on this device. */
 export type Readout =
-  | { status: 'ok'; payload: TextPayload }
+  | { status: 'ok'; payload: MessagePayload }
   | { status: 'deleted' }
   /** Its chat key hasn't come yet. */
   | { status: 'waiting' }
@@ -327,6 +330,11 @@ export class Device {
         sender: row.senderUri,
         ciphertext: fromBase64Url(row.ciphertext),
       })
+      // A change of retention shows only as the server applies it: the
+      // value the server was told must be the one the sender wrote.
+      const told = retentionMinutes(row.retention)
+      if (payload.type === 'retention' ? told === null || told !== retentionMinutes(payload.value) : row.retention !== null)
+        return { status: 'unreadable' }
       return { status: 'ok', payload }
     } catch (error) {
       if (!(error instanceof E2eeError)) throw error
@@ -364,28 +372,29 @@ export class Device {
     return made
   }
 
-  /** `text` and the files' refs sealed under the conversation's send key. */
-  async seal(conversation: Conversation, text: string, files: AttachmentRef[], clientId: string, fresh = false) {
+  /** `payload` sealed under the conversation's send key. */
+  private async seal<P extends MessagePayload>(conversation: Conversation, payload: P, clientId: string, fresh: boolean) {
     const { envelope, chatKey } = await this.sendKey(conversation, fresh)
-    const payload: TextPayload = { v: 1, type: 'text', text, sentAt: new Date().toISOString(), attachments: files }
     const ciphertext = await encryptMessage({ chatKey, keyId: envelope.keyId, clientId, sender: this.actor, payload })
     return { keyId: envelope.keyId, ciphertext: toBase64Url(ciphertext), payload }
   }
 
   /**
-   * Sends `text` with `files` (already uploaded: `attachmentIds` are their
-   * ids here). When the server says the keys in use were replaced, reads
-   * the other person's record again and sends once more under a new chat
-   * key, with the same `clientId`. Their keys changed: `KeysChangedError`,
-   * for the person to accept first. Own keys replaced: `OwnKeysReplacedError`.
+   * Seals what `payload()` makes and posts it with `body`. When the server
+   * says the keys in use were replaced, reads the other person's record
+   * again and sends once more under a new chat key, with the same
+   * `clientId`. Their keys changed: `KeysChangedError`, for the person to
+   * accept first. Own keys replaced: `OwnKeysReplacedError`.
    */
-  async send(
+  private async post<P extends MessagePayload>(
     conversation: Conversation,
-    { text, files, attachmentIds, clientId }: { text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
-  ): Promise<{ row: MessageRow; payload: TextPayload }> {
+    clientId: string,
+    payload: () => P,
+    body: { attachmentIds: string[]; retention?: string },
+  ): Promise<{ row: MessageRow; payload: P }> {
     const attempt = async (fresh: boolean) => {
-      const sealed = await this.seal(conversation, text, files, clientId, fresh)
-      const row = await this.server.postMessage(conversation.id, { clientId, keyId: sealed.keyId, ciphertext: sealed.ciphertext, attachmentIds })
+      const sealed = await this.seal(conversation, payload(), clientId, fresh)
+      const row = await this.server.postMessage(conversation.id, { clientId, keyId: sealed.keyId, ciphertext: sealed.ciphertext, ...body })
       return { row, payload: sealed.payload }
     }
     try {
@@ -399,5 +408,39 @@ export class Device {
       if (isStale(error)) throw new OwnKeysReplacedError()
       throw error
     }
+  }
+
+  /**
+   * Sends `text` with `files` (already uploaded: `attachmentIds` are their
+   * ids here). When the server says the keys in use were replaced, reads
+   * the other person's record again and sends once more under a new chat
+   * key, with the same `clientId`. Their keys changed: `KeysChangedError`,
+   * for the person to accept first. Own keys replaced: `OwnKeysReplacedError`.
+   */
+  async send(
+    conversation: Conversation,
+    { text, files, attachmentIds, clientId }: { text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
+  ): Promise<{ row: MessageRow; payload: TextPayload }> {
+    return this.post(
+      conversation,
+      clientId,
+      (): TextPayload => ({ v: 1, type: 'text', text, sentAt: new Date().toISOString(), attachments: files }),
+      { attachmentIds },
+    )
+  }
+
+  /**
+   * Changes how long the chat keeps messages (`value`: `0`, `<n>m` or
+   * `<n>d`): a message that says so to the other person, with the same
+   * value beside it for the server. As `send()` when keys were replaced.
+   */
+  async sendRetention(
+    conversation: Conversation,
+    { value, clientId }: { value: string; clientId: string },
+  ): Promise<{ row: MessageRow; payload: RetentionPayload }> {
+    return this.post(conversation, clientId, (): RetentionPayload => ({ v: 1, type: 'retention', value, sentAt: new Date().toISOString() }), {
+      attachmentIds: [],
+      retention: value,
+    })
   }
 }
