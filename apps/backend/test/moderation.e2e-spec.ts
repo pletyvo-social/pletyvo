@@ -608,6 +608,22 @@ describe('Moderation (e2e)', () => {
       expect(JSON.stringify(everyone.body)).not.toContain('@example.com');
     });
 
+    it('ban: shows the notice only to those who could see the profile', async () => {
+      const { admin, olena, name } = await adminAndOlena();
+      await t
+        .http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(olena.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+
+      await as(admin).put(`/users/${name}/ban`).expect(200);
+
+      await t.http().get(`/api/v1/profiles/${name}`).expect(404);
+      const seen = await t.http().get(`/api/v1/profiles/${name}`).set(admin.auth).expect(200);
+      expect(seen.body.banned).toBe(true);
+    });
+
     it("ban: replaces the person's profile with a notice and their avatar everywhere", async () => {
       const { admin, olena, name } = await adminAndOlena();
       const media = await t

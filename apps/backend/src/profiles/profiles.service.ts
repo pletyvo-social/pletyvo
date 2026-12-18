@@ -77,10 +77,15 @@ export class ProfilesService {
   async view(username: string, viewer: User | null): Promise<ProfileView> {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
-    // A ban replaces the whole profile with a notice, for everyone alike.
-    if ((await this.bannedAmong([actor.id])).size > 0)
-      return this.bannedView(actor);
-    return this.viewOf(actor, viewer);
+    // A ban replaces the whole profile with a notice, for everyone who may
+    // see the profile: to the others it stays a 404, ban or not.
+    const [settings, banned] = await Promise.all([
+      this.settingsIfVisible(actor.id, viewer),
+      this.bannedAmong([actor.id]),
+    ]);
+    if (!settings) throw notFound();
+    if (banned.size > 0) return this.bannedView(actor);
+    return this.viewOf(actor, viewer, settings);
   }
 
   /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
@@ -284,11 +289,13 @@ export class ProfilesService {
     };
   }
 
+  /** `settings`: the profile's, already read for this viewer. */
   private async viewOf(
     actor: Actor,
     viewer: User | null,
+    settings?: ProfileSettings,
   ): Promise<ProfileView> {
-    const settings = await this.visibleSettings(actor.id, viewer);
+    settings ??= await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
     const [
       profile,
