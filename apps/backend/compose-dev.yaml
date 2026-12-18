@@ -27,5 +27,14 @@ services:
       timeout: 3s
       retries: 10
 
+  # Catches the mail the app sends (sign-up codes): SMTP on 1025, and every
+  # mail shown at http://localhost:8025. It delivers nothing.
+  mailpit:
+    image: axllent/mailpit:v1
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   postgres-data:
