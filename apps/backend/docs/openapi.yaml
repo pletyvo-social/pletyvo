@@ -7139,11 +7139,16 @@ components:
           description: From when `register/resend` sends another code.
           type: string
           format: date-time
+        resendInSeconds:
+          type: integer
+          minimum: 0
+          description: "Seconds from this answer until `register/resend` sends another code. Count them on the device: its clock may differ from the server's."
       required:
         - signupId
         - email
         - codeExpiresAt
         - resendAvailableAt
+        - resendInSeconds
       additionalProperties: false
     Me:
       type: object

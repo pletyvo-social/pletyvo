@@ -96,7 +96,7 @@ export class SignupService {
     });
     await this.send(signup);
     this.activity.record('signup.started', { signupId: signup.id });
-    return view(signup);
+    return view(signup, this.clock.now());
   }
 
   async verify({ signupId, code }: VerifySignupInput): Promise<TokenPair> {
@@ -147,7 +147,7 @@ export class SignupService {
     if (replaced === 'limit') throw resendLimit();
     await this.send(replaced);
     this.activity.record('signup.code_resent', { signupId });
-    return view(replaced);
+    return view(replaced, this.clock.now());
   }
 
   /** Queues the email of the sign-up's latest send, by reference. */
@@ -156,11 +156,13 @@ export class SignupService {
   }
 }
 
-function view(signup: PendingSignup): PendingSignupView {
+function view(signup: PendingSignup, now: number): PendingSignupView {
+  const resendAt = signup.lastSentAt + RESEND_COOLDOWN_MS;
   return {
     signupId: signup.id,
     email: signup.email,
     codeExpiresAt: new Date(signup.codeExpiresAt),
-    resendAvailableAt: new Date(signup.lastSentAt + RESEND_COOLDOWN_MS),
+    resendAvailableAt: new Date(resendAt),
+    resendInSeconds: Math.max(0, Math.ceil((resendAt - now) / 1000)),
   };
 }

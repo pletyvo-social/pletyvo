@@ -1,13 +1,25 @@
 /**
  * A sign-up waiting for the code emailed to its address, as
  * `POST /auth/register` answers it (202) when the server requires email
- * confirmation. Dates are ISO strings.
+ * confirmation, and `POST /auth/register/resend` too. Dates are ISO
+ * strings, by the server's clock.
  */
-export type PendingSignup = {
+export type PendingSignupAnswer = {
   signupId: string
   email: string
   codeExpiresAt: string
   resendAvailableAt: string
+  resendInSeconds: number
+}
+
+/**
+ * The answer, plus when a resend opens by this device's clock (epoch ms):
+ * counted from the answer's arrival, since the two clocks may differ.
+ */
+export type PendingSignup = PendingSignupAnswer & { resendAt: number }
+
+export function received(answer: PendingSignupAnswer, now = Date.now()): PendingSignup {
+  return { ...answer, resendAt: now + answer.resendInSeconds * 1000 }
 }
 
 /** Where the code step is kept, so it survives a reload. Never the password. */
@@ -26,6 +38,8 @@ function isStored(value: unknown): value is Stored {
     typeof v.email === 'string' &&
     typeof v.codeExpiresAt === 'string' &&
     typeof v.resendAvailableAt === 'string' &&
+    typeof v.resendInSeconds === 'number' &&
+    typeof v.resendAt === 'number' &&
     typeof v.startedAt === 'number'
   )
 }

@@ -247,6 +247,7 @@ describe('register', () => {
     email: 'taras@example.com',
     codeExpiresAt: '2026-12-18T10:10:00.000Z',
     resendAvailableAt: '2026-12-18T10:01:00.000Z',
+    resendInSeconds: 60,
   }
   const details = { email: 'taras@example.com', password: 'secret12', username: 'taras' }
 
@@ -258,7 +259,9 @@ describe('register', () => {
 
   it('gives the pending sign-up, signed in as nobody, when the server mails a code', async () => {
     server({ '/auth/register': json(pending, 202) })
-    await expect(register(details)).resolves.toEqual(pending)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    await expect(register(details)).resolves.toEqual({ ...pending, resendAt: 1_060_000 })
+    now.mockRestore()
     expect(accessToken()).toBeNull()
   })
 

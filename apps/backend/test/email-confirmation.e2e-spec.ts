@@ -83,6 +83,7 @@ describe('Email confirmation at sign-up (e2e)', () => {
       email: account.email,
       codeExpiresAt: expect.any(String),
       resendAvailableAt: expect.any(String),
+      resendInSeconds: 60,
     });
     expect(Date.parse(res.body.codeExpiresAt) - t.clock.now()).toBeGreaterThan(
       9 * MINUTE,
@@ -171,7 +172,11 @@ describe('Email confirmation at sign-up (e2e)', () => {
     t.clock.advance(MINUTE);
     t.mailbox.clear();
     const res = await post('register/resend', { signupId }).expect(200);
-    expect(res.body).toMatchObject({ signupId, email: account.email });
+    expect(res.body).toMatchObject({
+      signupId,
+      email: account.email,
+      resendInSeconds: 60,
+    });
     const fresh = await waitForCode(t.mailbox, account.email);
     if (fresh !== code) {
       await post('register/verify', { signupId, code })
@@ -240,6 +245,7 @@ describe('Email confirmation at sign-up (e2e)', () => {
       email: owner.account.email,
       codeExpiresAt: expect.any(String),
       resendAvailableAt: expect.any(String),
+      resendInSeconds: 60,
     });
     const notice = async () => {
       await vi.waitFor(() =>

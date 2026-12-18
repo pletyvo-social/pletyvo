@@ -4,6 +4,7 @@ import {
   digitsOnly,
   loadPendingSignup,
   PENDING_SIGNUP_KEY,
+  received,
   savePendingSignup,
   signupErrorAction,
   type PendingSignup,
@@ -15,6 +16,8 @@ const pending: PendingSignup = {
   email: 'ada@example.org',
   codeExpiresAt: '2026-12-18T10:10:00.000Z',
   resendAvailableAt: '2026-12-18T10:01:00.000Z',
+  resendInSeconds: 60,
+  resendAt: NOW + 60_000,
 }
 
 describe('pending sign-up', () => {
@@ -52,6 +55,20 @@ describe('pending sign-up', () => {
     savePendingSignup(pending)
     clearPendingSignup()
     expect(loadPendingSignup()).toBeNull()
+  })
+})
+
+describe('received', () => {
+  it("counts the resend wait from the answer's arrival, on this device's clock", () => {
+    // The server's clock is 5 minutes ahead of this device's.
+    const answer = {
+      signupId: 'AbCdEfGhIjKlMnOpQrStUv',
+      email: 'ada@example.org',
+      codeExpiresAt: '2026-12-18T10:15:00.000Z',
+      resendAvailableAt: '2026-12-18T10:06:00.000Z',
+      resendInSeconds: 60,
+    }
+    expect(received(answer, NOW)).toEqual({ ...answer, resendAt: NOW + 60_000 })
   })
 })
 

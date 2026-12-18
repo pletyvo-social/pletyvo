@@ -20,8 +20,8 @@ type Props = {
   onSignedIn: () => void
 }
 
-/** Seconds until `iso`, at least 0. */
-const secondsUntil = (iso: string, now: number) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000))
+/** Seconds until `at` (epoch ms, this device's clock), at least 0. */
+const secondsUntil = (at: number, now: number) => Math.max(0, Math.ceil((at - now) / 1000))
 
 /**
  * The second step of a sign-up on a server that confirms email addresses:
@@ -36,7 +36,7 @@ export function SignupCodeStep({ pending, captchaSiteKey, onBack, onPending, onS
   const [message, setMessage] = useState<{ text: string; error: boolean }>()
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => Date.now())
-  const wait = secondsUntil(pending.resendAvailableAt, now)
+  const wait = secondsUntil(pending.resendAt, now)
 
   // Ticks while the resend button waits, then stops.
   useEffect(() => {

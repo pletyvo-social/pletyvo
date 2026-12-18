@@ -1,5 +1,5 @@
 import i18n from '../i18n'
-import type { PendingSignup } from './pendingSignup'
+import { received, type PendingSignup, type PendingSignupAnswer } from './pendingSignup'
 import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount, type AccessToken } from './session'
 
 /** One field's problem in a 400 VALIDATION_FAILED, already translated. */
@@ -194,8 +194,8 @@ export async function signIn(path: '/auth/login' | '/auth/register' | '/auth/reg
  */
 export async function register(body: unknown): Promise<PendingSignup | null> {
   const send = async () => {
-    const answer = await api<AccessToken | PendingSignup>('/auth/register', { method: 'POST', auth: false, body })
-    if ('signupId' in answer) return answer
+    const answer = await api<AccessToken | PendingSignupAnswer>('/auth/register', { method: 'POST', auth: false, body })
+    if ('signupId' in answer) return received(answer)
     signedIn(answer)
     return null
   }
@@ -203,8 +203,8 @@ export async function register(body: unknown): Promise<PendingSignup | null> {
 }
 
 /** A new code for a pending sign-up; the last one stops working. */
-export function resendSignupCode(body: { signupId: string; captchaToken?: string }): Promise<PendingSignup> {
-  return api<PendingSignup>('/auth/register/resend', { method: 'POST', auth: false, body })
+export async function resendSignupCode(body: { signupId: string; captchaToken?: string }): Promise<PendingSignup> {
+  return received(await api<PendingSignupAnswer>('/auth/register/resend', { method: 'POST', auth: false, body }))
 }
 
 /**

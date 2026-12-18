@@ -29,6 +29,13 @@ export const pendingSignupSchema = z
     resendAvailableAt: z
       .date()
       .describe('From when `register/resend` sends another code.'),
+    resendInSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        "Seconds from this answer until `register/resend` sends another code. Count them on the device: its clock may differ from the server's.",
+      ),
   })
   .meta({ id: 'PendingSignup' });
 export type PendingSignupView = z.infer<typeof pendingSignupSchema>;
