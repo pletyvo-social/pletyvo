@@ -15,7 +15,7 @@
 
 ---
 
-> **Status: early development.** The interface below runs on mock data. The backend and federation are being built now.
+> **Status: early development.** The interface and federation are under active development; the web app is connected to the backend API.
 
 *Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends, join each other's groups and read each other's walls.
 
@@ -122,12 +122,12 @@ Requirements: Node.js (see [`.nvmrc`](.nvmrc)) and pnpm.
 ```sh
 pnpm install
 
-# frontend at http://localhost:5173 (mock data)
+# frontend at http://localhost:5173 (proxies /api to the backend)
 pnpm --filter frontend dev
 
 # backend (needs Postgres and Redis)
-docker compose -f apps/backend/compose-dev.yaml up -d
-cp apps/backend/.env.example apps/backend/.env
+pnpm --filter backend db:up
+cp apps/backend/.env.example apps/backend/.env   # then fill in the empty values
 pnpm --filter backend start:dev
 ```
 
