@@ -20,6 +20,7 @@ import { RemoteServer } from './support/remote-server.js';
 const CLEANUPS = [
   'attachments-cleanup',
   'media-cleanup',
+  'message-retention-cleanup',
   'notifications-cleanup',
   'outbox-dead-letters-cleanup',
   'refresh-token-cleanup',

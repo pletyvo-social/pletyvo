@@ -30,6 +30,10 @@ import { Actor } from '../actors/actor.entity.js';
   'conversations_answer_check',
   `"accepted_at" IS NULL OR "declined_at" IS NULL`,
 )
+@Check(
+  'conversations_message_retention_minutes_check',
+  `"message_retention_minutes" BETWEEN 10 AND 5256000`,
+)
 @Unique('conversations_actor_pair_key', ['actorLowId', 'actorHighId'])
 // For the foreign keys: deleting an actor looks for their conversations.
 @Index('conversations_actor_high_id_idx', ['actorHighId'])
@@ -77,6 +81,26 @@ export class Conversation {
   /** The other person turned the request down. Who asked is not told. */
   @Column('timestamptz', { name: 'declined_at', nullable: true })
   declinedAt: Date | null;
+
+  /**
+   * How long its messages are kept, in minutes: each new message expires
+   * that long after it is stored. Null: kept (also every conversation
+   * from before there was a retention). A new one takes
+   * DEFAULT_MESSAGE_RETENTION; a message of either person changes it.
+   */
+  @Column('integer', { name: 'message_retention_minutes', nullable: true })
+  messageRetentionMinutes: number | null;
+
+  /**
+   * When the retention was chosen in the chat, here or on the other
+   * person's server (null: never, it is this server's default). A choice
+   * told again, or late, is taken only if it is newer.
+   */
+  @Column('timestamptz', {
+    name: 'message_retention_chosen_at',
+    nullable: true,
+  })
+  messageRetentionChosenAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

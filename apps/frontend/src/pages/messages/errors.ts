@@ -17,6 +17,7 @@ const CODES: Record<string, string> = {
   MESSAGES_PROFILE_NOT_FEDERATED: 'messages.errors.notFederated',
   CHAT_REQUEST_LIMIT: 'messages.errors.requestLimit',
   CHAT_REQUEST_NO_FILES: 'messages.errors.requestNoFiles',
+  CHAT_RETENTION_REQUEST: 'messages.errors.retentionRequest',
   MESSAGES_BLOCKED_BY_YOU: 'messages.errors.blockedByYou',
   ATTACHMENT_UNAVAILABLE: 'messages.errors.attachmentUnavailable',
   ATTACHMENT_TOO_LARGE: 'messages.errors.tooLarge',

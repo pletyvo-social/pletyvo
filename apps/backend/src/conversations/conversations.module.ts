@@ -15,6 +15,7 @@ import { ConversationListeners } from './conversation.listeners.js';
 import { ConversationsService } from './conversations.service.js';
 import { MessageAttachment } from './message-attachment.entity.js';
 import { Message } from './message.entity.js';
+import { MessageRetentionCleanup } from './message-retention.cleanup.js';
 
 /**
  * Encrypted conversations of two people: what is stored (ciphertext, chat
@@ -40,7 +41,12 @@ import { Message } from './message.entity.js';
     InstanceModule,
     MediaModule,
   ],
-  providers: [ConversationsService, ConversationListeners, AttachmentsCleanup],
+  providers: [
+    ConversationsService,
+    ConversationListeners,
+    AttachmentsCleanup,
+    MessageRetentionCleanup,
+  ],
   exports: [ConversationsService],
 })
 export class ConversationsModule {}

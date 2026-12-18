@@ -18,6 +18,7 @@ import { formatListTime } from '../../lib/time'
 import { actorName, avatarOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { NewConversationDialog } from './NewConversationDialog'
+import { retentionSentence } from './retentionText'
 import styles from './Messages.module.css'
 
 export type ListTab = 'chats' | 'requests'
@@ -120,10 +121,13 @@ export function ConversationList({ device, selected }: { device: Device; selecte
 
 function previewText(preview: Preview | undefined, conversation: Conversation, t: TFunction): string {
   if (conversation.blockedByMe) return t('messages.list.blocked')
-  if (!preview) return conversation.with.handle ?? ''
+  // Its time is up: the server deletes it within a minute.
+  if (!preview || (preview.expiresAt !== null && Date.parse(preview.expiresAt) <= Date.now())) return conversation.with.handle ?? ''
   const { readout } = preview
+  if (readout.status === 'ok' && readout.payload.type === 'retention')
+    return retentionSentence(t, { value: readout.payload.value, mine: preview.mine, name: actorName(conversation.with) })
   let text: string
-  if (readout.status === 'ok') {
+  if (readout.status === 'ok' && readout.payload.type === 'text') {
     const files = readout.payload.attachments.filter((file) => previewOf(file) === null).length
     text = messagePlainText(readout.payload.text) || t('messages.list.files', { count: files })
   } else if (readout.status === 'deleted') text = t('messages.bubble.deleted')

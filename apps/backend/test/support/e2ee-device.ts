@@ -31,11 +31,13 @@ import {
   pickSendKey,
   type RecordStanding,
   sealRoot,
+  type RetentionPayload,
   type TextPayload,
   toBase64Url,
   type TrustMark,
   verifyAccountRecord,
 } from '@pletyvo/e2ee';
+import { retentionSchema } from '../../src/conversations/message-retention.js';
 import type { registerUser, TestApp } from './app.js';
 
 export type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -91,6 +93,8 @@ export interface MessageView {
   attachments: AttachmentView[];
   createdAt: string;
   deletedAt: string | null;
+  expiresAt: string | null;
+  retention: string | null;
 }
 
 /** The body of `POST /conversations/{id}/messages`. */
@@ -510,13 +514,21 @@ export class Device {
 
   /**
    * A page of the conversation, each row with what it says. `payload` is
-   * null for a deleted message, and for one whose chat key this device
-   * can't verify or open.
+   * null for a deleted message, for one whose chat key this device can't
+   * verify or open, and for a change of retention: that is `retention`,
+   * kept only when the server applied the value the sender sealed (as the
+   * app's `Device.read()` does).
    */
   async read(
     conversationId: string,
     query: { before?: string; after?: string; limit?: number } = {},
-  ): Promise<{ view: MessageView; payload: TextPayload | null }[]> {
+  ): Promise<
+    {
+      view: MessageView;
+      payload: TextPayload | null;
+      retention: RetentionPayload | null;
+    }[]
+  > {
     const conversation = await this.conversation(conversationId);
     // The page first: opening a chat with someone on another server may
     // bring messages, and with them chat keys, that were not here before.
@@ -524,24 +536,40 @@ export class Device {
       .query(query)
       .expect(200);
     const keys = await this.chatKeys(conversation);
-    const rows: { view: MessageView; payload: TextPayload | null }[] = [];
+    const rows: {
+      view: MessageView;
+      payload: TextPayload | null;
+      retention: RetentionPayload | null;
+    }[] = [];
+    const minutes = (value: string | null) => {
+      const parsed = retentionSchema.safeParse(value);
+      return parsed.success ? parsed.data : null;
+    };
     for (const view of body.items as MessageView[]) {
       const key = keys.get(view.keyId);
       let payload: TextPayload | null = null;
+      let retention: RetentionPayload | null = null;
       if (view.ciphertext !== null && key) {
         try {
-          payload = await decryptMessage({
+          const said = await decryptMessage({
             chatKey: key.chatKey,
             keyId: view.keyId,
             clientId: view.clientId,
             sender: view.senderUri,
             ciphertext: fromBase64Url(view.ciphertext),
           });
+          if (said.type === 'text' && view.retention === null) payload = said;
+          if (
+            said.type === 'retention' &&
+            minutes(view.retention) !== null &&
+            minutes(view.retention) === minutes(said.value)
+          )
+            retention = said;
         } catch (error) {
           if (!(error instanceof E2eeError)) throw error;
         }
       }
-      rows.push({ view, payload });
+      rows.push({ view, payload, retention });
     }
     return rows;
   }

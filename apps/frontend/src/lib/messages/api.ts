@@ -34,6 +34,8 @@ export type Conversation = {
   lastMessageId: string | null
   lastMessageAt: string | null
   unreadCount: number
+  /** How long the server keeps new messages of the chat: `0` (kept), `<n>m` or `<n>d`. */
+  messageRetention: string
   createdAt: string
 }
 
@@ -52,6 +54,10 @@ export type MessageRow = {
   attachments: MessageAttachment[]
   createdAt: string
   deletedAt: string | null
+  /** When the server deletes it for good; null when it is kept. */
+  expiresAt: string | null
+  /** On a change of the chat's retention, the value it set; null on any other message. */
+  retention: string | null
 }
 
 export type MessagePage = { items: MessageRow[]; hasMore: boolean }
@@ -67,7 +73,14 @@ export type UnreadMessages = { messages: number; requests: number }
 
 export type Blocked = { actor: ActorSummary; createdAt: string }
 
-export type SendBody = { clientId: string; keyId: string; ciphertext: string; attachmentIds: string[] }
+export type SendBody = {
+  clientId: string
+  keyId: string
+  ciphertext: string
+  attachmentIds: string[]
+  /** For a change of the chat's retention: the value its ciphertext names too. */
+  retention?: string
+}
 
 const person = (handle: string) => encodeURIComponent(handle)
 

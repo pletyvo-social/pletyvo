@@ -37,6 +37,8 @@ Every function throws an `E2eeError` whose `code` says what was refused.
 
 **Reading.** For each message row, `decryptMessage` with the chat key its key id names, the row's client id and its sender's actor URI. A message that decrypts and names the other person as sender was written by them.
 
+**What a message says.** A payload is `text` (`TextPayload`: the text, the time sent, the files) or `retention` (`RetentionPayload`: a change of how long the chat keeps messages, `value` as `0`, `<n>m` or `<n>d`, which the server is also told in plain text beside it). A device shows a retention change as a line, and only when its `value` matches the server's for that message. A `type` this code doesn't know throws `unsupported_type`.
+
 **Files.** `generateFileKey`, `encryptFile` (or `encryptFileStream` for a large one), upload, and name the attachment's id and the file key in the message's payload. To read one: download, then `decryptFile` (or `decryptFileStream`) with the key from the payload.
 
 `apps/backend/test/support/e2ee-device.ts` does all of this against the real API and is the reference client.

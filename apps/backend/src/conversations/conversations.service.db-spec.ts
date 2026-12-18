@@ -5,12 +5,15 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Outbox } from '@nestjs/outbox';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppModule } from '../app.module.js';
+import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
 import type { Env } from '../config/env.schema.js';
 import { E2eeAccount } from '../e2ee/e2ee-account.entity.js';
@@ -21,10 +24,12 @@ import { FollowsService } from '../follows/follows.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
 import { Block } from './block.entity.js';
+import { Conversation } from './conversation.entity.js';
 import { ConversationParticipant } from './conversation-participant.entity.js';
 import { MESSAGE_EVENTS } from './conversation.events.js';
 import { ConversationsService, lockPair } from './conversations.service.js';
 import { MessageAttachment } from './message-attachment.entity.js';
+import { MessageRetentionCleanup } from './message-retention.cleanup.js';
 import { Message } from './message.entity.js';
 
 describe('ConversationsService (database)', () => {
@@ -163,7 +168,11 @@ describe('ConversationsService (database)', () => {
     conversationId: string,
     sender: Actor,
     keyId: string,
-    more: { clientId?: string; attachmentIds?: string[] } = {},
+    more: {
+      clientId?: string;
+      attachmentIds?: string[];
+      retentionMinutes?: number;
+    } = {},
   ) =>
     conversations.send(conversationId, sender, {
       clientId: randomUUID(),
@@ -181,6 +190,8 @@ describe('ConversationsService (database)', () => {
       uri?: string;
       keyId?: string;
       attachments?: { id: string; size: number }[];
+      retentionMinutes?: number;
+      chatRetention?: { minutes: number; chosenAt: Date };
     } = {},
   ) =>
     conversations.receive({
@@ -1907,6 +1918,382 @@ describe('ConversationsService (database)', () => {
       expect(again.message.id).toBe(first.message.id);
       expect(await messageOf(one)).toBe(first.message.id);
       expect(await messageOf(later)).toBeNull();
+    });
+  });
+
+  describe('retention', () => {
+    const DEFAULT = 129_600; // DEFAULT_MESSAGE_RETENTION unset: 90d
+    const WEEK = 10_080;
+    const MINUTE = 60_000;
+
+    const retentionOf = async (conversationId: string) =>
+      (
+        await db
+          .getRepository(Conversation)
+          .findOneByOrFail({ id: conversationId })
+      ).messageRetentionMinutes;
+
+    const chosenAtOf = async (conversationId: string) =>
+      (
+        await db
+          .getRepository(Conversation)
+          .findOneByOrFail({ id: conversationId })
+      ).messageRetentionChosenAt;
+
+    const setRetention = (conversationId: string, minutes: number | null) =>
+      db
+        .getRepository(Conversation)
+        .update({ id: conversationId }, { messageRetentionMinutes: minutes });
+
+    /** `at` is within a few seconds of `now() + minutes`. */
+    const expectExpiry = (at: Date | null, from: number, minutes: number) => {
+      expect(at).not.toBeNull();
+      const ms = (at as Date).getTime() - (from + minutes * MINUTE);
+      expect(Math.abs(ms)).toBeLessThan(5_000);
+    };
+
+    const friendsChat = async () => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      return { a, b, ...(await chat(a, b)) };
+    };
+
+    it('gives a new conversation the default, opened here or from elsewhere', async () => {
+      const { id } = await friendsChat();
+      expect(await retentionOf(id)).toBe(DEFAULT);
+
+      const remote = await remotePerson();
+      const local = await person();
+      const delivered = await deliver(local, remote);
+      if (delivered.outcome !== 'stored') throw new Error('not stored');
+      expect(delivered.conversation.messageRetentionMinutes).toBe(DEFAULT);
+    });
+
+    it('expires a message by its conversation’s retention, or never when off', async () => {
+      const { a, id, keyId } = await friendsChat();
+      await setRetention(id, 60);
+      const from = app.get(Clock).now();
+      const timed = await say(id, a, keyId);
+      expectExpiry(timed.message.expiresAt, from, 60);
+      expect(timed.message.retentionMinutes).toBeNull();
+
+      await setRetention(id, null);
+      const kept = await say(id, a, keyId);
+      expect(kept.message.expiresAt).toBeNull();
+    });
+
+    it('changes the retention with a message, which expires by it, as do the next', async () => {
+      const { a, b, id, keyId } = await friendsChat();
+      const record = vi.spyOn(app.get(ActivityLog), 'record');
+      const from = app.get(Clock).now();
+
+      const change = await say(id, a, keyId, { retentionMinutes: WEEK });
+
+      expect(await retentionOf(id)).toBe(WEEK);
+      expect(change.message.retentionMinutes).toBe(WEEK);
+      expectExpiry(change.message.expiresAt, from, WEEK);
+      expectExpiry((await say(id, b, keyId)).message.expiresAt, from, WEEK);
+      expect(record).toHaveBeenCalledWith('conversation.retention_changed', {
+        actorId: a.id,
+        conversationId: id,
+        messageId: change.message.id,
+      });
+      record.mockRestore();
+    });
+
+    it('turns deleting off with 0: the change and what follows are kept', async () => {
+      const { a, id, keyId } = await friendsChat();
+      const change = await say(id, a, keyId, { retentionMinutes: 0 });
+      expect(await retentionOf(id)).toBeNull();
+      expect(change.message).toMatchObject({
+        retentionMinutes: 0,
+        expiresAt: null,
+      });
+      expect((await say(id, a, keyId)).message.expiresAt).toBeNull();
+    });
+
+    it('refuses a change in a request of the sender’s own; an answer may carry one', async () => {
+      const a = await person();
+      const b = await person();
+      const { id, keyId } = await chat(a, b);
+      expect(await codeOf(say(id, a, keyId, { retentionMinutes: WEEK }))).toBe(
+        '403 CHAT_RETENTION_REQUEST',
+      );
+      expect(await retentionOf(id)).toBe(DEFAULT);
+
+      await say(id, a, keyId);
+      await say(id, b, keyId, { retentionMinutes: WEEK });
+      expect(await retentionOf(id)).toBe(WEEK);
+    });
+
+    it('changes nothing with a change the other person doesn’t get', async () => {
+      const { a, b, id, keyId } = await friendsChat();
+      await block(b, a);
+      const change = await say(id, a, keyId, { retentionMinutes: WEEK });
+      expect(change.message.undelivered).toBe(true);
+      expect(change.message.retentionMinutes).toBe(WEEK);
+      expect(await retentionOf(id)).toBe(DEFAULT);
+    });
+
+    it('changes nothing when a send is repeated with another value', async () => {
+      const { a, id, keyId } = await friendsChat();
+      const clientId = randomUUID();
+      await say(id, a, keyId, { clientId, retentionMinutes: WEEK });
+      const again = await say(id, a, keyId, { clientId, retentionMinutes: 0 });
+      expect(again.created).toBe(false);
+      expect(again.message.retentionMinutes).toBe(WEEK);
+      expect(await retentionOf(id)).toBe(WEEK);
+    });
+
+    it('takes a change from another server in a chat, not in a request', async () => {
+      const remote = await remotePerson();
+      const friend = await person();
+      await befriend(friend, remote);
+      const from = app.get(Clock).now();
+      const chosenAt = new Date(from - MINUTE);
+      const taken = await deliver(friend, remote, {
+        retentionMinutes: 30,
+        chatRetention: { minutes: 30, chosenAt },
+      });
+      if (taken.outcome !== 'stored') throw new Error('not stored');
+      expect(await retentionOf(taken.conversation.id)).toBe(30);
+      expect(await chosenAtOf(taken.conversation.id)).toEqual(chosenAt);
+      expect(taken.message.retentionMinutes).toBe(30);
+      expectExpiry(taken.message.expiresAt, from, 30);
+
+      const stranger = await person();
+      const asked = await deliver(stranger, await remotePerson(), {
+        retentionMinutes: 30,
+        chatRetention: { minutes: 30, chosenAt },
+      });
+      if (asked.outcome !== 'stored') throw new Error('not stored');
+      expect(await retentionOf(asked.conversation.id)).toBe(DEFAULT);
+      expect(asked.message.retentionMinutes).toBeNull();
+    });
+
+    it('keeps the newest choice: a change that comes late only adds its line', async () => {
+      const remote = await remotePerson();
+      const friend = await person();
+      await befriend(friend, remote);
+      const now = app.get(Clock).now();
+      const off = await deliver(friend, remote, {
+        retentionMinutes: 0,
+        chatRetention: { minutes: 0, chosenAt: new Date(now - MINUTE) },
+      });
+      if (off.outcome !== 'stored') throw new Error('not stored');
+
+      const late = await deliver(friend, remote, {
+        retentionMinutes: 1440,
+        chatRetention: { minutes: 1440, chosenAt: new Date(now - 2 * MINUTE) },
+      });
+      if (late.outcome !== 'stored') throw new Error('not stored');
+      expect(await retentionOf(off.conversation.id)).toBeNull();
+      expect(late.message.retentionMinutes).toBe(1440);
+      expect(late.message.expiresAt).toBeNull();
+    });
+
+    it('takes the chat’s value from any message that says a newer one', async () => {
+      const remote = await remotePerson();
+      const friend = await person();
+      await befriend(friend, remote);
+      const from = app.get(Clock).now();
+      const chosenAt = new Date(from - MINUTE);
+      const plain = await deliver(friend, remote, {
+        chatRetention: { minutes: 30, chosenAt },
+      });
+      if (plain.outcome !== 'stored') throw new Error('not stored');
+      expect(await retentionOf(plain.conversation.id)).toBe(30);
+      expect(plain.message.retentionMinutes).toBeNull();
+      expectExpiry(plain.message.expiresAt, from, 30);
+
+      // The same choice again, or one as old, changes nothing.
+      await setRetention(plain.conversation.id, WEEK);
+      await deliver(friend, remote, {
+        chatRetention: { minutes: 30, chosenAt },
+      });
+      expect(await retentionOf(plain.conversation.id)).toBe(WEEK);
+    });
+
+    it('takes a newer value told without a message, in a chat only', async () => {
+      const remote = await remotePerson();
+      const friend = await person();
+      await befriend(friend, remote);
+      const first = await deliver(friend, remote);
+      if (first.outcome !== 'stored') throw new Error('not stored');
+      const id = first.conversation.id;
+      const now = app.get(Clock).now();
+
+      await conversations.adoptRetention(id, {
+        minutes: 30,
+        chosenAt: new Date(now - MINUTE),
+      });
+      expect(await retentionOf(id)).toBe(30);
+      await conversations.adoptRetention(id, {
+        minutes: 0,
+        chosenAt: new Date(now - 2 * MINUTE),
+      });
+      expect(await retentionOf(id)).toBe(30);
+
+      const stranger = await person();
+      const asked = await deliver(stranger, await remotePerson());
+      if (asked.outcome !== 'stored') throw new Error('not stored');
+      await conversations.adoptRetention(asked.conversation.id, {
+        minutes: 30,
+        chosenAt: new Date(now),
+      });
+      expect(await retentionOf(asked.conversation.id)).toBe(DEFAULT);
+    });
+
+    it('remembers when a change sent here was chosen, to tell it again', async () => {
+      const { id, a, keyId } = await friendsChat();
+      expect(await conversations.chosenRetention(id)).toBeNull();
+      const from = app.get(Clock).now();
+      await say(id, a, keyId, { retentionMinutes: WEEK });
+      const chosen = await conversations.chosenRetention(id);
+      expect(chosen?.minutes).toBe(WEEK);
+      expect(Math.abs((chosen?.chosenAt.getTime() ?? 0) - from)).toBeLessThan(
+        5_000,
+      );
+    });
+  });
+
+  describe('retention cleanup', () => {
+    const past = () => new Date(Date.now() - 1_000);
+
+    // The job's own minute could delete the rows these tests count.
+    beforeAll(async () => {
+      await app
+        .get(SchedulerRegistry)
+        .getCronJob('message-retention-cleanup')
+        .stop();
+    });
+
+    /** Whether the media disk has the file. */
+    const onDisk = (storageKey: string) =>
+      access(
+        join(
+          resolve(
+            app
+              .get<ConfigService<Env, true>>(ConfigService)
+              .get('MEDIA_DIR', { infer: true }),
+          ),
+          storageKey,
+        ),
+      ).then(
+        () => true,
+        () => false,
+      );
+
+    const expire = (ids: string[]) =>
+      db.getRepository(Message).update(ids, { expiresAt: past() });
+
+    /** `count` expired rows in a new chat, written straight to the table. */
+    const expiredRows = async (count: number) => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      const { id, keyId } = await chat(a, b);
+      const rows = Array.from({ length: count }, () => {
+        const messageId = newId();
+        return {
+          id: messageId,
+          conversationId: id,
+          senderActorId: a.id,
+          clientId: randomUUID(),
+          keyId,
+          ciphertext: ciphertext(),
+          uri: `https://local.example/e2ee/messages/${messageId}`,
+          expiresAt: past(),
+        };
+      });
+      await db.getRepository(Message).insert(rows);
+      return rows.map((row) => row.id);
+    };
+
+    it('deletes what expired, files too, and leaves the rest', async () => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      const { id, keyId } = await chat(a, b);
+      const upload = await conversations.upload(
+        id,
+        a,
+        Buffer.concat([Buffer.from(FILE_MAGIC_HEX, 'hex'), randomBytes(64)]),
+      );
+      const withFile = await say(id, a, keyId, {
+        attachmentIds: [upload.id],
+      });
+      const later = await say(id, a, keyId);
+      const kept = await say(id, a, keyId);
+      await db
+        .getRepository(Message)
+        .update(kept.message.id, { expiresAt: null });
+      const taken = await say(id, a, keyId);
+      await conversations.remove(id, taken.message.id, a);
+      await block(b, a);
+      const unseen = await say(id, a, keyId);
+      await expire([withFile.message.id, taken.message.id, unseen.message.id]);
+      expect(await onDisk(upload.storageKey!)).toBe(true);
+
+      expect(await app.get(MessageRetentionCleanup).run()).toBe(3);
+
+      const left = await db
+        .getRepository(Message)
+        .findBy({ conversationId: id });
+      expect(left.map((row) => row.id).sort()).toEqual(
+        [later.message.id, kept.message.id].sort(),
+      );
+      expect(
+        await db.getRepository(MessageAttachment).existsBy({ id: upload.id }),
+      ).toBe(false);
+      expect(await onDisk(upload.storageKey!)).toBe(false);
+    });
+
+    it('points each person at the newest message left that they see, or at none', async () => {
+      const a = await person();
+      const b = await person();
+      await befriend(a, b);
+      const { id, keyId } = await chat(a, b);
+      const first = await say(id, a, keyId);
+      await db
+        .getRepository(Message)
+        .update(first.message.id, { expiresAt: null });
+      const second = await say(id, b, keyId);
+      await block(b, a);
+      // Seen by its sender alone.
+      const unseen = await say(id, a, keyId);
+      await expire([unseen.message.id]);
+      const lastOf = async (actor: Actor) =>
+        (
+          await db
+            .getRepository(ConversationParticipant)
+            .findOneByOrFail({ conversationId: id, actorId: actor.id })
+        ).lastMessageId;
+      expect(await lastOf(a)).toBe(unseen.message.id);
+      expect(await lastOf(b)).toBe(second.message.id);
+
+      await app.get(MessageRetentionCleanup).run();
+      expect(await lastOf(a)).toBe(second.message.id);
+      expect(await lastOf(b)).toBe(second.message.id);
+
+      await expire([first.message.id, second.message.id]);
+      await app.get(MessageRetentionCleanup).run();
+      expect(await lastOf(a)).toBeNull();
+      expect(await lastOf(b)).toBeNull();
+    });
+
+    it('works through many in batches', async () => {
+      const ids = await expiredRows(250);
+      expect(await app.get(MessageRetentionCleanup).run()).toBe(250);
+      expect(await db.getRepository(Message).countBy({ id: In(ids) })).toBe(0);
+    });
+
+    it('two runs at once share the work', async () => {
+      await expiredRows(150);
+      const cleanup = app.get(MessageRetentionCleanup);
+      const [one, two] = await Promise.all([cleanup.run(), cleanup.run()]);
+      expect(one + two).toBe(150);
     });
   });
 });

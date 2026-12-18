@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retentionSchema } from '../conversations/message-retention.js';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
@@ -70,6 +71,21 @@ export const sentFileSchema = z.object({
     .describe('Its encrypted size, in bytes.'),
 });
 
+/** A retention as another server writes it, read with `retentionSchema` where it is used. */
+const retentionTextField = z.string().min(1).max(16).optional();
+
+/**
+ * The chat's retention as the sender's server has it, chosen by someone
+ * in the chat at `chosenAt`. Each server keeps the newest choice it is
+ * told of.
+ */
+export const chosenRetentionSchema = z
+  .object({
+    value: retentionSchema,
+    chosenAt: z.iso.datetime({ offset: true }).transform((at) => new Date(at)),
+  })
+  .transform(({ value, chosenAt }) => ({ minutes: value, chosenAt }));
+
 const catchUpItemSchema = z
   .object({
     cursor: z
@@ -88,6 +104,10 @@ const catchUpItemSchema = z
       .describe('Base64url; `null` once deleted.'),
     attachments: z.array(sentFileSchema).max(MAX_ATTACHMENTS),
     deleted: z.boolean(),
+    // As text: one this server can't read is skipped, not the whole page.
+    retention: retentionTextField.describe(
+      'On a message that changed the chat’s retention: the value it set (`0`, `<n>m` or `<n>d`).',
+    ),
   })
   // A message has its ciphertext until it is deleted, and none after.
   .refine((item) => item.deleted === (item.ciphertext === null));
@@ -108,6 +128,15 @@ export const catchUpPageSchema = z
       .array(catchUpItemSchema)
       .max(CATCH_UP_PAGE_MAX)
       .describe('Oldest first.'),
+    chatRetention: z
+      .object({
+        value: z.string().min(1).max(16),
+        chosenAt: z.iso.datetime({ offset: true }),
+      })
+      .optional()
+      .describe(
+        'The chat’s retention on this server (`0`, `<n>m` or `<n>d`) and when someone in the chat chose it; absent while it is the server’s default. The asker keeps the newest choice.',
+      ),
     next: z
       .string()
       .min(1)

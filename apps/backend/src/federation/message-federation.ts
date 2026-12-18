@@ -82,6 +82,10 @@ export class MessageFederation {
             keyId: message.keyId,
             createdAt: message.createdAt,
             ciphertext,
+            retentionMinutes: message.retentionMinutes,
+            chatRetention: await this.conversations.chosenRetention(
+              event.conversationId,
+            ),
           },
           people.sender.actor,
           people.recipient,

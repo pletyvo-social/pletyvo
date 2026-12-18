@@ -43,6 +43,7 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `ACCESS_TOKEN_TTL` | `15m` | Lifetime of an access token. |
 | `REFRESH_TOKEN_TTL` | `7d` | Lifetime of one refresh token; every refresh replaces it. |
 | `REFRESH_FAMILY_TTL` | `30d` | Lifetime of a sign-in, however often it refreshes. Then the user signs in again. |
+| `DEFAULT_MESSAGE_RETENTION` | `90d` | How long a new chat keeps its messages: `0` (kept), `<n>m` (at least `10m`) or `<n>d` (up to `3650d`). People change it per chat; a change applies to new messages only. |
 | `FRONTEND_ORIGIN` | required | Origin of the web app: the only one CORS allows (with credentials), and, with `INSTANCE_URL`, the only one that may use the refresh cookie. It must be on the same site as `INSTANCE_URL` (`app.example.org` and `example.org`), or browsers won't send that SameSite=Strict cookie. |
 | `TRUST_PROXY` | none | The reverse proxies in front of the app, whose `X-Forwarded-For` then gives the client's address (rate limits count per address): how many there are (`1`), or their addresses, subnets and `loopback`/`linklocal`/`uniquelocal`, comma-separated. Leave it unset when clients connect directly: then anyone could forge the header. |
 | `MEDIA_STORAGE` | `local` | Where uploaded media is stored: `local` (`MEDIA_DIR`) or `s3`, any S3-compatible store (AWS S3, Cloudflare R2, MinIO, Backblaze B2, ...) set up with the `S3_*` variables. |

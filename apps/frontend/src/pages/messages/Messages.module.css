@@ -342,6 +342,27 @@
   font-size: 12px;
 }
 
+/* A change of how long the chat keeps messages: a line across the thread. */
+.retentionLine {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 85%;
+  margin: 4px 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.retentionLine svg {
+  flex: none;
+}
+
 .line {
   display: flex;
   flex-direction: column;
@@ -793,6 +814,34 @@
   font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-muted);
+}
+
+.retentionChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.retentionChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.retentionChoice:hover {
+  background: var(--color-surface-muted);
+}
+
+.retentionChoice input {
+  margin: 0;
+  accent-color: var(--color-link);
 }
 
 .dialogButtons {

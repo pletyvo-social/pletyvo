@@ -1,7 +1,12 @@
 import { ChatMessage, Create, type Object as APObject } from '@fedify/vocab';
 import { z } from 'zod';
 import type { Actor } from '../actors/actor.entity.js';
+import type { ChosenRetention } from '../conversations/conversations.service.js';
 import type { Message } from '../conversations/message.entity.js';
+import {
+  formatRetention,
+  retentionSchema,
+} from '../conversations/message-retention.js';
 import {
   E2EE_VERSION,
   MAX_ATTACHMENTS,
@@ -9,7 +14,10 @@ import {
   MESSAGE_MEDIA_TYPE,
 } from '../e2ee/e2ee-sizes.js';
 import { messageCiphertextSchema } from '../e2ee/e2ee.schemas.js';
-import { sentFileSchema } from './e2ee-federation.schemas.js';
+import {
+  chosenRetentionSchema,
+  sentFileSchema,
+} from './e2ee-federation.schemas.js';
 import { toInstant } from './temporal.js';
 
 /**
@@ -24,6 +32,14 @@ export const chatMessageContentSchema = z.object({
   keyId: z.uuid(),
   ciphertext: messageCiphertextSchema,
   attachments: z.array(sentFileSchema).max(MAX_ATTACHMENTS),
+  /**
+   * On a message that changes the chat's retention: the value it sets, in
+   * minutes once read. One this server can't read is skipped: the message
+   * still comes, and the app shows it as unreadable.
+   */
+  retention: retentionSchema.optional().catch(undefined),
+  /** The chat's retention as the sender's server has it, when someone chose it. */
+  chatRetention: chosenRetentionSchema.optional().catch(undefined),
 });
 export type ChatMessageContent = z.infer<typeof chatMessageContentSchema>;
 
@@ -53,6 +69,9 @@ const contentTextSchema = z
 export function buildChatMessage(
   message: Pick<Message, 'uri' | 'clientId' | 'keyId' | 'createdAt'> & {
     ciphertext: Buffer;
+    retentionMinutes?: number | null;
+    /** The chat's retention, told with every message once someone chose it. */
+    chatRetention?: ChosenRetention | null;
   },
   sender: Pick<Actor, 'uri'>,
   recipient: Pick<Actor, 'uri'>,
@@ -75,6 +94,17 @@ export function buildChatMessage(
         keyId: message.keyId,
         ciphertext: message.ciphertext.toString('base64url'),
         attachments: attachments.map(({ id, size }) => ({ id, size })),
+        ...(message.retentionMinutes == null
+          ? {}
+          : { retention: formatRetention(message.retentionMinutes) }),
+        ...(message.chatRetention
+          ? {
+              chatRetention: {
+                value: formatRetention(message.chatRetention.minutes),
+                chosenAt: message.chatRetention.chosenAt.toISOString(),
+              },
+            }
+          : {}),
       }),
       published: toInstant(message.createdAt),
     }),

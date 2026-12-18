@@ -55,6 +55,7 @@ describe('validateEnv', () => {
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
+      DEFAULT_MESSAGE_RETENTION: 129_600,
       MEDIA_STORAGE: 'local',
       MEDIA_DIR: './var/media',
       S3_REGION: 'us-east-1',
@@ -63,6 +64,21 @@ describe('validateEnv', () => {
       TRUST_PROXY: false,
       ALLOW_NEW_USERS: true,
     });
+  });
+
+  it('reads DEFAULT_MESSAGE_RETENTION in minutes, 0 for off', () => {
+    expect(
+      validateEnv({ ...valid, DEFAULT_MESSAGE_RETENTION: '0' }),
+    ).toMatchObject({ DEFAULT_MESSAGE_RETENTION: 0 });
+    expect(
+      validateEnv({ ...valid, DEFAULT_MESSAGE_RETENTION: '7d' }),
+    ).toMatchObject({ DEFAULT_MESSAGE_RETENTION: 10_080 });
+  });
+
+  it('refuses a DEFAULT_MESSAGE_RETENTION under 10 minutes', () => {
+    expect(() =>
+      validateEnv({ ...valid, DEFAULT_MESSAGE_RETENTION: '3m' }),
+    ).toThrow(/DEFAULT_MESSAGE_RETENTION/);
   });
 
   it('fails without DB_PASSWORD', () => {

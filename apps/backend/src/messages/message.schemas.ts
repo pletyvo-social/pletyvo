@@ -6,6 +6,7 @@ import {
   MESSAGE_PAGE_DEFAULT,
   MESSAGE_PAGE_MAX,
 } from '../conversations/conversation-options.js';
+import { retentionSchema } from '../conversations/message-retention.js';
 import {
   envelopeSchema,
   messageCiphertextSchema,
@@ -77,6 +78,11 @@ export const sendMessageSchema = strictObject({
     .default([])
     .describe(
       'Encrypted files the sender uploaded for this conversation, each used by one message.',
+    ),
+  retention: retentionSchema
+    .optional()
+    .describe(
+      'For a message that changes how long the chat keeps messages (its ciphertext says the same to the other person): `0` to keep them, or `<n>m` / `<n>d`, from `10m` to `3650d`. New messages expire by it, the ones before keep their time. Only in an accepted chat.',
     ),
 });
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;

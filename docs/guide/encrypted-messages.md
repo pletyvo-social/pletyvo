@@ -15,6 +15,7 @@ Messages are turned on from the Messages page, which then shows the recovery key
 - **One key per chat.** Each conversation has a random 256-bit *chat key*. Whoever starts the chat makes it, wraps it to both people's encryption keys and signs it. Each message is one AES-256-GCM ciphertext under that key, padded so its length says little about the text.
 - **Files** are encrypted on the device, each under a random key of its own. That key travels inside the encrypted message. The server stores the ciphertext under a random path, with no name and no type.
 - **Other servers.** You can write to people on other Pletyvo servers. Their server holds the same ciphertext yours does. Other fediverse software (Mastodon and the like) cannot take part: nothing is ever sent to it, encrypted or not.
+- **Messages are deleted after a while.** Each chat deletes its messages for good, with their files, a set time after they were stored: 90 days unless the server says otherwise. Each server counts from when it stored its copy, so the other person's copy goes a little later, by however long it took to arrive. Either of you can change it, from 10 minutes to 10 years, or turn it off. The change shows in the chat as a line for both of you, and applies to the messages after it. Chats from before this existed keep their messages until one of you changes it. If the other person has blocked you, your change reaches nobody and changes nothing: your line shows, but the chat keeps its value.
 - **Who can write to you.** A chat between friends opens at once. Anyone else's first message is a *request*: at most 5 messages and no files until you accept. You can decline a request or block the person. They are not told.
 
 ## What is protected
@@ -54,8 +55,8 @@ Your device encrypts the root secret under the recovery key and stores the resul
 - **What you can see.** The metadata listed above. Logs carry ids only, never text, keys, sizes or addresses of people on other servers.
 - **What you cannot do.** Read, search or scan messages and files, or restore someone's history after they lose their recovery key. Tell your people so before they need it.
 - **Backups** hold ciphertext only. A backup is still worth protecting: it shows who talked to whom.
-- **Storage.** A file is at most 25 MiB, a message carries at most 10. Uploads that no message used are deleted after a day. A file from a person on another server is copied to your storage the first time one of your people opens it.
+- **Storage.** A file is at most 25 MiB, a message carries at most 10. Uploads that no message used are deleted after a day. A job deletes messages whose time is up every minute, row and files. A file the storage fails to delete is logged and left behind; backups keep their copy until they go themselves. A file from a person on another server is copied to your storage the first time one of your people opens it.
 - **A public media address** (`MEDIA_PUBLIC_URL`) also serves the encrypted files. It must allow cross-origin `GET` from your app's address: see [Media storage](/self-hosting/media-storage#encrypted-files-of-messages).
-- **Nothing to configure.** Messages add no environment variables. Push notifications for messages use the same VAPID keys as the others and say who wrote, never what.
+- **One setting.** `DEFAULT_MESSAGE_RETENTION` is how long a new chat keeps its messages: `90d` unless you set it, `0` to keep them. People change it per chat; changing the setting changes no chat that exists. Push notifications for messages use the same VAPID keys as the others and say who wrote, never what.
 
 How the servers pass messages to each other is in [How two servers talk](./federation#private-messages).

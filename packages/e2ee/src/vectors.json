@@ -79,5 +79,18 @@
     "key": "5a5b5c5d5e5f606162636465666768696a6b6c6d6e6f70717273747576777879",
     "plain": "010203",
     "encrypted": "UExUVgHAwmdGkCyeoQXIw7c_aFgusBmD_OAnuEetCw"
+  },
+  "retentionMessage": {
+    "chatKey": "28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+    "keyId": "0193c1a0-0000-7000-8000-000000000001",
+    "clientId": "0193c1a0-1111-7000-8000-000000000002",
+    "sender": "https://a.example/users/alice",
+    "payload": {
+      "v": 1,
+      "type": "retention",
+      "value": "7d",
+      "sentAt": "2026-12-18T12:00:00.000Z"
+    },
+    "ciphertext": "8pEjTRy3xZl7n2YS5DqCrSxNCXPh_jEOYk3DwTjYTL5_EBJDTjZdcP0aJSL1rom0mq5zIbF7MF3UIMHMqr7yhoYZi3aP3yJpUNT0CGxWFY0FHaKtVOvp_5asprzv-3xgnwvbIVsh9QEBaMFp5p987vtu_N3EoC-1RiOIS_Xcvgk7QZZ7xpHukFPLvTJrb9neEeNXlRNSI_DLYmOOjNNf8H4_O7RHGH_JdPpxYFlxJcpP-uxA2bLpkVOIQSMtnGXgozLtXHyCHyWIb3enGQgx0xwtISMMyP39S3kYaEWIrgGpDWDKzLSus735V61-cDTDzAXcHaL_GRE3XFzLFx_wY9-B43i2acx-Xg7YaG-7bHHq_W2YVbUiMiiixWo"
   }
 }

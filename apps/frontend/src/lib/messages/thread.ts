@@ -2,7 +2,7 @@ import type { AccountRecord } from '@pletyvo/e2ee'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
-import { type ChatKeys, type Device, ForgedRecordError, KeysChangedError, OwnKeysReplacedError, type Readout } from '../e2ee/device'
+import { type ChatKeys, type Device, ForgedRecordError, KeysChangedError, OwnKeysReplacedError, type Readout, takenAsWritten } from '../e2ee/device'
 import { onSignedOut, sessionGeneration } from '../session'
 import {
   acceptConversation,
@@ -94,9 +94,18 @@ export class Thread {
    * here yet, and is read after this.
    */
   private pagedUpTo: string | null = null
+  /**
+   * The oldest message read from the server's pages: older pages start
+   * there, though what was read since may all be past its time and gone.
+   */
+  private pagedFrom: string | null = null
   private opening: Promise<void> | null = null
+  /** Wakes the thread when the next shown message's time is up. */
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null
   /** The sign-in it is of: what it reads after a sign-out is shown nowhere. */
   private readonly session = sessionGeneration()
+  /** No longer used: what it reads after is shown nowhere either. */
+  private disposed = false
 
   constructor(id: string, device: Device) {
     this.id = id
@@ -117,9 +126,39 @@ export class Thread {
     for (const listener of this.listeners) listener()
   }
 
+  /**
+   * Lets go of rows whose time is up (the server deletes them within a
+   * minute, and pages no longer bring them), and sets a timer for the
+   * next one to go.
+   */
+  private dropExpired() {
+    if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
+    this.expiryTimer = null
+    const now = Date.now()
+    let next = Infinity
+    for (const row of [...this.rows.values()]) {
+      if (row.expiresAt === null) continue
+      const at = Date.parse(row.expiresAt)
+      if (at <= now) {
+        this.rows.delete(row.id)
+        this.readouts.delete(row.id)
+      } else next = Math.min(next, at)
+    }
+    // Timers wait at most about 24.8 days: a longer one wakes early and sets the next.
+    if (next !== Infinity) this.expiryTimer = setTimeout(() => this.publish(), Math.min(next - now, 2 ** 31 - 1))
+  }
+
+  /** Lets the thread go (a sign-out, its device replaced): its timer would keep it in memory for days. */
+  dispose() {
+    this.disposed = true
+    if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
+    this.expiryTimer = null
+  }
+
   /** Rebuilds `messages` from the rows and what's on its way. */
   private publish(change: Partial<ThreadState> = {}) {
-    if (this.session !== sessionGeneration()) return
+    if (this.disposed || this.session !== sessionGeneration()) return
+    this.dropExpired()
     const rows = [...this.rows.values()].sort((a, b) => (a.id < b.id ? -1 : 1))
     const messages: Shown[] = rows.map((row) => ({
       kind: 'row',
@@ -133,7 +172,7 @@ export class Thread {
     const newest = rows.at(-1)
     if (newest) {
       const readout = this.readouts.get(newest.id)
-      if (readout) setPreview(this.id, { messageId: newest.id, mine: newest.mine, readout, files: newest.attachments.length })
+      if (readout) setPreview(this.id, { messageId: newest.id, mine: newest.mine, readout, files: newest.attachments.length, expiresAt: newest.expiresAt })
     }
   }
 
@@ -168,6 +207,9 @@ export class Thread {
       // Read every time a chat opens: how a device notices someone started over.
       await this.lookUpOther(conversation)
       const page = await messagesOf(this.id, { limit: PAGE })
+      // The page caught up with their server after the conversation was
+      // read: a change of retention it brought isn't in it yet.
+      const retentionChanged = page.items.some((row) => row.retention !== null && !this.rows.has(row.id))
       const kept = [...this.rows.keys()].sort().at(-1)
       const oldest = page.items.map((row) => row.id).sort()[0]
       // More came meanwhile than a page holds: what was kept would show
@@ -178,12 +220,15 @@ export class Thread {
         this.rows.clear()
         this.readouts.clear()
         this.pagedUpTo = null
+        this.pagedFrom = null
       }
       for (const row of page.items) this.take(row)
       const newestPaged = page.items.map((row) => row.id).sort().at(-1)
       if (newestPaged && (this.pagedUpTo === null || newestPaged > this.pagedUpTo)) this.pagedUpTo = newestPaged
+      if (oldest && (this.pagedFrom === null || oldest < this.pagedFrom)) this.pagedFrom = oldest
       if (!this.loaded || gap) this.set({ hasOlder: page.hasMore })
       this.loaded = true
+      if (retentionChanged) void this.refreshConversation()
       // After the messages: a page may bring keys that weren't here a moment ago.
       await this.readAll(true)
       this.publish({ status: 'ready', refreshing: false })
@@ -221,14 +266,16 @@ export class Thread {
     }
   }
 
-  /** The page before the oldest shown. */
+  /** The page before the oldest read, shown or past its time. */
   async loadOlder(): Promise<void> {
-    const oldest = [...this.rows.keys()].sort()[0]
+    const oldest = this.pagedFrom
     if (!oldest || this.state.olderStatus === 'loading') return
     this.set({ olderStatus: 'loading' })
     try {
       const page = await messagesOf(this.id, { before: oldest, limit: PAGE })
       for (const row of page.items) this.take(row)
+      const older = page.items.map((row) => row.id).sort()[0]
+      if (older && (this.pagedFrom === null || older < this.pagedFrom)) this.pagedFrom = older
       await this.readAll(false)
       this.publish({ hasOlder: page.hasMore, olderStatus: 'idle' })
     } catch {
@@ -242,13 +289,20 @@ export class Thread {
     let after = this.pagedUpTo ?? [...this.rows.keys()].sort().at(-1)
     if (!after) return this.open()
     try {
+      let retentionChanged = false
       for (;;) {
         const page = await messagesOf(this.id, { after, limit: PAGE })
-        for (const row of page.items) this.take(row)
+        for (const row of page.items) {
+          if (row.retention !== null && !this.rows.has(row.id)) retentionChanged = true
+          this.take(row)
+        }
         after = page.items.at(-1)?.id ?? after
         this.pagedUpTo = after
         if (!page.hasMore || page.items.length === 0) break
       }
+      // A change of retention (theirs, or one from another device) has no
+      // event of its own: the chat menu would offer the old value.
+      if (retentionChanged) void this.refreshConversation()
       await this.readAll(false)
       this.publish()
     } catch {
@@ -401,7 +455,9 @@ export class Thread {
       this.outgoing.delete(clientId)
       // A retry may answer it taken back already, from another tab.
       this.take(row)
-      if (row.ciphertext !== null && row.deletedAt === null) this.readouts.set(row.id, { status: 'ok', payload })
+      // Not as written (a retention beside a text): read as any row is, and unreadable.
+      if (!takenAsWritten(row, payload)) await this.readAll(false).catch(() => undefined)
+      else if (row.ciphertext !== null && row.deletedAt === null) this.readouts.set(row.id, { status: 'ok', payload })
       this.publish()
       // Writing back to a request accepts it.
       if (this.state.conversation && this.state.conversation.state !== 'accepted' && this.state.conversation.state !== 'request_sent')
@@ -421,6 +477,34 @@ export class Thread {
     this.set({ changed: null })
     await this.keysCame()
     for (const outgoing of this.outgoing.values()) if (outgoing.error instanceof KeysChangedError) this.retry(outgoing.clientId)
+  }
+
+  /**
+   * Changes how long the chat keeps messages (`value`: `0`, `<n>m` or
+   * `<n>d`), with a message that tells the other person. Throws what the
+   * send threw, for the person to see.
+   */
+  async setRetention(value: string): Promise<void> {
+    let sent: Awaited<ReturnType<Device['sendRetention']>>
+    try {
+      sent = await this.device.sendRetention(this.conversation, { value, clientId: crypto.randomUUID() })
+    } catch (error) {
+      if (error instanceof KeysChangedError) this.set({ changed: error.record })
+      if (error instanceof OwnKeysReplacedError) ownKeysReplaced()
+      throw error
+    }
+    const { row, payload } = sent
+    this.take(row)
+    if (row.retention !== null && takenAsWritten(row, payload)) {
+      if (row.ciphertext !== null && row.deletedAt === null) this.readouts.set(row.id, { status: 'ok', payload })
+      // Kept though reading the conversation again below fails.
+      this.set({ conversation: { ...this.conversation, messageRetention: row.retention } })
+    } else {
+      // Not the value sent: read as any row is, and unreadable.
+      await this.readAll(false).catch(() => undefined)
+    }
+    this.publish()
+    await this.refreshConversation()
   }
 
   /** The sender deletes a message, for both people. */
@@ -453,6 +537,7 @@ export class Thread {
 let threads = new Map<string, Thread>()
 
 onSignedOut(() => {
+  for (const thread of threads.values()) thread.dispose()
   threads = new Map()
 })
 
@@ -460,6 +545,7 @@ onSignedOut(() => {
 export function threadOf(id: string, device: Device): Thread {
   const known = threads.get(id)
   if (known && known.device === device) return known
+  known?.dispose()
   const thread = new Thread(id, device)
   threads.set(id, thread)
   return thread

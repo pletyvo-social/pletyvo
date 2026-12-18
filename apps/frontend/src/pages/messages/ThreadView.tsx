@@ -17,6 +17,8 @@ import { isNotFederated, messagingErrorText, noFilesText } from './errors'
 import { MessageBubble } from './MessageBubble'
 import { MessageComposer } from './MessageComposer'
 import styles from './Messages.module.css'
+import { RetentionDialog } from './RetentionDialog'
+import { RetentionLine } from './RetentionLine'
 import { SafetyCodeDialog } from './SafetyCodeDialog'
 
 /** Close enough to the end to follow new messages down. */
@@ -36,6 +38,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   const state = useThread(thread, remote)
   const conversation = state.conversation
   const [safetyOpen, setSafetyOpen] = useState(false)
+  const [retentionOpen, setRetentionOpen] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const nearEnd = useRef(true)
@@ -87,6 +90,10 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
 
   const menu: MenuItem[] = [
     { id: 'safety', label: t('messages.thread.safetyCode'), icon: 'shield', onSelect: () => setSafetyOpen(true) },
+    // A request is the other person's to answer first, in what it keeps too.
+    ...(conversation.state === 'accepted' && !conversation.blockedByMe
+      ? [{ id: 'retention', label: t('messages.retention.menu'), icon: 'clock' as const, onSelect: () => setRetentionOpen(true) }]
+      : []),
     conversation.blockedByMe
       ? { id: 'unblock', label: t('messages.thread.unblock'), icon: 'userPlus', onSelect: () => act(() => thread.setBlocked(false)) }
       : { id: 'block', label: t('messages.thread.block'), icon: 'userMinus', onSelect: () => act(() => thread.setBlocked(true)) },
@@ -173,6 +180,14 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         noFilesReason={noFilesText(conversation.state)}
       />
       <SafetyCodeDialog open={safetyOpen} device={device} record={otherRecord} name={name} onClose={() => setSafetyOpen(false)} />
+      <RetentionDialog
+        open={retentionOpen}
+        current={conversation.messageRetention}
+        name={name}
+        remote={remote}
+        onSave={(value) => thread.setRetention(value)}
+        onClose={() => setRetentionOpen(false)}
+      />
     </section>
   )
 }
@@ -200,7 +215,11 @@ function Messages({ messages, thread, name, remote, locale }: { messages: Shown[
         return (
           <Fragment key={shown.id}>
             {newDay && <p className={styles.day}>{formatDaySeparator(at.toISOString(), locale)}</p>}
-            <MessageBubble shown={shown} thread={thread} otherName={name} remote={remote} />
+            {shown.kind === 'row' && shown.readout.status === 'ok' && shown.readout.payload.type === 'retention' ? (
+              <RetentionLine value={shown.readout.payload.value} mine={shown.row.mine} name={name} />
+            ) : (
+              <MessageBubble shown={shown} thread={thread} otherName={name} remote={remote} />
+            )}
           </Fragment>
         )
       })}

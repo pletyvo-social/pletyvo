@@ -23,6 +23,10 @@ import { Conversation } from './conversation.entity.js';
   `("deleted_at" IS NULL) = ("ciphertext" IS NOT NULL)`,
 )
 @Check('messages_ciphertext_size_check', `octet_length("ciphertext") <= 32768`)
+@Check(
+  'messages_retention_minutes_check',
+  `"retention_minutes" = 0 OR "retention_minutes" BETWEEN 10 AND 5256000`,
+)
 @Unique('messages_uri_key', ['uri'])
 // A send repeated after a timeout makes no second message.
 @Unique('messages_conversation_sender_client_key', [
@@ -33,6 +37,8 @@ import { Conversation } from './conversation.entity.js';
 @Index('messages_conversation_id_id_idx', ['conversationId', 'id'])
 // For the foreign key: deleting an actor looks for what they sent.
 @Index('messages_sender_actor_id_idx', ['senderActorId'])
+// What has expired, for the cleanup (partial: WHERE expires_at IS NOT NULL).
+@Index('messages_expires_at_idx', { synchronize: false })
 export class Message {
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'messages_pkey' })
   id: string;
@@ -88,4 +94,18 @@ export class Message {
 
   @Column('timestamptz', { name: 'deleted_at', nullable: true })
   deletedAt: Date | null;
+  /**
+   * When it is deleted for good, row and files (MessageRetentionCleanup):
+   * its conversation's retention when it was stored. Null: kept.
+   */
+  @Column('timestamptz', { name: 'expires_at', nullable: true })
+  expiresAt: Date | null;
+
+  /**
+   * On a message that changed the conversation's retention, the value it
+   * set, in minutes (0: deleting turned off); null on any other. Its
+   * ciphertext says the same to the two people; this is what servers read.
+   */
+  @Column('integer', { name: 'retention_minutes', nullable: true })
+  retentionMinutes: number | null;
 }
