@@ -61,12 +61,36 @@ describe('a chat message between servers', () => {
     expect(readChatMessage(plain)?.retention).toBeUndefined();
   });
 
-  it('is no message with a retention it can’t keep; a field it doesn’t know is skipped', () => {
-    expect(
-      readChatMessage(
-        chatMessage(JSON.stringify({ ...content, retention: '5m' })),
+  it('tells the chat’s retention as chosen, with when', async () => {
+    const chosenAt = new Date('2026-12-18T10:00:00.000Z');
+    const object = await buildChatMessage(
+      { ...message, chatRetention: { minutes: 43_200, chosenAt } },
+      sender,
+      recipient,
+      [],
+    ).getObject();
+    expect(JSON.parse(String(object?.content))).toMatchObject({
+      chatRetention: { value: '30d', chosenAt: '2026-12-18T10:00:00.000Z' },
+    });
+    expect(readChatMessage(object)?.chatRetention).toEqual({
+      minutes: 43_200,
+      chosenAt,
+    });
+  });
+
+  it('is still the message with a retention it can’t read, which it skips; so is a field it doesn’t know', () => {
+    const read = readChatMessage(
+      chatMessage(
+        JSON.stringify({
+          ...content,
+          retention: '5m',
+          chatRetention: { value: '2h', chosenAt: 'yesterday' },
+        }),
       ),
-    ).toBeNull();
+    );
+    expect(read).not.toBeNull();
+    expect(read?.retention).toBeUndefined();
+    expect(read?.chatRetention).toBeUndefined();
     expect(
       readChatMessage(
         chatMessage(JSON.stringify({ ...content, reactions: ['👍'] })),

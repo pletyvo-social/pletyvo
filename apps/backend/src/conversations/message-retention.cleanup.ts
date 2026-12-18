@@ -17,6 +17,9 @@ const BATCH = 100;
  * The shortest retention is ten minutes; devices stop showing a message
  * at its `expiresAt` themselves.
  *
+ * Whose newest message it was points at the newest one left, so the
+ * list keeps its order, times and unread counts right.
+ *
  * Rows are locked first (FOR UPDATE SKIP LOCKED: what another instance
  * is deleting is skipped), so several instances at once share the work
  * and never delete a file twice. A file goes after its row's deletion is
@@ -65,6 +68,20 @@ export class MessageRetentionCleanup {
             .from(Message)
             .where('id IN (:...ids)', { ids })
             .execute();
+          // Whose newest message went: the newest left that they see (their
+          // own, or one delivered), still in time; none if there is none.
+          await manager.query(
+            `UPDATE conversation_participants p
+                SET last_message_id = (
+                  SELECT m.id FROM messages m
+                   WHERE m.conversation_id = p.conversation_id
+                     AND (m.sender_actor_id = p.actor_id OR NOT m.undelivered)
+                     AND (m.expires_at IS NULL OR m.expires_at > $2)
+                   ORDER BY m.id DESC
+                   LIMIT 1)
+              WHERE p.last_message_id = ANY($1::uuid[])`,
+            [ids, now],
+          );
           return {
             count: ids.length,
             storageKeys: (raw as { storage_key: string | null }[]).flatMap(

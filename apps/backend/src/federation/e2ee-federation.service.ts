@@ -111,6 +111,14 @@ export class E2eeFederation {
           ? {}
           : { retention: formatRetention(message.retentionMinutes) }),
       })),
+      ...(conversation.messageRetentionChosenAt
+        ? {
+            chatRetention: {
+              value: formatRetention(conversation.messageRetentionMinutes),
+              chosenAt: conversation.messageRetentionChosenAt.toISOString(),
+            },
+          }
+        : {}),
       next: hasMore ? (items.at(-1)?.id ?? null) : null,
     };
   }

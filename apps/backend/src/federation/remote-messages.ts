@@ -99,6 +99,7 @@ export class RemoteMessages {
       ciphertext: content.ciphertext,
       attachments: content.attachments,
       retentionMinutes: content.retention,
+      chatRetention: content.chatRetention,
     });
     if (result.outcome !== 'stored')
       return ignore(

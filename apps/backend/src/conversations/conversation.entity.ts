@@ -91,6 +91,17 @@ export class Conversation {
   @Column('integer', { name: 'message_retention_minutes', nullable: true })
   messageRetentionMinutes: number | null;
 
+  /**
+   * When the retention was chosen in the chat, here or on the other
+   * person's server (null: never, it is this server's default). A choice
+   * told again, or late, is taken only if it is newer.
+   */
+  @Column('timestamptz', {
+    name: 'message_retention_chosen_at',
+    nullable: true,
+  })
+  messageRetentionChosenAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }

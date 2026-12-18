@@ -104,8 +104,16 @@ export interface ReceiveInput {
   ciphertext: Buffer;
   /** Its files, by their ids on the sender's server, with their encrypted sizes. */
   attachments: { id: string; size: number }[];
-  /** The retention it sets, in minutes (0: off), for a change of it. */
+  /** The retention it sets, in minutes (0: off), for a change of it: what its line says. */
   retentionMinutes?: number;
+  /** The chat's retention on the sender's server, and when it was chosen there (absent: never). */
+  chatRetention?: ChosenRetention;
+}
+
+/** A chat's retention in minutes (0: off), and when someone in it chose it. */
+export interface ChosenRetention {
+  minutes: number;
+  chosenAt: Date;
 }
 
 export type ReceiveResult =
@@ -526,8 +534,10 @@ export class ConversationsService {
         throw retentionRequest();
       // One the other person doesn't get changes nothing for them to see.
       retentionChanged = change !== undefined && decision.delivered;
-      if (retentionChanged)
+      if (retentionChanged) {
         conversation.messageRetentionMinutes = retentionOf(change ?? 0);
+        conversation.messageRetentionChosenAt = new Date(this.clock.now());
+      }
       const files = input.attachmentIds;
       if (
         files.length > MAX_ATTACHMENTS ||
@@ -552,7 +562,10 @@ export class ConversationsService {
         await manager.update(
           Conversation,
           { id: conversationId },
-          { messageRetentionMinutes: conversation.messageRetentionMinutes },
+          {
+            messageRetentionMinutes: conversation.messageRetentionMinutes,
+            messageRetentionChosenAt: conversation.messageRetentionChosenAt,
+          },
         );
       if (files.length > 0) {
         // The sender's own uploads for this conversation, not in a message yet.
@@ -710,14 +723,17 @@ export class ConversationsService {
         });
         if (decision === 'drop') return { outcome: 'dropped' };
         // Only in a chat: a request is the person here's to answer first.
-        const change =
-          accepted || decision === 'store_and_accept'
-            ? (input.retentionMinutes ?? null)
-            : null;
-        const retention =
-          change === null
-            ? conversation.messageRetentionMinutes
-            : retentionOf(change);
+        const inChat = accepted || decision === 'store_and_accept';
+        const change = inChat ? (input.retentionMinutes ?? null) : null;
+        // The newest choice wins, whatever order they come in: a change
+        // that comes late adds its line and changes nothing.
+        const chosen =
+          inChat && isNewer(input.chatRetention, conversation)
+            ? input.chatRetention
+            : undefined;
+        const retention = chosen
+          ? retentionOf(chosen.minutes)
+          : conversation.messageRetentionMinutes;
 
         const id = newIdAfter(await this.newestId(manager, conversationId));
         const inserted = await manager
@@ -742,13 +758,17 @@ export class ConversationsService {
         // Stored meanwhile, or the sender's server reused a client id.
         if ((inserted.raw as unknown[]).length === 0)
           return { outcome: 'duplicate' };
-        if (change !== null) {
+        if (chosen) {
           await manager.update(
             Conversation,
             { id: conversationId },
-            { messageRetentionMinutes: retention },
+            {
+              messageRetentionMinutes: retention,
+              messageRetentionChosenAt: chosen.chosenAt,
+            },
           );
           conversation.messageRetentionMinutes = retention;
+          conversation.messageRetentionChosenAt = chosen.chosenAt;
         }
         if (hasAttachments)
           await manager
@@ -868,6 +888,49 @@ export class ConversationsService {
         actorId: viewer.id,
         conversationId,
       });
+  }
+
+  /**
+   * The other person's server tells the chat's retention as it has it
+   * (a catch-up page does, though no message in it is new): taken in a
+   * chat if it was chosen later than the one here. Whether it was taken.
+   */
+  async adoptRetention(
+    conversationId: string,
+    told: ChosenRetention,
+  ): Promise<boolean> {
+    return this.db.transaction(async (manager) => {
+      const conversation = await this.lock(manager, { id: conversationId });
+      if (!conversation?.acceptedAt || !isNewer(told, conversation))
+        return false;
+      await manager.update(
+        Conversation,
+        { id: conversationId },
+        {
+          messageRetentionMinutes: retentionOf(told.minutes),
+          messageRetentionChosenAt: told.chosenAt,
+        },
+      );
+      return true;
+    });
+  }
+
+  /**
+   * The chat's retention as someone in it chose it, to tell the other
+   * person's server with each message; null while it is this server's
+   * default.
+   */
+  async chosenRetention(
+    conversationId: string,
+  ): Promise<ChosenRetention | null> {
+    const conversation = await this.db
+      .getRepository(Conversation)
+      .findOneBy({ id: conversationId });
+    if (!conversation?.messageRetentionChosenAt) return null;
+    return {
+      minutes: conversation.messageRetentionMinutes ?? 0,
+      chosenAt: conversation.messageRetentionChosenAt,
+    };
   }
 
   /**
@@ -1860,4 +1923,16 @@ export class ConversationsService {
   private emit(pending: Pending): void {
     for (const [name, payload] of pending) this.events.emit(name, payload);
   }
+}
+
+/** Whether `told` is a choice newer than the one `conversation` has. */
+function isNewer(
+  told: ChosenRetention | undefined,
+  conversation: Pick<Conversation, 'messageRetentionChosenAt'>,
+): told is ChosenRetention {
+  return (
+    told !== undefined &&
+    (conversation.messageRetentionChosenAt === null ||
+      told.chosenAt > conversation.messageRetentionChosenAt)
+  );
 }

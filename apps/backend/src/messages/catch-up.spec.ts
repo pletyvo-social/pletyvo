@@ -55,6 +55,7 @@ function setUp(
   const removed: string[] = [];
   const moved: object[] = [];
   const keys: string[] = [];
+  const adopted: object[] = [];
   let accepted = 0;
   const conversations = {
     beginCatchUp: async () => begun,
@@ -72,6 +73,10 @@ function setUp(
     },
     acceptedByOther: async () => {
       accepted += 1;
+      return true;
+    },
+    adoptRetention: async (_id: string, told: object) => {
+      adopted.push(told);
       return true;
     },
     key: async (keyId: string) => (here.includes(keyId) ? {} : null),
@@ -98,6 +103,7 @@ function setUp(
     removed,
     moved,
     keys,
+    adopted,
     accepted: () => accepted,
   };
 }
@@ -154,6 +160,41 @@ describe('CatchUp', () => {
       10_080,
       undefined,
     ]);
+  });
+
+  it('skips a retention it can’t read, and still takes the message', async () => {
+    const run = setUp([
+      { items: [item('m1', { retention: '2h' })], next: null },
+    ]);
+    await run.catchUp.run(conversation, local, remote);
+    expect(run.received).toHaveLength(1);
+    expect(run.received[0].retentionMinutes).toBeUndefined();
+  });
+
+  it('takes the chat’s retention a page tells, before what the page brings', async () => {
+    const run = setUp([
+      {
+        items: [],
+        chatRetention: { value: '1d', chosenAt: '2026-12-18T10:00:00.000Z' },
+        next: null,
+      },
+      // One it can't read is skipped.
+    ]);
+    await run.catchUp.run(conversation, local, remote);
+    expect(run.adopted).toEqual([
+      { minutes: 1440, chosenAt: new Date('2026-12-18T10:00:00.000Z') },
+    ]);
+
+    const unread = setUp([
+      {
+        items: [item('m1')],
+        chatRetention: { value: '2h', chosenAt: '2026-12-18T10:00:00.000Z' },
+        next: null,
+      },
+    ]);
+    await unread.catchUp.run(conversation, local, remote);
+    expect(unread.adopted).toEqual([]);
+    expect(unread.received).toHaveLength(1);
   });
 
   it('goes on from the cursor it was left at, page after page, five pages a run', async () => {

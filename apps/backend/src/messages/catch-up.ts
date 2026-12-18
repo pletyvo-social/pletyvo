@@ -7,6 +7,7 @@ import { retentionSchema } from '../conversations/message-retention.js';
 import {
   CATCH_UP_PAGE_MAX,
   type CatchUpPage,
+  chosenRetentionSchema,
 } from '../federation/e2ee-federation.schemas.js';
 import { failureKind, logFailure } from '../federation/federation-logging.js';
 import { RemoteE2ee } from '../federation/remote-e2ee.js';
@@ -94,6 +95,10 @@ export class CatchUp {
       // A request the person sent may be a chat by now: an Accept was lost.
       if (answer.accepted)
         await this.conversations.acceptedByOther(conversation.id, remote.id);
+      // Told on every page: a change whose message is gone by now still counts.
+      const told = chosenRetentionSchema.safeParse(answer.chatRetention);
+      if (!discard && answer.chatRetention && told.success)
+        await this.conversations.adoptRetention(conversation.id, told.data);
       if (!discard)
         await this.take(conversation, local, remote, answer.items, asked);
       const finished = answer.next === null;
@@ -133,10 +138,11 @@ export class CatchUp {
         keyId: item.keyId,
         ciphertext: Buffer.from(item.ciphertext, 'base64url'),
         attachments: item.attachments,
-        retentionMinutes:
-          item.retention === undefined
-            ? undefined
-            : retentionSchema.parse(item.retention),
+        // One it can't read is skipped: the app shows the line as unreadable.
+        retentionMinutes: retentionSchema
+          .optional()
+          .catch(undefined)
+          .parse(item.retention),
       });
       if (result.outcome === 'stored') keyIds.add(item.keyId);
     }

@@ -8019,6 +8019,8 @@ components:
               retention:
                 description: "On a message that changed the chat’s retention: the value it set (`0`, `<n>m` or `<n>d`)."
                 type: string
+                minLength: 1
+                maxLength: 16
             required:
               - cursor
               - uri
@@ -8029,6 +8031,21 @@ components:
               - deleted
             additionalProperties: false
           description: Oldest first.
+        chatRetention:
+          description: The chat’s retention on this server (`0`, `<n>m` or `<n>d`) and when someone in the chat chose it; absent while it is the server’s default. The asker keeps the newest choice.
+          type: object
+          properties:
+            value:
+              type: string
+              minLength: 1
+              maxLength: 16
+            chosenAt:
+              type: string
+              format: date-time
+          required:
+            - value
+            - chosenAt
+          additionalProperties: false
         next:
           nullable: true
           description: "`after` for the next page; `null` at the end."

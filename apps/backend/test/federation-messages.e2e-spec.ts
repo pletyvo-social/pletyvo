@@ -360,9 +360,11 @@ describe('Encrypted messages between servers (e2e)', () => {
       expect((await unsigned(path)).status).toBe(401);
     });
 
-    it('the outbox names the retention a message set', async () => {
+    it('the outbox names the retention a message set, and the chat’s once chosen', async () => {
       const { alice, id } = await friendOfBo();
       const plain = await alice.send(id, 'перше');
+      const before = await bo.get(t, `/e2ee/outbox/${name(alice)}`);
+      expect(before.body).not.toHaveProperty('chatRetention');
       const change = await http()
         .post(`/api/v1/conversations/${id}/messages`)
         .set(alice.person.auth)
@@ -377,6 +379,10 @@ describe('Encrypted messages between servers (e2e)', () => {
       ]);
       expect(items[0]).not.toHaveProperty('retention');
       expect(items[1]).toMatchObject({ retention: '7d' });
+      expect(page.body.chatRetention).toEqual({
+        value: '7d',
+        chosenAt: expect.any(String),
+      });
     });
 
     it('the outbox says whether the conversation is accepted, and is for its other person alone', async () => {
@@ -613,10 +619,17 @@ describe('Encrypted messages between servers (e2e)', () => {
         .send({ ...(await alice.seal(id, 'notice')), retention: '30m' })
         .expect(201);
       const post = await arrival(remote, `${uriOf(res.body)}#create`);
+      const chatRetention = { value: '30m', chosenAt: expect.any(String) };
       expect(carried(post.activity).content).toMatchObject({
         clientId: res.body.clientId,
         retention: '30m',
+        chatRetention,
       });
+      // Told again with every message: a change that was missed still counts.
+      const next = await alice.send(id, 'далі');
+      const later = await arrival(remote, `${uriOf(next)}#create`);
+      expect(carried(later.activity).content).toMatchObject({ chatRetention });
+      expect(carried(later.activity).content).not.toHaveProperty('retention');
     });
 
     it('names a message`s files by their ids here and their sizes', async () => {
@@ -1136,6 +1149,10 @@ describe('Encrypted messages between servers (e2e)', () => {
             ciphertext: sealed.ciphertext,
             attachments: [],
             retention: '30m',
+            chatRetention: {
+              value: '30m',
+              chosenAt: new Date().toISOString(),
+            },
           }),
         });
         expect((await taken(bo, alice, sealed, activity)).outcome).toBe(

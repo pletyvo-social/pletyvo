@@ -29,17 +29,6 @@ export const retentionSchema = z
     'expected 0, or 10m to 3650d',
   );
 
-/**
- * A retention as text, checked as `retentionSchema` checks it and kept as
- * written: for a schema that is both written and read (a catch-up page).
- */
-export const retentionTextSchema = z
-  .string()
-  .refine(
-    (value) => retentionSchema.safeParse(value).success,
-    'expected 0, or 10m to 3650d',
-  );
-
 /** Minutes as `retentionSchema` reads them: whole days as `<n>d`; null and 0 as `0`. */
 export function formatRetention(minutes: number | null): string {
   if (!minutes) return '0';
