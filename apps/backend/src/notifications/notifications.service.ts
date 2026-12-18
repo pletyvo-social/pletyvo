@@ -320,6 +320,11 @@ export class NotificationsService {
     });
   }
 
+  /** Ends the person's open streams on every instance (blocked or banned). */
+  endStreams(userId: string): Promise<void> {
+    return this.live.endFor(userId);
+  }
+
   /** Unread lines of the list (a group counts once), at most UNREAD_COUNT_LIMIT. */
   async unreadCount(user: User): Promise<UnreadCount> {
     const [{ count }] = await this.db.query<{ count: number }[]>(

@@ -56,6 +56,9 @@ const streamEventSchema = z.discriminatedUnion('event', [
     conversationId: z.uuid(),
     upTo: z.uuid(),
   }),
+  // The person was blocked or banned: their streams end, on every instance.
+  // Never sent to the client.
+  z.object({ event: z.literal('ended') }),
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
 
@@ -139,6 +142,14 @@ export class NotificationStream
   }
 
   /**
+   * Ends every open stream of the person, on every instance: they were
+   * blocked or banned, and their access token may still be good for minutes.
+   */
+  endFor(userId: string): Promise<void> {
+    return this.publish(userId, { event: 'ended' });
+  }
+
+  /**
    * The person's stream until `endsAt` (their access token's expiry: the
    * client then signs the next one with a fresh token). `render` turns each
    * event into a message; null sends nothing. A comment every 25 seconds
@@ -159,6 +170,10 @@ export class NotificationStream
         // In order, even when one takes longer to render than the next.
         let queue = Promise.resolve();
         const listener = (event: StreamEvent) => {
+          if (event.event === 'ended') {
+            end();
+            return;
+          }
           queue = queue
             .then(async () => {
               const message = await render(event);

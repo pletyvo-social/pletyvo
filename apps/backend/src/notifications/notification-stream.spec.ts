@@ -218,4 +218,35 @@ describe('NotificationStream', () => {
       vi.useRealTimers();
     }
   });
+
+  it("ends the person's open streams on an ended event, rendering nothing", async () => {
+    const live = new NotificationStream(config, new Clock());
+    const internals = live as unknown as {
+      subscriber: {
+        subscribe: () => Promise<unknown>;
+        unsubscribe: () => Promise<unknown>;
+        emit: (event: string, ...args: unknown[]) => boolean;
+      };
+      open: Set<unknown>;
+    };
+    vi.spyOn(internals.subscriber, 'subscribe').mockResolvedValue(1);
+    vi.spyOn(internals.subscriber, 'unsubscribe').mockResolvedValue(0);
+    const render = vi.fn(() => Promise.resolve('data\n\n'));
+    const reader = live
+      .stream('user', Date.now() + 60_000, render)
+      .getReader();
+    expect((await reader.read()).value).toBe(': connected\n\n');
+
+    // What endFor() publishes, as another instance's would arrive.
+    internals.subscriber.emit(
+      'message',
+      'test:notifications:user',
+      JSON.stringify({ event: 'ended' }),
+    );
+
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    expect(render).not.toHaveBeenCalled();
+    expect(internals.open.size).toBe(0);
+    await live.onModuleDestroy();
+  });
 });
