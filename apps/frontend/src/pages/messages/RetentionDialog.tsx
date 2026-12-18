@@ -35,32 +35,39 @@ export function RetentionDialog({
   const [picked, setPicked] = useState(current)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  /** Which opening it is: a save ends in the one it began in, not in one opened since. */
+  const opening = useRef(0)
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) {
+      opening.current++
       setPicked(current)
       setError(null)
+      setSaving(false)
       dialog.showModal()
     }
     if (!open && dialog.open) dialog.close()
   }, [open, current])
 
   const same = (a: string, b: string) => retentionMinutes(a) === retentionMinutes(b)
-  const choices: string[] = RETENTION_CHOICES.some((value) => same(value, current)) ? [...RETENTION_CHOICES] : [...RETENTION_CHOICES, current]
+  const choices: string[] = [...RETENTION_CHOICES]
+  // The one picked too, though `current` changed since: Save sends what is shown.
+  for (const value of [current, picked]) if (!choices.some((choice) => same(choice, value))) choices.push(value)
 
   async function save() {
     if (same(picked, current)) return onClose()
+    const began = opening.current
     setSaving(true)
     setError(null)
     try {
       await onSave(picked)
-      onClose()
+      if (opening.current === began) onClose()
     } catch (failure) {
-      setError(failure)
+      if (opening.current === began) setError(failure)
     } finally {
-      setSaving(false)
+      if (opening.current === began) setSaving(false)
     }
   }
 
