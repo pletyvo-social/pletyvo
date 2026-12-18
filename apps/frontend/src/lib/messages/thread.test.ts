@@ -1,7 +1,7 @@
 import type { AccountRecord } from '@pletyvo/e2ee'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
-import { type Device, KeysChangedError } from '../e2ee/device'
+import { type Device, KeysChangedError, type Readout } from '../e2ee/device'
 import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
 import { emitMessageEvent } from './events'
 import { type SealedFile, sealAndUpload } from './files'
@@ -67,7 +67,7 @@ function fakeDevice(calls: string[]) {
       calls.push('keys')
       return { keys: new Map(), missingKeyIds: new Set<string>(), unverifiedKeyIds: new Set<string>(), changed: null }
     }),
-    read: vi.fn(async (_c: Conversation, r: MessageRow) => ({ status: 'ok', payload: { v: 1, type: 'text', text: `text of ${r.id}`, sentAt: '', attachments: [] } })),
+    read: vi.fn(async (_c: Conversation, r: MessageRow): Promise<Readout> => ({ status: 'ok', payload: { v: 1, type: 'text', text: `text of ${r.id}`, sentAt: '', attachments: [] } })),
     trust: vi.fn(async () => {
       changed = false
     }),
@@ -122,6 +122,98 @@ describe('Thread', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('pages older messages once every message shown is past its time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-18T12:00:00Z'))
+      vi.mocked(messagesOf).mockImplementation(async (_id, query) => ({
+        items: query?.before ? [row('05', false)] : [{ ...row('12', false), expiresAt: '2026-12-18T12:00:05Z' }, { ...row('11', true), expiresAt: '2026-12-18T12:00:05Z' }],
+        hasMore: !query?.before,
+      }))
+      const thread = threadOf('older-expired', fakeDevice(calls) as unknown as Device)
+      await thread.open()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(texts(thread.snapshot())).toEqual([])
+      expect(thread.snapshot().hasOlder).toBe(true)
+
+      await thread.loadOlder()
+
+      expect(messagesOf).toHaveBeenLastCalledWith('older-expired', { before: '11', limit: 30 })
+      expect(texts(thread.snapshot())).toEqual(['text of 05'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets go of the timer of a thread no longer used: its device replaced, a sign-out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-18T12:00:00Z'))
+      vi.mocked(messagesOf).mockResolvedValue({ items: [{ ...row('12', false), expiresAt: '2026-12-19T12:00:00Z' }], hasMore: false })
+      const thread = threadOf('let-go', fakeDevice(calls) as unknown as Device)
+      await thread.open()
+      // The thread's, and the preview's.
+      expect(vi.getTimerCount()).toBe(2)
+
+      threadOf('let-go', fakeDevice(calls) as unknown as Device)
+      expect(vi.getTimerCount()).toBe(1)
+
+      clearSession('signedOut')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads the conversation again when the first page brings a change of retention', async () => {
+    // Caught up from their server as the page was read: after the conversation.
+    vi.mocked(conversationById).mockResolvedValueOnce(conversation).mockResolvedValue({ ...conversation, messageRetention: '1d' })
+    vi.mocked(messagesOf).mockResolvedValue({ items: [{ ...row('03', false), retention: '1d' }, row('02', false), row('01', true)], hasMore: false })
+    const thread = threadOf('first-page-retention', fakeDevice(calls) as unknown as Device)
+    await thread.open()
+    await vi.waitFor(() => expect(thread.snapshot().conversation?.messageRetention).toBe('1d'))
+  })
+
+  it("shows as unreadable a change of retention the server didn't take as sent, and keeps the retention", async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('retention-refused', device as unknown as Device)
+    await thread.open()
+    device.sendRetention.mockImplementation(async (_c, { value, clientId }) => ({
+      row: { ...row('03', true), clientId, retention: '0' },
+      payload: { v: 1, type: 'retention', value, sentAt: '' },
+    }))
+    // As `Device.read()` finds it: the value told the server isn't the one sealed.
+    device.read.mockImplementation(async (_c, r) =>
+      r.id === '03' ? { status: 'unreadable' } : { status: 'ok', payload: { v: 1, type: 'text', text: `text of ${r.id}`, sentAt: '', attachments: [] } },
+    )
+    await thread.setRetention('7d')
+    expect(texts(thread.snapshot()).at(-1)).toBe('unreadable')
+    expect(thread.snapshot().conversation?.messageRetention).toBe('90d')
+  })
+
+  it('shows as unreadable a text the server took with a retention', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('text-with-retention', device as unknown as Device)
+    await thread.open()
+    device.send.mockImplementation(async (_c, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId, retention: '7d' },
+      payload: { v: 1, type: 'text', text: 'hello', sentAt: '', attachments: [] },
+    }))
+    device.read.mockImplementation(async (_c, r) =>
+      r.id === '03' ? { status: 'unreadable' } : { status: 'ok', payload: { v: 1, type: 'text', text: `text of ${r.id}`, sentAt: '', attachments: [] } },
+    )
+    thread.send('hello', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('unreadable'))
+  })
+
+  it('keeps the retention it set though reading the conversation again fails', async () => {
+    const thread = threadOf('retention-offline', fakeDevice(calls) as unknown as Device)
+    await thread.open()
+    vi.mocked(conversationById).mockRejectedValue(new TypeError('Failed to fetch'))
+    await thread.setRetention('7d')
+    expect(thread.snapshot().conversation?.messageRetention).toBe('7d')
   })
 
   it('changes the retention with a message, and reads the conversation again', async () => {

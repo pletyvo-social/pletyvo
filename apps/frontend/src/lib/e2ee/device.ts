@@ -38,6 +38,15 @@ import * as http from '../messages/api'
 import type { Conversation, MessageRow, TrustMarkJson } from '../messages/api'
 import { retentionMinutes } from '../messages/retention'
 
+/**
+ * Whether the server took `row` as its sender wrote `payload`: a change of
+ * retention with the value sealed in it, anything else with none.
+ */
+export function takenAsWritten(row: MessageRow, payload: MessagePayload): boolean {
+  const told = retentionMinutes(row.retention)
+  return payload.type === 'retention' ? told !== null && told === retentionMinutes(payload.value) : row.retention === null
+}
+
 /** The routes a device calls: the API, or a fake one in tests. */
 export type DeviceServer = Pick<typeof http, 'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage'>
 
@@ -332,9 +341,7 @@ export class Device {
       })
       // A change of retention shows only as the server applies it: the
       // value the server was told must be the one the sender wrote.
-      const told = retentionMinutes(row.retention)
-      if (payload.type === 'retention' ? told === null || told !== retentionMinutes(payload.value) : row.retention !== null)
-        return { status: 'unreadable' }
+      if (!takenAsWritten(row, payload)) return { status: 'unreadable' }
       return { status: 'ok', payload }
     } catch (error) {
       if (!(error instanceof E2eeError)) throw error
