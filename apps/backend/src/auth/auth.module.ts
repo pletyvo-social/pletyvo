@@ -1,6 +1,9 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
+import { RedisModule } from '../common/redis.js';
 import { ActorsModule } from '../actors/actors.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
@@ -19,6 +22,14 @@ import {
   RefreshTokenFamilyRevocation,
 } from './refresh-token.entity.js';
 import { PostgresRefreshTokenStore } from './refresh-token.store.js';
+import { EmailSendLimit } from './email-send-limit.js';
+import { PendingSignups } from './pending-signups.js';
+import {
+  SIGNUP_MAIL_JOB_OPTIONS,
+  SIGNUP_MAIL_QUEUE,
+  SignupCodeJobs,
+} from './signup-code.jobs.js';
+import { SignupCodeProcessor } from './signup-code.processor.js';
 
 @Module({
   imports: [
@@ -29,6 +40,13 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
     ClockModule,
     CaptchaModule,
     InstanceModule,
+    // Sign-ups waiting for their emailed code, and the queue that sends it.
+    RedisModule,
+    BackgroundJobsModule,
+    BullModule.registerQueue({
+      name: SIGNUP_MAIL_QUEUE,
+      defaultJobOptions: SIGNUP_MAIL_JOB_OPTIONS,
+    }),
   ],
   controllers: [AuthController],
   providers: [
@@ -40,6 +58,10 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
     RefreshCookie,
     AllowedOriginGuard,
     RegistrationOpenGuard,
+    PendingSignups,
+    EmailSendLimit,
+    SignupCodeJobs,
+    SignupCodeProcessor,
   ],
   exports: [PostgresRefreshTokenStore, RefreshCookie, AllowedOriginGuard],
 })
