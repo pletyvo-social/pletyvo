@@ -9,6 +9,7 @@ import { hashSignupCode } from './signup-code.js';
 import {
   CODE_TTL_MS,
   MAX_SENDS,
+  MAX_WRONG_TRIES,
   RESEND_COOLDOWN_MS,
   SIGNUP_TTL_MS,
 } from './signup-limits.js';
@@ -45,10 +46,39 @@ export interface PendingSignupDetails {
   emailTaken: boolean;
 }
 
-/** Adds a wrong try only to a sign-up that exists (HINCRBY alone would make one). */
-const ADD_WRONG_TRY = `
-if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
-return redis.call('HINCRBY', KEYS[1], 'wrongTries', 1)
+/**
+ * What `checkCode()` found: `ok` hands the sign-up to this caller alone
+ * (it is gone from Redis); `invalid` counted a wrong try (`tries`, this one
+ * included); `expired` compared nothing (too many tries, or the code's
+ * time is over); `gone` there is no such sign-up, or its hour is over.
+ */
+export type CodeCheck =
+  | { result: 'ok'; signup: PendingSignup }
+  | { result: 'invalid'; tries: number }
+  | { result: 'expired' }
+  | { result: 'gone' };
+
+/**
+ * Decides a code in one step, so guesses sent at once can't be compared
+ * against a count read before the others were added. ARGV: now, the
+ * guess's hash, max wrong tries, sign-up lifetime. A sign-up for a taken
+ * address takes no code: it never got one.
+ */
+const CHECK_CODE = `
+local f = redis.call('HMGET', KEYS[1], 'wrongTries', 'codeExpiresAt',
+  'createdAt', 'emailTaken', 'codeHash')
+if not f[1] then return {'gone'} end
+local now = tonumber(ARGV[1])
+if now > tonumber(f[3]) + tonumber(ARGV[4]) then return {'gone'} end
+if tonumber(f[1]) >= tonumber(ARGV[3]) or now > tonumber(f[2]) then
+  return {'expired'}
+end
+if f[4] == 'false' and f[5] == ARGV[2] then
+  local all = redis.call('HGETALL', KEYS[1])
+  redis.call('DEL', KEYS[1])
+  return {'ok', all}
+end
+return {'invalid', redis.call('HINCRBY', KEYS[1], 'wrongTries', 1)}
 `;
 
 /**
@@ -76,8 +106,9 @@ return 'ok'
  * Redis, so nothing is in the database before the address is confirmed.
  * One hash per sign-up, `signup:<id>`, gone an hour after it began (the
  * TTL; `get()` also checks the time with `Clock`). Every change that
- * depends on what is stored is one atomic step: parallel requests can't
- * add tries unseen, send two codes, or take one sign-up twice.
+ * depends on what is stored is one atomic step: parallel guesses can't
+ * get past the wrong-try limit, nor resends send two codes, nor one
+ * sign-up be finished twice.
  */
 @Injectable()
 export class PendingSignups {
@@ -116,10 +147,37 @@ export class PendingSignups {
     return signup;
   }
 
-  /** The tries so far, this one included; null when the sign-up is gone. */
-  async addWrongTry(id: string): Promise<number | null> {
-    const tries = Number(await this.redis.eval(ADD_WRONG_TRY, 1, key(id)));
-    return tries < 0 ? null : tries;
+  /** Checks a guess, counts it when wrong, and takes the sign-up when right. */
+  async checkCode(id: string, code: string): Promise<CodeCheck> {
+    const answer = codeCheckAnswer.parse(
+      await this.redis.eval(
+        CHECK_CODE,
+        1,
+        key(id),
+        this.clock.now(),
+        hashSignupCode(id, code),
+        MAX_WRONG_TRIES,
+        SIGNUP_TTL_MS,
+      ),
+    );
+    switch (answer[0]) {
+      case 'ok': {
+        const stored = Object.fromEntries(
+          Array.from({ length: answer[1].length / 2 }, (_, i) => [
+            answer[1][2 * i],
+            answer[1][2 * i + 1],
+          ]),
+        );
+        return {
+          result: 'ok',
+          signup: { id, ...pendingSignupSchema.parse(stored) },
+        };
+      }
+      case 'invalid':
+        return { result: 'invalid', tries: answer[1] };
+      default:
+        return { result: answer[0] };
+    }
   }
 
   /** A new code that replaces the last one; null when the sign-up is gone. */
@@ -143,11 +201,6 @@ export class PendingSignups {
     return this.get(id);
   }
 
-  /** Removes the sign-up; true for the one caller that removed it. */
-  async take(id: string): Promise<boolean> {
-    return (await this.redis.del(key(id))) === 1;
-  }
-
   /** Puts a taken sign-up back, for its remaining time (after a failure). */
   async restore(signup: PendingSignup): Promise<void> {
     await this.write(signup);
@@ -169,6 +222,13 @@ export class PendingSignups {
     if (failed) throw failed;
   }
 }
+
+/** CHECK_CODE's reply, as ioredis gives it. */
+const codeCheckAnswer = z.union([
+  z.tuple([z.literal('ok'), z.array(z.string())]),
+  z.tuple([z.literal('invalid'), z.number().int()]),
+  z.tuple([z.enum(['expired', 'gone'])]),
+]);
 
 function key(id: string): string {
   return `signup:${id}`;

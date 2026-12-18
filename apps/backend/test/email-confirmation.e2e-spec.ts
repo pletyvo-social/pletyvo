@@ -328,6 +328,31 @@ describe('Email confirmation at sign-up (e2e)', () => {
     expect(captcha.check).toHaveBeenCalledWith('pass');
   });
 
+  it('compares at most 5 of many guesses sent at once', async () => {
+    const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+    try {
+      const { signupId, code } = await start();
+      const answers = await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          post('register/verify', {
+            signupId,
+            code: String((Number(code) + 1 + i) % 1_000_000).padStart(6, '0'),
+          }),
+        ),
+      );
+      expect(answers.map((res) => res.status)).toEqual(Array(20).fill(400));
+      const rejected = record.mock.calls.filter(
+        ([event]) => event === 'signup.code_rejected',
+      );
+      expect(rejected).toHaveLength(5);
+      await post('register/verify', { signupId, code })
+        .expect(400)
+        .expect(({ body }) => expect(body.errorCode).toBe('CODE_EXPIRED'));
+    } finally {
+      record.mockRestore();
+    }
+  });
+
   it('logs sign-up steps with the sign-up id only', async () => {
     const record = vi.spyOn(t.app.get(ActivityLog), 'record');
     try {

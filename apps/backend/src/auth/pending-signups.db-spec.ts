@@ -66,21 +66,66 @@ describe('PendingSignups (Redis)', () => {
     expect(await signups.get('nope_nope_nope_nope_no')).toBeNull();
   });
 
-  it('counts wrong tries without losing any, and not for a gone sign-up', async () => {
+  it('compares at most 5 guesses sent at once, then refuses even the right code', async () => {
     const { id } = await signups.create(details, '004213');
-    const counts = await Promise.all(
-      Array.from({ length: 10 }, () => signups.addWrongTry(id)),
-    );
-    expect(counts.map(Number).sort((a, b) => a - b)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    // Sent in this order on one connection, so Redis runs them in this order.
+    const results = await Promise.all([
+      ...Array.from({ length: 20 }, () => signups.checkCode(id, '111111')),
+      signups.checkCode(id, '004213'),
     ]);
-    expect(await signups.addWrongTry('nope_nope_nope_nope_no')).toBeNull();
+    expect(results.slice(0, 5)).toEqual(
+      [1, 2, 3, 4, 5].map((tries) => ({ result: 'invalid', tries })),
+    );
+    expect(new Set(results.slice(5).map((r) => r.result))).toEqual(
+      new Set(['expired']),
+    );
+    expect((await signups.get(id))?.wrongTries).toBe(5);
+  });
+
+  it('takes the sign-up away for the right code, once', async () => {
+    const created = await signups.create(details, '004213');
+    const results = await Promise.all([
+      signups.checkCode(created.id, '004213'),
+      signups.checkCode(created.id, '004213'),
+    ]);
+    expect(results).toEqual([
+      { result: 'ok', signup: created },
+      { result: 'gone' },
+    ]);
+    expect(await signups.get(created.id)).toBeNull();
+
+    await signups.restore(created);
+    expect(await signups.get(created.id)).toEqual(created);
+  });
+
+  it('calls a code past its 10 minutes expired, and an hour-old or unknown sign-up gone', async () => {
+    const { id } = await signups.create(details, '004213');
+    now += 10 * MINUTE + 1;
+    expect(await signups.checkCode(id, '004213')).toEqual({
+      result: 'expired',
+    });
+    now += 50 * MINUTE;
+    expect(await signups.checkCode(id, '004213')).toEqual({ result: 'gone' });
+    expect(await signups.checkCode('nope_nope_nope_nope_no', '004213')).toEqual(
+      { result: 'gone' },
+    );
     expect(await redis.exists('signup:nope_nope_nope_nope_no')).toBe(0);
+  });
+
+  it('takes no code for an address that already has an account', async () => {
+    const { id } = await signups.create(
+      { ...details, emailTaken: true },
+      '004213',
+    );
+    expect(await signups.checkCode(id, '004213')).toEqual({
+      result: 'invalid',
+      tries: 1,
+    });
   });
 
   it('replaces the code at most once a minute, and up to 5 sends', async () => {
     const { id } = await signups.create(details, '000001');
-    await signups.addWrongTry(id);
+    await signups.checkCode(id, '999999');
     now += 59_000;
     expect(await signups.replaceCode(id, '000002')).toBe('too-soon');
 
@@ -122,19 +167,6 @@ describe('PendingSignups (Redis)', () => {
     expect(replaced).toMatchObject({ codeExpiresAt: createdAt + 60 * MINUTE });
   });
 
-  it('gives a sign-up to only one of two callers taking it at once', async () => {
-    const created = await signups.create(details, '000001');
-    const taken = await Promise.all([
-      signups.take(created.id),
-      signups.take(created.id),
-    ]);
-    expect(taken.filter(Boolean)).toHaveLength(1);
-    expect(await signups.get(created.id)).toBeNull();
-
-    await signups.restore(created);
-    expect(await signups.get(created.id)).toEqual(created);
-  });
-
   it('tells whether a send is still the current one', async () => {
     const { id } = await signups.create(details, '000001');
     expect(await signups.isCurrentSend(id, 1)).toBe(true);
@@ -142,7 +174,7 @@ describe('PendingSignups (Redis)', () => {
     await signups.replaceCode(id, '000002');
     expect(await signups.isCurrentSend(id, 1)).toBe(false);
     expect(await signups.isCurrentSend(id, 2)).toBe(true);
-    await signups.take(id);
+    await signups.checkCode(id, '000002');
     expect(await signups.isCurrentSend(id, 2)).toBe(false);
   });
 });

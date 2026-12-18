@@ -14,7 +14,7 @@ import { AuthService } from './auth.service.js';
 import type { PendingSignupView } from './auth.views.js';
 import { EmailSendLimit } from './email-send-limit.js';
 import { type PendingSignup, PendingSignups } from './pending-signups.js';
-import { newSignupCode, sameSignupCode } from './signup-code.js';
+import { newSignupCode } from './signup-code.js';
 import { SignupCodeJobs } from './signup-code.jobs.js';
 import {
   MAX_SENDS,
@@ -105,27 +105,21 @@ export class SignupService {
   }
 
   async verify({ signupId, code }: VerifySignupInput): Promise<TokenPair> {
-    const signup = await this.signups.get(signupId);
-    if (!signup) throw notFound();
-    if (
-      signup.wrongTries >= MAX_WRONG_TRIES ||
-      this.clock.now() > signup.codeExpiresAt
-    )
-      throw codeExpired();
-    // A sign-up for a taken address takes no code: it never got one.
-    if (signup.emailTaken || !sameSignupCode(signup.codeHash, signupId, code)) {
-      const tries = await this.signups.addWrongTry(signupId);
-      if (tries === null) throw notFound();
+    // One atomic step: guesses sent at once count against one limit.
+    const check = await this.signups.checkCode(signupId, code);
+    if (check.result === 'gone') throw notFound();
+    if (check.result === 'expired') throw codeExpired();
+    if (check.result === 'invalid') {
       this.activity.record('signup.code_rejected', { signupId });
-      if (tries >= MAX_WRONG_TRIES) throw codeExpired();
+      if (check.tries >= MAX_WRONG_TRIES) throw codeExpired();
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'CODE_INVALID',
         'errors.signup.codeInvalid',
       );
     }
-    // One of two right codes at once wins; the other finds it gone.
-    if (!(await this.signups.take(signupId))) throw notFound();
+    // Only this caller has it now: a second right code at once finds it gone.
+    const { signup } = check;
     try {
       return await this.auth.createAccount({
         email: signup.email,
