@@ -354,9 +354,10 @@ export class PushSubscriptionsService {
     groupKey: string,
   ): Promise<PushMessage> {
     const locale = user.locale;
+    const bannedName = this.bannedName(user);
     const first = view.actors[0];
-    const name = first ? actorName(first) : '?';
-    const group = view.group ? actorName(view.group) : '';
+    const name = first ? actorName(first, bannedName) : '?';
+    const group = view.group ? actorName(view.group, bannedName) : '';
     const others = view.actorCount - 1;
     const title =
       view.type === 'group_join_approved'
@@ -400,7 +401,17 @@ export class PushSubscriptionsService {
       sender: senders.get(senderActorId),
       body: String(body),
       unread: await this.unread(user),
+      bannedName: this.bannedName(user),
     });
+  }
+
+  /** How a banned person is named to `user`, as the app names them. */
+  private bannedName(user: User): string {
+    return String(
+      this.i18n.translate('notifications.push.bannedName', {
+        locale: user.locale,
+      }),
+    );
   }
 
   /** For the app's badge: unread notifications and unread messages together. */
