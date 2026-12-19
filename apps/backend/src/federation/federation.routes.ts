@@ -8,9 +8,11 @@ import {
   Create,
   Delete,
   Follow,
+  Invite,
   Like,
   Note,
   Reject,
+  Remove,
   TentativeAccept,
   TentativeReject,
   Undo,
@@ -25,6 +27,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteGroupMemberships } from './remote-group-memberships.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemotePosts } from './remote-posts.js';
 import { SOFTWARE } from './software.js';
@@ -50,6 +53,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly inbox: InboxHandlers,
     private readonly remotePosts: RemotePosts,
     private readonly remoteMessages: RemoteMessages,
+    private readonly remoteGroups: RemoteGroupMemberships,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
@@ -113,10 +117,18 @@ export class FederationRoutes implements OnModuleInit {
       // An encrypted message (RemoteMessages) first, here and below: what
       // is none goes on to what it was before there were any.
       .on(Accept, async (ctx, accept) => {
-        if (!(await this.remoteMessages.accepted(ctx, accept)))
-          await this.inbox.accept(ctx, accept);
+        if (await this.remoteMessages.accepted(ctx, accept)) return;
+        // A group of another server approving a request of a person here.
+        if (await this.remoteGroups.accepted(ctx, accept)) return;
+        await this.inbox.accept(ctx, accept);
       })
-      .on(Reject, (ctx, reject) => this.inbox.reject(ctx, reject))
+      .on(Reject, async (ctx, reject) => {
+        if (await this.remoteGroups.rejected(ctx, reject)) return;
+        await this.inbox.reject(ctx, reject);
+      })
+      // Memberships of people here in groups of other Pletyvo servers.
+      .on(Invite, (ctx, invite) => this.remoteGroups.invited(ctx, invite))
+      .on(Remove, (ctx, remove) => this.remoteGroups.removed(ctx, remove))
       // Subtypes of the two above, which would reach their listeners: a
       // tentative answer is no answer yet.
       .on(TentativeAccept, (_ctx, activity) => this.inbox.ignore(activity))

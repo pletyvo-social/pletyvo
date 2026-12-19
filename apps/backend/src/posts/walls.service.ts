@@ -130,8 +130,8 @@ export class WallsService {
   private async of(actor: Actor, viewer: Viewer | null): Promise<Wall | null> {
     // A persona writes on its group's wall, and has none of its own.
     if (actor.type === 'persona') return null;
-    // Groups on other servers have no wall here yet (LATER).
-    if (actor.type === 'group') {
+    // A group on another server: remoteWall(), for its members here.
+    if (actor.type === 'group' && actor.domain === null) {
       const [group, role] = await Promise.all([
         this.groups.findSettings(actor.id),
         this.groups.roleOf(actor.id, viewer?.actorId ?? null),
@@ -173,6 +173,18 @@ export class WallsService {
     viewer: Viewer | null,
   ): Promise<Wall | null> {
     if (!viewer) return null;
+    // A group's on another server, whose posts people here who are its
+    // members read here (kept by RemotePosts): their role is their copy of
+    // their membership's. Nobody here writes on it.
+    if (actor.type === 'group') {
+      const role = await this.groups.roleOf(actor.id, viewer.actorId);
+      return {
+        actor,
+        role,
+        friend: false,
+        rules: { type: 'group', postPolicy: 'admins', role: null },
+      };
+    }
     const friendship = await this.follows.friendship(viewer.actorId, actor.id);
     return {
       actor,
