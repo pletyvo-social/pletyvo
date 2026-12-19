@@ -2628,6 +2628,9 @@ paths:
                 membersHidden:
                   description: Whether only moderators and up see who is in the group. Everyone else sees how many there are.
                   type: boolean
+                hiddenFromSearch:
+                  description: Whether the group stays out of group search, the topic lists and post search (for anyone but its members). Its page, address and invitations work as before.
+                  type: boolean
                 accent:
                   type: string
                   enum:
@@ -8307,6 +8310,9 @@ components:
         membersHidden:
           type: boolean
           description: Whether only moderators and up see who is in the group.
+        hiddenFromSearch:
+          type: boolean
+          description: Whether the group stays out of group search, the topic lists and post search for anyone but its members.
         appearance:
           type: object
           properties:
@@ -8397,6 +8403,7 @@ components:
         - personasAllowed
         - membersWriteAsGroup
         - membersHidden
+        - hiddenFromSearch
         - appearance
         - counts
         - membership

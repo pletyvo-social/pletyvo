@@ -9,6 +9,7 @@ import { ActorKey, type KeyAlgorithm } from '../actors/actor-key.entity.js';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { Group as GroupSettings } from '../groups/group.entity.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { renderPlainText } from '../posts/render-post.js';
@@ -81,6 +82,8 @@ export class FederatedActors {
     @InjectRepository(ProfileAppearance)
     private readonly appearances: Repository<ProfileAppearance>,
     @InjectRepository(Persona) private readonly personas: Repository<Persona>,
+    @InjectRepository(GroupSettings)
+    private readonly groups: Repository<GroupSettings>,
   ) {}
 
   /** The actor a Fedify identifier names, if other servers may see it. */
@@ -119,9 +122,12 @@ export class FederatedActors {
     ctx: RequestContext<void>,
     { actor, identifier, hidden }: FederatedActor,
   ): Promise<Person | Group> {
-    const [keys, appearance] = await Promise.all([
+    const [keys, appearance, settings] = await Promise.all([
       ctx.getActorKeyPairs(identifier),
       hidden ? null : this.appearances.findOneBy({ actorId: actor.id }),
+      !hidden && actor.type === 'group'
+        ? this.groups.findOneBy({ actorId: actor.id })
+        : null,
     ]);
     const id = ctx.getActorUri(identifier);
     const essentials = {
@@ -159,6 +165,10 @@ export class FederatedActors {
       // A Follow of a person is a friend request, which they answer; a group
       // takes every follower; a persona none (InboxHandlers turns it down).
       manuallyApprovesFollowers: actor.type !== 'group',
+      // A group hidden from search asks other servers to keep it out of
+      // their directories too; people say nothing, as before.
+      discoverable:
+        actor.type === 'group' ? !(settings?.hiddenFromSearch ?? false) : null,
     };
     return actor.type === 'group' ? new Group(values) : new Person(values);
   }

@@ -29,4 +29,41 @@ describe('FederatedActors.document', () => {
     expect(person.outboxId).toBeNull();
     expect(person.preferredUsername).toBeNull();
   });
+
+  describe('a group', () => {
+    const kino = {
+      id: 'g1',
+      type: 'group',
+      username: 'kino',
+      createdAt: new Date('2026-12-01T10:00:00Z'),
+    } as Actor;
+    const withGroup = (hiddenFromSearch: boolean) =>
+      new FederatedActors(
+        ...([
+          undefined,
+          undefined,
+          undefined,
+          { images: async () => new Map() },
+          undefined,
+          { findOneBy: async () => null },
+          undefined,
+          { findOneBy: async () => ({ actorId: 'g1', hiddenFromSearch }) },
+        ] as unknown as ConstructorParameters<typeof FederatedActors>),
+      );
+    const doc = (hidden: boolean) =>
+      withGroup(hidden).document(ctx, {
+        actor: kino,
+        ref: { type: 'group', name: 'kino' },
+        identifier: 'group:kino',
+        hidden: false,
+      });
+
+    it('is discoverable while it shows in search', async () => {
+      expect((await doc(false)).discoverable).toBe(true);
+    });
+
+    it('asks other servers to keep it out of their directories while hidden from search', async () => {
+      expect((await doc(true)).discoverable).toBe(false);
+    });
+  });
 });

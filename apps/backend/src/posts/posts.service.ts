@@ -603,7 +603,8 @@ export class PostsService {
   /**
    * Posts whose text has `text` in it, case ignored, newest first: those
    * the viewer may read, on any wall. Comments are read under their post,
-   * and wall_only posts stay on their wall, so neither is found here.
+   * and wall_only posts stay on their wall, so neither is found here; nor
+   * are posts of a group hidden from search, but by its active members.
    */
   search(viewer: User, text: string, page: PageQuery): Promise<PostPage> {
     const query = this.posts
@@ -611,7 +612,17 @@ export class PostsService {
       .where('post.contentSource ILIKE :pattern', {
         pattern: likePattern(text),
       })
-      .andWhere(`post.visibility <> 'wall_only'`);
+      .andWhere(`post.visibility <> 'wall_only'`)
+      .andWhere(
+        `NOT EXISTS (SELECT 1 FROM "groups" "search_hidden"
+          WHERE "search_hidden"."actor_id" = post.wallActorId
+            AND "search_hidden"."hidden_from_search"
+            AND NOT EXISTS (SELECT 1 FROM "group_members" "search_member"
+              WHERE "search_member"."group_actor_id" = "search_hidden"."actor_id"
+                AND "search_member"."member_actor_id" = :searcher
+                AND "search_member"."status" = 'active'))`,
+        { searcher: viewer.actorId },
+      );
     return this.page(whereTopLevel(query, 'post'), viewer, page);
   }
 

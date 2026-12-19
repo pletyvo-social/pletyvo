@@ -242,6 +242,7 @@ export class GroupsService {
       personasAllowed: group.personasAllowed,
       membersWriteAsGroup: group.membersWriteAsGroup,
       membersHidden: group.membersHidden,
+      hiddenFromSearch: group.hiddenFromSearch,
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
@@ -295,6 +296,7 @@ export class GroupsService {
     const { name: displayName, description: summary } = input;
     const { topics, joinPolicy, postPolicy, rules } = input;
     const { personasAllowed, membersWriteAsGroup, membersHidden } = input;
+    const { hiddenFromSearch } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
@@ -329,6 +331,7 @@ export class GroupsService {
           personasAllowed,
           membersWriteAsGroup,
           membersHidden,
+          hiddenFromSearch,
         },
       );
       await updateIfAny(
@@ -348,7 +351,8 @@ export class GroupsService {
 
   /**
    * Groups whose name or slug contains `query` (case ignored) and that have
-   * `topic`, newest first.
+   * `topic`, newest first. Never one hidden from search, even for its
+   * members: they have it among theirs (`mine()`).
    */
   async search(
     { query, topic, cursor, limit }: GroupSearch,
@@ -356,7 +360,8 @@ export class GroupsService {
   ): Promise<GroupPage> {
     const builder = this.groups
       .createQueryBuilder('g')
-      .innerJoinAndSelect('g.actor', 'actor');
+      .innerJoinAndSelect('g.actor', 'actor')
+      .where('g.hiddenFromSearch = false');
     if (query) {
       builder.andWhere(
         new Brackets((match) =>
@@ -434,11 +439,12 @@ export class GroupsService {
     return { items: (await this.topicCounts.items).slice(0, limit) };
   }
 
-  /** The MAX_TOPICS_LISTED topics groups use most. */
+  /** The MAX_TOPICS_LISTED topics groups use most, groups hidden from search left out. */
   private async countTopics(): Promise<TopicList['items']> {
     const rows: { topic: string; count: number }[] = await this.groups.query(
       `SELECT t.topic, count(*)::int AS count
          FROM "groups" g CROSS JOIN LATERAL unnest(g."topics") AS t(topic)
+        WHERE NOT g."hidden_from_search"
         GROUP BY t.topic
         ORDER BY count DESC, t.topic ASC
         LIMIT $1`,
