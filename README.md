@@ -15,9 +15,9 @@
 
 ---
 
-> **Status: early development.** The interface and federation are under active development; the web app is connected to the backend API.
+> **Status: early development.** The web app, its API and federation work, and they change quickly. There is no public server yet.
 
-*Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends, join each other's groups and read each other's walls.
+*Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends, read and comment on each other's posts, and follow each other's groups.
 
 It is a non-commercial, open-source project from Ukraine, built in English and Ukrainian from day one.
 
@@ -53,14 +53,14 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
   &nbsp;
   <img src="docs/screenshots/mobile-group.png" width="240" alt="Group on a phone">
 </p>
-<p align="center"><i>On phones, a bottom menu: Feed, Groups, Messages, Me.</i></p>
+<p align="center"><i>On phones, a bottom menu: Feed, Friends, Groups, Messages, Me.</i></p>
 
 ## Principles
 
-- **Federated.** Anyone can host a server, and servers interoperate over ActivityPub, so Pletyvo is part of the wider fediverse. You can move your profile to another server.
-- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Private messages are end-to-end encrypted, with post-quantum keys: the server can't read them (the server side is built, the screens come next).
+- **Federated.** Anyone can host a server, and servers interoperate over ActivityPub, so Pletyvo is part of the wider fediverse. Moving your profile to another server is planned.
+- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Private messages are end-to-end encrypted, with post-quantum keys: the server can't read them, and each chat's messages expire after a time its people choose.
 - **Calm by design.** The feed is chronological. There are no ads, no recommendation algorithm and no AI-generated content.
-- **Yours to shape.** You can customise your profile today. Personal colour palettes are coming.
+- **Yours to shape.** You can customise your profile and pick a colour scheme: the light «Затишок» or the dark «Жарина». Palettes of your own are coming.
 - **Installable.** Pletyvo is a web app you can install on your phone or computer (Android, iOS, desktop), with no app store and no tracking.
 - **Multilingual.** English and Ukrainian from the start, with more languages to come.
 - **Non-commercial and free software** under [AGPL-3.0](LICENSE).
@@ -69,14 +69,18 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 
 | Area | What's in the MVP |
 | --- | --- |
-| **Profile** | Profile page with avatar, cover, bio and stats; profile appearance (cover colour, pattern); privacy setting for who can see the profile |
-| **Wall and posts** | Write on your own or a friend's wall; per-post visibility (everyone / friends / only me); likes and comment counts |
+| **Profile** | Profile page with avatar, cover, bio and stats; profile appearance (cover colour, pattern); privacy setting for who can see the profile; photos and albums |
+| **Wall and posts** | Write on your own or a friend's wall; per-post visibility (everyone / friends / only me); photos with or without text; likes, comments (with photos) and reposts |
+| **Friends** | Friend requests with a note; friends across servers |
 | **Feed** | Chronological feed from friends and groups, filterable by *All / Friends / Groups* |
-| **Groups** | Create and join groups; group page with description, members, moderators and posts; group profiles (personas) to post as, posting as the group, and a pinned post |
-| **Accounts** | Sign-up and sign-in, sessions with refresh tokens |
-| **Media** | Image uploads for avatars, covers and posts |
-| **Federation (basic)** | WebFinger and NodeInfo; ActivityPub actors for users and groups; follow and receive posts across servers |
-| **Self-hosting** | Docker Compose setup with PostgreSQL and Redis |
+| **Groups** | Create and join groups, find them by topic; group page with description, members, moderators and posts; group profiles (personas) to post as, posting as the group, and a pinned post |
+| **Private messages** | End-to-end encrypted chats and files, between Pletyvo servers too; messages expire after a time set per chat |
+| **Search** | People and posts, and people on other servers by their address |
+| **Accounts** | Sign-up and sign-in, sessions with refresh tokens; optional email confirmation and hCaptcha; the colour scheme kept on the account |
+| **Moderation** | Administrators block for a while, ban and verify people of their server; anyone can block a person from messaging them |
+| **Media** | Image uploads for avatars, covers, posts and comments, on a volume or in S3-compatible storage |
+| **Federation** | WebFinger and NodeInfo; ActivityPub actors for users and groups; friends, follows, posts, comments, likes and reposts across servers; following a public group from another server |
+| **Self-hosting** | Docker Compose or Podman Quadlets, with PostgreSQL, Redis, Caddy and CrowdSec; optional worker containers for the background work |
 | **Installable web app** | Add to home screen on Android, iOS and desktop; opens full screen; app shell works offline |
 | **Notifications** | A bell for friend requests, posts on your wall and group news, live while the app is open; optional push to a closed browser (Web Push, through the browser's own push service); a switch per kind |
 | **i18n** | Full UI in English and Ukrainian |
@@ -95,14 +99,14 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 
 **Next**
 - [x] **Personas in groups**: a separate in-group profile (for example a D&D character) with its own name, avatar and bio. You post in the group as that persona and decide whether your main profile is visible.
-- [ ] **Personal palettes**: every user can pick or build their own colour theme
+- [ ] **Personal palettes**: every user can build their own colour theme (today they pick one of two schemes)
 - [x] Friends (mutual follow), comments, reposts and notifications
-- [ ] Moderation tools, including blocking across servers
+- [x] Moderation on a server: administrators block, ban and verify people
+- [ ] Blocking across servers, and more moderation tools
 - [ ] Account export and import; moving your account between servers (ActivityPub `Move`)
 
 **Later**
-- [x] **End-to-end encrypted private messages**, with post-quantum keys: the server side and the encryption package ([`packages/e2ee`](packages/e2ee)), also between Pletyvo servers. [What it protects and what it doesn't](docs/guide/encrypted-messages.md)
-- [x] Private messages in the web app
+- [x] **End-to-end encrypted private messages**, with post-quantum keys, in the web app and between Pletyvo servers ([`packages/e2ee`](packages/e2ee)). [What it protects and what it doesn't](docs/guide/encrypted-messages.md)
 - [x] Topic-based group discovery
 - [ ] Compatibility with Mastodon-style client apps (OAuth for third-party clients)
 - [ ] More interface languages
@@ -111,13 +115,13 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 
 - **Monorepo:** pnpm workspaces
 - **Frontend:** React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
-- **Backend:** NestJS, TypeORM, PostgreSQL, Redis
+- **Backend:** NestJS, TypeORM, PostgreSQL, Redis and BullMQ, a transactional outbox for what other servers are sent
 - **Federation:** ActivityPub (WebFinger, NodeInfo, actors) via Fedify
 - **Message encryption:** ML-KEM-768 with X25519, Ed25519 with ML-DSA-65, AES-256-GCM, on the device only ([`packages/e2ee`](packages/e2ee), built on [noble](https://paulmillr.com/noble/))
 
 ## Getting started
 
-Requirements: Node.js (see [`.nvmrc`](.nvmrc)) and pnpm.
+Requirements: Node.js (see [`.nvmrc`](.nvmrc)), pnpm and Docker.
 
 ```sh
 pnpm install
@@ -125,13 +129,14 @@ pnpm install
 # frontend at http://localhost:5173 (proxies /api to the backend)
 pnpm --filter frontend dev
 
-# backend (needs Postgres and Redis)
-pnpm --filter backend db:up
-cp apps/backend/.env.example apps/backend/.env   # then fill in the empty values
+# backend at http://localhost:3000
+pnpm --filter backend db:up                      # Postgres, Redis and Mailpit
+cp apps/backend/.env.example apps/backend/.env
+# then set JWT_ACCESS_KEY (openssl rand -base64 32); leave the other empty values empty
 pnpm --filter backend start:dev
 ```
 
-See [`apps/frontend/README.md`](apps/frontend/README.md) for how theming and translations work.
+See [`apps/frontend/README.md`](apps/frontend/README.md) for how theming and translations work, and the [developer guide](docs/guide/introduction.md) for the architecture and the checks before a pull request.
 
 ## Contributing
 
