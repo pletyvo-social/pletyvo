@@ -13,6 +13,7 @@ import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { UndoneLikesCleanup } from '../src/federation/undone-likes.cleanup.js';
 import { FollowsService } from '../src/follows/follows.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { geotaggedJpeg } from './support/images.js';
 import { signedGet } from './support/remote-friends.js';
 import { type Received, RemoteServer } from './support/remote-server.js';
 
@@ -422,6 +423,32 @@ describe('Federation (e2e)', () => {
         expect(note.quoteUrl).toBeNull();
         expect(note.content?.toString()).toBe(`<p>${String(line)}</p>`);
       }
+    });
+
+    it('serves a post of photos alone as a Note with its picture and no words', async () => {
+      const author = await registerUser(t);
+      const photo = (
+        await t
+          .http()
+          .post('/api/v1/media')
+          .set(author.auth)
+          .field('kind', 'post_image')
+          .attach('file', await geotaggedJpeg(), 'photo.jpg')
+          .expect(201)
+      ).body as { id: string };
+      const created = (
+        await t
+          .http()
+          .post('/api/v1/walls/me/posts')
+          .set(author.auth)
+          .send({ mediaIds: [photo.id] })
+          .expect(201)
+      ).body as { id: string };
+      const note = await Note.fromJsonLd(
+        (await get(`/posts/${created.id}`).expect(200)).body,
+      );
+      expect(note.content?.toString() ?? '').toBe('');
+      expect(await Array.fromAsync(note.getAttachments())).toHaveLength(1);
     });
 
     it('serves comments as Notes in reply to their post, where other servers see the post', async () => {

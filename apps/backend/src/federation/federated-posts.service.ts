@@ -586,12 +586,14 @@ export class FederatedPosts {
               ccs: [],
             };
       const quote = post.sharedPostId && quotes.get(post.sharedPostId);
-      // A live post without words is a share. When what it shares is gone
-      // or hidden from other servers, a line says so rather than an empty
-      // Note; the same line whichever it is, so it tells nothing about why.
+      // A share without words whose post is gone or hidden from other
+      // servers says so in a line rather than as an empty Note; the same
+      // line whichever it is, so it tells nothing about why. A post of
+      // pictures alone has no words: its attachments are what it says.
       const content = quote
         ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
-        : post.contentHtml || this.unavailableHtml();
+        : post.contentHtml ||
+          (post.sharedPostId ? this.unavailableHtml() : '');
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
