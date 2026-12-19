@@ -33,6 +33,7 @@ function group(slug: string, fields: Partial<GroupSummary> = {}, membership: Mem
     avatar: null,
     accent: 'sand',
     coverPattern: 'weave',
+    cover: null,
     counts: { members: 3 },
     membership,
     ...fields,

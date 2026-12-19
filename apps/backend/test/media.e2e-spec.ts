@@ -233,7 +233,7 @@ describe('Media (e2e)', () => {
     });
   });
 
-  it('sets a group avatar from an admin’s upload', async () => {
+  it('sets a group avatar and cover from an admin’s uploads', async () => {
     const owner = await registerUser(t);
     groups += 1;
     const slug = `media_group_${process.pid}_${groups}`.slice(0, 30);
@@ -243,17 +243,32 @@ describe('Media (e2e)', () => {
       .send({ slug, name: 'Pictures' })
       .expect(201);
     const avatar = await upload(owner, 'avatar');
+    const cover = await upload(owner, 'cover');
     const res = await http()
       .patch(`/api/v1/groups/${slug}`)
       .set(owner.auth)
-      .send({ avatarMediaId: avatar })
+      .send({ avatarMediaId: avatar, coverMediaId: cover })
       .expect(200);
     expect(res.body.appearance.avatar).toMatchObject({ id: avatar });
+    expect(res.body.appearance.cover).toMatchObject({ id: cover });
+
+    // Both follow the group into lists, for its card.
     const list = await http()
       .get('/api/v1/groups/mine')
       .set(owner.auth)
       .expect(200);
     expect(list.body.items[0].avatar).toMatchObject({ id: avatar });
+    expect(list.body.items[0].cover).toMatchObject({ id: cover });
+    const found = await http()
+      .get('/api/v1/groups')
+      .query({ query: slug })
+      .expect(200);
+    expect(found.body.items).toEqual([
+      expect.objectContaining({
+        slug,
+        cover: expect.objectContaining({ id: cover }),
+      }),
+    ]);
 
     // Members can't change it.
     const member = await registerUser(t);

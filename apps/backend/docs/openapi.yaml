@@ -8491,6 +8491,11 @@ components:
             - weave
             - stripes
             - none
+        cover:
+          nullable: true
+          description: The cover's picture, drawn over its colour and pattern.
+          allOf:
+            - $ref: "#/components/schemas/Image"
         counts:
           type: object
           properties:
@@ -8515,6 +8520,7 @@ components:
         - avatar
         - accent
         - coverPattern
+        - cover
         - counts
         - membership
       additionalProperties: false

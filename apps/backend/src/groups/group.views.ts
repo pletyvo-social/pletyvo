@@ -40,6 +40,9 @@ export const groupSummarySchema = z
     avatar: imageSchema.nullable(),
     accent: z.enum(ACCENTS).describe("The cover's colour, for a card's band."),
     coverPattern: z.enum(COVER_PATTERNS),
+    cover: imageSchema
+      .nullable()
+      .describe("The cover's picture, drawn over its colour and pattern."),
     counts: z.object({ members: z.number().int() }),
     membership: viewerMembership,
   })
