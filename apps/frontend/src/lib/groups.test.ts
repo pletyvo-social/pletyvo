@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { cleanSlug, isValidTopic, normalizeTopic, SLUG_PATTERN, suggestSlug } from './groups'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { tokenFor } from '../test/session'
+import { approveMember, cleanSlug, inviteMember, isValidTopic, normalizeTopic, SLUG_PATTERN, suggestSlug } from './groups'
+import { clearSession, signedIn } from './session'
 
 describe('suggestSlug', () => {
   it('writes a Ukrainian name in Latin letters', () => {
@@ -45,5 +47,37 @@ describe('topics', () => {
     expect(isValidTopic('-kino')).toBe(false)
     expect(isValidTopic('два слова')).toBe(false)
     expect(isValidTopic('a'.repeat(31))).toBe(false)
+  })
+})
+
+describe('inviting and approving', () => {
+  const member = { actor: { id: 'a' }, role: 'member', status: 'invited', joinedAt: null }
+
+  function server() {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(member)))
+    vi.stubGlobal('fetch', fetch)
+    return () => fetch.mock.calls.map(([url, init]) => ({ url, method: init.method, body: init.body }))
+  }
+
+  afterEach(() => {
+    clearSession()
+    vi.unstubAllGlobals()
+  })
+
+  it('invites by handle, as the backend takes it', async () => {
+    const sent = server()
+    await inviteMember('kyiv_cats', '@olena@b.example')
+    expect(sent()).toEqual([
+      { url: '/api/v1/groups/kyiv_cats/invitations', method: 'POST', body: JSON.stringify({ handle: '@olena@b.example' }) },
+    ])
+  })
+
+  it('approves a request by making the membership active', async () => {
+    const sent = server()
+    await approveMember('kyiv_cats', 'olena')
+    expect(sent()).toEqual([
+      { url: '/api/v1/groups/kyiv_cats/members/olena', method: 'PATCH', body: JSON.stringify({ status: 'active' }) },
+    ])
   })
 })

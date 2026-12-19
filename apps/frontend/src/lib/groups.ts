@@ -95,6 +95,19 @@ export function banMember(slug: string, username: string): Promise<MemberView> {
   return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { status: 'banned' } })
 }
 
+/**
+ * Invites someone: a username here, or `@name@server` for a person on
+ * another Pletyvo server. Moderators and up. They join by accepting.
+ */
+export function inviteMember(slug: string, handle: string): Promise<MemberView> {
+  return api<MemberView>(`/groups/${encodeURIComponent(slug)}/invitations`, { method: 'POST', body: { handle } })
+}
+
+/** Approves a request to join: the person becomes a member. Moderators and up. */
+export function approveMember(slug: string, username: string): Promise<MemberView> {
+  return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { status: 'active' } })
+}
+
 const ROLE_RANK: Record<GroupRole, number> = { member: 0, moderator: 1, admin: 2, owner: 3 }
 
 /** Whether someone with `role` may kick or ban someone with `target`: a moderator or up, above them. */
