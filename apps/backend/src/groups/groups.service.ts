@@ -475,7 +475,7 @@ export class GroupsService {
       this.appearances.findBy({ actorId: In(ids) }),
     ]);
     const images = await this.media.images(
-      appearances.map((a) => a.avatarMediaId),
+      appearances.flatMap((a) => [a.avatarMediaId, a.coverMediaId]),
     );
     const byActor = new Map(appearances.map((a) => [a.actorId, a]));
     const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
@@ -494,6 +494,7 @@ export class GroupsService {
         avatar: images.get(appearance.avatarMediaId ?? '') ?? null,
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
+        cover: images.get(appearance.coverMediaId ?? '') ?? null,
         counts: { members: counts.get(actorId) ?? 0 },
         membership: membership ? membershipView(membership) : null,
       };

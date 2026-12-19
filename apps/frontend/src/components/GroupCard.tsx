@@ -22,7 +22,7 @@ type Props = {
   onChange?: (membership: Membership | null) => void
 }
 
-/** The fields a card shows that a group's page answers too; the page keeps its picture and colours in `appearance`. */
+/** The fields a card shows that a group's page answers too; the page keeps its pictures and colours in `appearance`. */
 const fromView = ({ slug, handle, name, description, topics, joinPolicy, appearance, counts, membership }: GroupView): GroupSummary => ({
   slug,
   handle,
@@ -33,11 +33,12 @@ const fromView = ({ slug, handle, name, description, topics, joinPolicy, appeara
   avatar: appearance.avatar,
   accent: appearance.accent,
   coverPattern: appearance.coverPattern,
+  cover: appearance.cover,
   counts: { members: counts.members },
   membership,
 })
 
-/** A group in a list: its colour band, picture, name, topics and what the user can do. */
+/** A group in a list: its cover band, picture, name, topics and what the user can do. */
 export function GroupCard({ group: initial, onChange }: Props) {
   const { t } = useTranslation()
   const [group, setGroup] = useState(initial)
@@ -101,9 +102,13 @@ export function GroupCard({ group: initial, onChange }: Props) {
     <Card as="article" padded={false} className={styles.card}>
       <div
         className={`${coverStyles.patterned} ${styles.band}`}
-        data-pattern={group.coverPattern}
+        data-pattern={group.cover ? 'none' : group.coverPattern}
         style={{ backgroundColor: `var(--color-${ACCENT_TOKEN[group.accent]})` }}
-      />
+      >
+        {group.cover && (
+          <img src={group.cover.smallUrl} alt="" className={styles.bandImage} loading="lazy" decoding="async" />
+        )}
+      </div>
       <div className={styles.body}>
         <div className={styles.head}>
           <Avatar

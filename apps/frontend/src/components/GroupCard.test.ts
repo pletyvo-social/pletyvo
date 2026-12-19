@@ -21,6 +21,7 @@ const invitation: GroupSummary = {
   avatar: null,
   accent: 'sand',
   coverPattern: 'weave',
+  cover: null,
   counts: { members: 3 },
   membership: { role: 'member', status: 'invited' },
 }
@@ -105,6 +106,24 @@ function route(routes: Record<string, () => Response>) {
   return fetch
 }
 
+const cover = { smallUrl: 'c-small', url: 'c-full' } as GroupSummary['cover']
+
+describe('GroupCard: the cover band', () => {
+  const band = () => container.querySelector('[data-pattern]')!
+
+  it('shows the cover picture over its colour, without the pattern', () => {
+    show({ ...withPicture, cover })
+    expect(band().getAttribute('data-pattern')).toBe('none')
+    expect(band().querySelector('img')?.getAttribute('src')).toBe('c-small')
+  })
+
+  it('draws the colour and pattern when there is no picture', () => {
+    show(withPicture)
+    expect(band().getAttribute('data-pattern')).toBe('weave')
+    expect(band().querySelector('img')).toBeNull()
+  })
+})
+
 describe('GroupCard: the group as it is now', () => {
   beforeEach(() => signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 }))
 
@@ -118,6 +137,27 @@ describe('GroupCard: the group as it is now', () => {
     await press('Відхилити')
     expect(container.querySelector('img')?.getAttribute('src')).toBe('a-small')
     expect(container.textContent).toContain('Ви в групі')
+  })
+
+  it('keeps the cover picture through a re-read after a join', async () => {
+    show({ ...open, cover }, null)
+    route({
+      'POST /api/v1/groups/vyshyvka/join': () => answer({ role: 'member', status: 'active' }),
+      'GET /api/v1/groups/vyshyvka': () =>
+        answer(
+          view(
+            {
+              joinPolicy: 'open',
+              membership: { role: 'member', status: 'active' },
+              appearance: { accent: 'sand', coverPattern: 'weave', avatar: { smallUrl: 'a-small' }, cover },
+            },
+            4,
+          ),
+        ),
+    })
+    await press('Вступити')
+    expect(container.textContent).toContain('4 учасники')
+    expect(container.querySelector('[data-pattern] img')?.getAttribute('src')).toBe('c-small')
   })
 
   it('shows the new member count after an open join', async () => {

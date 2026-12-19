@@ -130,8 +130,13 @@ type GroupBase = {
   membership: Membership | null
 }
 
-/** `GroupSummary`: a group in lists. Its picture is top-level; a `GroupView` keeps it in `appearance`. */
-export type GroupSummary = GroupBase & { avatar: Image | null; accent: Accent; coverPattern: CoverPattern }
+/** `GroupSummary`: a group in lists. Its pictures are top-level; a `GroupView` keeps them in `appearance`. */
+export type GroupSummary = GroupBase & {
+  avatar: Image | null
+  accent: Accent
+  coverPattern: CoverPattern
+  cover: Image | null
+}
 
 /** `Group`: a group's page, for the viewer. */
 export type GroupView = GroupBase & {
