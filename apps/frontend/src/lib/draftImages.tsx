@@ -14,6 +14,8 @@ export type DraftImage = {
 }
 
 export type DraftImages = {
+  /** What the pictures are for, which the words name. */
+  kind: 'post' | 'comment'
   images: DraftImage[]
   /** Whether `limit` pictures are picked. */
   full: boolean
@@ -36,11 +38,15 @@ export type DraftImages = {
 }
 
 /**
- * Pictures picked for a post or a comment, up to `limit`: checked by type,
- * size and whether the browser can read them. `onProblem` gets what was
- * refused, as a sentence, or '' once a picture is removed.
+ * Pictures picked for a post or a comment (`kind`), up to `limit`: checked
+ * by type, size and whether the browser can read them. `onProblem` gets
+ * what was refused, as a sentence, or '' once a picture is removed.
  */
-export function useDraftImages(limit: number, onProblem: (text: string) => void): DraftImages {
+export function useDraftImages(
+  kind: 'post' | 'comment',
+  limit: number,
+  onProblem: (text: string) => void,
+): DraftImages {
   const { t } = useTranslation()
   const [images, setImages] = useState<DraftImage[]>([])
   const [altFor, setAltFor] = useState<string | null>(null)
@@ -57,7 +63,9 @@ export function useDraftImages(limit: number, onProblem: (text: string) => void)
     if (files.length === 0) return
     const room = limit - images.length
     const problems: string[] = []
-    if (files.length > room) problems.push(t('composer.errors.tooMany', { count: limit }))
+    if (files.length > room) {
+      problems.push(t(kind === 'post' ? 'composer.errors.tooMany' : 'comments.tooManyImages', { count: limit }))
+    }
     const accepted: DraftImage[] = []
     for (const file of files.slice(0, Math.max(room, 0))) {
       if (!IMAGE_TYPES.includes(file.type)) {
@@ -89,6 +97,7 @@ export function useDraftImages(limit: number, onProblem: (text: string) => void)
   }
 
   return {
+    kind,
     images,
     full: images.length >= limit,
     add,

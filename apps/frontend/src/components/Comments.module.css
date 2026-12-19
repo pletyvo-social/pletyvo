@@ -274,12 +274,17 @@
   color: var(--color-like);
 }
 
-.error {
+.error,
+.problem {
   margin: 0;
   padding: 0 var(--space-3);
   font-size: 12px;
   font-weight: 600;
   color: var(--color-like);
+}
+
+.problem:empty {
+  display: none;
 }
 
 /* Bigger targets on touch screens. */

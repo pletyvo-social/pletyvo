@@ -218,6 +218,22 @@ describe('Comments: photos', () => {
     expect(host.querySelector<HTMLImageElement>(`img[src="${photo.smallUrl}"]`)?.alt).toBe('A cat on a fence')
   })
 
+  it('says in a status line, there before, which picture it refused', async () => {
+    await render()
+    const status = () => host.querySelector('form [role="status"]')
+    // Present and empty first, so a screen reader announces what comes.
+    expect(status()?.textContent).toBe('')
+    await pick(host, [new File(['x'], 'notes.txt', { type: 'text/plain' })])
+    expect(status()?.textContent).toContain('notes.txt')
+  })
+
+  it('speaks of the comment, not a post, about its photos', async () => {
+    await render()
+    await pick(host, Array.from({ length: 11 }, (_, n) => jpeg(`p${n}.jpg`)))
+    expect(host.querySelector('form ul')?.getAttribute('aria-label')).toBe('10 photos for the comment')
+    expect(host.querySelector('form [role="status"]')?.textContent).toBe('A comment can have at most 10 photos.')
+  })
+
   it('shows a comment’s photos under its words, and only words without photos', async () => {
     vi.mocked(fetchComments).mockResolvedValue({
       items: [comment('<p>Look</p>'), comment('<p>Nice</p>', [])],

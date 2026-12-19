@@ -46,7 +46,7 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const pictures = useDraftImages(POST_LIMITS.media, setError)
+  const pictures = useDraftImages('post', POST_LIMITS.media, setError)
   const { images } = pictures
 
   const length = [...text.trim()].length

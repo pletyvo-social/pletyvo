@@ -16,7 +16,7 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
   if (images.length === 0) return null
   return (
     <>
-      <ul className={styles.previews} data-size={size} aria-label={t('composer.attached', { count: images.length })}>
+      <ul className={styles.previews} data-size={size} aria-label={t(draft.kind === 'post' ? 'composer.attached' : 'comments.attached', { count: images.length })}>
         {images.map((image, n) => (
           <li key={image.id} className={styles.preview} data-selected={altFor === image.id || undefined}>
             <img src={image.url} alt={image.altText || t('composer.imageN', { n: n + 1 })} className={styles.thumb} />

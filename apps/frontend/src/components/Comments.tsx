@@ -305,7 +305,7 @@ function CommentForm({
   const [error, setError] = useState('')
   // What the picture picker refused; not the field's fault.
   const [problem, setProblem] = useState('')
-  const pictures = useDraftImages(POST_LIMITS.media, setProblem)
+  const pictures = useDraftImages('comment', POST_LIMITS.media, setProblem)
 
   // Grows with the text, up to the height CSS allows.
   useEffect(() => {
@@ -400,11 +400,10 @@ function CommentForm({
           </button>
         </div>
         <DraftImagePreviews draft={pictures} size="sm" />
-        {problem && (
-          <p className={styles.error} role="status">
-            {problem}
-          </p>
-        )}
+        {/* There before it says anything, so a screen reader reads what comes. */}
+        <p className={styles.problem} role="status">
+          {problem}
+        </p>
         <div className={styles.under}>
           <span id={hintId} className={styles.hint}>
             {t(isApple ? 'comments.hintMac' : 'comments.hint')}
