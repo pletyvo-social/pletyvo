@@ -50,6 +50,8 @@ export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules
   membersWriteAsGroup?: boolean
   /** Whether only moderators and up see who is in the group. */
   membersHidden?: boolean
+  /** Whether the group stays out of group search, topics and post search (for anyone but its members). */
+  hiddenFromSearch?: boolean
 }
 
 export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {

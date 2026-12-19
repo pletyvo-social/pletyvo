@@ -92,6 +92,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   const [personasAllowed, setPersonasAllowed] = useState(group?.personasAllowed ?? true)
   const [membersWriteAsGroup, setMembersWriteAsGroup] = useState(group?.membersWriteAsGroup ?? false)
   const [membersHidden, setMembersHidden] = useState(group?.membersHidden ?? false)
+  const [hiddenFromSearch, setHiddenFromSearch] = useState(group?.hiddenFromSearch ?? false)
   const [accent, setAccent] = useState<Accent>(group?.appearance.accent ?? 'oak')
   const [coverPattern, setCoverPattern] = useState<CoverPattern>(group?.appearance.coverPattern ?? 'weave')
   const [pictures, setPictures] = useState<Record<Picture, PictureState>>({
@@ -299,6 +300,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
     if (personasAllowed !== was.personasAllowed) change.personasAllowed = personasAllowed
     if (membersWriteAsGroup !== was.membersWriteAsGroup) change.membersWriteAsGroup = membersWriteAsGroup
     if (membersHidden !== was.membersHidden) change.membersHidden = membersHidden
+    if (hiddenFromSearch !== was.hiddenFromSearch) change.hiddenFromSearch = hiddenFromSearch
     if (accent !== was.appearance.accent) change.accent = accent
     if (coverPattern !== was.appearance.coverPattern) change.coverPattern = coverPattern
     const [avatarId, coverId] = await Promise.all([
@@ -559,6 +561,19 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
                   <span>
                     <span className={styles.choiceLabel}>{t('groupSettings.membersHidden')}</span>
                     <span className={styles.choiceHint}>{t('groupSettings.membersHiddenHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
+            )}
+
+            {group && (
+              <fieldset className={styles.fieldset}>
+                <legend className={styles.legend}>{t('groupSettings.search')}</legend>
+                <label className={styles.choice}>
+                  <input type="checkbox" checked={hiddenFromSearch} onChange={(e) => setHiddenFromSearch(e.target.checked)} />
+                  <span>
+                    <span className={styles.choiceLabel}>{t('groupSettings.hiddenFromSearch')}</span>
+                    <span className={styles.choiceHint}>{t('groupSettings.hiddenFromSearchHint')}</span>
                   </span>
                 </label>
               </fieldset>

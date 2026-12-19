@@ -49,6 +49,7 @@ function groupView(
     personasAllowed: true,
     membersWriteAsGroup: false,
     membersHidden: false,
+    hiddenFromSearch: false,
     appearance: { accent: 'sand', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 2, posts: 0 },
     membership,
@@ -536,6 +537,49 @@ describe('GroupSettingsPage: personas', () => {
       container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(updateGroup).toHaveBeenCalledWith('kino', { membersHidden: true })
+  })
+
+  const searchBox = () =>
+    [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) =>
+      box.closest('label')?.textContent?.includes('Не показувати в пошуку'),
+    )
+  const save = () =>
+    act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+  it('hides the group from search', async () => {
+    view = groupView('invite', { role: 'owner', status: 'active' })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    expect(searchBox()!.checked).toBe(false)
+    act(() => searchBox()!.click())
+    await save()
+    // Only what changed.
+    expect(updateGroup).toHaveBeenCalledWith('kino', { hiddenFromSearch: true })
+  })
+
+  it('shows a hidden group as hidden, and shows it in search again', async () => {
+    view = groupView('invite', { role: 'admin', status: 'active' }, { hiddenFromSearch: true })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    expect(searchBox()!.checked).toBe(true)
+    act(() => searchBox()!.click())
+    await save()
+    expect(updateGroup).toHaveBeenCalledWith('kino', { hiddenFromSearch: false })
+  })
+
+  it('sends nothing about search when it was left as it was', async () => {
+    view = groupView('invite', { role: 'owner', status: 'active' }, { hiddenFromSearch: true })
+    vi.mocked(updateGroup).mockResolvedValue(view)
+    await render('/g/kino/settings')
+    const name = container.querySelector<HTMLInputElement>('input[name="name"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Кіноклуб 2')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await save()
+    expect(vi.mocked(updateGroup).mock.calls[0][1]).not.toHaveProperty('hiddenFromSearch')
   })
 })
 

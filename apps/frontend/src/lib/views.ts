@@ -151,6 +151,8 @@ export type GroupView = GroupBase & {
   membersWriteAsGroup: boolean
   /** Whether only moderators and up see who is in the group. */
   membersHidden: boolean
+  /** Out of group search, topics and post search, for anyone but its members. */
+  hiddenFromSearch: boolean
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
   counts: { members: number; posts: number }
   /**
