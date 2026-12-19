@@ -448,7 +448,9 @@ describe('Federation (e2e)', () => {
         (await get(`/posts/${created.id}`).expect(200)).body,
       );
       expect(note.content?.toString() ?? '').toBe('');
-      expect(await Array.fromAsync(note.getAttachments())).toHaveLength(1);
+      const attached: unknown[] = [];
+      for await (const item of note.getAttachments()) attached.push(item);
+      expect(attached).toHaveLength(1);
     });
 
     it('serves comments as Notes in reply to their post, where other servers see the post', async () => {
