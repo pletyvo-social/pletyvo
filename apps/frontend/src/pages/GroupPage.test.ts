@@ -581,6 +581,16 @@ describe('hidden members', () => {
   })
 })
 
+/** Someone who asked to join. */
+const asking = (): MemberView => ({ ...member(5), status: 'pending', joinedAt: null })
+/** Someone of another Pletyvo server, invited. */
+const remoteInvited = (): MemberView => ({
+  actor: { ...member(6).actor, username: 'taras', handle: '@taras@b.example', displayName: 'Тарас', url: 'https://b.example/users/taras' },
+  role: 'member',
+  status: 'invited',
+  joinedAt: null,
+})
+
 describe('GroupSettingsPage: members tab', () => {
   const moderator = () =>
     groupView(
@@ -607,8 +617,16 @@ describe('GroupSettingsPage: members tab', () => {
       }
       if (init?.method === 'PATCH') {
         sentTo.push(`PATCH ${path} ${JSON.stringify(init.body)}`)
-        return { ...member(2), status: 'banned' }
+        return (init.body as { status: string }).status === 'active'
+          ? { ...asking(), status: 'active', joinedAt: '2026-12-19T10:00:00.000Z' }
+          : { ...member(2), status: 'banned' }
       }
+      if (init?.method === 'POST' && path === '/groups/kino/invitations') {
+        sentTo.push(`POST ${path} ${JSON.stringify(init.body)}`)
+        return { ...member(7), status: 'invited', joinedAt: null }
+      }
+      if (path.startsWith('/groups/kino/members?status=pending')) return { items: [asking()], nextCursor: null }
+      if (path.startsWith('/groups/kino/members?status=invited')) return { items: [remoteInvited()], nextCursor: null }
       if (path.startsWith('/groups/kino/members?status=banned')) {
         return { items: [{ ...member(4), status: 'banned' }], nextCursor: null }
       }
@@ -629,7 +647,8 @@ describe('GroupSettingsPage: members tab', () => {
     await render('/g/kino/settings')
     expect([...container.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(['Учасники'])
     expect(container.querySelector('nav a')!.getAttribute('aria-current')).toBe('page')
-    expect(container.querySelector('form')).toBeNull()
+    // No group form: the one form is the invitations'.
+    expect(container.querySelector('input[name="name"]')).toBeNull()
   })
 
   it('gives admins both tabs', async () => {
@@ -647,18 +666,18 @@ describe('GroupSettingsPage: members tab', () => {
     act(() => buttonIn(rowOf('Людина 3'), 'Вилучити')!.click())
     expect(dialog().textContent).toContain('Вилучити Людина 3 з групи?')
     await act(async () => buttonIn(dialog(), 'Вилучити')!.click())
-    expect(sentTo).toEqual(['DELETE /groups/kino/members/person3?expect=active'])
+    expect(sentTo).toEqual(['DELETE /groups/kino/members/%40person3%40pletyvo.net.ua?expect=active'])
     expect(text()).not.toContain('Людина 3')
 
     act(() => buttonIn(rowOf('Людина 2'), 'Заблокувати')!.click())
     await act(async () => buttonIn(dialog(), 'Заблокувати')!.click())
-    expect(sentTo.at(-1)).toBe('PATCH /groups/kino/members/person2 {"status":"banned"}')
+    expect(sentTo.at(-1)).toBe('PATCH /groups/kino/members/%40person2%40pletyvo.net.ua {"status":"banned"}')
     // Now among the bans, to be lifted.
     expect(buttonIn(rowOf('Людина 2'), 'Розблокувати')).toBeDefined()
 
     act(() => buttonIn(rowOf('Людина 4'), 'Розблокувати')!.click())
     await act(async () => buttonIn(dialog(), 'Розблокувати')!.click())
-    expect(sentTo.at(-1)).toBe('DELETE /groups/kino/members/person4?expect=banned')
+    expect(sentTo.at(-1)).toBe('DELETE /groups/kino/members/%40person4%40pletyvo.net.ua?expect=banned')
     expect(text()).not.toContain('Людина 4')
   })
 
@@ -675,8 +694,168 @@ describe('GroupSettingsPage: members tab', () => {
     act(() => buttonIn(rowOf('Людина 3'), 'Вилучити')!.click())
     await act(async () => buttonIn(dialog(), 'Вилучити')!.click())
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('Змінилося')
-    expect(reads()).toBe(before + 2)
+    // All four lists: requests, invitations, members, bans.
+    expect(reads()).toBe(before + 4)
     expect(text()).toContain('Людина 3')
+  })
+
+  const section = (title: string) =>
+    [...container.querySelectorAll('section')].find((el) => el.querySelector('h2, h3')?.textContent === title)
+  const typeInvite = (value: string) => {
+    const field = container.querySelector<HTMLInputElement>('input[name="invite"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    return field
+  }
+  const submitInvite = () =>
+    act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+  it('approves a request: the person moves to the top of the members', async () => {
+    view = moderator()
+    await render('/g/kino/settings/members')
+    const requests = section('Заявки на вступ')!
+    expect(requests.textContent).toContain('Людина 5')
+    await act(async () => buttonIn(rowOf('Людина 5'), 'Прийняти')!.click())
+    expect(sentTo).toEqual(['PATCH /groups/kino/members/%40person5%40pletyvo.net.ua {"status":"active"}'])
+    expect(section('Заявки на вступ')?.textContent ?? '').not.toContain('Людина 5')
+    expect(section('Учасники')!.querySelector('li')!.textContent).toContain('Людина 5')
+  })
+
+  it('refuses a request without asking first', async () => {
+    view = moderator()
+    await render('/g/kino/settings/members')
+    await act(async () => buttonIn(rowOf('Людина 5'), 'Відхилити')!.click())
+    expect(container.querySelector('dialog[open]')).toBeNull()
+    expect(sentTo).toEqual(['DELETE /groups/kino/members/%40person5%40pletyvo.net.ua?expect=pending'])
+    expect(text()).not.toContain('Людина 5')
+  })
+
+  it('shows requests in an open group only while there are some', async () => {
+    view = moderator()
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) =>
+      path.startsWith('/groups/kino/members?status=pending') ? { items: [], nextCursor: null } : base(path, init as never),
+    )
+    await render('/g/kino/settings/members')
+    expect(section('Заявки на вступ')).toBeUndefined()
+  })
+
+  it('shows an empty Requests card in a group one joins by invitation', async () => {
+    view = { ...moderator(), joinPolicy: 'invite' }
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) =>
+      path.startsWith('/groups/kino/members?status=pending') ? { items: [], nextCursor: null } : base(path, init as never),
+    )
+    await render('/g/kino/settings/members')
+    expect(section('Заявки на вступ')!.textContent).toContain('Заявок немає.')
+  })
+
+  it('invites by a trimmed handle and puts the invitation on top', async () => {
+    view = moderator()
+    await render('/g/kino/settings/members')
+    expect(button('Запросити')!.disabled).toBe(true)
+    typeInvite('   ')
+    expect(button('Запросити')!.disabled).toBe(true)
+    const field = typeInvite('  @person7@b.example ')
+    expect(button('Запросити')!.disabled).toBe(false)
+    await submitInvite()
+    expect(sentTo).toEqual(['POST /groups/kino/invitations {"handle":"@person7@b.example"}'])
+    expect(section('Запрошення')!.querySelector('li')!.textContent).toContain('Людина 7')
+    expect(field.value).toBe('')
+  })
+
+  it('sends one invitation however often the form is sent', async () => {
+    view = moderator()
+    let finish!: (value: MemberView) => void
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === 'POST') {
+        sentTo.push(`POST ${path}`)
+        return new Promise((resolve) => (finish = resolve))
+      }
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    typeInvite('olha')
+    await submitInvite()
+    await submitInvite()
+    expect(sentTo).toEqual(['POST /groups/kino/invitations'])
+    await act(async () => finish({ ...member(8), status: 'invited', joinedAt: null }))
+  })
+
+  it.each([
+    ['REMOTE_GROUPS_UNSUPPORTED', 422, 'Цей сервер ще не може приєднуватися до груп.'],
+    ['PROFILE_NOT_FOUND', 404, 'Такого профілю немає.'],
+    ['MEMBERSHIP_EXISTS', 409, 'Ця людина вже в групі, подала заявку, має запрошення або заблокована.'],
+  ])('says why an invitation failed (%s), keeping what was typed', async (code, status, message) => {
+    view = moderator()
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === 'POST') throw new ApiError(status, code, message)
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    const field = typeInvite('@olha@mastodon.social')
+    await submitInvite()
+    // Beside the field it is about, and read out with it.
+    expect(document.getElementById(field.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toBe(message)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(field.value).toBe('@olha@mastodon.social')
+    // Typing again clears it.
+    typeInvite('@olha@b.example')
+    expect(field.getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('takes back an invitation of someone on another server, by their full handle', async () => {
+    view = moderator()
+    await render('/g/kino/settings/members')
+    expect(rowOf('Тарас').textContent).toContain('@taras@b.example')
+    await act(async () => buttonIn(rowOf('Тарас'), 'Скасувати')!.click())
+    expect(sentTo).toEqual(['DELETE /groups/kino/members/%40taras%40b.example?expect=invited'])
+    expect(text()).not.toContain('Тарас')
+  })
+
+  it('sends one approval however often it is clicked', async () => {
+    view = moderator()
+    let finish!: (value: MemberView) => void
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === 'PATCH') {
+        sentTo.push(`PATCH ${path}`)
+        return new Promise((resolve) => (finish = resolve))
+      }
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    const approve = buttonIn(rowOf('Людина 5'), 'Прийняти')!
+    act(() => approve.click())
+    act(() => approve.click())
+    expect(sentTo).toHaveLength(1)
+    expect(approve.disabled).toBe(true)
+    expect(buttonIn(rowOf('Людина 5'), 'Відхилити')!.disabled).toBe(true)
+    await act(async () => finish({ ...asking(), status: 'active' }))
+  })
+
+  it.each([
+    ['MEMBERSHIP_CHANGED', 409],
+    ['MEMBER_STATUS_CONFLICT', 409],
+    ['MEMBER_NOT_FOUND', 404],
+  ])('reads all four lists afresh when a request was handled elsewhere first (%s)', async (code, status) => {
+    view = moderator()
+    const base = vi.mocked(api).getMockImplementation()!
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === 'PATCH') throw new ApiError(status, code, 'Вже ні')
+      return base(path, init as never)
+    })
+    await render('/g/kino/settings/members')
+    const reads = (status: string) => calls().filter((c) => c.startsWith(`GET /groups/kino/members?status=${status}`)).length
+    await act(async () => buttonIn(rowOf('Людина 5'), 'Прийняти')!.click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Вже ні')
+    for (const list of ['pending', 'invited', 'active', 'banned']) expect(reads(list)).toBe(2)
   })
 
   it('shows a kicked member who came back, on a later page', async () => {

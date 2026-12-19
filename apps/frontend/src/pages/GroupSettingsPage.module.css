@@ -67,6 +67,25 @@
   flex-wrap: wrap;
 }
 
+/* The invitations' form: the field grows, the button sits level with its input. */
+.invite {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5) var(--space-2);
+}
+
+.inviteField {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The label's height, so the button lines up with the input, not the label. */
+.invite > button {
+  margin-top: 26px;
+  flex: none;
+}
+
 .actions {
   display: flex;
   gap: var(--space-2);
@@ -77,6 +96,16 @@
   .heading,
   .tabs {
     padding: 0 var(--space-4);
+  }
+
+  .invite {
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+
+  .invite > button {
+    margin-top: 0;
+    width: 100%;
   }
 
   .listTitle {

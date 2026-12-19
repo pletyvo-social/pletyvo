@@ -519,6 +519,16 @@
       "members": "Members"
     },
     "membersTab": {
+      "requests": "Requests to join",
+      "noRequests": "No requests.",
+      "invitations": "Invitations",
+      "noInvitations": "No invitations waiting.",
+      "approve": "Approve",
+      "refuse": "Refuse",
+      "takeBack": "Take back",
+      "inviteLabel": "Invite someone",
+      "inviteHint": "A username here, or @name@server for someone on another Pletyvo server.",
+      "invite": "Invite",
       "members": "Members",
       "banned": "Banned",
       "noMembers": "No members yet.",
