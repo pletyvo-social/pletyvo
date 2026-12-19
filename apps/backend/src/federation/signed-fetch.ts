@@ -25,6 +25,16 @@ export class SignedFetchError extends Error {
   }
 }
 
+export interface SignedSendOptions {
+  method: 'POST' | 'PUT' | 'DELETE';
+  /** Sent as JSON; none when left out. */
+  body?: unknown;
+  /** The most of a successful answer that is read: more is an error. */
+  maxBytes: number;
+  /** How long the answer, body included, may take. */
+  timeoutMs?: number;
+}
+
 export interface SignedGetOptions {
   /** The `Accept` header. */
   accept: string;
@@ -60,10 +70,55 @@ export class SignedFetch {
    * status, and the body of a success. Whatever keeps it from an answer
    * is thrown.
    */
-  async get(
+  get(
     as: Actor,
     url: URL,
     { accept, maxBytes, timeoutMs = TIMEOUT_MS }: SignedGetOptions,
+  ): Promise<{ status: number; body: Buffer }> {
+    return this.request(
+      as,
+      url,
+      { method: 'GET', accept },
+      maxBytes,
+      timeoutMs,
+    );
+  }
+
+  /**
+   * What `url` answers a POST, PUT or DELETE signed by `as`, an actor of
+   * this server, with `body` as JSON (none when left out): the signature
+   * covers its digest, so the other server knows it came as sent. The
+   * status, and the body of a success; whatever keeps it from an answer is
+   * thrown. For the API between Pletyvo servers.
+   */
+  send(
+    as: Actor,
+    url: URL,
+    { method, body, maxBytes, timeoutMs = TIMEOUT_MS }: SignedSendOptions,
+  ): Promise<{ status: number; body: Buffer }> {
+    return this.request(
+      as,
+      url,
+      { method, accept: 'application/json', body },
+      maxBytes,
+      timeoutMs,
+    );
+  }
+
+  private async request(
+    as: Actor,
+    url: URL,
+    {
+      method,
+      accept,
+      body,
+    }: {
+      method: 'GET' | SignedSendOptions['method'];
+      accept: string;
+      body?: unknown;
+    },
+    maxBytes: number,
+    timeoutMs: number,
   ): Promise<{ status: number; body: Buffer }> {
     const plain = url.protocol === 'http:' && this.settings.allowInsecure;
     if (url.protocol !== 'https:' && !plain)
@@ -77,9 +132,17 @@ export class SignedFetch {
       : [];
     if (!key) throw new SignedFetchError('NoSigningKey');
 
+    const headers: Record<string, string> = {
+      Accept: accept,
+      'User-Agent': USER_AGENT,
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // A body's digest is signed too (Content-Digest).
     const request = await signRequest(
       new Request(url, {
-        headers: { Accept: accept, 'User-Agent': USER_AGENT },
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
       }),
       key.privateKey,
       key.keyId,

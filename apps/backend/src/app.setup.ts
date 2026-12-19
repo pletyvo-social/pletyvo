@@ -18,6 +18,13 @@ import { FederationService } from './federation/federation.service.js';
  * (docs/urls.md). A global prefix couldn't do this: the API's `posts/:id`
  * and federation's `posts/:id` are the same path before the prefix.
  */
+/**
+ * What main.ts and the e2e tests create the app with. `rawBody` keeps each
+ * request's body as it came (`req.rawBody`): the API between Pletyvo servers
+ * checks it against the digest its HTTP Signature covers.
+ */
+export const APP_OPTIONS = { rawBody: true } as const;
+
 export const API_VERSION = '1';
 export const API_PREFIX = `api/v${API_VERSION}`;
 

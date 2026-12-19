@@ -233,6 +233,32 @@ export class RemoteServer {
     return Object.fromEntries(signed.headers);
   }
 
+  /**
+   * A request with a JSON body (or none) to `url` (on the test app, as
+   * `INSTANCE_URL` names it), signed by this actor (or the one whose key
+   * `keyId` is) as Pletyvo servers sign what they send each other: RFC 9421,
+   * the body's digest covered.
+   */
+  async signSend(
+    url: string,
+    method: 'POST' | 'PUT' | 'DELETE',
+    body?: object,
+    keyId = this.keyId,
+  ): Promise<{ headers: Record<string, string>; body: string | undefined }> {
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    const signed = await signRequest(
+      new Request(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: text,
+      }),
+      this.keys.privateKey,
+      new URL(keyId),
+      { spec: 'rfc9421' },
+    );
+    return { headers: Object.fromEntries(signed.headers), body: text };
+  }
+
   /** Waits until the inbox has received an activity `match` accepts. */
   async waitFor(
     match: (activity: Received) => boolean,

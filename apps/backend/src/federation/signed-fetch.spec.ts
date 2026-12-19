@@ -23,13 +23,28 @@ describe('SignedFetch', () => {
   let origin: string;
   let keys: CryptoKeyPair;
   /** Every request the other server got. */
-  const asked: { path: string; headers: IncomingHttpHeaders }[] = [];
+  const asked: {
+    path: string;
+    method: string;
+    headers: IncomingHttpHeaders;
+    body: string;
+  }[] = [];
 
   beforeAll(async () => {
     keys = await generateCryptoKeyPair('RSASSA-PKCS1-v1_5');
-    server = createServer((req, res) => {
-      asked.push({ path: req.url!, headers: req.headers });
+    server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      asked.push({
+        path: req.url!,
+        method: req.method!,
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString(),
+      });
       switch (req.url) {
+        case '/made':
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          return void res.end('{"made":true}');
         case '/ok':
           res.writeHead(200, { 'Content-Type': 'application/json' });
           return void res.end('hello');
@@ -85,6 +100,109 @@ describe('SignedFetch', () => {
       },
     );
   const at = (path: string) => new URL(path, origin);
+
+  /** Who Fedify says signed what the other server got, the body checked against its digest. */
+  const signerOf = async (got: (typeof asked)[number], body = got.body) =>
+    verifyRequest(
+      new Request(at(got.path), {
+        method: got.method,
+        headers: got.headers as Record<string, string>,
+        body: got.method === 'GET' ? undefined : body,
+      }),
+      {
+        documentLoader: async (url) => ({
+          contextUrl: null,
+          documentUrl: url,
+          document: {
+            '@context': [
+              'https://www.w3.org/ns/activitystreams',
+              'https://w3id.org/security/v1',
+            ],
+            id: actor.uri,
+            type: 'Person',
+            inbox: `${actor.uri}/inbox`,
+            publicKey: {
+              id: keyId,
+              owner: actor.uri,
+              publicKeyPem: await exportSpki(keys.publicKey),
+            },
+          },
+        }),
+      },
+    );
+
+  describe('send', () => {
+    it('POSTs a JSON body, signed with its digest by the actor`s key', async () => {
+      const answer = await fetcher().send(actor, at('/made'), {
+        method: 'POST',
+        body: { uri: 'https://here.example/posts/1', text: 'Привіт' },
+        maxBytes: 1000,
+      });
+      expect(answer).toEqual({
+        status: 201,
+        body: Buffer.from('{"made":true}'),
+      });
+      const [got] = asked;
+      expect(got.method).toBe('POST');
+      expect(JSON.parse(got.body)).toEqual({
+        uri: 'https://here.example/posts/1',
+        text: 'Привіт',
+      });
+      expect(got.headers['content-type']).toBe('application/json');
+      expect(got.headers['content-digest']).toMatch(/^sha-256=/);
+      expect(got.headers['signature-input']).toContain('"content-digest"');
+      expect((await signerOf(got))?.id?.href).toBe(keyId);
+    });
+
+    it('signs a body that another server can’t change unseen', async () => {
+      await fetcher().send(actor, at('/made'), {
+        method: 'POST',
+        body: { text: 'yes' },
+        maxBytes: 1000,
+      });
+      expect(await signerOf(asked[0], '{"text":"no"}')).toBeNull();
+    });
+
+    it.each(['PUT', 'DELETE'] as const)(
+      'sends a %s without a body, still signed',
+      async (method) => {
+        const answer = await fetcher().send(actor, at('/missing'), {
+          method,
+          maxBytes: 1000,
+        });
+        expect(answer.status).toBe(404);
+        const [got] = asked;
+        expect(got.method).toBe(method);
+        expect(got.body).toBe('');
+        expect((await signerOf(got))?.id?.href).toBe(keyId);
+      },
+    );
+
+    it('takes the care a GET does: no plain http, no private address, no redirect', async () => {
+      const post = { method: 'POST' as const, body: {}, maxBytes: 1000 };
+      await expect(
+        fetcher({ allowInsecure: false }).send(actor, at('/made'), post),
+      ).rejects.toMatchObject({ name: 'InsecureAddress' });
+      await expect(
+        fetcher({ allowPrivateAddress: false }).send(actor, at('/made'), post),
+      ).rejects.toThrow();
+      expect(asked).toEqual([]);
+      expect((await fetcher().send(actor, at('/moved'), post)).status).toBe(
+        302,
+      );
+      expect(asked.map((got) => got.path)).toEqual(['/moved']);
+    });
+
+    it('gives up on an answer larger than allowed', async () => {
+      await expect(
+        fetcher().send(actor, at('/declared'), {
+          method: 'POST',
+          body: {},
+          maxBytes: 1000,
+        }),
+      ).rejects.toMatchObject({ name: 'AnswerTooLarge' });
+    });
+  });
 
   it('answers the status and the body of a GET signed by the actor`s key', async () => {
     const answer = await fetcher().get(actor, at('/missing'), json);
