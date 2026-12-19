@@ -51,6 +51,16 @@ export const SEARCH_ADDRESS_THROTTLE = {
 };
 
 /**
+ * The API between Pletyvo servers for group members: what another server's
+ * people ask comes from that server's address, all of them, and the
+ * signature that says who asks is checked after the guard. 1200 a minute
+ * per server: `@Throttle(GROUP_MEMBERS_API_THROTTLE)`.
+ */
+export const GROUP_MEMBERS_API_THROTTLE = {
+  default: { ttl: 60_000, limit: 1200 },
+};
+
+/**
  * Turning encrypted messages on, starting over with new keys, or changing
  * the recovery key: rare, and each replaces what a person's devices rely
  * on. `@Throttle(E2EE_ACCOUNT_THROTTLE)`, 10 an hour per user.

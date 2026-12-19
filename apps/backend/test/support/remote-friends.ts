@@ -163,3 +163,34 @@ export async function befriendRemote(
 function config(t: TestApp): ConfigService<Env, true> {
   return t.app.get(ConfigService);
 }
+
+/**
+ * A request of the API between Pletyvo servers (`path` under the app's
+ * root), signed by the remote server's actor (or the one whose key `keyId`
+ * is) as Pletyvo signs them: a GET, or a POST, PUT or DELETE with a JSON
+ * body (RFC 9421, its digest covered).
+ */
+export async function signedApi(
+  t: TestApp,
+  remote: RemoteServer,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: object,
+  keyId?: string,
+): Promise<Response> {
+  const env = config(t);
+  const url = `${env.get('INSTANCE_URL', { infer: true })}${path}`;
+  const host = env.get('INSTANCE_DOMAIN', { infer: true });
+  if (method === 'GET') {
+    // As signed: its Accept is one of the headers the signature covers.
+    const headers = await remote.signGet(url, keyId);
+    return t.http().get(path).set(headers).set('Host', host);
+  }
+  const signed = await remote.signSend(url, method, body, keyId);
+  const req = t
+    .http()
+    [method.toLowerCase() as 'post' | 'put' | 'delete'](path)
+    .set(signed.headers)
+    .set('Host', host);
+  return signed.body === undefined ? req : req.send(signed.body);
+}

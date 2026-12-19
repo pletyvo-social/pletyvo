@@ -3617,6 +3617,1489 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}:
+    get:
+      summary: A group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. The group as the person may see it, with their membership."
+      operationId: groupMembersApiCard
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupCard"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/posts:
+    get:
+      summary: A group's posts, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. The posts on the group's wall the person may read: its members' posts for members too once they are one."
+      operationId: groupMembersApiPosts
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupPostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/members:
+    get:
+      summary: A group's members, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Its active members, unless it hides them from the person."
+      operationId: groupMembersApiMembers
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Items per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteMemberPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `MEMBERS_HIDDEN`: The group shows its members to its moderators alone."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/join:
+    post:
+      summary: Join a group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Joins an open group, asks to join one that approves each request, or accepts an invitation."
+      operationId: groupMembersApiJoin
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The person's membership now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `INVITE_ONLY`: The group takes only people it invited.
+            - `BANNED_FROM_GROUP`: The person is banned from the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `REMOTE_GROUPS_UNSUPPORTED`: The person's server doesn't say it takes group members (NodeInfo)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/leave:
+    post:
+      summary: Leave a group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Leaves, takes back a request, or turns down an invitation."
+      operationId: groupMembersApiLeave
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: expect
+          required: false
+          in: query
+          description: "The membership the user saw: active to leave, pending to take back a request, invited to turn down an invitation. If it has changed since (a request approved meanwhile), nothing is left and the answer is 409 MEMBERSHIP_CHANGED. Leave out to leave whatever there is."
+          schema:
+            type: string
+            enum:
+              - active
+              - pending
+              - invited
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `MEMBERSHIP_CHANGED`: The membership is no longer the one in `expect` (a request approved meanwhile)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/posts/state:
+    post:
+      summary: How posts stand, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Likes and comments of up to 50 group posts, and whether the person likes each; those they may not read are left out."
+      operationId: groupMembersApiStates
+      tags:
+        - GroupMembersApi
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                uris:
+                  minItems: 1
+                  maxItems: 50
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 2048
+                    format: uri
+                  description: "The posts, by ActivityPub id: 50 at most."
+              required:
+                - uris
+              additionalProperties: false
+      responses:
+        "200":
+          description: The posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePostStates"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/posts/like:
+    put:
+      summary: Like a group post, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. A post or comment on a group's wall the person may read; liking it twice is one like."
+      operationId: groupMembersApiLike
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteLikes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take back a like, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Nothing to take back is fine too."
+      operationId: groupMembersApiUnlike
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteLikes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/posts/comments:
+    get:
+      summary: A group post's comments, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Oldest first, as the person may read them."
+      operationId: groupMembersApiComments
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteCommentPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Comment on a group post, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Active members comment; the post's author is told."
+      operationId: groupMembersApiComment
+      tags:
+        - GroupMembersApi
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                uri:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The post, by ActivityPub id.
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+              required:
+                - uri
+                - content
+              additionalProperties: false
+      responses:
+        "201":
+          description: The comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteComment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The person isn't an active member of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/comments:
+    delete:
+      summary: Delete a comment, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. One the person wrote."
+      operationId: groupMembersApiDeleteComment
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by an actor of another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: Someone else's comment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/walls/{wall}/posts:
+    get:
+      summary: A wall's posts
+      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive."
+      operationId: wallsList
+      tags:
+        - Walls
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Post on a wall
+      description: Plain text; links are made clickable. On a person's wall, who may post is up to its owner (`wallPolicy` in their settings); on a group's, its members or only its admins (`postPolicy`).
+      operationId: wallsCreate
+      tags:
+        - Walls
+      security:
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
+                  maxLength: 5000
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
+                pinned:
+                  default: false
+                  description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
+                  type: boolean
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
+            - `NOT_PINNABLE`: `pinned` without `as` being the group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
+            - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}:
+    get:
+      summary: A post
+      operationId: postsGet
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Edit a post
+      description: The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.
+      operationId: postsUpdate
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  nullable: true
+                  maxLength: 5000
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) for a share, or a post or a comment with pictures: one without needs some."
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "200":
+          description: The post now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
+            - `CONTENT_REQUIRED`: The text is empty, and it is neither a share nor has pictures.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user isn't the author."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a post
+      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.
+      operationId: postsRemove
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The user is neither the author, the wall's owner, nor a moderator of the wall's group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/comments:
+    get:
+      summary: A post's comments
+      description: Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.
+      operationId: postsComments
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments have none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Comment on a post
+      description: Plain text, up to 2000 characters, links made clickable, and up to 10 pictures; one of the two at least. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit (its text) and delete it as a post (`/posts/{id}`).
+      operationId: postsComment
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
+                  maxLength: 2000
+                  type: string
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member.
+            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments take none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/like:
+    put:
+      summary: Like a post or a comment
+      description: Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.
+      operationId: postsLike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a like back
+      description: Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.
+      operationId: postsUnlike
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its likes now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Likes"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/pin:
+    put:
+      summary: Pin a post to the top of its group
+      description: A post written as the group, by its moderators and up. It leads the first page of the group's wall, and replaces the one pinned before.
+      operationId: postsPin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Unpin a post
+      description: The same people as pin it. A post not pinned stays so, and is answered as it is.
+      operationId: postsUnpin
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The post, not pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/shares:
+    post:
+      summary: Share a post on your wall
+      description: A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.
+      operationId: postsShare
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: The sharer’s own words above the shared post; may be left out.
+                  nullable: true
+                  maxLength: 5000
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_SHAREABLE`: The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.
+            - `WALL_CLOSED`: The user closed their own wall to new posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/feed:
+    get:
+      summary: The signed-in user's feed
+      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall."
+      operationId: feedList
+      tags:
+        - Feed
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/groups/{slug}/personas/mine:
     get:
       summary: The user's personas in a group
@@ -6378,843 +7861,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /api/v1/walls/{wall}/posts:
-    get:
-      summary: A wall's posts
-      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive."
-      operationId: wallsList
-      tags:
-        - Walls
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: wall
-          required: true
-          in: path
-          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-        - name: cursor
-          required: false
-          in: query
-          description: "`nextCursor` from the previous page; leave out for the newest."
-          schema:
-            type: string
-            format: uuid
-        - name: limit
-          required: false
-          in: query
-          description: Posts per page.
-          schema:
-            default: 20
-            type: integer
-            minimum: 1
-            maximum: 50
-      responses:
-        "200":
-          description: A page of posts.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PostPage"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    post:
-      summary: Post on a wall
-      description: Plain text; links are made clickable. On a person's wall, who may post is up to its owner (`wallPolicy` in their settings); on a group's, its members or only its admins (`postPolicy`).
-      operationId: wallsCreate
-      tags:
-        - Walls
-      security:
-        - bearer: []
-      parameters:
-        - name: wall
-          required: true
-          in: path
-          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                content:
-                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
-                  nullable: true
-                  maxLength: 5000
-                  type: string
-                visibility:
-                  default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
-                  type: string
-                  enum:
-                    - public
-                    - followers
-                    - wall_only
-                mediaIds:
-                  default: []
-                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
-                  maxItems: 10
-                  type: array
-                  items:
-                    type: string
-                    format: uuid
-                as:
-                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
-                  type: string
-                  format: uuid
-                pinned:
-                  default: false
-                  description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
-                  type: boolean
-              additionalProperties: false
-      responses:
-        "201":
-          description: The new post.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
-            - `NOT_PINNABLE`: `pinned` without `as` being the group.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: |-
-            - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
-            - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
-            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/posts/{id}:
-    get:
-      summary: A post
-      operationId: postsGet
-      tags:
-        - Posts
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: The post.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    patch:
-      summary: Edit a post
-      description: The author only. Changes the text; the visibility stays. A comment is edited here too. A share’s text may be cleared.
-      operationId: postsUpdate
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                content:
-                  nullable: true
-                  maxLength: 5000
-                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) for a share, or a post or a comment with pictures: one without needs some."
-                  type: string
-              required:
-                - content
-              additionalProperties: false
-      responses:
-        "200":
-          description: The post now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
-            - `CONTENT_REQUIRED`: The text is empty, and it is neither a share nor has pictures.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `FORBIDDEN`: The user isn't the author."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    delete:
-      summary: Delete a post
-      description: The author, the owner of the wall it is on, or the moderators, admins and owners of the wall's group. Its text is erased and its media detached; it is gone for everyone, and so are its comments. A comment is deleted here too.
-      operationId: postsRemove
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "204":
-          description: Deleted.
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `FORBIDDEN`: The user is neither the author, the wall's owner, nor a moderator of the wall's group."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/posts/{id}/comments:
-    get:
-      summary: A post's comments
-      description: Newest first, so the latest come in the first page; pages like a wall. Whoever may read the post may read its comments.
-      operationId: postsComments
-      tags:
-        - Posts
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-        - name: cursor
-          required: false
-          in: query
-          description: "`nextCursor` from the previous page; leave out for the newest."
-          schema:
-            type: string
-            format: uuid
-        - name: limit
-          required: false
-          in: query
-          description: Posts per page.
-          schema:
-            default: 20
-            type: integer
-            minimum: 1
-            maximum: 50
-      responses:
-        "200":
-          description: A page of comments.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CommentPage"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments have none."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    post:
-      summary: Comment on a post
-      description: Plain text, up to 2000 characters, links made clickable, and up to 10 pictures; one of the two at least. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit (its text) and delete it as a post (`/posts/{id}`).
-      operationId: postsComment
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                content:
-                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
-                  nullable: true
-                  maxLength: 2000
-                  type: string
-                mediaIds:
-                  default: []
-                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
-                  maxItems: 10
-                  type: array
-                  items:
-                    type: string
-                    format: uuid
-                as:
-                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
-                  type: string
-                  format: uuid
-              additionalProperties: false
-      responses:
-        "201":
-          description: The new comment.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Comment"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: |-
-            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member.
-            - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it. Or it is a comment: comments take none."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/posts/{id}/like:
-    put:
-      summary: Like a post or a comment
-      description: Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.
-      operationId: postsLike
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Its likes now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Likes"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    delete:
-      summary: Take a like back
-      description: Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.
-      operationId: postsUnlike
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Its likes now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Likes"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/posts/{id}/pin:
-    put:
-      summary: Pin a post to the top of its group
-      description: A post written as the group, by its moderators and up. It leads the first page of the group's wall, and replaces the one pinned before.
-      operationId: postsPin
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: The post, pinned.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    delete:
-      summary: Unpin a post
-      description: The same people as pin it. A post not pinned stays so, and is answered as it is.
-      operationId: postsUnpin
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: The post, not pinned.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `NOT_PINNABLE`: Only a post written as the group is pinned, by the group's moderators and up."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/posts/{id}/shares:
-    post:
-      summary: Share a post on your wall
-      description: A new post on the user’s own wall that shows the shared one under their words, or with none. Only a public post can be shared; sharing a share shares what it shares. Other servers get it as a quote.
-      operationId: postsShare
-      tags:
-        - Posts
-      security:
-        - bearer: []
-      parameters:
-        - name: id
-          required: true
-          in: path
-          description: The post id.
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                content:
-                  description: The sharer’s own words above the shared post; may be left out.
-                  nullable: true
-                  maxLength: 5000
-                  type: string
-                visibility:
-                  default: public
-                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
-                  type: string
-                  enum:
-                    - public
-                    - followers
-                    - wall_only
-              additionalProperties: false
-      responses:
-        "201":
-          description: The new post.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Post"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: |-
-            - `NOT_SHAREABLE`: The post is not public, or it is a comment, or it is a share of a post that is gone or that the user may not read.
-            - `WALL_CLOSED`: The user closed their own wall to new posts.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/feed:
-    get:
-      summary: The signed-in user's feed
-      description: "Newest first, no ranking: the user's own wall, all of it, and the walls of their friends and of the groups they're an active member of, without the posts meant to stay on those walls (`wall_only`). From a friend's wall, `followers` posts come when the friend wrote them there, or the user did. Pages like a wall."
-      operationId: feedList
-      tags:
-        - Feed
-      security:
-        - bearer: []
-      parameters:
-        - name: cursor
-          required: false
-          in: query
-          description: "`nextCursor` from the previous page; leave out for the newest."
-          schema:
-            type: string
-            format: uuid
-        - name: limit
-          required: false
-          in: query
-          description: Posts per page.
-          schema:
-            default: 20
-            type: integer
-            minimum: 1
-            maximum: 50
-      responses:
-        "200":
-          description: A page of posts.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PostPage"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
   /api/v1/search/people:
     get:
       summary: Find people
@@ -8772,6 +9418,627 @@ components:
         - items
         - next
       additionalProperties: false
+    RemoteGroupCard:
+      type: object
+      properties:
+        slug:
+          type: string
+        handle:
+          type: string
+        uri:
+          type: string
+          format: uri
+          description: The group's ActivityPub id.
+        name:
+          type: string
+        description:
+          nullable: true
+          type: string
+        rules:
+          nullable: true
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+        joinPolicy:
+          type: string
+          enum:
+            - open
+            - request
+            - invite
+        postPolicy:
+          type: string
+          enum:
+            - members
+            - admins
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+        coverPattern:
+          type: string
+          enum:
+            - weave
+            - stripes
+            - none
+        avatar:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteImage"
+        cover:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteImage"
+        counts:
+          type: object
+          properties:
+            members:
+              type: integer
+              minimum: 0
+            posts:
+              type: integer
+              minimum: 0
+              description: Those the asking person may read.
+          required:
+            - members
+            - posts
+          additionalProperties: false
+        membership:
+          nullable: true
+          description: "The asking person's: a member, a request, an invitation or a ban."
+          allOf:
+            - $ref: "#/components/schemas/Membership"
+        permissions:
+          type: object
+          properties:
+            comment:
+              type: boolean
+              description: Active members comment.
+            seeMembers:
+              type: boolean
+          required:
+            - comment
+            - seeMembers
+          additionalProperties: false
+      required:
+        - slug
+        - handle
+        - uri
+        - name
+        - description
+        - rules
+        - topics
+        - joinPolicy
+        - postPolicy
+        - accent
+        - coverPattern
+        - avatar
+        - cover
+        - counts
+        - membership
+        - permissions
+      additionalProperties: false
+    RemoteImage:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+        smallUrl:
+          type: string
+          format: uri
+        width:
+          type: integer
+        height:
+          type: integer
+        alt:
+          nullable: true
+          type: string
+      required:
+        - url
+        - smallUrl
+        - width
+        - height
+        - alt
+      additionalProperties: false
+    RemoteGroupPostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteGroupPost"
+          description: Newest first, the pinned one leading the first page.
+        nextCursor:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    RemoteGroupPost:
+      type: object
+      properties:
+        uri:
+          type: string
+          format: uri
+          description: The post's ActivityPub id.
+        author:
+          $ref: "#/components/schemas/RemoteActor"
+        contentHtml:
+          type: string
+          description: Safe HTML.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteImage"
+        visibility:
+          type: string
+          enum:
+            - public
+            - members
+            - wall_only
+          description: "public: anyone; members: active members; wall_only: anyone, on the wall alone (not in feeds)."
+        pinned:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - uri
+        - author
+        - contentHtml
+        - media
+        - visibility
+        - pinned
+        - createdAt
+        - editedAt
+      additionalProperties: false
+    RemoteActor:
+      type: object
+      properties:
+        uri:
+          type: string
+          format: uri
+          description: The actor's ActivityPub id.
+        handle:
+          type: string
+          description: "`@name@server`."
+        name:
+          nullable: true
+          description: The display name.
+          type: string
+        type:
+          type: string
+          enum:
+            - person
+            - group
+            - persona
+      required:
+        - uri
+        - handle
+        - name
+        - type
+      additionalProperties: false
+    RemoteMemberPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteMember"
+        nextCursor:
+          nullable: true
+          type: string
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    RemoteMember:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/RemoteActor"
+        role:
+          type: string
+          enum:
+            - member
+            - moderator
+            - admin
+            - owner
+        joinedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - actor
+        - role
+        - joinedAt
+      additionalProperties: false
+    RemotePostStates:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemotePostState"
+          description: Of the posts asked about that the asking person may read; the rest left out.
+      required:
+        - items
+      additionalProperties: false
+    RemotePostState:
+      type: object
+      properties:
+        uri:
+          type: string
+          format: uri
+        likes:
+          type: integer
+          minimum: 0
+        comments:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+          description: Whether the asking person likes it.
+      required:
+        - uri
+        - likes
+        - comments
+        - liked
+      additionalProperties: false
+    RemoteLikes:
+      type: object
+      properties:
+        likes:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+      required:
+        - likes
+        - liked
+      additionalProperties: false
+    RemoteCommentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteComment"
+          description: Oldest first.
+        nextCursor:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    RemoteComment:
+      type: object
+      properties:
+        uri:
+          type: string
+          format: uri
+        postUri:
+          type: string
+          format: uri
+        author:
+          $ref: "#/components/schemas/RemoteActor"
+        contentHtml:
+          type: string
+          description: Safe HTML.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteImage"
+        likes:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        mine:
+          type: boolean
+          description: Written by the asking person.
+      required:
+        - uri
+        - postUri
+        - author
+        - contentHtml
+        - media
+        - likes
+        - liked
+        - createdAt
+        - editedAt
+        - mine
+      additionalProperties: false
+    PostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+          description: Newest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The post's federated address.
+        author:
+          description: "In whose name it is: a person, a persona, or the group whose wall it is on."
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: "Who wrote it as a persona or as the group, when the viewer may know: a persona's owner to the group's moderators (and its members, when the owner allows); the writer of what the group wrote to its moderators. Null otherwise."
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
+        wall:
+          description: Whose wall it is on; the author, on their own.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - followers
+            - wall_only
+          description: Who may read it; see the `visibility` of a new post.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: Its pictures, in order.
+        share:
+          nullable: true
+          description: The post this one shares; null when it shares none.
+          type: object
+          properties:
+            post:
+              nullable: true
+              description: Null once that post is deleted, or when the viewer may not read it.
+              allOf:
+                - $ref: "#/components/schemas/SharedPost"
+          required:
+            - post
+          additionalProperties: false
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        pinned:
+          type: boolean
+          description: Pinned to the top of its group's wall, which it leads.
+        likes:
+          $ref: "#/components/schemas/Likes"
+        comments:
+          type: integer
+          description: How many comments it has; `GET /posts/{id}/comments` lists them.
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            comment:
+              type: boolean
+              description: "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's."
+            share:
+              type: boolean
+              description: "Whether the viewer may share it on their own wall: a public post, not a comment."
+            pin:
+              type: boolean
+              description: "Whether the viewer may pin or unpin it: a post written as the group, to the group's moderators and up."
+          required:
+            - edit
+            - delete
+            - comment
+            - share
+            - pin
+          additionalProperties: false
+      required:
+        - id
+        - url
+        - author
+        - writtenBy
+        - wall
+        - content
+        - text
+        - visibility
+        - media
+        - share
+        - createdAt
+        - editedAt
+        - pinned
+        - likes
+        - comments
+        - permissions
+      additionalProperties: false
+    WrittenBy:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        visibleTo:
+          type: string
+          enum:
+            - members
+            - moderators
+          description: "Who else knows: the group's members, or its moderators alone (shown to them as such)."
+      required:
+        - actor
+        - visibleTo
+      additionalProperties: false
+    SharedPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        wall:
+          $ref: "#/components/schemas/ActorSummary"
+        content:
+          type: string
+          description: Safe HTML, as a post’s `content`.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - id
+        - url
+        - author
+        - wall
+        - content
+        - media
+        - createdAt
+        - editedAt
+      additionalProperties: false
+    Likes:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+          description: The viewer likes it; false when signed out.
+      required:
+        - count
+        - liked
+      additionalProperties: false
+    CommentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+          description: Newest first; show them the other way round.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        postId:
+          type: string
+          format: uuid
+          description: The post it is under.
+        author:
+          $ref: "#/components/schemas/ActorSummary"
+        writtenBy:
+          nullable: true
+          description: As a post's `writtenBy`.
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
+        content:
+          type: string
+          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
+        text:
+          nullable: true
+          description: The text as written, for editing.
+          type: string
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: Its pictures, in order.
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+        likes:
+          $ref: "#/components/schemas/Likes"
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+          required:
+            - edit
+            - delete
+          additionalProperties: false
+      required:
+        - id
+        - postId
+        - author
+        - writtenBy
+        - content
+        - text
+        - media
+        - createdAt
+        - editedAt
+        - likes
+        - permissions
+      additionalProperties: false
     PersonaList:
       type: object
       properties:
@@ -8854,21 +10121,6 @@ components:
         - writtenBy
         - ownerVisibleTo
         - permissions
-      additionalProperties: false
-    WrittenBy:
-      type: object
-      properties:
-        actor:
-          $ref: "#/components/schemas/ActorSummary"
-        visibleTo:
-          type: string
-          enum:
-            - members
-            - moderators
-          description: "Who else knows: the group's members, or its moderators alone (shown to them as such)."
-      required:
-        - actor
-        - visibleTo
       additionalProperties: false
     FriendPage:
       type: object
@@ -9499,261 +10751,6 @@ components:
       required:
         - items
         - nextCursor
-      additionalProperties: false
-    PostPage:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Post"
-          description: Newest first.
-        nextCursor:
-          nullable: true
-          description: Pass as `cursor` for the next, older page; null on the last one.
-          type: string
-          format: uuid
-      required:
-        - items
-        - nextCursor
-      additionalProperties: false
-    Post:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        url:
-          type: string
-          description: The post's federated address.
-        author:
-          description: "In whose name it is: a person, a persona, or the group whose wall it is on."
-          allOf:
-            - $ref: "#/components/schemas/ActorSummary"
-        writtenBy:
-          nullable: true
-          description: "Who wrote it as a persona or as the group, when the viewer may know: a persona's owner to the group's moderators (and its members, when the owner allows); the writer of what the group wrote to its moderators. Null otherwise."
-          allOf:
-            - $ref: "#/components/schemas/WrittenBy"
-        wall:
-          description: Whose wall it is on; the author, on their own.
-          allOf:
-            - $ref: "#/components/schemas/ActorSummary"
-        content:
-          type: string
-          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
-        text:
-          nullable: true
-          description: The text as written, for editing.
-          type: string
-        visibility:
-          type: string
-          enum:
-            - public
-            - followers
-            - wall_only
-          description: Who may read it; see the `visibility` of a new post.
-        media:
-          type: array
-          items:
-            $ref: "#/components/schemas/Image"
-          description: Its pictures, in order.
-        share:
-          nullable: true
-          description: The post this one shares; null when it shares none.
-          type: object
-          properties:
-            post:
-              nullable: true
-              description: Null once that post is deleted, or when the viewer may not read it.
-              allOf:
-                - $ref: "#/components/schemas/SharedPost"
-          required:
-            - post
-          additionalProperties: false
-        createdAt:
-          type: string
-          format: date-time
-        editedAt:
-          nullable: true
-          type: string
-          format: date-time
-        pinned:
-          type: boolean
-          description: Pinned to the top of its group's wall, which it leads.
-        likes:
-          $ref: "#/components/schemas/Likes"
-        comments:
-          type: integer
-          description: How many comments it has; `GET /posts/{id}/comments` lists them.
-        permissions:
-          type: object
-          properties:
-            edit:
-              type: boolean
-            delete:
-              type: boolean
-            comment:
-              type: boolean
-              description: "Whether the viewer may comment: anyone signed in on a person's wall, active members on a group's."
-            share:
-              type: boolean
-              description: "Whether the viewer may share it on their own wall: a public post, not a comment."
-            pin:
-              type: boolean
-              description: "Whether the viewer may pin or unpin it: a post written as the group, to the group's moderators and up."
-          required:
-            - edit
-            - delete
-            - comment
-            - share
-            - pin
-          additionalProperties: false
-      required:
-        - id
-        - url
-        - author
-        - writtenBy
-        - wall
-        - content
-        - text
-        - visibility
-        - media
-        - share
-        - createdAt
-        - editedAt
-        - pinned
-        - likes
-        - comments
-        - permissions
-      additionalProperties: false
-    SharedPost:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        url:
-          type: string
-        author:
-          $ref: "#/components/schemas/ActorSummary"
-        wall:
-          $ref: "#/components/schemas/ActorSummary"
-        content:
-          type: string
-          description: Safe HTML, as a post’s `content`.
-        media:
-          type: array
-          items:
-            $ref: "#/components/schemas/Image"
-        createdAt:
-          type: string
-          format: date-time
-        editedAt:
-          nullable: true
-          type: string
-          format: date-time
-      required:
-        - id
-        - url
-        - author
-        - wall
-        - content
-        - media
-        - createdAt
-        - editedAt
-      additionalProperties: false
-    Likes:
-      type: object
-      properties:
-        count:
-          type: integer
-          minimum: 0
-        liked:
-          type: boolean
-          description: The viewer likes it; false when signed out.
-      required:
-        - count
-        - liked
-      additionalProperties: false
-    CommentPage:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Comment"
-          description: Newest first; show them the other way round.
-        nextCursor:
-          nullable: true
-          description: Pass as `cursor` for the next, older page; null on the last one.
-          type: string
-          format: uuid
-      required:
-        - items
-        - nextCursor
-      additionalProperties: false
-    Comment:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        postId:
-          type: string
-          format: uuid
-          description: The post it is under.
-        author:
-          $ref: "#/components/schemas/ActorSummary"
-        writtenBy:
-          nullable: true
-          description: As a post's `writtenBy`.
-          allOf:
-            - $ref: "#/components/schemas/WrittenBy"
-        content:
-          type: string
-          description: "Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only."
-        text:
-          nullable: true
-          description: The text as written, for editing.
-          type: string
-        media:
-          type: array
-          items:
-            $ref: "#/components/schemas/Image"
-          description: Its pictures, in order.
-        createdAt:
-          type: string
-          format: date-time
-        editedAt:
-          nullable: true
-          type: string
-          format: date-time
-        likes:
-          $ref: "#/components/schemas/Likes"
-        permissions:
-          type: object
-          properties:
-            edit:
-              type: boolean
-            delete:
-              type: boolean
-          required:
-            - edit
-            - delete
-          additionalProperties: false
-      required:
-        - id
-        - postId
-        - author
-        - writtenBy
-        - content
-        - text
-        - media
-        - createdAt
-        - editedAt
-        - likes
-        - permissions
       additionalProperties: false
     PersonPage:
       type: object

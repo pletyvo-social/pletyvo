@@ -34,6 +34,6 @@ import { GroupsService } from './groups.service.js';
     GroupTopicsController,
   ],
   providers: [GroupsService, GroupMembersService, GroupPolicy],
-  exports: [GroupsService],
+  exports: [GroupsService, GroupMembersService],
 })
 export class GroupsModule {}

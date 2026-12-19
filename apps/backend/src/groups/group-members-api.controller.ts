@@ -1,0 +1,337 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import type { Actor } from '../actors/actor.entity.js';
+import { AppException } from '../common/app.exception.js';
+import { SignedRequests } from '../federation/signed-requests.js';
+import { ApiRoute } from '../openapi/api-route.js';
+import { type PageQuery, pageQuerySchema } from '../posts/post.schemas.js';
+import { GROUP_MEMBERS_API_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import {
+  type PostStatesInput,
+  postStatesSchema,
+  type PostUriQuery,
+  postUriQuerySchema,
+  type RemoteCommentInput,
+  remoteCommentInputSchema,
+} from './group-members-api.schemas.js';
+import { GroupMembersApiService } from './group-members-api.service.js';
+import {
+  type RemoteComment,
+  type RemoteCommentPage,
+  remoteCommentPageSchema,
+  remoteCommentSchema,
+  type RemoteGroupCard,
+  remoteGroupCardSchema,
+  type RemoteGroupPostPage,
+  remoteGroupPostPageSchema,
+  type RemoteLikes,
+  remoteLikesSchema,
+  type RemoteMemberPage,
+  remoteMemberPageSchema,
+  type RemotePostStates,
+  remotePostStatesSchema,
+} from './group-members-api.views.js';
+import {
+  groupParamSchema,
+  type LeaveQuery,
+  leaveQuerySchema,
+  type MembersQuery,
+  membersQuerySchema,
+} from './group.schemas.js';
+import { type MembershipView, membershipSchema } from './group.views.js';
+
+const BETWEEN_SERVERS =
+  'For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules.';
+
+const SIGNED = {
+  [HttpStatus.UNAUTHORIZED]: {
+    SIGNATURE_REQUIRED:
+      'The request has no valid HTTP Signature by an actor of another server.',
+  },
+};
+const GROUP_NOT_FOUND = {
+  [HttpStatus.NOT_FOUND]: { GROUP_NOT_FOUND: 'No such group here.' },
+};
+const POST_NOT_FOUND = {
+  [HttpStatus.NOT_FOUND]: {
+    POST_NOT_FOUND:
+      "No such post or comment on a group's wall here, or the person may not read it.",
+  },
+};
+
+/**
+ * The API between Pletyvo servers for members of groups here who live on
+ * another server (docs/urls.md, docs/guide/federation.md): their server
+ * relays what they ask, signed with their key, and this server answers as
+ * the group's authority. Outside the client API; nothing in it may be kept
+ * by a shared cache.
+ */
+@Throttle(GROUP_MEMBERS_API_THROTTLE)
+@Controller({ path: 'group-members-api', version: VERSION_NEUTRAL })
+export class GroupMembersApiController {
+  constructor(
+    private readonly signed: SignedRequests,
+    private readonly api: GroupMembersApiService,
+  ) {}
+
+  @ApiRoute({
+    summary: 'A group, for another server',
+    description: `${BETWEEN_SERVERS} The group as the person may see it, with their membership.`,
+    access: 'public',
+    response: { description: 'The group.', schema: remoteGroupCardSchema },
+    errors: { ...SIGNED, ...GROUP_NOT_FOUND },
+  })
+  @Get('groups/:slug')
+  async card(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteGroupCard> {
+    return this.api.card(await this.signer(req, res), slug);
+  }
+
+  @ApiRoute({
+    summary: "A group's posts, for another server",
+    description: `${BETWEEN_SERVERS} The posts on the group's wall the person may read: its members' posts for members too once they are one.`,
+    access: 'public',
+    response: { description: 'A page.', schema: remoteGroupPostPageSchema },
+    errors: { ...SIGNED, ...GROUP_NOT_FOUND },
+  })
+  @Get('groups/:slug/posts')
+  async posts(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteGroupPostPage> {
+    return this.api.wall(await this.signer(req, res), slug, page);
+  }
+
+  @ApiRoute({
+    summary: "A group's members, for another server",
+    description: `${BETWEEN_SERVERS} Its active members, unless it hides them from the person.`,
+    access: 'public',
+    response: { description: 'A page.', schema: remoteMemberPageSchema },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        MEMBERS_HIDDEN: 'The group shows its members to its moderators alone.',
+      },
+    },
+  })
+  @Get('groups/:slug/members')
+  async members(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Query({ schema: membersQuerySchema.pick({ cursor: true, limit: true }) })
+    query: Pick<MembersQuery, 'cursor' | 'limit'>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteMemberPage> {
+    return this.api.memberList(await this.signer(req, res), slug, query);
+  }
+
+  @ApiRoute({
+    summary: 'Join a group, for another server',
+    description: `${BETWEEN_SERVERS} Joins an open group, asks to join one that approves each request, or accepts an invitation.`,
+    access: 'public',
+    response: {
+      status: HttpStatus.OK,
+      description: "The person's membership now.",
+      schema: membershipSchema,
+    },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        INVITE_ONLY: 'The group takes only people it invited.',
+        BANNED_FROM_GROUP: 'The person is banned from the group.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_GROUPS_UNSUPPORTED:
+          "The person's server doesn't say it takes group members (NodeInfo).",
+      },
+    },
+  })
+  @Post('groups/:slug/join')
+  async join(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<MembershipView> {
+    return this.api.join(await this.signer(req, res), slug);
+  }
+
+  @ApiRoute({
+    summary: 'Leave a group, for another server',
+    description: `${BETWEEN_SERVERS} Leaves, takes back a request, or turns down an invitation.`,
+    access: 'public',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.CONFLICT]: {
+        MEMBERSHIP_CHANGED:
+          'The membership is no longer the one in `expect` (a request approved meanwhile).',
+      },
+    },
+  })
+  @Post('groups/:slug/leave')
+  async leave(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Query({ schema: leaveQuerySchema }) query: LeaveQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.api.leave(await this.signer(req, res), slug, query.expect);
+  }
+
+  @ApiRoute({
+    summary: 'How posts stand, for another server',
+    description: `${BETWEEN_SERVERS} Likes and comments of up to 50 group posts, and whether the person likes each; those they may not read are left out.`,
+    access: 'public',
+    response: {
+      status: HttpStatus.OK,
+      description: 'The posts.',
+      schema: remotePostStatesSchema,
+    },
+    errors: SIGNED,
+  })
+  @Post('posts/state')
+  async states(
+    @Body({ schema: postStatesSchema }) input: PostStatesInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemotePostStates> {
+    return this.api.states(await this.signer(req, res), input.uris);
+  }
+
+  @ApiRoute({
+    summary: 'Like a group post, for another server',
+    description: `${BETWEEN_SERVERS} A post or comment on a group's wall the person may read; liking it twice is one like.`,
+    access: 'public',
+    response: { description: 'Its likes now.', schema: remoteLikesSchema },
+    errors: { ...SIGNED, ...POST_NOT_FOUND },
+  })
+  @Put('posts/like')
+  async like(
+    @Query({ schema: postUriQuerySchema }) query: PostUriQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteLikes> {
+    return this.api.like(await this.signer(req, res), query.uri);
+  }
+
+  @ApiRoute({
+    summary: 'Take back a like, for another server',
+    description: `${BETWEEN_SERVERS} Nothing to take back is fine too.`,
+    access: 'public',
+    response: { description: 'Its likes now.', schema: remoteLikesSchema },
+    errors: { ...SIGNED, ...POST_NOT_FOUND },
+  })
+  @Delete('posts/like')
+  async unlike(
+    @Query({ schema: postUriQuerySchema }) query: PostUriQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteLikes> {
+    return this.api.unlike(await this.signer(req, res), query.uri);
+  }
+
+  @ApiRoute({
+    summary: "A group post's comments, for another server",
+    description: `${BETWEEN_SERVERS} Oldest first, as the person may read them.`,
+    access: 'public',
+    response: { description: 'A page.', schema: remoteCommentPageSchema },
+    errors: { ...SIGNED, ...POST_NOT_FOUND },
+  })
+  @Get('posts/comments')
+  async comments(
+    @Query({ schema: postUriQuerySchema.extend(pageQuerySchema.shape) })
+    query: PostUriQuery & PageQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteCommentPage> {
+    const { uri, ...page } = query;
+    return this.api.comments(await this.signer(req, res), uri, page);
+  }
+
+  @ApiRoute({
+    summary: 'Comment on a group post, for another server',
+    description: `${BETWEEN_SERVERS} Active members comment; the post's author is told.`,
+    access: 'public',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The comment.',
+      schema: remoteCommentSchema,
+    },
+    errors: {
+      ...SIGNED,
+      ...POST_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "The person isn't an active member of the group.",
+      },
+    },
+  })
+  @Post('posts/comments')
+  async comment(
+    @Body({ schema: remoteCommentInputSchema }) input: RemoteCommentInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteComment> {
+    return this.api.comment(
+      await this.signer(req, res),
+      input.uri,
+      input.content,
+    );
+  }
+
+  @ApiRoute({
+    summary: 'Delete a comment, for another server',
+    description: `${BETWEEN_SERVERS} One the person wrote.`,
+    access: 'public',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Done.' },
+    errors: {
+      ...SIGNED,
+      ...POST_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN: "Someone else's comment.",
+      },
+    },
+  })
+  @Delete('comments')
+  async deleteComment(
+    @Query({ schema: postUriQuerySchema }) query: PostUriQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.api.deleteComment(await this.signer(req, res), query.uri);
+  }
+
+  /** Who asks: an actor of another server whose key signed the request; 401 otherwise. */
+  private async signer(req: Request, res: Response): Promise<Actor> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const signer = await this.signed.signer(req);
+    if (!signer)
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'SIGNATURE_REQUIRED',
+        'errors.federation.signatureRequired',
+      );
+    return signer;
+  }
+}

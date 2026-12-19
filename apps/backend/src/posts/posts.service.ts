@@ -782,7 +782,10 @@ export class PostsService {
     });
     const author = actors.find((actor) => actor.id === post.authorActorId);
     const liker = actors.find((actor) => actor.id === user.actorId);
+    // A person of another server likes through their own server: no Like
+    // goes out from here in their name (nor in a namesake's here).
     if (!author || author.domain === null || !liker?.username) return null;
+    if (liker.domain !== null) return null;
     return this.urls.likeActivity(liker.username, newId());
   }
 

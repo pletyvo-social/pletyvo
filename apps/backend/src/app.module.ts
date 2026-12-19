@@ -24,6 +24,7 @@ import { DatabaseOutboxModule } from './database/outbox.module.js';
 import { E2eeModule } from './e2ee/e2ee.module.js';
 import { FederationModule } from './federation/federation.module.js';
 import { FriendsModule } from './friends/friends.module.js';
+import { GroupMembersApiModule } from './groups/group-members-api.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { PersonasModule } from './personas/personas.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -77,6 +78,7 @@ import { UsersModule } from './users/users.module.js';
     ModerationModule,
     ProfilesModule,
     GroupsModule,
+    GroupMembersApiModule,
     PersonasModule,
     FriendsModule,
     AlbumsModule,

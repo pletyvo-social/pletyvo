@@ -132,6 +132,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteE2ee,
     RemoteMessages,
     GroupPeers,
+    SignedRequests,
+    SignedFetch,
   ],
 })
 export class FederationModule {}

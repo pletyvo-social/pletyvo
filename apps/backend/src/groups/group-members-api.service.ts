@@ -1,0 +1,294 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
+import type { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { AppException } from '../common/app.exception.js';
+import type { Viewer } from '../common/viewer.js';
+import { GroupPeers } from '../federation/group-peers.js';
+import type { ImageView } from '../media/media.views.js';
+import { Post } from '../posts/post.entity.js';
+import { createCommentSchema, type PageQuery } from '../posts/post.schemas.js';
+import type { CommentView, PostView } from '../posts/post.views.js';
+import { PostsService } from '../posts/posts.service.js';
+import type { ActorSummary } from '../profiles/profile.views.js';
+import type {
+  RemoteActor,
+  RemoteComment,
+  RemoteCommentPage,
+  RemoteGroupCard,
+  RemoteGroupPost,
+  RemoteGroupPostPage,
+  RemoteImage,
+  RemoteLikes,
+  RemoteMemberPage,
+  RemotePostStates,
+} from './group-members-api.views.js';
+import { GroupMembersService } from './group-members.service.js';
+import type { MembersQuery } from './group.schemas.js';
+import type { MembershipView } from './group.views.js';
+import { GroupsService } from './groups.service.js';
+
+const postNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'POST_NOT_FOUND',
+    'errors.posts.notFound',
+  );
+
+/** A person of another server, as the rules here see them: no local account. */
+const viewerOf = (signer: Actor): Viewer => ({ id: null, actorId: signer.id });
+
+/**
+ * What a group here answers a person of another Pletyvo server, through
+ * their server (GroupMembersApiController): the same rules, services and
+ * per-viewer answers as for someone signed in here (GroupsService,
+ * GroupMembersService, PostsService, with a Viewer of no local account),
+ * in the shapes of group-members-api.views.ts. Only groups, and posts and
+ * comments on a group's wall.
+ */
+@Injectable()
+export class GroupMembersApiService {
+  constructor(
+    private readonly groups: GroupsService,
+    private readonly members: GroupMembersService,
+    private readonly posts: PostsService,
+    private readonly peers: GroupPeers,
+    private readonly actors: ActorsService,
+    @InjectRepository(Post) private readonly rows: Repository<Post>,
+  ) {}
+
+  async card(signer: Actor, slug: string): Promise<RemoteGroupCard> {
+    const view = await this.groups.view(slug, viewerOf(signer));
+    return {
+      slug: view.slug,
+      handle: view.handle,
+      uri: view.url,
+      name: view.name,
+      description: view.description,
+      rules: view.rules,
+      topics: view.topics,
+      joinPolicy: view.joinPolicy,
+      postPolicy: view.postPolicy,
+      accent: view.appearance.accent,
+      coverPattern: view.appearance.coverPattern,
+      avatar: image(view.appearance.avatar),
+      cover: image(view.appearance.cover),
+      counts: view.counts,
+      membership: view.membership,
+      permissions: {
+        comment: view.membership?.status === 'active',
+        seeMembers: view.permissions.seeMembers,
+      },
+    };
+  }
+
+  async wall(
+    signer: Actor,
+    slug: string,
+    page: PageQuery,
+  ): Promise<RemoteGroupPostPage> {
+    const { actor } = await this.groups.find(slug);
+    const found = await this.posts.wall(
+      actor.username!,
+      viewerOf(signer),
+      page,
+    );
+    return { items: found.items.map(post), nextCursor: found.nextCursor };
+  }
+
+  async memberList(
+    signer: Actor,
+    slug: string,
+    query: Pick<MembersQuery, 'cursor' | 'limit'>,
+  ): Promise<RemoteMemberPage> {
+    const found = await this.members.list(slug, viewerOf(signer), {
+      ...query,
+      status: 'active',
+    });
+    return {
+      items: found.items.map((m) => ({
+        actor: actor(m.actor),
+        role: m.role,
+        joinedAt: m.joinedAt,
+      })),
+      nextCursor: found.nextCursor,
+    };
+  }
+
+  /**
+   * Joins, asks to join or accepts an invitation, as the group's join
+   * policy says; only for a server that takes group members.
+   */
+  async join(signer: Actor, slug: string): Promise<MembershipView> {
+    if (!signer.domain || !(await this.peers.supports(signer.domain))) {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'REMOTE_GROUPS_UNSUPPORTED',
+        'errors.groups.remoteUnsupported',
+      );
+    }
+    return this.members.join(viewerOf(signer), slug);
+  }
+
+  leave(
+    signer: Actor,
+    slug: string,
+    expect?: 'active' | 'pending' | 'invited',
+  ): Promise<void> {
+    return this.members.leave(viewerOf(signer), slug, expect);
+  }
+
+  /** Counts and the asking person's like, of the posts among `uris` they may read. */
+  async states(signer: Actor, uris: string[]): Promise<RemotePostStates> {
+    const found = await this.rows.find({
+      where: { uri: In(uris), replyToPostId: IsNull(), deletedAt: IsNull() },
+    });
+    const items: RemotePostStates['items'] = [];
+    for (const row of found) {
+      if (!(await this.onGroupWall(row))) continue;
+      try {
+        const view = await this.posts.get(row.id, viewerOf(signer));
+        items.push({
+          uri: view.url,
+          likes: view.likes.count,
+          comments: view.comments,
+          liked: view.likes.liked,
+        });
+      } catch (error) {
+        // One they may not read is left out, as if there were none.
+        if (!(error instanceof AppException)) throw error;
+      }
+    }
+    return { items };
+  }
+
+  async like(signer: Actor, uri: string): Promise<RemoteLikes> {
+    const row = await this.byUri(uri, { comments: true });
+    const likes = await this.posts.like(viewerOf(signer), row.id);
+    return { likes: likes.count, liked: likes.liked };
+  }
+
+  async unlike(signer: Actor, uri: string): Promise<RemoteLikes> {
+    const row = await this.byUri(uri, { comments: true });
+    const likes = await this.posts.unlike(viewerOf(signer), row.id);
+    return { likes: likes.count, liked: likes.liked };
+  }
+
+  async comments(
+    signer: Actor,
+    uri: string,
+    page: PageQuery,
+  ): Promise<RemoteCommentPage> {
+    const row = await this.byUri(uri);
+    const found = await this.posts.comments(row.id, viewerOf(signer), page);
+    return {
+      items: await this.commentsOf(signer, row.uri, found.items),
+      nextCursor: found.nextCursor,
+    };
+  }
+
+  async comment(
+    signer: Actor,
+    uri: string,
+    content: string,
+  ): Promise<RemoteComment> {
+    const row = await this.byUri(uri);
+    const made = await this.posts.createComment(
+      viewerOf(signer),
+      row.id,
+      createCommentSchema.parse({ content }),
+    );
+    const [view] = await this.commentsOf(signer, row.uri, [made]);
+    return view;
+  }
+
+  /** Deletes a comment the asking person wrote (or may delete, as a moderator could). */
+  async deleteComment(signer: Actor, uri: string): Promise<void> {
+    const row = await this.rows.findOneBy({
+      uri,
+      replyToPostId: Not(IsNull()),
+      deletedAt: IsNull(),
+    });
+    if (!row || !(await this.onGroupWall(row))) throw postNotFound();
+    await this.posts.remove(viewerOf(signer), row.id);
+  }
+
+  /** A live post (or, when `comments`, a comment too) on a group's wall here, by its ActivityPub id; a 404 otherwise. */
+  private async byUri(
+    uri: string,
+    { comments = false }: { comments?: boolean } = {},
+  ): Promise<Post> {
+    const row = await this.rows.findOneBy({ uri, deletedAt: IsNull() });
+    if (!row || (row.replyToPostId && !comments)) throw postNotFound();
+    if (!(await this.onGroupWall(row))) throw postNotFound();
+    return row;
+  }
+
+  private async onGroupWall(row: Post): Promise<boolean> {
+    const wall = await this.actors.findById(row.wallActorId);
+    return wall?.type === 'group' && wall.domain === null;
+  }
+
+  private async commentsOf(
+    signer: Actor,
+    postUri: string,
+    views: CommentView[],
+  ): Promise<RemoteComment[]> {
+    if (views.length === 0) return [];
+    const uris = new Map(
+      (
+        await this.rows.find({
+          where: { id: In(views.map((view) => view.id)) },
+          select: { id: true, uri: true },
+        })
+      ).map((row) => [row.id, row.uri]),
+    );
+    return views.map((view) => ({
+      uri: uris.get(view.id)!,
+      postUri,
+      author: actor(view.author),
+      contentHtml: view.content,
+      media: view.media.map((m) => image(m)!),
+      likes: view.likes.count,
+      liked: view.likes.liked,
+      createdAt: view.createdAt,
+      editedAt: view.editedAt,
+      mine: view.author.id === signer.id,
+    }));
+  }
+}
+
+function actor(summary: ActorSummary): RemoteActor {
+  return {
+    uri: summary.url,
+    handle: summary.handle ?? summary.url,
+    name: summary.displayName,
+    type: summary.type,
+  };
+}
+
+function image(view: ImageView | null): RemoteImage | null {
+  return (
+    view && {
+      url: view.url,
+      smallUrl: view.smallUrl,
+      width: view.width,
+      height: view.height,
+      alt: view.altText ?? null,
+    }
+  );
+}
+
+function post(view: PostView): RemoteGroupPost {
+  return {
+    uri: view.url,
+    author: actor(view.author),
+    contentHtml: view.content,
+    media: view.media.map((m) => image(m)!),
+    visibility: view.visibility === 'followers' ? 'members' : view.visibility,
+    pinned: view.pinned,
+    createdAt: view.createdAt,
+    editedAt: view.editedAt,
+  };
+}
