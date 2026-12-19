@@ -367,6 +367,8 @@
     "empty": "Тут поки порожньо."
   },
   "group": {
+    "unreachable": "{{server}} зараз недоступний. Показано те, що відомо тут.",
+    "writeElsewhere": "Дописи в цій групі пишуть на {{server}}.",
     "members_one": "{{count}} учасник",
     "members_few": "{{count}} учасники",
     "members_many": "{{count}} учасників",
@@ -418,6 +420,8 @@
     "membersHidden": "Хто в групі, бачать лише її модератори."
   },
   "groupList": {
+    "openElsewhere": "Відкрити {{address}}",
+    "openElsewhereHint": "Група на іншому сервері Плетива.",
     "title": "Групи",
     "membershipChanged": "Ваше членство тим часом змінилося. Група показана такою, як є зараз.",
     "tabsLabel": "Які групи показати",

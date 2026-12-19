@@ -7,11 +7,12 @@ type Props = { actor: ActorSummary; className?: string; title?: string; children
 
 /**
  * A person's or group's page: in the app when they're on this server
- * (`/me` for the viewer), else their own server's page.
+ * (`/me` for the viewer), and for a group of another Pletyvo server (asked
+ * there through this one); else their own server's page.
  */
 export function ActorLink({ actor, className, title, children }: Props) {
   const { profile: mine } = useMyProfile()
-  const local = actor.username && serverOf(actor.handle) === serverOf(mine.handle)
+  const local = actor.username && (actor.type === 'group' || serverOf(actor.handle) === serverOf(mine.handle))
   if (!local) {
     return (
       <a href={actor.url} className={className} title={title} target="_blank" rel="noopener noreferrer">

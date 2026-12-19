@@ -343,6 +343,8 @@
     "empty": "Nothing here yet."
   },
   "group": {
+    "unreachable": "Can't reach {{server}} right now. Shown as last known here.",
+    "writeElsewhere": "Posts in this group are written on {{server}}.",
     "members_one": "{{count}} member",
     "members_other": "{{count}} members",
     "joined": "You're a member",
@@ -392,6 +394,8 @@
     "membersHidden": "Only the group’s moderators see who’s in it."
   },
   "groupList": {
+    "openElsewhere": "Open {{address}}",
+    "openElsewhereHint": "A group on another Pletyvo server.",
     "title": "Groups",
     "membershipChanged": "Your membership changed meanwhile. The group is shown as it is now.",
     "tabsLabel": "Which groups to show",

@@ -940,3 +940,44 @@ describe('GroupSettingsPage: members tab', () => {
     await act(async () => finish(view))
   })
 })
+
+describe('GroupPage: a group of another server', () => {
+  const elsewhere = (fields: Partial<GroupView> = {}) =>
+    groupView(
+      'invite',
+      { role: 'member', status: 'active' },
+      {
+        slug: '@kino@b.example',
+        handle: '@kino@b.example',
+        url: 'https://b.example/groups/kino',
+        personasAllowed: false,
+        permissions: { edit: false, post: false, writeAsGroup: false, moderate: false, seeMembers: true },
+        ...fields,
+      },
+    )
+  beforeEach(() => {
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === '/groups/%40kino%40b.example') return view
+      if (path.startsWith('/groups/%40kino%40b.example/members')) return { items: [member(1, 'owner')], nextCursor: null }
+      if (path.startsWith('/walls/%40kino%40b.example/posts')) return { items: [], nextCursor: null }
+      throw new Error(`unexpected ${path}`)
+    })
+  })
+
+  it('shows it, with no composer and no group profiles, and asks nothing about personas', async () => {
+    view = elsewhere()
+    await render('/g/@kino@b.example')
+    expect(text()).toContain('@kino@b.example')
+    expect(container.querySelector('textarea')).toBeNull()
+    const menu = button('Учасник')
+    if (menu) act(() => menu.click())
+    expect(text()).not.toContain('Профілі в групі')
+    expect(calls().some((c) => c.includes('personas'))).toBe(false)
+  })
+
+  it('says when its server is silent', async () => {
+    view = elsewhere({ unreachable: true })
+    await render('/g/@kino@b.example')
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('b.example')
+  })
+})

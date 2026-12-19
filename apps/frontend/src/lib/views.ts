@@ -151,6 +151,8 @@ export type GroupView = GroupBase & {
   membersWriteAsGroup: boolean
   /** Whether only moderators and up see who is in the group. */
   membersHidden: boolean
+  /** A group of another Pletyvo server whose server didn't answer: shown as last known here. */
+  unreachable?: boolean
   /** Out of group search, topics and post search, for anyone but its members. */
   hiddenFromSearch: boolean
   appearance: { accent: Accent; coverPattern: CoverPattern; avatar: Image | null; cover: Image | null }
@@ -220,7 +222,9 @@ export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' |
 
 /** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
-  if (actor.type === 'group') return `/g/${actor.username}`
+  // A group of another Pletyvo server opens here too, by its full address.
+  if (actor.type === 'group')
+    return serverOf(actor.handle) !== serverOf(myHandle) && actor.handle ? `/g/${actor.handle}` : `/g/${actor.username}`
   if (actor.type === 'persona') return `/persona/${actor.username}`
   return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
 }

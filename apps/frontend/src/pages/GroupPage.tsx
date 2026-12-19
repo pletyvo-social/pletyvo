@@ -25,6 +25,7 @@ import { asOf } from '../lib/personas'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
+import { useMyProfile } from '../lib/myProfile'
 import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupPage.module.css'
@@ -35,6 +36,7 @@ const MEMBERS_SHOWN = 12
 export function GroupPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const { profile } = useMyProfile()
   const { slug = '' } = useParams()
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
@@ -67,6 +69,8 @@ export function GroupPage() {
 
   const view = loaded.data
   const status = view.membership?.status
+  // A group of another Pletyvo server: read and joined through this one.
+  const elsewhere = serverOf(view.handle) !== serverOf(profile.handle)
   // Hidden from the viewer: only the count shows (signed out, the list isn't read either way).
   const membersHidden = view.membersHidden && !view.permissions.seeMembers
   const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
@@ -179,7 +183,7 @@ export function GroupPage() {
                           },
                         ]
                       : []),
-                    ...(status === 'active'
+                    ...(status === 'active' && !elsewhere
                       ? [
                           {
                             id: 'personas',
@@ -230,6 +234,11 @@ export function GroupPage() {
           {joinError && (
             <p role="alert" className={styles.joinError}>
               {joinError}
+            </p>
+          )}
+          {view.unreachable && (
+            <p role="status" className={page.mutedText}>
+              {t('group.unreachable', { server: serverOf(view.handle) })}
             </p>
           )}
         </Card>
@@ -298,6 +307,8 @@ export function GroupPage() {
                     </p>
                   </div>
                 </div>
+              ) : elsewhere && status === 'active' ? (
+                <p className={page.mutedText}>{t('group.writeElsewhere', { server: serverOf(view.handle) })}</p>
               ) : (
                 <p className={page.mutedText}>
                   {status === 'active' ? t('group.adminsPost') : t(`group.state.${status ?? 'open'}`)}

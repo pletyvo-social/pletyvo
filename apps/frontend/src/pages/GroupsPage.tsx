@@ -242,6 +242,9 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
   if (query) search.set('query', searchTerm(query, serverOf(profile.handle)))
   if (topic) search.set('topic', topic)
   const results = usePagedGroups(`/groups?${search}`)
+  // The address of a group of another Pletyvo server: opened there, through this one.
+  const address = addressOf(query)
+  const elsewhere = address && address.host !== serverOf(profile.handle)?.toLowerCase() ? `@${address.name}@${address.host}` : null
   const chips = topic && !popular.some((p) => p.topic === topic) ? [{ topic, groups: 0 }, ...popular] : popular
 
   return (
@@ -271,6 +274,14 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
           </div>
         )}
       </Card>
+      {elsewhere && (
+        <Card>
+          <Link to={`/g/${elsewhere}`} className={buttonClassName('secondary')}>
+            {t('groupList.openElsewhere', { address: elsewhere })}
+          </Link>
+          <p className={page.mutedText}>{t('groupList.openElsewhereHint')}</p>
+        </Card>
+      )}
       <h2 className={styles.sectionTitle} aria-live="polite">
         {query && topic
           ? t('groupList.resultsBoth', { query, topic })
