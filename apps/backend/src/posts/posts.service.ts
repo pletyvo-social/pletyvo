@@ -29,6 +29,7 @@ import { type PostAuthor, PostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { atLeast, type GroupRole } from '../groups/group-options.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
@@ -235,7 +236,7 @@ export class PostsService {
    */
   async wall(
     wallName: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     page: PageQuery,
   ): Promise<PostPage> {
     const { actor } = await this.walls.byName(wallName, viewer);
@@ -379,7 +380,7 @@ export class PostsService {
    * so whoever reads the post reads them. A comment has no comments.
    */
   async createComment(
-    user: User,
+    user: Viewer,
     postId: string,
     input: CreateCommentInput,
   ): Promise<CommentView> {
@@ -420,7 +421,7 @@ export class PostsService {
       return author;
     });
     this.activity.record('comment.created', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       ...asActor(author),
       postId: post.id,
@@ -437,7 +438,7 @@ export class PostsService {
   /** A post's comments, newest first, if the viewer may read the post. */
   async comments(
     postId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     { cursor, limit }: PageQuery,
   ): Promise<CommentPage> {
     const { post } = await this.visible(postId, viewer);
@@ -462,7 +463,7 @@ export class PostsService {
    * The user likes a post or a comment they can read; liking it twice is
    * liking it once. Answers with its likes as they are now.
    */
-  async like(user: User, id: string): Promise<LikesView> {
+  async like(user: Viewer, id: string): Promise<LikesView> {
     const { post } = await this.visible(id, user);
     const uri = await this.likeUri(post, user);
     // Deleted since it was read (or its post was), it's a 404: a like
@@ -499,7 +500,7 @@ export class PostsService {
    * author unfriended them), but only who may read it learns its likes:
    * anyone else gets the 404 a post that isn't there gets.
    */
-  async unlike(user: User, id: string): Promise<LikesView> {
+  async unlike(user: Viewer, id: string): Promise<LikesView> {
     // The Like's id, for the Undo that takes it back on another server.
     const removed = await this.db.transaction(async (manager) => {
       const { raw } = await manager
@@ -595,7 +596,7 @@ export class PostsService {
     );
   }
 
-  async get(id: string, viewer: User | null): Promise<PostView> {
+  async get(id: string, viewer: Viewer | null): Promise<PostView> {
     const { post } = await this.visible(id, viewer);
     return this.viewOne(post, viewer);
   }
@@ -695,7 +696,7 @@ export class PostsService {
    * Deletes for good what was written; the row stays, empty, so the post's
    * address can tell other servers it's gone.
    */
-  async remove(user: User, id: string): Promise<void> {
+  async remove(user: Viewer, id: string): Promise<void> {
     // Its author may always delete a comment, even one under a post they
     // can no longer read (they left the group).
     const { post, wall } = await this.visible(id, user, { ownComment: true });
@@ -722,9 +723,9 @@ export class PostsService {
    * its listeners. Federation sends it to other servers from the outbox,
    * where the transaction that made it recorded it (`postChange()`).
    */
-  private record(post: Post, change: 'edited' | 'deleted', user: User): void {
+  private record(post: Post, change: 'edited' | 'deleted', user: Viewer): void {
     this.outbox.notify();
-    const ids = { userId: user.id, actorId: user.actorId };
+    const ids = { userId: user.id ?? undefined, actorId: user.actorId };
     if (post.replyToPostId) {
       this.activity.record(`comment.${change}`, {
         ...ids,
@@ -746,13 +747,13 @@ export class PostsService {
   private recordLike(
     post: Post,
     change: 'liked' | 'unliked',
-    user: User,
+    user: Viewer,
     uri: string | null,
   ) {
     // Sent to the server of what was liked from the outbox, when it is on
     // another one (`likeChange()`).
     this.outbox.notify();
-    const ids = { userId: user.id, actorId: user.actorId };
+    const ids = { userId: user.id ?? undefined, actorId: user.actorId };
     if (post.replyToPostId) {
       this.activity.record(`comment.${change}`, {
         ...ids,
@@ -775,7 +776,7 @@ export class PostsService {
    * for one written here. A new one for each like: an Undo there takes its
    * Like back for good, so a like given again is a new Like.
    */
-  private async likeUri(post: Post, user: User): Promise<string | null> {
+  private async likeUri(post: Post, user: Viewer): Promise<string | null> {
     const actors = await this.actors.findBy({
       id: In([post.authorActorId, user.actorId]),
     });
@@ -801,7 +802,7 @@ export class PostsService {
    */
   private async visible(
     id: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     { ownComment = false } = {},
   ): Promise<{ post: Post; wall: Wall }> {
     const post = await this.posts.findOneBy({ id });
@@ -842,7 +843,7 @@ export class PostsService {
 
   private async page(
     query: SelectQueryBuilder<Post>,
-    viewer: User | null,
+    viewer: Viewer | null,
     { cursor, limit }: PageQuery,
   ): Promise<PostPage> {
     whereVisible(query, 'post', viewer?.actorId ?? null);
@@ -874,7 +875,7 @@ export class PostsService {
    */
   private async claimMedia(
     manager: EntityManager,
-    user: User,
+    user: Viewer,
     mediaIds: string[],
   ): Promise<void> {
     await this.media.claim(manager, user.actorId, mediaIds, 'post_image');
@@ -899,12 +900,12 @@ export class PostsService {
     );
   }
 
-  private async viewOne(post: Post, viewer: User | null): Promise<PostView> {
+  private async viewOne(post: Post, viewer: Viewer | null): Promise<PostView> {
     const [view] = await this.views([post], viewer);
     return view;
   }
 
-  private async views(posts: Post[], viewer: User | null): Promise<PostView[]> {
+  private async views(posts: Post[], viewer: Viewer | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];
@@ -1047,7 +1048,7 @@ export class PostsService {
    */
   private async sharedPosts(
     posts: Post[],
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Map<string, Post>> {
     const ids = [...new Set(posts.flatMap((post) => post.sharedPostId ?? []))];
     if (ids.length === 0) return new Map();
@@ -1086,7 +1087,7 @@ export class PostsService {
   /** How many like each of the posts or comments, and whether the viewer does. */
   private async likesOfMany(
     ids: readonly string[],
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Map<string, LikesView>> {
     if (ids.length === 0) return new Map();
     const rows = await this.likes
@@ -1103,14 +1104,14 @@ export class PostsService {
     );
   }
 
-  private async likesOf(id: string, viewer: User): Promise<LikesView> {
+  private async likesOf(id: string, viewer: Viewer): Promise<LikesView> {
     const likes = await this.likesOfMany([id], viewer);
     return likes.get(id) ?? NO_LIKES;
   }
 
   private async commentViews(
     comments: Post[],
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
     const [actors, attached, roles, likes, personas, groups] = await Promise.all([
@@ -1172,7 +1173,7 @@ export class PostsService {
    * moderators and up, and to themselves.
    */
   private async writtenBy(
-    viewer: User | null,
+    viewer: Viewer | null,
     post: Post,
     actors: Map<string, ActorSummary>,
     personas: Map<string, Persona>,
@@ -1196,7 +1197,7 @@ export class PostsService {
    * group wall, `personas` by actor id (the page's authors).
    */
   private async permissions(
-    viewer: User,
+    viewer: Viewer,
     post: Post,
     roles: Map<string, GroupRole>,
     personas: Map<string, Persona>,
@@ -1237,7 +1238,7 @@ export class PostsService {
   private async reauthorize(
     manager: EntityManager,
     ability: 'edit' | 'delete',
-    user: User,
+    user: Viewer,
     post: Post,
   ): Promise<void> {
     if (!post.postedByActorId) return;

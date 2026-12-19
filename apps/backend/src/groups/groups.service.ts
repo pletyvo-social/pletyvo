@@ -21,6 +21,7 @@ import { MediaService } from '../media/media.service.js';
 import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GroupMember } from './group-member.entity.js';
@@ -199,7 +200,7 @@ export class GroupsService {
   }
 
   /** A group's page as the viewer (null: signed out) sees it. */
-  async view(name: string, viewer: User | null): Promise<GroupView> {
+  async view(name: string, viewer: Viewer | null): Promise<GroupView> {
     const { actor, group } = await this.find(name);
     const [appearance, membership, counts, posts] = await Promise.all([
       this.appearances.findOneByOrFail({ actorId: actor.id }),

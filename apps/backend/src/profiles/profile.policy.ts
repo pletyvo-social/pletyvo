@@ -1,4 +1,5 @@
 import { Policy } from '@nestjs/authorization';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import type { ProfileVisibility } from './profile-options.js';
 
@@ -16,10 +17,11 @@ export class ProfilePolicy {
 
   /** Record ability: the owner always; otherwise as the owner's settings say. */
   view(
-    viewer: User | null,
+    viewer: Viewer | null,
     profile: { actorId: string; profileVisibility: ProfileVisibility },
   ): boolean {
     if (viewer && viewer.actorId === profile.actorId) return true;
-    return profile.profileVisibility === 'everyone' || viewer !== null;
+    // Someone of another server sees what an anonymous visitor sees.
+    return profile.profileVisibility === 'everyone' || !!viewer?.id;
   }
 }

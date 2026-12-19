@@ -1,3 +1,4 @@
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { ProfilePolicy } from './profile.policy.js';
 
@@ -22,5 +23,23 @@ describe('ProfilePolicy', () => {
     expect(
       policy.view(null, { ...hidden, profileVisibility: 'everyone' }),
     ).toBe(true);
+  });
+});
+
+describe('ProfilePolicy, for a person of another server', () => {
+  const policy = new ProfilePolicy();
+  // Other servers see what an anonymous visitor sees (FederatedActors).
+  const remote: Viewer = { id: null, actorId: 'remote' };
+
+  it('shows them a profile open to everyone', () => {
+    expect(
+      policy.view(remote, { actorId: 'olena', profileVisibility: 'everyone' }),
+    ).toBe(true);
+  });
+
+  it('hides a profile shown to people signed in here only', () => {
+    expect(
+      policy.view(remote, { actorId: 'olena', profileVisibility: 'signed_in' }),
+    ).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { PostPolicy } from './post.policy.js';
 
@@ -147,5 +148,33 @@ describe('PostPolicy', () => {
     expect(policy.view(null, owners, null, true)).toBe(false);
     expect(policy.view(null, guests, null, true)).toBe(false);
     expect(policy.view(stranger, owners, null, false)).toBe(false);
+  });
+});
+
+describe('PostPolicy, for a person of another server', () => {
+  const policy = new PostPolicy();
+  // A member of the group on another Pletyvo server: no local account.
+  const remote: Viewer = { id: null, actorId: 'remote' };
+  const membersOnly = {
+    authorActorId: 'author',
+    wallActorId: 'group',
+    visibility: 'followers' as const,
+    deletedAt: null,
+  } as unknown as Parameters<PostPolicy['view']>[1];
+
+  it("reads a group's members-only post as an active member, not otherwise", () => {
+    expect(policy.view(remote, membersOnly, 'member')).toBe(true);
+    expect(policy.view(remote, membersOnly, null)).toBe(false);
+  });
+
+  it("comments on a group's post as an active member, not otherwise", () => {
+    expect(policy.comment(remote, 'group', 'member')).toBe(true);
+    expect(policy.comment(remote, 'group', null)).toBe(false);
+  });
+
+  it('deletes their own comment, not someone else’s', () => {
+    const own = { ...membersOnly, authorActorId: 'remote' };
+    expect(policy.delete(remote, own, 'member')).toBe(true);
+    expect(policy.delete(remote, membersOnly, 'member')).toBe(false);
   });
 });

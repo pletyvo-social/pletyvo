@@ -16,6 +16,7 @@ import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
@@ -70,7 +71,7 @@ export class GroupMembersService {
    * request; invite, only with an invitation, which joining accepts. Joining
    * again changes nothing; a ban is a 403.
    */
-  async join(user: User, name: string): Promise<MembershipView> {
+  async join(user: Viewer, name: string): Promise<MembershipView> {
     const { actor } = await this.groups.find(name);
     const { row, event } = await this.inGroup(actor, async (manager, group) => {
       const own = { groupActorId: actor.id, memberActorId: user.actorId };
@@ -138,7 +139,7 @@ export class GroupMembersService {
    * The last owner can't leave: they make someone else owner first.
    */
   async leave(
-    user: User,
+    user: Viewer,
     name: string,
     expect?: 'active' | 'pending' | 'invited',
   ): Promise<void> {
@@ -181,7 +182,7 @@ export class GroupMembersService {
    */
   async list(
     name: string,
-    viewer: User,
+    viewer: Viewer,
     { status, cursor, limit }: MembersQuery,
   ): Promise<MemberPage> {
     const { actor, group } = await this.groups.find(name);
@@ -396,7 +397,7 @@ export class GroupMembersService {
 
   /** 403 MEMBERS_HIDDEN unless `user` may see who is in `group`. */
   private async mustSeeMembers(
-    user: User,
+    user: Viewer,
     role: GroupRole | null,
     group: Group,
   ): Promise<void> {
@@ -520,12 +521,12 @@ export class GroupMembersService {
 
   private record(
     event: ActivityEvent,
-    user: User,
+    user: Viewer,
     groupId: string,
     targetActorId?: string,
   ): void {
     this.activity.record(event, {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId,
       targetActorId,

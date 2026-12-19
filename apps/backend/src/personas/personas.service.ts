@@ -31,6 +31,7 @@ import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import type { WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { MAX_PERSONAS_PER_GROUP } from './persona-options.js';
 import { Persona } from './persona.entity.js';
@@ -114,7 +115,7 @@ export class PersonasService {
    * `role` is the viewer's in the persona's group.
    */
   async writtenBy(
-    viewer: User | null,
+    viewer: Viewer | null,
     persona: Persona,
     role: GroupRole | null,
     owner: WrittenBy['actor'] | undefined,
