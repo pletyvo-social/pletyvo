@@ -1,6 +1,7 @@
 import { api } from './api'
-import type { Likes } from './posts'
-import type { ActorSummary, Page, WrittenBy } from './views'
+import type { DraftImage } from './draftImages'
+import { type Likes, uploadOnce } from './posts'
+import type { ActorSummary, Image, Page, WrittenBy } from './views'
 
 /*
  * Comments as the backend has them (apps/backend/src/posts: post.views.ts,
@@ -18,8 +19,10 @@ export type Comment = {
   author: ActorSummary
   /** Who wrote it as a persona or as the group, when the viewer may know. */
   writtenBy: WrittenBy | null
-  /** Safe HTML the server made from the text, like a post's `content`. */
+  /** Safe HTML the server made from the text, like a post's `content`; empty for photos alone. */
   content: string
+  /** Its pictures, in order. */
+  media: Image[]
   createdAt: string
   editedAt: string | null
   likes: Likes
@@ -32,9 +35,19 @@ export function fetchComments(postId: string, limit: number, cursor?: string | n
   return api<Page<Comment>>(`/posts/${postId}/comments?${query}`)
 }
 
-/** A comment on the post; `as`, on a group's post: a persona's or the group's actor id. */
-export function postComment(postId: string, content: string, as?: string): Promise<Comment> {
-  return api<Comment>(`/posts/${postId}/comments`, { method: 'POST', body: { content, ...(as && { as }) } })
+/** What the comment form hands over: words, pictures, or both. */
+export type CommentDraft = { text: string; images: DraftImage[] }
+
+/**
+ * Uploads the draft's pictures, then comments on the post; `as`, on a
+ * group's post: a persona's or the group's actor id.
+ */
+export async function postComment(postId: string, draft: CommentDraft, as?: string): Promise<Comment> {
+  const mediaIds = await Promise.all(draft.images.map(uploadOnce))
+  return api<Comment>(`/posts/${postId}/comments`, {
+    method: 'POST',
+    body: { content: draft.text, mediaIds, ...(as && { as }) },
+  })
 }
 
 /** A comment is deleted like a post. */

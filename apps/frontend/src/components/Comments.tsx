@@ -5,8 +5,9 @@ import { errorText } from '../lib/api'
 import { asOf, type Identity } from '../lib/personas'
 import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
-import { cleanPostHtml } from '../lib/postHtml'
-import type { Post } from '../lib/posts'
+import { useDraftImages } from '../lib/draftImages'
+import { cleanPostHtml, postPlainText } from '../lib/postHtml'
+import { POST_LIMITS, type Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
 import { actorName, avatarColorOf, serverOf, signedName } from '../lib/views'
@@ -15,6 +16,8 @@ import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities
 import { ActorAvatar } from './ActorAvatar'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
+import { DraftImagePreviews } from './DraftImages'
+import { Gallery } from './Gallery'
 import { Icon } from './Icon'
 import styles from './Comments.module.css'
 
@@ -199,8 +202,22 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
             {server && <span className={styles.server}>{server}</span>}
           </div>
           {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
-          <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
+          {/* A comment of photos alone has none. */}
+          {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
         </div>
+        {comment.media.length > 0 && (
+          <Gallery
+            size="sm"
+            className={styles.gallery}
+            media={comment.media}
+            about={() => ({
+              name,
+              detail: formatTime(comment.createdAt),
+              avatar: { actor: author },
+              caption: postPlainText(comment.content) || undefined,
+            })}
+          />
+        )}
         <ModeratorsLine author={author} writtenBy={comment.writtenBy} />
         <div className={styles.meta}>
           <PlayedBy writtenBy={comment.writtenBy} />
@@ -286,6 +303,9 @@ function CommentForm({
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // What the picture picker refused; not the field's fault.
+  const [problem, setProblem] = useState('')
+  const pictures = useDraftImages(POST_LIMITS.media, setProblem)
 
   // Grows with the text, up to the height CSS allows.
   useEffect(() => {
@@ -301,7 +321,8 @@ function CommentForm({
 
   const length = [...text.trim()].length
   const left = COMMENT_LIMIT - length
-  const canSend = length > 0 && left >= 0 && !busy
+  // Words, pictures, or both.
+  const canSend = (length > 0 || pictures.images.length > 0) && left >= 0 && !busy
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
@@ -309,8 +330,10 @@ function CommentForm({
     setBusy(true)
     setError('')
     try {
-      onPosted(await postComment(postId, text, as && asOf(as)))
+      onPosted(await postComment(postId, { text, images: pictures.ready() }, as && asOf(as)))
       setText('')
+      pictures.clear()
+      setProblem('')
     } catch (err) {
       setError(t('comments.sendFailed', { reason: errorText(err) }))
     } finally {
@@ -353,7 +376,19 @@ function CommentForm({
             aria-describedby={describedBy}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={pictures.paste}
           />
+          {pictures.input}
+          <button
+            type="button"
+            className={styles.attach}
+            aria-label={t('comments.addImage')}
+            title={t('comments.addImage')}
+            disabled={pictures.full || busy}
+            onClick={pictures.open}
+          >
+            <Icon name="image" size={18} />
+          </button>
           <button
             type="submit"
             className={styles.send}
@@ -364,6 +399,12 @@ function CommentForm({
             <Icon name="send" size={18} />
           </button>
         </div>
+        <DraftImagePreviews draft={pictures} size="sm" />
+        {problem && (
+          <p className={styles.error} role="status">
+            {problem}
+          </p>
+        )}
         <div className={styles.under}>
           <span id={hintId} className={styles.hint}>
             {t(isApple ? 'comments.hintMac' : 'comments.hint')}
