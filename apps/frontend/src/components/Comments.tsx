@@ -305,7 +305,7 @@ function CommentForm({
   const [error, setError] = useState('')
   // What the picture picker refused; not the field's fault.
   const [problem, setProblem] = useState('')
-  const pictures = useDraftImages('comment', POST_LIMITS.media, setProblem)
+  const pictures = useDraftImages({ kind: 'comment', limit: POST_LIMITS.media, onProblem: setProblem, locked: busy })
 
   // Grows with the text, up to the height CSS allows.
   useEffect(() => {
@@ -321,8 +321,8 @@ function CommentForm({
 
   const length = [...text.trim()].length
   const left = COMMENT_LIMIT - length
-  // Words, pictures, or both.
-  const canSend = (length > 0 || pictures.images.length > 0) && left >= 0 && !busy
+  // Words, pictures, or both; not before the pictures just picked are read.
+  const canSend = (length > 0 || pictures.images.length > 0) && left >= 0 && !busy && !pictures.reading
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
@@ -353,7 +353,13 @@ function CommentForm({
   const describedBy = [hintId, error && errorId].filter(Boolean).join(' ')
 
   return (
-    <form className={styles.form} onSubmit={(e) => void send(e)} aria-busy={busy}>
+    <form
+      className={styles.form}
+      onSubmit={(e) => void send(e)}
+      aria-busy={busy}
+      // Pictures live only here: a hidden tab keeps them (lib/appUpdate.ts).
+      data-unsent={pictures.images.length > 0 || pictures.reading || undefined}
+    >
       {as ? (
         <AsSwitch identity={as} onNext={next} />
       ) : (

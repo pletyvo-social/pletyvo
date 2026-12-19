@@ -284,7 +284,13 @@
 }
 
 .problem:empty {
-  display: none;
+  /* Hidden but kept for screen readers: a live region must exist before it speaks. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 /* Bigger targets on touch screens. */

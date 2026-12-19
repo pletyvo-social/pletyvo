@@ -23,6 +23,7 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
             <button
               type="button"
               className={styles.remove}
+              disabled={draft.locked}
               aria-label={t('composer.removeImage', { n: n + 1 })}
               onClick={() => draft.remove(image)}
             >
@@ -31,6 +32,7 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
             <button
               type="button"
               className={styles.alt}
+              disabled={draft.locked}
               data-done={image.altText.trim() ? true : undefined}
               aria-expanded={altFor === image.id}
               aria-label={t('composer.describeImage', { n: n + 1 })}
@@ -51,6 +53,7 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
             id={altId}
             className={styles.altInput}
             value={altImage.altText}
+            readOnly={draft.locked}
             maxLength={1500}
             placeholder={t('composer.altPlaceholder')}
             onChange={(e) => draft.setAlt(e.target.value)}

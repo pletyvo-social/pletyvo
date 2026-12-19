@@ -46,13 +46,13 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const pictures = useDraftImages('post', POST_LIMITS.media, setError)
+  const pictures = useDraftImages({ kind: 'post', limit: POST_LIMITS.media, onProblem: setError, locked: busy })
   const { images } = pictures
 
   const length = [...text.trim()].length
   const tooLong = length > POST_LIMITS.text
   // Words, pictures, or both.
-  const canSubmit = (length > 0 || images.length > 0) && !tooLong
+  const canSubmit = (length > 0 || images.length > 0) && !tooLong && !pictures.reading
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -78,7 +78,7 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
       onSubmit={(e) => void submit(e)}
       aria-busy={busy || undefined}
       // Pictures and a chosen audience live only here: a hidden tab keeps them (lib/appUpdate.ts).
-      data-unsent={images.length > 0 || visibility !== 'public' || undefined}
+      data-unsent={images.length > 0 || pictures.reading || visibility !== 'public' || undefined}
     >
       {top}
       <label htmlFor={id} className="visually-hidden">

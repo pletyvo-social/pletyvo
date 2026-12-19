@@ -4,9 +4,11 @@ import { vi } from 'vitest'
 /**
  * jsdom reads no pictures: object URLs and `Image` loading are stubbed, so
  * a picked file reads as a 800×600 picture. Call in `beforeEach`; Vitest's
- * `vi.unstubAllGlobals()` undoes it.
+ * `vi.unstubAllGlobals()` undoes it. With `held`, pictures load only when
+ * the returned `load()` is called, one waiting picture each time.
  */
-export function stubPictures() {
+export function stubPictures({ held = false } = {}) {
+  const waiting: (() => void)[] = []
   let next = 0
   vi.stubGlobal('URL', Object.assign(URL, {
     createObjectURL: vi.fn(() => `blob:picture-${(next += 1)}`),
@@ -20,10 +22,23 @@ export function stubPictures() {
       onload: (() => void) | null = null
       onerror: (() => void) | null = null
       set src(_: string) {
-        queueMicrotask(() => this.onload?.())
+        if (held) waiting.push(() => this.onload?.())
+        else queueMicrotask(() => this.onload?.())
       }
     },
   )
+  return {
+    /** Loads the pictures waiting now, and those their loading asks for, until none waits. */
+    async load() {
+      await act(async () => {
+        while (waiting.length > 0) {
+          waiting.shift()!()
+          await Promise.resolve()
+          await new Promise((resolve) => setTimeout(resolve))
+        }
+      })
+    },
+  }
 }
 
 /** A JPEG file as a file input or a paste hands it over. */

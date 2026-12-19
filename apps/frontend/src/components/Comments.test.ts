@@ -234,6 +234,78 @@ describe('Comments: photos', () => {
     expect(host.querySelector('form [role="status"]')?.textContent).toBe('A comment can have at most 10 photos.')
   })
 
+  const typeInto = (value: string) => {
+    const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const submit = () =>
+    act(async () => {
+      host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  const previews = () => host.querySelectorAll('form li img')
+
+  it('waits for pictures still being read before sending', async () => {
+    const pictures = stubPictures({ held: true })
+    vi.mocked(postComment).mockResolvedValue(comment('<p>Hi</p>'))
+    await render()
+    typeInto('Hi')
+    await pick(host, [jpeg()])
+    await submit()
+    expect(postComment).not.toHaveBeenCalled()
+    await pictures.load()
+    await submit()
+    expect(postComment).toHaveBeenCalledWith(
+      'post-1',
+      { text: 'Hi', images: [expect.objectContaining({ width: 800 })] },
+      undefined,
+    )
+  })
+
+  it('keeps the photos as they are while the comment is sent', async () => {
+    let finish: (value: ReturnType<typeof comment>) => void = () => {}
+    vi.mocked(postComment).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await render()
+    await pick(host, [jpeg()])
+    await submit()
+    for (const button of host.querySelectorAll<HTMLButtonElement>('form li button')) {
+      expect(button.disabled).toBe(true)
+    }
+    await pick(host, [jpeg('late.jpg')])
+    expect(previews()).toHaveLength(1)
+    await act(async () => finish(comment('')))
+    expect(previews()).toHaveLength(0)
+  })
+
+  it('keeps to ten photos when more are picked before the first are read', async () => {
+    const pictures = stubPictures({ held: true })
+    await render()
+    await pick(host, Array.from({ length: 6 }, (_, n) => jpeg(`a${n}.jpg`)))
+    await pick(host, Array.from({ length: 6 }, (_, n) => jpeg(`b${n}.jpg`)))
+    await pictures.load()
+    expect(previews()).toHaveLength(10)
+    expect(host.querySelector('form [role="status"]')?.textContent).toBe('A comment can have at most 10 photos.')
+  })
+
+  it('marks the form unsent while it has photos, for an update not to reload it', async () => {
+    await render()
+    expect(host.querySelector('form')!.hasAttribute('data-unsent')).toBe(false)
+    await pick(host, [jpeg()])
+    expect(host.querySelector('form')!.hasAttribute('data-unsent')).toBe(true)
+  })
+
+  it('lets go of a picture still being read when the form goes', async () => {
+    const pictures = stubPictures({ held: true })
+    await render()
+    await pick(host, [jpeg()])
+    act(() => root.unmount())
+    root = createRoot(host)
+    await pictures.load()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:picture-1')
+  })
+
   it('shows a comment’s photos under its words, and only words without photos', async () => {
     vi.mocked(fetchComments).mockResolvedValue({
       items: [comment('<p>Look</p>'), comment('<p>Nice</p>', [])],
