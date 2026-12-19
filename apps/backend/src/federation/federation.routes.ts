@@ -159,7 +159,12 @@ export class FederationRoutes implements OnModuleInit {
         localPosts: posts,
         localComments: 0,
       },
-      metadata: { nodeName: this.config.get('INSTANCE_NAME', { infer: true }) },
+      metadata: {
+        nodeName: this.config.get('INSTANCE_NAME', { infer: true }),
+        // People of other Pletyvo servers may be members of groups here,
+        // and people here of groups there (GroupPeers reads it).
+        pletyvo: { groupMembers: 1 },
+      },
     };
   }
 }
