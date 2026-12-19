@@ -51,7 +51,11 @@ export class RemoteServer {
   /** What a POST, PUT or DELETE of a path answers (`answer()`). */
   private readonly answers = new Map<
     string,
-    (url: URL, body: unknown) => { status: number; body?: unknown }
+    (
+      url: URL,
+      body: unknown,
+      signedBy: string | null,
+    ) => { status: number; body?: unknown }
   >();
   /** Every POST, PUT or DELETE that isn't to an inbox: method, path with query, JSON body, signer's key id. */
   readonly sent: {
@@ -154,7 +158,7 @@ export class RemoteServer {
             body,
             signedBy,
           });
-          const { status, body: reply } = answer(asked, body);
+          const { status, body: reply } = answer(asked, body, signedBy);
           if (reply === undefined) return void res.writeHead(status).end();
           res.writeHead(status, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(reply));
@@ -341,7 +345,11 @@ export class RemoteServer {
   answer(
     method: 'POST' | 'PUT' | 'DELETE',
     path: string,
-    reply: (url: URL, body: unknown) => { status: number; body?: unknown },
+    reply: (
+      url: URL,
+      body: unknown,
+      signedBy: string | null,
+    ) => { status: number; body?: unknown },
   ): void {
     this.answers.set(`${method} ${path}`, reply);
   }

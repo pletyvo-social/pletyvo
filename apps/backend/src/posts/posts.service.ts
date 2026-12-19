@@ -426,6 +426,19 @@ export class PostsService {
     ) {
       throw notAMember();
     }
+    // On a group of another server: written there, words only (pictures
+    // and personas there come later), and kept here as it answers.
+    if (await this.remoteGroups.onRemoteWall(post)) {
+      if (!input.content || input.mediaIds.length > 0 || input.as)
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'CONTENT_REQUIRED',
+          'errors.posts.contentRequired',
+        );
+      const made = await this.remoteGroups.comment(user, post, input.content);
+      const [view] = await this.commentViews([made], user);
+      return view;
+    }
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
       // The persona first, as its deletion takes it first, then the post.
@@ -472,6 +485,23 @@ export class PostsService {
   ): Promise<CommentPage> {
     const { post } = await this.visible(postId, viewer);
     if (post.replyToPostId) throw postNotFound();
+    // On a group of another server: everyone's, as its server shows them.
+    if (viewer && (await this.remoteGroups.onRemoteWall(post))) {
+      const found = await this.remoteGroups.comments(viewer, post, {
+        cursor,
+        limit,
+      });
+      const views = await this.commentViews(found.comments, viewer);
+      return {
+        items: views.map((view) => ({
+          ...view,
+          likes: found.likes.get(view.id) ?? view.likes,
+          // Edited there, if at all.
+          permissions: { ...view.permissions, edit: false },
+        })),
+        nextCursor: found.nextCursor,
+      };
+    }
     const query = this.posts
       .createQueryBuilder('comment')
       .where('comment.replyToPostId = :post', { post: post.id })
@@ -494,6 +524,9 @@ export class PostsService {
    */
   async like(user: Viewer, id: string): Promise<LikesView> {
     const { post } = await this.visible(id, user);
+    // On a group of another server: liked there, nothing kept here.
+    if (await this.remoteGroups.onRemoteWall(post))
+      return this.remoteGroups.like(user, post, true);
     const uri = await this.likeUri(post, user);
     // Deleted since it was read (or its post was), it's a 404: a like
     // stored now would outlive the deletion that cleared its likes.
@@ -530,6 +563,11 @@ export class PostsService {
    * anyone else gets the 404 a post that isn't there gets.
    */
   async unlike(user: Viewer, id: string): Promise<LikesView> {
+    const kept = await this.posts.findOneBy({ id, deletedAt: IsNull() });
+    if (kept && (await this.remoteGroups.onRemoteWall(kept))) {
+      const { post } = await this.visible(id, user);
+      return this.remoteGroups.like(user, post, false);
+    }
     // The Like's id, for the Undo that takes it back on another server.
     const removed = await this.db.transaction(async (manager) => {
       const { raw } = await manager
@@ -652,6 +690,18 @@ export class PostsService {
                 AND "search_member"."member_actor_id" = :searcher
                 AND "search_member"."status" = 'active'))`,
         { searcher: viewer.actorId },
+      )
+      // A group of another server: its posts, kept here for its members
+      // here, are found by them alone, whether it hides itself or not.
+      .andWhere(
+        `NOT EXISTS (SELECT 1 FROM "actors" "search_remote_group"
+          WHERE "search_remote_group"."id" = post.wallActorId
+            AND "search_remote_group"."type" = 'group'
+            AND "search_remote_group"."domain" IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM "group_members" "search_remote_member"
+              WHERE "search_remote_member"."group_actor_id" = "search_remote_group"."id"
+                AND "search_remote_member"."member_actor_id" = :searcher
+                AND "search_remote_member"."status" = 'active'))`,
       );
     return this.page(whereTopLevel(query, 'post'), viewer, page);
   }
@@ -736,6 +786,11 @@ export class PostsService {
       await this.asRecord(post),
       wall.role,
     );
+    // A comment on a group of another server: deleted there, then here.
+    if (post.replyToPostId && (await this.remoteGroups.onRemoteWall(post))) {
+      await this.remoteGroups.deleteComment(user, post);
+      return;
+    }
     // Of concurrent deletions, one empties the row; the others find nothing.
     const deleted = await this.db.transaction(async (manager) => {
       await this.reauthorize(manager, 'delete', user, post);
@@ -939,6 +994,8 @@ export class PostsService {
 
   private async views(posts: Post[], viewer: Viewer | null): Promise<PostView[]> {
     if (posts.length === 0) return [];
+    // Posts of groups of other servers: their likes and comments as counted there.
+    const remote = await this.remoteGroups.states(viewer, posts);
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];
     const [actors, attached, roles, comments, likes, personas, groups] =
@@ -1010,8 +1067,13 @@ export class PostsService {
           createdAt: post.createdAt,
           editedAt: post.editedAt,
           pinned: groups.get(post.wallActorId)?.pinnedPostId === post.id,
-          likes: likes.get(post.id) ?? NO_LIKES,
-          comments: comments.get(post.id) ?? 0,
+          likes: remote.has(post.id)
+            ? {
+                count: remote.get(post.id)!.likes,
+                liked: remote.get(post.id)!.liked,
+              }
+            : (likes.get(post.id) ?? NO_LIKES),
+          comments: remote.get(post.id)?.comments ?? comments.get(post.id) ?? 0,
           permissions: viewer
             ? {
                 ...(await this.permissions(

@@ -4079,7 +4079,7 @@ paths:
   /group-members-api/posts/comments:
     get:
       summary: A group post's comments, for another server
-      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Oldest first, as the person may read them."
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Newest first, as the person may read them."
       operationId: groupMembersApiComments
       tags:
         - GroupMembersApi
@@ -9744,7 +9744,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RemoteComment"
-          description: Oldest first.
+          description: Newest first.
         nextCursor:
           nullable: true
           type: string

@@ -255,7 +255,7 @@ export class GroupMembersApiController {
 
   @ApiRoute({
     summary: "A group post's comments, for another server",
-    description: `${BETWEEN_SERVERS} Oldest first, as the person may read them.`,
+    description: `${BETWEEN_SERVERS} Newest first, as the person may read them.`,
     access: 'public',
     response: { description: 'A page.', schema: remoteCommentPageSchema },
     errors: { ...SIGNED, ...POST_NOT_FOUND },

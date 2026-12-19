@@ -170,7 +170,7 @@ export type RemoteComment = z.infer<typeof remoteCommentSchema>;
 
 export const remoteCommentPageSchema = z
   .object({
-    items: z.array(remoteCommentSchema).describe('Oldest first.'),
+    items: z.array(remoteCommentSchema).describe('Newest first.'),
     nextCursor: z.uuid().nullable(),
   })
   .meta({ id: 'RemoteCommentPage' });

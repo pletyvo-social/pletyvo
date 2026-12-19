@@ -474,4 +474,254 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .expect(404);
     });
   });
+
+  describe('likes and comments, on the group’s server', () => {
+    /** A member of a group on A, with its posts kept here; A answers likes and comments. */
+    const memberWithPosts = async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.joinAnswer = {
+        status: 200,
+        body: {
+          role: 'member',
+          status: 'active',
+          joinedAt: new Date().toISOString(),
+        },
+      };
+      await http()
+        .post(`${path(g)}/join`)
+        .set(olena.auth)
+        .expect(200);
+      const feed = await feedOf(olena);
+      const kept = feed.filter((p) => p.wall.url === g.id) as unknown as {
+        id: string;
+        url: string;
+      }[];
+      return { g, olena, kept };
+    };
+    const comment = (
+      postUri: string,
+      content: string,
+      mine: string | false,
+    ) => ({
+      uri: `${a.origin}/posts/${newId()}`,
+      postUri,
+      author: mine
+        ? { uri: mine, handle: '@olena@here', name: null, type: 'person' }
+        : {
+            uri: `${a.origin}/users/ivan`,
+            handle: `@ivan@${host()}`,
+            name: 'Іван',
+            type: 'person',
+          },
+      contentHtml: `<p>${content}</p>`,
+      media: [],
+      likes: 1,
+      liked: false,
+      createdAt: new Date().toISOString(),
+      editedAt: null,
+      mine: mine !== false,
+    });
+    let liked = new Set<string>();
+    const comments = new Map<string, ReturnType<typeof comment>[]>();
+    beforeAll(() => {
+      a.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+        status: 200,
+        body: {
+          items: (body as { uris: string[] }).uris.map((uri) => ({
+            uri,
+            likes: 5 + (liked.has(uri) ? 1 : 0),
+            comments: (comments.get(uri) ?? []).length,
+            liked: liked.has(uri),
+          })),
+        },
+      }));
+      a.answer('PUT', '/group-members-api/posts/like', (url) => {
+        liked.add(url.searchParams.get('uri')!);
+        return { status: 200, body: { likes: 6, liked: true } };
+      });
+      a.answer('DELETE', '/group-members-api/posts/like', (url) => {
+        liked.delete(url.searchParams.get('uri')!);
+        return { status: 200, body: { likes: 5, liked: false } };
+      });
+      a.serveWith('/group-members-api/posts/comments', (url) => ({
+        items: comments.get(url.searchParams.get('uri')!) ?? [],
+        nextCursor: null,
+      }));
+      a.answer(
+        'POST',
+        '/group-members-api/posts/comments',
+        (_url, body, signedBy) => {
+          const { uri, content } = body as { uri: string; content: string };
+          const made = comment(
+            uri,
+            content,
+            signedBy!.replace('#main-key', ''),
+          );
+          comments.set(uri, [...(comments.get(uri) ?? []), made]);
+          return { status: 201, body: made };
+        },
+      );
+      a.answer('DELETE', '/group-members-api/comments', (url) => {
+        const uri = url.searchParams.get('uri')!;
+        for (const [post, list] of comments)
+          comments.set(
+            post,
+            list.filter((c) => c.uri !== uri),
+          );
+        return { status: 204 };
+      });
+    });
+    beforeEach(() => {
+      liked = new Set();
+      comments.clear();
+    });
+    const viewOf = async (person: Person, id: string) =>
+      (await http().get(`/api/v1/posts/${id}`).set(person.auth).expect(200))
+        .body as { likes: { count: number; liked: boolean }; comments: number };
+
+    it('shows the likes and comments its server counts, asking once per page', async () => {
+      const { olena, kept } = await memberWithPosts();
+      expect(kept).toHaveLength(2);
+      const before = a.sent.filter(
+        (r) => r.path === '/group-members-api/posts/state',
+      ).length;
+      const feed = (
+        await http().get('/api/v1/feed').set(olena.auth).expect(200)
+      ).body.items as {
+        url: string;
+        likes: { count: number };
+        comments: number;
+      }[];
+      const asked = a.sent.filter(
+        (r) => r.path === '/group-members-api/posts/state',
+      );
+      expect(asked.length - before).toBe(1);
+      expect(asked.at(-1)?.signedBy).toBe(`${actorUri(t, olena)}#main-key`);
+      for (const post of feed.filter((p) => kept.some((k) => k.url === p.url)))
+        expect(post.likes.count).toBe(5);
+    });
+
+    it('likes and unlikes on its server, keeping no like here', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      const res = await http()
+        .put(`/api/v1/posts/${post.id}/like`)
+        .set(olena.auth)
+        .expect(200);
+      expect(res.body).toEqual({ count: 6, liked: true });
+      expect(a.sent.at(-1)).toMatchObject({
+        method: 'PUT',
+        path: `/group-members-api/posts/like?uri=${encodeURIComponent(post.url)}`,
+      });
+      expect((await viewOf(olena, post.id)).likes).toEqual({
+        count: 6,
+        liked: true,
+      });
+      const rows = await memberships().manager.query(
+        `SELECT 1 FROM post_likes WHERE post_id = $1`,
+        [post.id],
+      );
+      expect(rows).toEqual([]);
+      const back = await http()
+        .delete(`/api/v1/posts/${post.id}/like`)
+        .set(olena.auth)
+        .expect(200);
+      expect(back.body).toEqual({ count: 5, liked: false });
+    });
+
+    it('comments on its server, reads everyone’s comments from there, and deletes its own', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      comments.set(post.url, [comment(post.url, 'Від Івана', false)]);
+      const made = await http()
+        .post(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Привіт' })
+        .expect(201);
+      expect(made.body.content).toContain('Привіт');
+      expect(a.sent.at(-1)).toMatchObject({
+        method: 'POST',
+        path: '/group-members-api/posts/comments',
+        body: { uri: post.url, content: 'Привіт' },
+      });
+      const list = await http()
+        .get(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .expect(200);
+      const items = list.body.items as {
+        id: string;
+        content: string;
+        author: { handle: string };
+      }[];
+      expect(items.map((c) => c.content)).toEqual([
+        expect.stringContaining('Від Івана'),
+        expect.stringContaining('Привіт'),
+      ]);
+      expect(items[0].author.handle).toBe(`@ivan@${host()}`);
+      expect((await viewOf(olena, post.id)).comments).toBe(2);
+
+      await http()
+        .delete(`/api/v1/posts/${made.body.id}`)
+        .set(olena.auth)
+        .expect(204);
+      expect(a.sent.at(-1)?.method).toBe('DELETE');
+      const after = await http()
+        .get(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .expect(200);
+      expect(after.body.items).toHaveLength(1);
+    });
+
+    it('shows what it keeps when the group’s server doesn’t answer about likes', async () => {
+      const { olena, kept } = await memberWithPosts();
+      a.answer('POST', '/group-members-api/posts/state', () => ({
+        status: 500,
+      }));
+      try {
+        const view = await viewOf(olena, kept[0].id);
+        expect(view.likes).toEqual({ count: 0, liked: false });
+      } finally {
+        a.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+          status: 200,
+          body: {
+            items: (body as { uris: string[] }).uris.map((uri) => ({
+              uri,
+              likes: 5 + (liked.has(uri) ? 1 : 0),
+              comments: (comments.get(uri) ?? []).length,
+              liked: liked.has(uri),
+            })),
+          },
+        }));
+      }
+    });
+
+    it('finds the group’s posts in post search for its members here alone', async () => {
+      const { olena } = await memberWithPosts();
+      const stranger = await registerUser(t);
+      const search = async (person: Person) =>
+        (
+          (
+            await http()
+              .get('/api/v1/search/posts')
+              .query({ q: 'For members' })
+              .set(person.auth)
+              .expect(200)
+          ).body as { items: unknown[] }
+        ).items.length;
+      expect(await search(olena)).toBeGreaterThan(0);
+      expect(await search(stranger)).toBe(0);
+      const everyone = async (person: Person) =>
+        (
+          (
+            await http()
+              .get('/api/v1/search/posts')
+              .query({ q: 'For everyone' })
+              .set(person.auth)
+              .expect(200)
+          ).body as { items: unknown[] }
+        ).items.length;
+      expect(await everyone(stranger)).toBe(0);
+    });
+  });
 });
