@@ -5,7 +5,7 @@ Pletyvo (Ukrainian *плетиво*, "weave") is a social network built around p
 These pages are for people who work on Pletyvo's code. If you want to run an instance, see [Running your own server](/self-hosting/).
 
 ::: warning Early development
-Pletyvo is under active development, and there is no public server yet. These docs are published with each release and describe the newest one; pick another release in the version menu.
+Pletyvo is under active development. Public servers already run: see [the list](https://pletyvo.social/servers). These docs are published with each release and describe the newest one; pick another release in the version menu.
 :::
 
 ## Principles that shape the code

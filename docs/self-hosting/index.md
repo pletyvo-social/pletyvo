@@ -3,7 +3,7 @@
 Anyone can run a Pletyvo server (an *instance*) for themselves, a family, a town or a community. People on different instances can be friends, read and comment on each other's posts, follow each other's public groups and send each other encrypted messages, and they can also reach Mastodon and other ActivityPub servers.
 
 ::: warning Early development
-Pletyvo is under active development and isn't ready for real communities yet: there is no public server yet, and each release can still change how an instance is set up. These pages describe how it is set up now, and they change with it.
+Pletyvo is under active development. Public servers already run ([the list](https://pletyvo.social/servers)), but each release can still change how an instance is set up. These pages describe how it is set up now, and they change with it.
 :::
 
 ## What an instance is made of

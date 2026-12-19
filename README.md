@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE">AGPL-3.0</a> · pletyvo.net.ua (coming soon) · English · Українська
+  <a href="LICENSE">AGPL-3.0</a> · <a href="https://pletyvo.social">pletyvo.social</a> · <a href="https://pletyvo.social/servers">Public servers</a> · English · Українська
 </p>
 
 ---
 
-> **Status: early development.** The web app, its API and federation work, and they change quickly. There is no public server yet.
+> **Status: early development.** The web app, its API and federation work, and they change quickly. The first public server is [pletyvo.net.ua](https://pletyvo.net.ua); all public servers are listed at [pletyvo.social/servers](https://pletyvo.social/servers).
 
 *Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends, read and comment on each other's posts, and follow each other's groups.
 
@@ -95,7 +95,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 - [x] Federation basics: WebFinger, NodeInfo, ActivityPub actors and inbox (via [Fedify](https://fedify.dev))
 - [x] Connect the frontend to the API
 - [x] Self-hosting guide ([`docs/self-hosting`](docs/self-hosting))
-- [ ] First public server at pletyvo.net.ua
+- [x] First public server: [pletyvo.net.ua](https://pletyvo.net.ua) ([all public servers](https://pletyvo.social/servers))
 
 **Next**
 - [x] **Personas in groups**: a separate in-group profile (for example a D&D character) with its own name, avatar and bio. You post in the group as that persona and decide whether your main profile is visible.
