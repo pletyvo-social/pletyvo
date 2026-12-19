@@ -2,6 +2,7 @@ import { access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import sharp from 'sharp';
+import { DataSource } from 'typeorm';
 import type { Env } from '../src/config/env.schema.js';
 import { MediaCleanup } from '../src/media/media.cleanup.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -420,6 +421,26 @@ describe('Media (e2e)', () => {
       .set(me.auth)
       .expect(204);
 
+    // A comment's photo whose post an older version deleted: that one
+    // left the comment's post_media row behind.
+    const inStaleComment = await upload(me, 'post_image');
+    const under = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'deleted long ago' })
+      .expect(201);
+    const stale = await http()
+      .post(`/api/v1/posts/${under.body.id}/comments`)
+      .set(me.auth)
+      .send({ mediaIds: [inStaleComment] })
+      .expect(201);
+    await t.app
+      .get(DataSource)
+      .query(
+        `UPDATE posts SET content_source = '', content_html = '', deleted_at = now() WHERE id = ANY($1)`,
+        [[under.body.id, stale.body.id]],
+      );
+
     const cleanup = t.app.get(MediaCleanup);
     const young = await upload(me, 'post_image');
     await cleanup.run();
@@ -427,13 +448,14 @@ describe('Media (e2e)', () => {
 
     t.clock.advance(25 * 60 * 60 * 1000);
     const fresh = await upload(await registerUser(t), 'post_image');
-    expect(await cleanup.run()).toBeGreaterThanOrEqual(6);
+    expect(await cleanup.run()).toBeGreaterThanOrEqual(7);
     for (const id of [
       replaced,
       unused,
       inDeletedPost,
       outOfAlbum,
       inDeletedAlbum,
+      inStaleComment,
       young,
     ]) {
       expect(await stored(id)).toBe(false);
