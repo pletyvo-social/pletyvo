@@ -3332,7 +3332,7 @@ paths:
                   enum:
                     - members
                     - moderators
-                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"played by\"); `moderators`, the group's moderators alone. Moderators always do."
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
               required:
                 - name
               additionalProperties: false
@@ -3492,7 +3492,7 @@ paths:
                   enum:
                     - members
                     - moderators
-                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"played by\"); `moderators`, the group's moderators alone. Moderators always do."
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
               additionalProperties: false
               minProperties: 1
       responses:

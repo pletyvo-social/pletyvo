@@ -206,8 +206,8 @@ export function PersonasPage() {
 
   const shownName = trimmed || t('persona.name')
   const me = profile.displayName || profile.username
-  const playedByLine =
-    ownerVisibleTo === 'members' ? `${t('post.playedBy')} ${me}` : viewAs === 'moderator' ? null : undefined
+  const writtenByLine =
+    ownerVisibleTo === 'members' ? `${t('post.writtenBy')} ${me}` : viewAs === 'moderator' ? null : undefined
 
   return (
     <div className={page.stack}>
@@ -387,13 +387,13 @@ export function PersonasPage() {
                   <div>
                     <span className={styles.sampleName}>{shownName}</span>
                     <span className={authorStyles.chip}>{t('post.chipPersona')}</span>
-                    <div className={styles.hint}>{playedByLine ?? g.name}</div>
+                    <div className={styles.hint}>{writtenByLine ?? g.name}</div>
                   </div>
                 </div>
-                {playedByLine === null && (
+                {writtenByLine === null && (
                   <p className={authorStyles.modsLine}>
                     <Icon name="lock" size={12} />
-                    {t('post.playedBy')} {me} · {t('post.modsOnly')}
+                    {t('post.writtenBy')} {me} · {t('post.modsOnly')}
                   </p>
                 )}
                 <p className={styles.sampleText}>{bio.trim() || t('persona.samplePost')}</p>

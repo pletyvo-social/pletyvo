@@ -329,7 +329,7 @@ describe('PostCard authors', () => {
 
   it('says who plays a persona when its members may know', () => {
     render({ ...post, author: torvald, wall: group, writtenBy: { actor: sergii, visibleTo: 'members' } })
-    expect(text()).toContain('played by')
+    expect(text()).toContain('written by')
     expect(text()).toContain('Serhii')
     expect(text()).not.toContain('only moderators see this')
   })

@@ -22,13 +22,13 @@ export function AuthorChip({ actor }: { actor: ActorSummary }) {
   return null
 }
 
-/** "played by Serhii", for a persona whose group's members may know who plays it. */
+/** "written by Serhii", for a persona whose group's members may know who plays it. */
 export function PlayedBy({ writtenBy }: { writtenBy: WrittenBy | null }) {
   const { t } = useTranslation()
   if (writtenBy?.visibleTo !== 'members') return null
   return (
     <>
-      {t('post.playedBy')}{' '}
+      {t('post.writtenBy')}{' '}
       <ActorLink actor={writtenBy.actor} className={styles.who}>
         {actorName(writtenBy.actor)}
       </ActorLink>
@@ -39,7 +39,7 @@ export function PlayedBy({ writtenBy }: { writtenBy: WrittenBy | null }) {
 
 /**
  * Who wrote it, for the viewer alone and a few others: the group's
- * moderators. "Author: X" for what the group wrote, "played by X" for a persona.
+ * moderators. "Author: X" for what the group wrote, "written by X" for a persona.
  */
 export function ModeratorsLine({ author, writtenBy }: { author: ActorSummary; writtenBy: WrittenBy | null }) {
   const { t } = useTranslation()
@@ -48,7 +48,7 @@ export function ModeratorsLine({ author, writtenBy }: { author: ActorSummary; wr
     <p className={styles.modsLine}>
       <Icon name="lock" size={12} />
       <span>
-        {author.type === 'group' ? t('post.author') : t('post.playedBy')}{' '}
+        {author.type === 'group' ? t('post.author') : t('post.writtenBy')}{' '}
         <ActorLink actor={writtenBy.actor} className={styles.who}>
           {actorName(writtenBy.actor)}
         </ActorLink>
