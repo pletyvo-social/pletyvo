@@ -6454,9 +6454,9 @@ paths:
               type: object
               properties:
                 content:
-                  minLength: 1
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
                   maxLength: 5000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
                 visibility:
                   default: public
@@ -6482,8 +6482,6 @@ paths:
                   default: false
                   description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
                   type: boolean
-              required:
-                - content
               additionalProperties: false
       responses:
         "201":
@@ -6609,7 +6607,7 @@ paths:
                 content:
                   nullable: true
                   maxLength: 5000
-                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some."
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) for a share, or a post or a comment with pictures: one without needs some."
                   type: string
               required:
                 - content
@@ -6626,7 +6624,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
-            - `CONTENT_REQUIRED`: The text is empty, and it is not a share.
+            - `CONTENT_REQUIRED`: The text is empty, and it is neither a share nor has pictures.
           content:
             application/json:
               schema:
@@ -6777,7 +6775,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     post:
       summary: Comment on a post
-      description: Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).
+      description: Plain text, up to 2000 characters, links made clickable, and up to 10 pictures; one of the two at least. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit (its text) and delete it as a post (`/posts/{id}`).
       operationId: postsComment
       tags:
         - Posts
@@ -6799,16 +6797,22 @@ paths:
               type: object
               properties:
                 content:
-                  minLength: 1
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
                   maxLength: 2000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
                 as:
                   description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
                   type: string
                   format: uuid
-              required:
-                - content
               additionalProperties: false
       responses:
         "201":
@@ -6821,6 +6825,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
           content:
             application/json:
               schema:
@@ -9687,6 +9692,11 @@ components:
           nullable: true
           description: The text as written, for editing.
           type: string
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+          description: Its pictures, in order.
         createdAt:
           type: string
           format: date-time
@@ -9714,6 +9724,7 @@ components:
         - writtenBy
         - content
         - text
+        - media
         - createdAt
         - editedAt
         - likes

@@ -4,8 +4,8 @@ import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
 
 /**
- * The pictures of `actorId`'s own posts on their own wall that the viewer
- * may read (alias `pm` for post_media, `post` for the post): the photos
+ * The pictures of `actorId`'s own posts (not comments) on their own wall
+ * that the viewer may read (alias `pm` for post_media, `post` for the post): the photos
  * «З дописів» and part of the profile's photo count.
  */
 export function postPhotos(
@@ -18,6 +18,7 @@ export function postPhotos(
     .createQueryBuilder('pm')
     .innerJoin(Post, 'post', 'post.id = pm.postId')
     .where('post.authorActorId = :actorId', { actorId })
-    .andWhere('post.wallActorId = :actorId');
+    .andWhere('post.wallActorId = :actorId')
+    .andWhere('post.replyToPostId IS NULL');
   return whereVisible(query, 'post', viewerActorId);
 }

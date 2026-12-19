@@ -10,9 +10,19 @@ import { MediaStorage } from './media-storage.js';
 /** Rows deleted per transaction. */
 const BATCH = 100;
 
-/** Attached nowhere: no post or album shows it, no profile or group has it as avatar or cover. */
+/**
+ * Attached nowhere: no live post or comment or album shows it, no profile
+ * or group has it as avatar or cover. A deleted post's row in post_media
+ * doesn't count: deletePost() removes those, but an older version left
+ * the rows of a deleted post's comments behind, and those go with their
+ * pictures (ON DELETE CASCADE).
+ */
 const UNATTACHED = `
-  NOT EXISTS (SELECT 1 FROM "post_media" "pm" WHERE "pm"."media_id" = "media"."id")
+  NOT EXISTS (
+    SELECT 1 FROM "post_media" "pm"
+    JOIN "posts" "p" ON "p"."id" = "pm"."post_id"
+    WHERE "pm"."media_id" = "media"."id" AND "p"."deleted_at" IS NULL
+  )
   AND NOT EXISTS (SELECT 1 FROM "album_photos" "ap" WHERE "ap"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."avatar_media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")`;

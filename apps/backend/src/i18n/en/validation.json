@@ -3,6 +3,7 @@
     "format": "Use 3 to 30 characters: Latin letters, digits and underscores.",
     "reserved": "This name is reserved. Choose another one."
   },
+  "textOrPhoto": "Write something or add a photo.",
   "invalid": "This value isn't valid.",
   "invalid_type": "This field is missing or has the wrong type.",
   "invalid_format": {

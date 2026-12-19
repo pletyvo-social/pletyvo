@@ -5,9 +5,17 @@ import { PostMedia } from './post-media.entity.js';
 import { Post } from './post.entity.js';
 
 /**
+ * The ids of post `:id` and of its comments not deleted yet; a deleted one
+ * lost its pictures and likes then. Written so that both lookups use an
+ * index (`posts_reply_to_post_id_id_idx` is for live comments): an `OR`
+ * with the subquery made Postgres read all of `post_media` and `post_likes`.
+ */
+const ITSELF_AND_LIVE_COMMENTS = `SELECT CAST(:id AS uuid) UNION ALL SELECT "id" FROM "posts" WHERE "reply_to_post_id" = :id AND "deleted_at" IS NULL`;
+
+/**
  * Deletes a post or a comment for good, in the caller's transaction: what
  * was written goes, with its pictures, its likes and, for a post, its
- * comments and their likes. The row stays, empty, so the post's address
+ * comments with their pictures and likes. The row stays, empty, so the post's address
  * can tell other servers it's gone. Of concurrent deletions, one empties
  * the row; the others find nothing. False when there was nothing left to
  * delete: it was deleted already, or, for a comment, its post was.
@@ -36,16 +44,20 @@ export async function deletePost(
     { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
   );
   if (!affected) return false;
-  await manager.delete(PostMedia, { postId: id });
+  // Its pictures and its comments' are in no post now: the media cleanup
+  // deletes them.
+  await manager
+    .createQueryBuilder()
+    .delete()
+    .from(PostMedia)
+    .where(`post_id IN (${ITSELF_AND_LIVE_COMMENTS})`, { id })
+    .execute();
   // What was liked is gone; so are the likes, the comments' too.
   await manager
     .createQueryBuilder()
     .delete()
     .from(PostLike)
-    .where(
-      `post_id = :id OR post_id IN (SELECT "id" FROM "posts" WHERE "reply_to_post_id" = :id)`,
-      { id },
-    )
+    .where(`post_id IN (${ITSELF_AND_LIVE_COMMENTS})`, { id })
     .execute();
   // Its comments go with it. Comments written meanwhile waited for the
   // post's row (lockLivePost), so this sees them too.
