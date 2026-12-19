@@ -58,39 +58,60 @@ export class MediaService {
         'errors.media.fileRequired',
       );
     }
-    const image = await processImage(file.buffer, input.kind);
-    const id = newId();
-    const storageKey = newStorageKey(id, input.kind);
-    const full = image.variants.full;
-    await this.storage.put(storageKey, image);
-    let row: Media;
-    try {
-      row = this.media.create({
-        id,
-        ownerActorId: user.actorId,
-        kind: input.kind,
-        mime: STORED_TYPE,
-        width: full.width,
-        height: full.height,
-        size: full.data.length,
-        blurhash: image.blurhash,
-        altText: input.altText ?? null,
-        storageKey,
-        remoteUrl: null,
-        // The cleanup counts the day from here, on the same clock.
-        createdAt: new Date(this.clock.now()),
-      });
-      await this.media.insert(row);
-    } catch (error) {
-      await this.storage.delete([storageKey]).catch(() => undefined);
-      throw error;
-    }
+    const id = await this.store(
+      user.actorId,
+      file.buffer,
+      input.kind,
+      input.altText ?? null,
+    );
     this.activity.record('media.uploaded', {
       userId: user.id,
       actorId: user.actorId,
       mediaId: id,
     });
     return this.view(await this.media.findOneByOrFail({ id }));
+  }
+
+  /**
+   * Processes the bytes of a picture (`processImage`: type from the bytes,
+   * metadata stripped, variants as WebP), stores its files, then records it
+   * as `ownerActorId`'s; its id. Unattached, the cleanup deletes it after a
+   * day. Throws for what isn't a picture it takes.
+   */
+  async store(
+    ownerActorId: string,
+    bytes: Buffer,
+    kind: UploadInput['kind'],
+    altText: string | null,
+  ): Promise<string> {
+    const image = await processImage(bytes, kind);
+    const id = newId();
+    const storageKey = newStorageKey(id, kind);
+    const full = image.variants.full;
+    await this.storage.put(storageKey, image);
+    try {
+      await this.media.insert(
+        this.media.create({
+          id,
+          ownerActorId,
+          kind,
+          mime: STORED_TYPE,
+          width: full.width,
+          height: full.height,
+          size: full.data.length,
+          blurhash: image.blurhash,
+          altText,
+          storageKey,
+          remoteUrl: null,
+          // The cleanup counts the day from here, on the same clock.
+          createdAt: new Date(this.clock.now()),
+        }),
+      );
+    } catch (error) {
+      await this.storage.delete([storageKey]).catch(() => undefined);
+      throw error;
+    }
+    return id;
   }
 
   /**

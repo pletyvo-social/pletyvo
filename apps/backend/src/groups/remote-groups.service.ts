@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { I18nKey } from '@nestjs/i18n';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { validatePublicUrl } from '@fedify/fedify';
 import { isActor } from '@fedify/vocab';
 import {
   type DataSource,
@@ -30,8 +31,16 @@ import { htmlToPlainText } from '../federation/remote-text.js';
 import { SignedFetch } from '../federation/signed-fetch.js';
 import { type Address, parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { MAX_UPLOAD_BYTES } from '../media/media-options.js';
+import { MediaService } from '../media/media.service.js';
+import type { ImageView } from '../media/media.views.js';
 import { deletePost } from '../posts/delete-post.js';
-import { MAX_COMMENT_LENGTH, MAX_POST_LENGTH } from '../posts/post-options.js';
+import {
+  MAX_COMMENT_LENGTH,
+  MAX_POST_LENGTH,
+  MAX_POST_MEDIA,
+} from '../posts/post-options.js';
+import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import type { PageQuery } from '../posts/post.schemas.js';
 import { renderPlainText } from '../posts/render-post.js';
@@ -44,6 +53,7 @@ import {
   remoteGroupCardSchema,
   type RemoteGroupPost,
   remoteGroupPostPageSchema,
+  type RemoteImage,
   type RemoteMembership,
   remoteMembershipSchema,
   remoteMemberPageSchema,
@@ -71,6 +81,8 @@ const groupNotFound = () =>
 
 /** The most of an answer read: a page of posts with their words. */
 const MAX_ANSWER_BYTES = 1024 * 1024;
+/** How long a picture of the group's server may take to come. */
+const PICTURE_TIMEOUT_MS = 10_000;
 /** How long a page waits for its posts' likes and comments: past it, what is kept here shows. */
 const STATES_TIMEOUT_MS = 2_000;
 
@@ -138,6 +150,7 @@ export class RemoteGroupsService {
     private readonly peers: GroupPeers,
     private readonly memberships: RemoteGroupMemberships,
     private readonly profiles: ProfilesService,
+    private readonly media: MediaService,
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
     @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
@@ -163,8 +176,8 @@ export class RemoteGroupsService {
         remoteGroupCardSchema,
       );
       await this.keepMembership(viewer, group, card.membership);
-      await this.keepCard(group, card);
-      return this.viewOf(group, card, false);
+      const kept = await this.keepCard(group, card);
+      return this.viewOf(group, card, false, await this.pictures(kept));
     } catch (error) {
       if (error instanceof Unreachable) return this.lastKnown(viewer, group);
       if (
@@ -474,6 +487,9 @@ export class RemoteGroupsService {
       this.cards.findBy({ actorId: In([...groupActorIds]) }),
     ]);
     const cardOf = new Map(cards.map((card) => [card.actorId, card]));
+    const images = await this.media.images(
+      cards.flatMap((card) => [card.avatarMediaId, card.coverMediaId]),
+    );
     const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
     const found = new Map<string, GroupSummary>();
     for (const actor of actors) {
@@ -490,10 +506,10 @@ export class RemoteGroupsService {
         topics: card?.topics ?? [],
         // Before its card is read: invited, or asked to join, it was.
         joinPolicy: card?.joinPolicy ?? 'invite',
-        avatar: null,
+        avatar: images.get(card?.avatarMediaId ?? '') ?? null,
         accent: card?.accent ?? 'sand',
         coverPattern: card?.coverPattern ?? 'weave',
-        cover: null,
+        cover: images.get(card?.coverMediaId ?? '') ?? null,
         counts: { members: card?.members ?? 0 },
         membership: row
           ? { role: row.role, status: row.status, joinedAt: row.joinedAt }
@@ -667,6 +683,7 @@ export class RemoteGroupsService {
       memberActorId: viewer.actorId,
     });
     const handle = `@${group.username}@${group.domain}`;
+    const pictures = await this.pictures(card);
     return this.viewOf(
       group,
       {
@@ -690,13 +707,30 @@ export class RemoteGroupsService {
         permissions: { comment: false, seeMembers: false },
       },
       true,
+      pictures,
     );
+  }
+
+  /** The copies of a card's avatar and cover, as the app shows pictures. */
+  private async pictures(
+    card: Pick<RemoteGroup, 'avatarMediaId' | 'coverMediaId'> | null,
+  ): Promise<{ avatar: ImageView | null; cover: ImageView | null }> {
+    if (!card) return { avatar: null, cover: null };
+    const images = await this.media.images([
+      card.avatarMediaId,
+      card.coverMediaId,
+    ]);
+    return {
+      avatar: images.get(card.avatarMediaId ?? '') ?? null,
+      cover: images.get(card.coverMediaId ?? '') ?? null,
+    };
   }
 
   private viewOf(
     group: Actor,
     card: RemoteGroupCard,
     unreachable: boolean,
+    pictures: { avatar: ImageView | null; cover: ImageView | null },
   ): GroupView {
     return {
       id: group.id,
@@ -717,8 +751,7 @@ export class RemoteGroupsService {
       appearance: {
         accent: card.accent,
         coverPattern: card.coverPattern,
-        avatar: null,
-        cover: null,
+        ...pictures,
       },
       counts: card.counts,
       membership: card.membership,
@@ -797,16 +830,39 @@ export class RemoteGroupsService {
       }).catch(() => undefined);
   }
 
-  /** Keeps the group's card while someone here is in touch with it; forgets it otherwise. */
-  private async keepCard(group: Actor, card: RemoteGroupCard): Promise<void> {
+  /**
+   * Keeps the group's card while someone here is in touch with it (its
+   * avatar and cover copied here when they changed there); forgets it
+   * otherwise. The card kept, or null.
+   */
+  private async keepCard(
+    group: Actor,
+    card: RemoteGroupCard,
+  ): Promise<RemoteGroup | null> {
     await this.actorRows.update(
       { id: group.id },
       { displayName: card.name, summary: card.description },
     );
     if (!(await this.members.existsBy({ groupActorId: group.id }))) {
       await this.cards.delete({ actorId: group.id });
-      return;
+      return null;
     }
+    const before = await this.cards.findOneBy({ actorId: group.id });
+    const copy = async (
+      picture: RemoteImage | null,
+      source: string | null | undefined,
+      mediaId: string | null | undefined,
+      kind: 'avatar' | 'cover',
+    ) => {
+      if (!picture) return { id: null, source: null };
+      if (picture.url === source) return { id: mediaId ?? null, source };
+      const id = await this.copyPicture(group, picture, kind);
+      return { id, source: id ? picture.url : null };
+    };
+    const [avatar, cover] = await Promise.all([
+      copy(card.avatar, before?.avatarSource, before?.avatarMediaId, 'avatar'),
+      copy(card.cover, before?.coverSource, before?.coverMediaId, 'cover'),
+    ]);
     await this.cards.upsert(
       {
         actorId: group.id,
@@ -816,11 +872,59 @@ export class RemoteGroupsService {
         postPolicy: card.postPolicy,
         accent: card.accent,
         coverPattern: card.coverPattern,
+        avatarMediaId: avatar.id,
+        avatarSource: avatar.source,
+        coverMediaId: cover.id,
+        coverSource: cover.source,
         members: card.counts.members,
         refreshedAt: new Date(),
       },
       ['actorId'],
     );
+    return this.cards.findOneBy({ actorId: group.id });
+  }
+
+  /**
+   * A copy here of a picture of the group's server (its id), so the
+   * browser never asks there: fetched with the care federation takes (https
+   * unless allowed, no private address unless allowed, no redirect, within
+   * the upload limit and a time limit), then processed as an upload. Null
+   * when it can't be had.
+   */
+  private async copyPicture(
+    owner: Actor,
+    picture: RemoteImage,
+    kind: 'avatar' | 'cover' | 'post_image',
+  ): Promise<string | null> {
+    try {
+      const url = new URL(picture.url);
+      if (url.protocol !== 'https:' && !this.settings.allowInsecure)
+        return null;
+      if (!this.settings.allowPrivateAddress) await validatePublicUrl(url.href);
+      const response = await fetch(url, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(PICTURE_TIMEOUT_MS),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of response.body ?? []) {
+        size += chunk.byteLength;
+        if (size > MAX_UPLOAD_BYTES) return null;
+        chunks.push(chunk);
+      }
+      return await this.media.store(
+        owner.id,
+        Buffer.concat(chunks),
+        kind,
+        picture.alt,
+      );
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -870,7 +974,9 @@ export class RemoteGroupsService {
         })
         .setParameter('published', item.createdAt)
         .orIgnore()
+        .returning('id')
         .execute();
+    let stored: boolean;
     if (visibility === 'followers') {
       const kept = await this.db.transaction(async (manager) => {
         await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
@@ -887,10 +993,29 @@ export class RemoteGroupsService {
         return true;
       });
       if (!kept) return null;
+      stored = true;
     } else {
-      await insert(this.db.manager);
+      stored = (await insert(this.db.manager)).raw.length > 0;
     }
-    return this.posts.findOneBy({ uri: item.uri });
+    const post = await this.posts.findOneBy({ uri: item.uri });
+    if (post && stored) await this.keepPictures(post, author, item.media);
+    return post;
+  }
+
+  /** Copies a kept post's pictures here, in order, as its own (post_media). */
+  private async keepPictures(
+    post: Post,
+    author: Actor,
+    pictures: RemoteImage[],
+  ): Promise<void> {
+    let position = 0;
+    for (const picture of pictures.slice(0, MAX_POST_MEDIA)) {
+      const id = await this.copyPicture(author, picture, 'post_image');
+      if (!id) continue;
+      await this.db
+        .getRepository(PostMedia)
+        .insert({ postId: post.id, mediaId: id, position: position++ });
+    }
   }
 
   /** The actor at `uri`: known here, or read from its server and kept. */

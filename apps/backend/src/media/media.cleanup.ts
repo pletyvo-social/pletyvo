@@ -12,7 +12,7 @@ const BATCH = 100;
 
 /**
  * Attached nowhere: no live post or comment or album shows it, no profile
- * or group has it as avatar or cover. A deleted post's row in post_media
+ * or group (here, or a copy of one elsewhere) has it as avatar or cover. A deleted post's row in post_media
  * doesn't count: deletePost() removes those, but an older version left
  * the rows of a deleted post's comments behind, and those go with their
  * pictures (ON DELETE CASCADE).
@@ -25,7 +25,8 @@ const UNATTACHED = `
   )
   AND NOT EXISTS (SELECT 1 FROM "album_photos" "ap" WHERE "ap"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."avatar_media_id" = "media"."id")
-  AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")`;
+  AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")
+  AND NOT EXISTS (SELECT 1 FROM "remote_groups" "rg" WHERE "rg"."avatar_media_id" = "media"."id" OR "rg"."cover_media_id" = "media"."id")`;
 
 /**
  * Every hour, deletes uploads older than a day that are attached nowhere:

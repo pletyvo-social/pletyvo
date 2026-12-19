@@ -80,6 +80,13 @@ export class RemoteGroup {
   })
   cover?: Media;
 
+  /** Where the avatar's copy came from: copied again only when it changes there. */
+  @Column('text', { name: 'avatar_source', nullable: true })
+  avatarSource: string | null;
+
+  @Column('text', { name: 'cover_source', nullable: true })
+  coverSource: string | null;
+
   /** Its active members, as its server last counted them. */
   @Column('integer', { default: 0 })
   members: number;

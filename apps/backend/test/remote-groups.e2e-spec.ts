@@ -1,4 +1,6 @@
+import { ConfigService } from '@nestjs/config';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import sharp from 'sharp';
 import type { Repository } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
@@ -722,6 +724,92 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
           ).body as { items: unknown[] }
         ).items.length;
       expect(await everyone(stranger)).toBe(0);
+    });
+  });
+
+  describe('pictures', () => {
+    const picture = () =>
+      sharp({
+        create: { width: 40, height: 30, channels: 3, background: '#a33' },
+      })
+        .png()
+        .toBuffer();
+    const base = () => t.app.get(ConfigService).get<string>('INSTANCE_URL')!;
+    const image = (path: string) => ({
+      url: `${a.origin}${path}`,
+      smallUrl: `${a.origin}${path}`,
+      width: 40,
+      height: 30,
+      alt: null,
+    });
+    const asked = (path: string) =>
+      a.gets.filter((r) => r.path === path).length;
+
+    it('copies the group’s pictures once and serves them from here', async () => {
+      const g = group();
+      a.serveBytes(`/media/${g.slug}-avatar.png`, await picture());
+      a.serveBytes(`/media/${g.slug}-cover.png`, await picture());
+      a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({
+        ...card(g),
+        avatar: image(`/media/${g.slug}-avatar.png`),
+        cover: image(`/media/${g.slug}-cover.png`),
+      }));
+      const olena = await registerUser(t);
+      g.membership = { role: 'member', status: 'invited', joinedAt: null };
+      const first = await view(g, olena).expect(200);
+      const second = await view(g, olena).expect(200);
+      for (const res of [first, second]) {
+        expect(res.body.appearance.avatar.url.startsWith(base())).toBe(true);
+        expect(res.body.appearance.cover.url.startsWith(base())).toBe(true);
+      }
+      expect(asked(`/media/${g.slug}-avatar.png`)).toBe(1);
+      // In the person's list of groups too.
+      const mine = await http()
+        .get('/api/v1/groups/mine')
+        .query({ status: 'invited' })
+        .set(olena.auth)
+        .expect(200);
+      expect(mine.body.items[0].avatar.url.startsWith(base())).toBe(true);
+      // And the copy is a picture this server serves.
+      const file = new URL(first.body.appearance.avatar.url).pathname;
+      await http().get(file).expect(200);
+    });
+
+    it('shows no picture for one that can’t be read, and shows the group all the same', async () => {
+      const g = group();
+      a.serveBytes(`/media/${g.slug}-broken.png`, Buffer.from('not a picture'));
+      a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({
+        ...card(g),
+        avatar: image(`/media/${g.slug}-broken.png`),
+      }));
+      const olena = await registerUser(t);
+      g.membership = { role: 'member', status: 'invited', joinedAt: null };
+      const res = await view(g, olena).expect(200);
+      expect(res.body.appearance.avatar).toBeNull();
+    });
+
+    it('copies the pictures of the group’s posts it keeps', async () => {
+      const g = group();
+      a.serveBytes(`/media/${g.slug}-photo.png`, await picture());
+      g.posts = [
+        {
+          ...(remotePost(g, '<p>With a photo</p>', 'public') as object),
+          media: [image(`/media/${g.slug}-photo.png`)],
+        },
+      ];
+      const olena = await registerUser(t);
+      const res = await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      const [post] = res.body.items as { media: { url: string }[] }[];
+      expect(post.media).toHaveLength(1);
+      expect(post.media[0].url.startsWith(base())).toBe(true);
+      await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      expect(asked(`/media/${g.slug}-photo.png`)).toBe(1);
     });
   });
 });
