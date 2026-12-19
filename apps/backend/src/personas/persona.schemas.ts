@@ -26,7 +26,7 @@ const accentSchema = z
 const ownerVisibleToSchema = z
   .enum(PERSONA_OWNER_VISIBILITIES)
   .describe(
-    "Who learns it is the user's: `members`, every member of the group (its posts say \"played by\"); `moderators`, the group's moderators alone. Moderators always do.",
+    "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do.",
   );
 
 export const createPersonaSchema = strictObject({

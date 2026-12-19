@@ -1,6 +1,6 @@
 /**
  * Who learns that a persona is someone's: `members`, every active member
- * of its group (its posts say "played by …"); `moderators`, the group's
+ * of its group (its posts say "written by …"); `moderators`, the group's
  * moderators and up alone. Its owner always knows, and so do moderators.
  * Mirrored by `personas_owner_visible_to_check`.
  */
