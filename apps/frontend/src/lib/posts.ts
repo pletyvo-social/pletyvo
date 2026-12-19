@@ -94,7 +94,7 @@ export function deleteRight(post: Post, myHandle: string): DeleteRight {
  */
 const uploaded = new WeakMap<File, { altText: string; id: string }>()
 
-async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
+export async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
   const done = uploaded.get(file)
   if (done?.altText === altText) return done.id
   const id = await uploadImage('post_image', file, altText)

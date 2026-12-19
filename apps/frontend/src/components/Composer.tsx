@@ -1,30 +1,14 @@
-import {
-  type ClipboardEvent,
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react'
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IMAGE_TYPES, LIMITS } from '../lib/myProfile'
 import { errorText } from '../lib/api'
 import { POST_LIMITS, POST_VISIBILITIES, type PostPlace, type PostVisibility } from '../lib/posts'
 import { Button } from './Button'
+import { type DraftImage, useDraftImages } from '../lib/draftImages'
+import { DraftImagePreviews } from './DraftImages'
 import { Icon } from './Icon'
 import styles from './Composer.module.css'
 
-/** A picture picked for a new post, before it is uploaded. */
-export type DraftImage = {
-  id: string
-  file: File
-  /** A local object URL for the preview. */
-  url: string
-  width: number
-  height: number
-  altText: string
-}
+export type { DraftImage } from '../lib/draftImages'
 
 /** What the composer hands over: the fields of the backend's `POST /walls/:wall/posts`. */
 export type PostDraft = {
@@ -56,67 +40,19 @@ const COUNTER_FROM = 0.9
 export function Composer({ label, placeholder, onSubmit, place, top, tools, hint, submitLabel, rows = 2 }: Props) {
   const { t } = useTranslation()
   const id = useId()
-  const fileId = useId()
   const visId = useId()
   const hintId = useId()
   const [text, setText] = useState('')
   const [visibility, setVisibility] = useState<PostVisibility>('public')
-  const [images, setImages] = useState<DraftImage[]>([])
-  const [altFor, setAltFor] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
-
-  // Previews not handed over with a post are dropped with the composer.
-  const pending = useRef(images)
-  useEffect(() => {
-    pending.current = images
-  }, [images])
-  useEffect(() => () => pending.current.forEach((i) => URL.revokeObjectURL(i.url)), [])
+  const pictures = useDraftImages(POST_LIMITS.media, setError)
+  const { images } = pictures
 
   const length = [...text.trim()].length
   const tooLong = length > POST_LIMITS.text
-  const canSubmit = length > 0 && !tooLong
-  const altImage = images.find((i) => i.id === altFor)
-
-  async function addFiles(files: File[]) {
-    if (files.length === 0) return
-    const room = POST_LIMITS.media - images.length
-    const problems: string[] = []
-    if (files.length > room) problems.push(t('composer.errors.tooMany', { count: POST_LIMITS.media }))
-    const accepted: DraftImage[] = []
-    for (const file of files.slice(0, Math.max(room, 0))) {
-      if (!IMAGE_TYPES.includes(file.type)) {
-        problems.push(t('composer.errors.type', { name: file.name }))
-        continue
-      }
-      if (file.size > LIMITS.uploadBytes) {
-        problems.push(t('composer.errors.size', { name: file.name, mb: LIMITS.uploadBytes / 1024 / 1024 }))
-        continue
-      }
-      const url = URL.createObjectURL(file)
-      const size = await imageSize(url)
-      if (!size) {
-        URL.revokeObjectURL(url)
-        problems.push(t('composer.errors.broken', { name: file.name }))
-        continue
-      }
-      accepted.push({ id: crypto.randomUUID(), file, url, ...size, altText: '' })
-    }
-    setImages((prev) => [...prev, ...accepted])
-    setError(problems.join(' '))
-  }
-
-  function removeImage(image: DraftImage) {
-    URL.revokeObjectURL(image.url)
-    setImages((prev) => prev.filter((i) => i.id !== image.id))
-    if (altFor === image.id) setAltFor(null)
-    setError('')
-  }
-
-  function setAlt(value: string) {
-    setImages((prev) => prev.map((i) => (i.id === altFor ? { ...i, altText: value } : i)))
-  }
+  // Words, pictures, or both.
+  const canSubmit = (length > 0 || images.length > 0) && !tooLong
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -124,26 +60,16 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
     setBusy(true)
     setError('')
     try {
-      await onSubmit({ text: text.trim(), visibility, images: images.map((i) => ({ ...i, altText: i.altText.trim() })) })
+      await onSubmit({ text: text.trim(), visibility, images: pictures.ready() })
     } catch (failure) {
       setError(errorText(failure))
       setBusy(false)
       return
     }
-    // The post shows the server's copies of the pictures.
-    images.forEach((i) => URL.revokeObjectURL(i.url))
+    pictures.clear()
     setText('')
     setVisibility('public')
-    setImages([])
-    setAltFor(null)
     setBusy(false)
-  }
-
-  function paste(e: ClipboardEvent) {
-    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
-    if (files.length === 0) return
-    e.preventDefault()
-    void addFiles(files)
   }
 
   return (
@@ -167,87 +93,26 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
         aria-invalid={tooLong || undefined}
         aria-describedby={hint || visibility !== 'public' ? hintId : undefined}
         onChange={(e) => setText(e.target.value)}
-        onPaste={paste}
+        onPaste={pictures.paste}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit(e)
         }}
       />
 
-      {images.length > 0 && (
-        <ul className={styles.previews} aria-label={t('composer.attached', { count: images.length })}>
-          {images.map((image, n) => (
-            <li key={image.id} className={styles.preview} data-selected={altFor === image.id || undefined}>
-              <img src={image.url} alt={image.altText || t('composer.imageN', { n: n + 1 })} className={styles.thumb} />
-              <button
-                type="button"
-                className={styles.remove}
-                aria-label={t('composer.removeImage', { n: n + 1 })}
-                onClick={() => removeImage(image)}
-              >
-                <Icon name="close" size={16} />
-              </button>
-              <button
-                type="button"
-                className={styles.alt}
-                data-done={image.altText.trim() ? true : undefined}
-                aria-expanded={altFor === image.id}
-                aria-label={t('composer.describeImage', { n: n + 1 })}
-                onClick={() => setAltFor(altFor === image.id ? null : image.id)}
-              >
-                {t('composer.alt')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {altImage && (
-        <div className={styles.altField}>
-          <label htmlFor={`${id}-alt`} className={styles.altLabel}>
-            {t('composer.altLabel', { n: images.indexOf(altImage) + 1 })}
-          </label>
-          <input
-            id={`${id}-alt`}
-            className={styles.altInput}
-            value={altImage.altText}
-            maxLength={1500}
-            placeholder={t('composer.altPlaceholder')}
-            onChange={(e) => setAlt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                setAltFor(null)
-              }
-            }}
-            autoFocus
-          />
-        </div>
-      )}
+      <DraftImagePreviews draft={pictures} />
 
       <p className={styles.error} role="status">
         {error}
       </p>
 
       <div className={styles.bar}>
-        <input
-          ref={fileInput}
-          id={fileId}
-          type="file"
-          accept={IMAGE_TYPES.join(',')}
-          multiple
-          className="visually-hidden"
-          tabIndex={-1}
-          onChange={(e) => {
-            void addFiles([...(e.target.files ?? [])])
-            e.target.value = ''
-          }}
-        />
+        {pictures.input}
         <Button
           variant="secondary"
           size="sm"
           className={styles.tool}
-          disabled={images.length >= POST_LIMITS.media}
-          onClick={() => fileInput.current?.click()}
+          disabled={pictures.full}
+          onClick={pictures.open}
         >
           <Icon name="image" size={18} />
           {t('composer.addImage')}
@@ -288,14 +153,4 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
       )}
     </form>
   )
-}
-
-/** The picture's size in pixels, or null if the browser can't read it. */
-function imageSize(url: string): Promise<{ width: number; height: number } | null> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
-    img.onerror = () => resolve(null)
-    img.src = url
-  })
 }
