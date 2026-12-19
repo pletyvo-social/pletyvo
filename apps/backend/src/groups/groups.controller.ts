@@ -261,7 +261,7 @@ export class GroupMembersController {
   @ApiRoute({
     summary: 'Invite someone to a group',
     description:
-      'Moderators and up. The person joins by accepting (`POST /api/v1/groups/{slug}/join`), or turns it down by leaving.',
+      'Moderators and up. Someone here (a username or handle), or of another Pletyvo server that takes group members (`@name@server`, looked up there), whose server is told. The person joins by accepting (`POST /api/v1/groups/{slug}/join`, or through their own server), or turns it down by leaving.',
     response: {
       status: HttpStatus.CREATED,
       description: 'The invitation.',
@@ -273,11 +273,20 @@ export class GroupMembersController {
       },
       [HttpStatus.NOT_FOUND]: {
         ...GROUP_NOT_FOUND,
-        PROFILE_NOT_FOUND: 'No local person by that name.',
+        PROFILE_NOT_FOUND:
+          'Nobody by that name, here or on that server, or the handle is no address.',
       },
       [HttpStatus.CONFLICT]: {
         MEMBERSHIP_EXISTS:
           'The person is already a member, has asked to join, is invited or is banned.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_GROUPS_UNSUPPORTED:
+          "The person's server can't have members of groups here: an older Pletyvo, or other software.",
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE:
+          "The person's server didn't answer, and nobody of that name is known here.",
       },
     },
   })

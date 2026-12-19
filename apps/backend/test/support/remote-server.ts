@@ -259,6 +259,33 @@ export class RemoteServer {
     return { headers: Object.fromEntries(signed.headers), body: text };
   }
 
+  /**
+   * Answers NodeInfo as a Pletyvo server does, taking members of groups on
+   * other servers (`metadata.pletyvo.groupMembers`) unless `groupMembers`
+   * is false: then as an older Pletyvo.
+   */
+  speaksPletyvo({
+    groupMembers = true,
+  }: { groupMembers?: boolean } = {}): void {
+    this.serveWith('/.well-known/nodeinfo', () => ({
+      links: [
+        {
+          rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1',
+          href: `${this.origin}/nodeinfo/2.1`,
+        },
+      ],
+    }));
+    this.serveWith('/nodeinfo/2.1', () => ({
+      version: '2.1',
+      software: { name: 'pletyvo', version: '1.0.0' },
+      protocols: ['activitypub'],
+      services: { inbound: [], outbound: [] },
+      openRegistrations: true,
+      usage: { users: {}, localPosts: 0 },
+      metadata: groupMembers ? { pletyvo: { groupMembers: 1 } } : {},
+    }));
+  }
+
   /** Waits until the inbox has received an activity `match` accepts. */
   async waitFor(
     match: (activity: Received) => boolean,

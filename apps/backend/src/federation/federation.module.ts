@@ -1,5 +1,6 @@
 import { Group as GroupSettings } from '../groups/group.entity.js';
 import { GroupPeers } from './group-peers.js';
+import { GroupMembershipFederation } from './group-membership-federation.js';
 import { Persona } from '../personas/persona.entity.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -123,6 +124,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     MessageFederation,
     RemoteMessages,
     GroupPeers,
+    GroupMembershipFederation,
   ],
   exports: [
     FederationService,

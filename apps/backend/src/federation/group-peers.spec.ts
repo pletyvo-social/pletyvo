@@ -1,40 +1,94 @@
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Clock } from '../common/clock.js';
-import type {
-  FederationService,
-  FederationSettings,
-} from './federation.service.js';
+import type { FederationSettings } from './federation.service.js';
 import { GroupPeers } from './group-peers.js';
 
-const pletyvo = (metadata: unknown) => ({
-  software: { name: 'pletyvo', version: '1.0.0' },
-  protocols: ['activitypub'],
-  metadata,
-});
+/** What the other server's NodeInfo document says, per test. */
+let nodeInfo: unknown;
+/** What its `/.well-known/nodeinfo` links to, per test (`{origin}` is filled in). */
+let link: string;
+/** How its discovery document answers: normally, or with another status. */
+let discovery: number | 'redirect' | 'slow';
+const asked: string[] = [];
 
 describe('GroupPeers.supports', () => {
+  let server: Server;
+  let host: string;
   let now = 0;
   const clock = { now: () => now } as Clock;
-  const settings = { httpLookup: false } as FederationSettings;
-  const lookupNodeInfo = vi.fn();
-  const federation = {
-    context: () => ({ lookupNodeInfo }),
-  } as unknown as FederationService;
-  const peers = () => new GroupPeers(federation, settings, clock);
+  const dev: FederationSettings = {
+    allowPrivateAddress: true,
+    allowInsecure: true,
+    httpLookup: true,
+  };
+  const peers = (settings: Partial<FederationSettings> = {}) =>
+    new GroupPeers({ ...dev, ...settings }, clock);
+  const pletyvo = (metadata: unknown) => ({
+    version: '2.1',
+    software: { name: 'pletyvo', version: '1.0.0' },
+    protocols: ['activitypub'],
+    metadata,
+  });
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      asked.push(req.url!);
+      if (req.url === '/.well-known/nodeinfo') {
+        if (discovery === 'slow') return;
+        if (discovery === 'redirect') {
+          return void res.writeHead(302, { Location: '/elsewhere' }).end();
+        }
+        if (discovery !== 200) return void res.writeHead(discovery).end();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return void res.end(
+          JSON.stringify({
+            links: [
+              {
+                rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1',
+                href: link.replace('{origin}', `http://${host}`),
+              },
+            ],
+          }),
+        );
+      }
+      if (req.url === '/nodeinfo/2.1') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return void res.end(JSON.stringify(nodeInfo));
+      }
+      if (req.url === '/huge') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return void res.end(`{"x":"${'a'.repeat(100_000)}"}`);
+      }
+      res.writeHead(404).end();
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
 
   beforeEach(() => {
     now = 0;
-    lookupNodeInfo.mockReset();
+    asked.length = 0;
+    discovery = 200;
+    link = '{origin}/nodeinfo/2.1';
+    nodeInfo = pletyvo({ pletyvo: { groupMembers: 1 } });
   });
 
   it('says yes for a Pletyvo server that takes group members', async () => {
-    lookupNodeInfo.mockResolvedValue(pletyvo({ pletyvo: { groupMembers: 1 } }));
-    expect(await peers().supports('b.example')).toBe(true);
-    expect(lookupNodeInfo.mock.calls[0][0]).toBe('https://b.example/');
+    expect(await peers().supports(host)).toBe(true);
+    expect(asked).toEqual(['/.well-known/nodeinfo', '/nodeinfo/2.1']);
   });
 
   it('takes a later version of the flag', async () => {
-    lookupNodeInfo.mockResolvedValue(pletyvo({ pletyvo: { groupMembers: 2 } }));
-    expect(await peers().supports('b.example')).toBe(true);
+    nodeInfo = pletyvo({ pletyvo: { groupMembers: 2 } });
+    expect(await peers().supports(host)).toBe(true);
   });
 
   it.each([
@@ -46,70 +100,77 @@ describe('GroupPeers.supports', () => {
       },
     ],
     ['an older Pletyvo', pletyvo({ nodeName: 'Old' })],
-    [
-      'a Pletyvo with a flag it can’t read',
-      pletyvo({ pletyvo: { groupMembers: 'yes' } }),
-    ],
-    ['a server without NodeInfo', undefined],
+    ['a flag it can’t read', pletyvo({ pletyvo: { groupMembers: 'yes' } })],
+    ['no document at all', 'not json'],
   ])('says no for %s', async (_name, info) => {
-    lookupNodeInfo.mockResolvedValue(info);
-    expect(await peers().supports('b.example')).toBe(false);
+    nodeInfo = info;
+    expect(await peers().supports(host)).toBe(false);
   });
 
-  it('says no when the lookup fails', async () => {
-    lookupNodeInfo.mockRejectedValue(new Error('ECONNREFUSED'));
-    expect(await peers().supports('b.example')).toBe(false);
+  it.each([
+    ['answers no NodeInfo', 404],
+    ['redirects', 'redirect'],
+  ] as const)('says no for a server that %s', async (_name, how) => {
+    discovery = how;
+    expect(await peers().supports(host)).toBe(false);
+    expect(asked).toEqual(['/.well-known/nodeinfo']);
   });
 
-  it('asks again over http only when development allows it', async () => {
-    lookupNodeInfo
-      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
-      .mockResolvedValueOnce(pletyvo({ pletyvo: { groupMembers: 1 } }));
-    const dev = new GroupPeers(
-      federation,
-      { httpLookup: true } as FederationSettings,
-      clock,
+  it('follows no link to another server', async () => {
+    link = 'http://elsewhere.example/nodeinfo/2.1';
+    expect(await peers().supports(host)).toBe(false);
+    expect(asked).toEqual(['/.well-known/nodeinfo']);
+  });
+
+  it('reads no more than a NodeInfo document needs', async () => {
+    link = '{origin}/huge';
+    expect(await peers().supports(host)).toBe(false);
+  });
+
+  it('gives up on a server that does not answer in time', async () => {
+    discovery = 'slow';
+    const started = Date.now();
+    expect(await peers().supports(host)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(7_000);
+  }, 10_000);
+
+  it('asks nothing of a private address, or over plain http, unless the federation allows it', async () => {
+    expect(await peers({ allowPrivateAddress: false }).supports(host)).toBe(
+      false,
     );
-    expect(await dev.supports('b.localhost:3001')).toBe(true);
-    expect(lookupNodeInfo.mock.calls.map(([url]) => url)).toEqual([
-      'https://b.localhost:3001/',
-      'http://b.localhost:3001/',
-    ]);
+    expect(
+      await peers({ allowInsecure: false, httpLookup: false }).supports(host),
+    ).toBe(false);
+    expect(asked).toEqual([]);
   });
 
   it('remembers a yes for an hour, a no for five minutes', async () => {
-    const asked = peers();
-    lookupNodeInfo.mockResolvedValue(pletyvo({ pletyvo: { groupMembers: 1 } }));
-    await asked.supports('b.example');
+    const asking = peers();
+    await asking.supports(host);
     now += 59 * 60_000;
-    await asked.supports('B.EXAMPLE');
-    expect(lookupNodeInfo).toHaveBeenCalledTimes(1);
+    expect(await asking.supports(host.toUpperCase())).toBe(true);
+    expect(asked).toHaveLength(2);
     now += 2 * 60_000;
-    await asked.supports('b.example');
-    expect(lookupNodeInfo).toHaveBeenCalledTimes(2);
+    await asking.supports(host);
+    expect(asked).toHaveLength(4);
 
-    lookupNodeInfo.mockResolvedValue(undefined);
-    await asked.supports('c.example');
+    nodeInfo = pletyvo({});
+    now += 61 * 60_000;
+    expect(await asking.supports(host)).toBe(false);
     now += 4 * 60_000;
-    expect(await asked.supports('c.example')).toBe(false);
-    expect(lookupNodeInfo).toHaveBeenCalledTimes(3);
+    expect(await asking.supports(host)).toBe(false);
+    expect(asked).toHaveLength(6);
+    nodeInfo = pletyvo({ pletyvo: { groupMembers: 1 } });
     now += 2 * 60_000;
-    await asked.supports('c.example');
-    expect(lookupNodeInfo).toHaveBeenCalledTimes(4);
+    expect(await asking.supports(host)).toBe(true);
+    expect(asked).toHaveLength(8);
   });
 
   it('asks once for many questions at the same time', async () => {
-    let answer!: (value: unknown) => void;
-    lookupNodeInfo.mockReturnValue(
-      new Promise((resolve) => (answer = resolve)),
-    );
-    const asked = peers();
-    const both = Promise.all([
-      asked.supports('b.example'),
-      asked.supports('b.example'),
-    ]);
-    answer(pletyvo({ pletyvo: { groupMembers: 1 } }));
-    expect(await both).toEqual([true, true]);
-    expect(lookupNodeInfo).toHaveBeenCalledTimes(1);
+    const asking = peers();
+    expect(
+      await Promise.all([asking.supports(host), asking.supports(host)]),
+    ).toEqual([true, true]);
+    expect(asked).toHaveLength(2);
   });
 });
