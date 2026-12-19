@@ -164,13 +164,17 @@ export class PostsController {
   @ApiRoute({
     summary: 'Comment on a post',
     description:
-      "Plain text, up to 2000 characters; links are made clickable. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit and delete it as a post (`/posts/{id}`).",
+      "Plain text, up to 2000 characters, links made clickable, and up to 10 pictures; one of the two at least. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit (its text) and delete it as a post (`/posts/{id}`).",
     response: {
       status: HttpStatus.CREATED,
       description: 'The new comment.',
       schema: commentViewSchema,
     },
     errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        INVALID_MEDIA:
+          'One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.',
+      },
       [HttpStatus.FORBIDDEN]: {
         NOT_A_MEMBER:
           "The post is on a group's wall and the user isn't an active member.",

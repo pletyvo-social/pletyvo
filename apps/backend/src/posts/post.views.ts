@@ -129,6 +129,7 @@ export const commentViewSchema = z
         'Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only.',
       ),
     text: z.string().nullable().describe('The text as written, for editing.'),
+    media: z.array(imageSchema).describe('Its pictures, in order.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
     likes: likesViewSchema,

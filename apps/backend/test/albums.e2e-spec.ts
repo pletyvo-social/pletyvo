@@ -409,8 +409,14 @@ describe('Albums (e2e)', () => {
         .set(me.auth)
         .send({ content: 'photos', mediaIds, visibility })
         .expect(201);
-    await post([p1, p2], 'public');
+    const shown = await post([p1, p2], 'public');
     await post([p3], 'followers');
+    // A comment's photo, even theirs on their wall, is in no post.
+    await http()
+      .post(`/api/v1/posts/${shown.body.id}/comments`)
+      .set(me.auth)
+      .send({ mediaIds: [await upload(me)] })
+      .expect(201);
     const { id } = await newAlbum(me);
     await http()
       .post(`/api/v1/albums/${id}/photos`)

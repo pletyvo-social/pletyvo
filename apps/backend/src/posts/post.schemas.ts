@@ -1,6 +1,6 @@
 import { i18nIssueMessage } from '@nestjs/i18n';
 import { z } from 'zod';
-import { optionalPlainText, plainText } from '../common/plain-text.js';
+import { optionalPlainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
 import {
   MAX_COMMENT_LENGTH,
@@ -35,6 +35,15 @@ const asSchema = z
     "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user.",
   );
 
+const mediaIdsSchema = z
+  .array(z.uuid())
+  .max(MAX_POST_MEDIA)
+  .refine((ids) => new Set(ids).size === ids.length, 'expected no repeats')
+  .default([])
+  .describe(
+    '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
+  );
+
 export const createPostSchema = strictObject({
   content: contentSchema,
   visibility: z
@@ -43,14 +52,7 @@ export const createPostSchema = strictObject({
     .describe(
       "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too).",
     ),
-  mediaIds: z
-    .array(z.uuid())
-    .max(MAX_POST_MEDIA)
-    .refine((ids) => new Set(ids).size === ids.length, 'expected no repeats')
-    .default([])
-    .describe(
-      '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
-    ),
+  mediaIds: mediaIdsSchema,
   as: asSchema,
   pinned: z
     .boolean()
@@ -76,11 +78,14 @@ export const updatePostSchema = strictObject({
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
 export const createCommentSchema = strictObject({
-  content: plainText(MAX_COMMENT_LENGTH, { multiline: true }).describe(
-    'Plain text; line breaks are kept and http(s) addresses become links.',
-  ),
+  content: optionalPlainText(MAX_COMMENT_LENGTH, { multiline: true })
+    .default(null)
+    .describe(
+      'Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.',
+    ),
+  mediaIds: mediaIdsSchema,
   as: asSchema,
-});
+}).refine(hasTextOrPhoto, TEXT_OR_PHOTO);
 export type CreateCommentInput = z.infer<typeof createCommentSchema>;
 
 /**

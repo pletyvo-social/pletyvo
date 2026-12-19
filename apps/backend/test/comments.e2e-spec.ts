@@ -2,6 +2,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { geotaggedJpeg } from './support/images.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -51,6 +52,111 @@ describe('Comments (e2e)', () => {
 
   const texts = (res: { body: { items: { text: string }[] } }) =>
     res.body.items.map((c) => c.text);
+
+  const upload = async (by: Person): Promise<string> =>
+    (
+      await http()
+        .post('/api/v1/media')
+        .set(by.auth)
+        .field('kind', 'post_image')
+        .attach('file', await geotaggedJpeg(), 'photo.jpg')
+        .expect(201)
+    ).body.id as string;
+
+  const mediaOf = (body: { media: { id: string }[] }) =>
+    body.media.map((m) => m.id);
+
+  it('takes comments with photos, alone or with text, and shows them in order', async () => {
+    const owner = await registerUser(t);
+    const visitor = await registerUser(t);
+    const { id } = await post(owner, 'me', 'A post');
+    const [a, b, c] = [
+      await upload(visitor),
+      await upload(visitor),
+      await upload(visitor),
+    ];
+
+    const alone = await http()
+      .post(`/api/v1/posts/${id}/comments`)
+      .set(visitor.auth)
+      .send({ mediaIds: [b, a] })
+      .expect(201);
+    expect(alone.body).toMatchObject({ text: '', content: '' });
+    expect(mediaOf(alone.body)).toEqual([b, a]);
+    expect(alone.body.media[0]).toMatchObject({
+      width: 1200,
+      height: 900,
+      altText: null,
+    });
+    const worded = await http()
+      .post(`/api/v1/posts/${id}/comments`)
+      .set(visitor.auth)
+      .send({ content: 'Look', mediaIds: [c] })
+      .expect(201);
+    expect(worded.body.text).toBe('Look');
+    expect(mediaOf(worded.body)).toEqual([c]);
+    const plain = (await comment(owner, id, 'Words').expect(201)).body;
+    expect(plain.media).toEqual([]);
+
+    const listed = await comments(null, id).expect(200);
+    expect(
+      listed.body.items.map((item: { media: { id: string }[] }) =>
+        mediaOf(item),
+      ),
+    ).toEqual([[], [c], [b, a]]);
+
+    // Its words may go, as its photos stay; a comment of words alone keeps some.
+    await http()
+      .patch(`/api/v1/posts/${worded.body.id}`)
+      .set(visitor.auth)
+      .send({ content: null })
+      .expect(200);
+    const refused = await http()
+      .patch(`/api/v1/posts/${plain.id}`)
+      .set(owner.auth)
+      .send({ content: '' })
+      .expect(400);
+    expect(refused.body.errorCode).toBe('CONTENT_REQUIRED');
+  });
+
+  it('refuses a comment with neither text nor photos, or with photos not the author’s', async () => {
+    const owner = await registerUser(t);
+    const visitor = await registerUser(t);
+    const { id } = await post(owner, 'me', 'A post');
+    const send = (body: object) =>
+      http().post(`/api/v1/posts/${id}/comments`).set(visitor.auth).send(body);
+
+    for (const body of [{}, { content: ' ', mediaIds: [] }]) {
+      const empty = await send(body).expect(400);
+      expect(empty.body).toMatchObject({
+        errorCode: 'VALIDATION_FAILED',
+        issues: [{ path: 'content' }],
+      });
+    }
+    const notMine = await send({ mediaIds: [await upload(owner)] }).expect(
+      400,
+    );
+    expect(notMine.body.errorCode).toBe('INVALID_MEDIA');
+    const inAlbum = await upload(visitor);
+    const album = await http()
+      .post('/api/v1/albums')
+      .set(visitor.auth)
+      .send({ title: 'Mine' })
+      .expect(201);
+    await http()
+      .post(`/api/v1/albums/${album.body.id}/photos`)
+      .set(visitor.auth)
+      .send({ mediaIds: [inAlbum] })
+      .expect(200);
+    const fromAlbum = await send({ mediaIds: [inAlbum] }).expect(400);
+    expect(fromAlbum.body.errorCode).toBe('INVALID_MEDIA');
+    const twice = await upload(visitor);
+    await send({ mediaIds: [twice, twice] }).expect(400);
+    await send({
+      mediaIds: Array.from({ length: 11 }, () => crypto.randomUUID()),
+    }).expect(400);
+    expect((await comments(null, id).expect(200)).body.items).toEqual([]);
+  });
 
   it('lets anyone signed in comment, and lists comments newest first, page by page', async () => {
     const owner = await registerUser(t);
@@ -259,7 +365,21 @@ describe('Comments (e2e)', () => {
     const visitor = await registerUser(t);
     const { id } = await post(owner, 'me', 'Soon gone');
     const reply = (await comment(visitor, id, 'Words').expect(201)).body;
+    const pictured = (
+      await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(visitor.auth)
+        .send({ mediaIds: [await upload(visitor)] })
+        .expect(201)
+    ).body as { id: string };
     await http().delete(`/api/v1/posts/${id}`).set(owner.auth).expect(204);
+
+    // Its photos are in no post now, so the media cleanup takes them.
+    expect(
+      await t
+        .app.get(DataSource)
+        .query('SELECT 1 FROM post_media WHERE post_id = $1', [pictured.id]),
+    ).toEqual([]);
 
     const [row] = (await t.app
       .get(DataSource)
