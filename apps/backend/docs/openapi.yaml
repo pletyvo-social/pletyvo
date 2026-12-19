@@ -8493,7 +8493,7 @@ components:
             - none
         cover:
           nullable: true
-          description: The cover's picture, drawn over its colour and pattern.
+          description: "The cover's picture: shown over its colour, in place of the pattern."
           allOf:
             - $ref: "#/components/schemas/Image"
         counts:

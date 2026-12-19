@@ -42,7 +42,9 @@ export const groupSummarySchema = z
     coverPattern: z.enum(COVER_PATTERNS),
     cover: imageSchema
       .nullable()
-      .describe("The cover's picture, drawn over its colour and pattern."),
+      .describe(
+        "The cover's picture: shown over its colour, in place of the pattern.",
+      ),
     counts: z.object({ members: z.number().int() }),
     membership: viewerMembership,
   })
