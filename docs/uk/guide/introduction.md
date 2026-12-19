@@ -5,7 +5,7 @@
 Ці сторінки для тих, хто працює з кодом Плетива. Якщо ви хочете запустити власний інстанс, дивіться [Власний сервер](/self-hosting/) (поки англійською).
 
 ::: warning Рання розробка
-Перша версія бекенду зараз пишеться. Документація публікується з кожним релізом і описує найновіший; інший реліз можна обрати в меню версій.
+Плетиво в активній розробці. Публічні сервери вже працюють: дивіться [список](https://pletyvo.social/servers). Документація публікується з кожним релізом і описує найновіший; інший реліз можна обрати в меню версій.
 :::
 
 ## Принципи, які формують код
@@ -23,19 +23,22 @@
 | Шлях | Що це |
 | --- | --- |
 | `apps/frontend` | Вебзастосунок: React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa |
-| `apps/backend` | API та ActivityPub-сервер: NestJS, TypeORM, PostgreSQL, Redis, Fedify |
+| `apps/backend` | API та ActivityPub-сервер: NestJS, TypeORM, PostgreSQL, Redis, BullMQ, Fedify |
+| `packages/e2ee` | `@pletyvo/e2ee`, шифрування приватних повідомлень, працює лише на пристрої; бекенд використовує його у своїх тестах |
 | `docs` | Цей сайт (VitePress) |
 | `.github/workflows` | CI для кожного застосунку та розгортання цієї документації |
 
 ## Технології
 
-**Бекенд.** NestJS (лише ESM) з першосторонніми пакетами Nest скрізь, де вони є: `@nestjs/typeorm` з PostgreSQL 18, `@nestjs/authentication` та `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` для медіа, `@nestjs/event-emitter`, `@nestjs/schedule` і `@nestjs/swagger`. Вхідні дані скрізь перевіряє Zod. Федерацію (ActivityPub, WebFinger, NodeInfo) обробляє [Fedify](https://fedify.dev), його кеш і черга доставки — у Redis 8. Тести на Vitest.
+**Бекенд.** NestJS (лише ESM) з першосторонніми пакетами Nest скрізь, де вони є: `@nestjs/typeorm` з PostgreSQL 18, `@nestjs/authentication` та `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` для медіа, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` для Web Push і листів, `@nestjs/outbox` для того, що надсилається іншим серверам, `@nestjs/terminus` і `@nestjs/swagger`. Вхідні дані скрізь перевіряє Zod. Федерацію (ActivityPub, WebFinger, NodeInfo) обробляє [Fedify](https://fedify.dev), його кеш і черга доставки — у Redis 8. Тести на Vitest.
 
-**Фронтенд.** React 19 і Vite, React Router, i18next з типізованими ключами, кольори лише через CSS-змінні (`--color-*`), шрифти Inter і Comfortaa з власного сервера, vite-plugin-pwa (Workbox) для маніфесту й service worker.
+**Фронтенд.** React 19 і Vite, React Router, i18next з типізованими ключами, кольори лише через CSS-змінні (`--color-*`), шрифти Inter і Comfortaa з власного сервера, vite-plugin-pwa (Workbox) для маніфесту й service worker. Модульні тести на Vitest у jsdom.
+
+**Шифрування.** Приватні повідомлення шифруються й розшифровуються на пристрої, ніколи на сервері: `packages/e2ee` містить постквантові гібриди (ML-KEM-768 з X25519, Ed25519 з ML-DSA-65) і AES-256-GCM, на основі [noble](https://paulmillr.com/noble/). Його формати байтів закріплено тестовими векторами. Від чого воно захищає — у [Зашифрованих повідомленнях](./encrypted-messages.md).
 
 ## Як почати
 
-Потрібні Node.js (версія з `.nvmrc`), pnpm (версія з поля `packageManager` у `package.json`; `corepack enable` її встановить) і Docker для Postgres та Redis.
+Потрібні Node.js (версія з `.nvmrc`), pnpm (версія з поля `packageManager` у `package.json`; `corepack enable` її встановить) і Docker для Postgres, Redis і Mailpit.
 
 ```sh
 pnpm install
@@ -45,21 +48,26 @@ pnpm --filter frontend dev
 
 # бекенд на http://localhost:3000
 cd apps/backend
-cp .env.example .env   # і заповніть порожні значення
-pnpm db:up             # Postgres і Redis з compose-dev.yaml
+cp .env.example .env   # і задайте JWT_ACCESS_KEY: openssl rand -base64 32
+pnpm db:up             # Postgres, Redis і Mailpit з compose-dev.yaml
 pnpm start:dev
 
 # ця документація (VitePress покаже адресу)
 pnpm --filter docs docs:dev
 ```
 
+Обов'язково задати лише `JWT_ACCESS_KEY`. Інші порожні значення лишіть порожніми: hCaptcha і Web Push вмикаються, щойно задано їхні ключі, і тоді потребують справжніх, інакше не працюватимуть вхід і запуск. Mailpit зберігає кожен лист, який надсилає бекенд, і показує його на `http://localhost:8025`. Як запустити два сервери, що федеруються між собою, — у [Двох серверах для розробки](./federation-dev.md).
+
 ## Перевірки перед pull request
 
-| Застосунок | Команди |
+Команди кожного рядка запускайте в його теці.
+
+| Тека | Команди |
 | --- | --- |
-| Бекенд | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (потрібен `pnpm db:up`), і `pnpm openapi` після зміни маршруту |
-| Фронтенд | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
-| Документація | `pnpm --filter docs docs:build` (падає на битих посиланнях) |
+| `apps/backend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (потрібен `pnpm db:up`), і `pnpm openapi` після зміни маршруту |
+| `apps/frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| `packages/e2ee` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (перевіряє й збережені вектори) |
+| Корінь репозиторію | `pnpm --filter docs docs:build` для цієї документації (падає на битих посиланнях) |
 
 Правила бекенду для контриб'юторів і агентів — у [`apps/backend/AGENTS.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/AGENTS.md). Коротко: валідація — Zod, схема змінюється лише через написані вручну міграції, ідентифікатори — UUIDv7, кожна нова змінна середовища документується одразу в трьох місцях, а кожен маршрут API описано через `@ApiRoute()`, тож OpenAPI-файл і guard'и не можуть розійтися.
 
@@ -67,5 +75,7 @@ pnpm --filter docs docs:dev
 
 - [Архітектура модулів](./architecture.md): як бекенд поділено на модулі і як через них проходять запит і федеративний пост.
 - [Схема бази даних](./database.md): таблиці, зв'язки між ними і правила, що за ними стоять.
+- [Як спілкуються два сервери](./federation.md): що сервери кажуть один одному, коли люди стають друзями, пишуть пости, ставлять вподобання й коментують.
+- [Зашифровані повідомлення](./encrypted-messages.md): від чого захищає шифрування приватних повідомлень, а від чого ні.
 - HTTP API: [`apps/backend/docs/openapi.yaml`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/openapi.yaml).
 - Федеративні адреси й ключі: [`apps/backend/docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).

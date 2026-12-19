@@ -1,23 +1,24 @@
 # Running your own server
 
-Anyone can run a Pletyvo server (an *instance*) for themselves, a family, a town or a community. People on different instances can follow each other, join each other's groups and read each other's walls, and they can also reach Mastodon and other ActivityPub servers.
+Anyone can run a Pletyvo server (an *instance*) for themselves, a family, a town or a community. People on different instances can be friends, read and comment on each other's posts, and send each other encrypted messages. They can also reach Mastodon and other ActivityPub servers, whose people can follow a public group here.
 
 ::: warning Early development
-Pletyvo isn't ready for real communities yet: the backend's first version is still being built, and the web app still shows sample data. These pages describe how an instance is set up now, and they change with it.
+Pletyvo is under active development. Public servers already run ([the list](https://pletyvo.social/servers)), but each release can still change how an instance is set up. These pages describe how it is set up now, and they change with it.
 :::
 
 ## What an instance is made of
 
 | Part | What it does | Where it comes from |
 | --- | --- | --- |
-| Backend | The API the web app talks to, ActivityPub federation, and uploaded pictures | `ghcr.io/pletyvo-social/pletyvo-backend` |
+| Backend | The API the web app talks to, ActivityPub federation, uploaded pictures and the files of messages, and the background work | `ghcr.io/pletyvo-social/pletyvo-backend` |
+| Workers (optional) | The background work in containers of their own: deliveries to other servers, Web Push, emails, cleanups ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)) | The backend's image |
 | Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
-| PostgreSQL 18 | Accounts, profiles, posts, groups, follows, the actors' keys | The official `postgres` image |
-| Redis 8 | Federation's cache and its queue of activities to deliver | The official `redis` image |
+| PostgreSQL 18 | Accounts, profiles, posts, groups, follows, encrypted messages, the actors' keys, and what other servers are still to be told | The official `postgres` image |
+| Redis 8 | Federation's cache and its queue of activities to deliver, and the queues of Web Push and emails | The official `redis` image |
 | Caddy | HTTPS with a certificate it gets and renews on its own, and splitting requests between the backend and the web app | `pletyvo-caddy`, Caddy with CrowdSec's bouncer, published with each release; or a reverse proxy of your own (nginx or any other) |
 | CrowdSec | Bans addresses that scan or attack the instance, never other servers' federation requests | The official `crowdsecurity/crowdsec` image |
 
-Pictures are stored on a Docker volume, or in any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2): see [Media storage](./media-storage.md).
+Pictures and the encrypted files of messages are stored on a Docker volume, or in any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2): see [Media storage](./media-storage.md).
 
 ## What you need
 
