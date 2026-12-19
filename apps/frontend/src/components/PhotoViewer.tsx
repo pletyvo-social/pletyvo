@@ -125,13 +125,14 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   }, [open]);
 
   // Safari on iOS may still zoom the page when two fingers pinch the picture,
-  // whatever touch-action says: that pinch is the picture's.
+  // whatever touch-action says: that pinch is the picture's. Only while
+  // fingers are on it: Safari on a Mac sends the same event for a trackpad
+  // pinch, which zooms the page as ever.
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const keep = (e: Event) => {
-      if (e.target instanceof Node && frameRef.current?.contains(e.target))
-        e.preventDefault();
+      if (gesture.current) e.preventDefault();
     };
     dialog.addEventListener("gesturestart", keep);
     return () => dialog.removeEventListener("gesturestart", keep);
@@ -146,12 +147,49 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   // the same from one to the next, so the picture doesn't jump.
   const ownCaptions = viewing?.photos.some((item) => item.caption) ?? false;
   const zoomKey = `${index}:${photo?.url}`;
-  // Another picture, or the viewer closed: the next one shows whole.
-  if (zoomed && zoomed.key !== zoomKey) setZoomed(null);
+  // Another picture, or the viewer closed: the next one shows whole, where
+  // it belongs, even if a finger was moving the last one.
+  const [shownKey, setShownKey] = useState(zoomKey);
+  if (shownKey !== zoomKey) {
+    setShownKey(zoomKey);
+    setZoomed(null);
+    setOffset(null);
+  }
   const zoom = zoomed?.key === zoomKey ? zoomed.zoom : NO_ZOOM;
-  const zooming = zoom.scale !== 1;
+  // Two fingers moving together move the picture even before it grows.
+  const zooming = zoom.scale !== 1 || zoom.x !== 0 || zoom.y !== 0;
+  // Kept until a zoomed picture has eased back whole, so it never spills
+  // over the bar and the captions.
+  const clipped = zoomed?.key === zoomKey;
   const setZoom = (next: Zoom, moving: boolean) =>
     setZoomed({ key: zoomKey, zoom: next, moving });
+
+  // Another picture: a finger still down, or a tap on the last one, has
+  // nothing to do with it.
+  useEffect(() => {
+    gesture.current = null;
+    tap.current = null;
+    lastTap.current = null;
+  }, [zoomKey]);
+
+  // Turned sideways, the frame changes size: a zoomed picture comes back
+  // inside its edges.
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!zooming || !frame || typeof ResizeObserver === "undefined") return;
+    let size = sizeOf(frame);
+    const observer = new ResizeObserver(() => {
+      if (sizeOf(frame) === size || gesture.current) return;
+      size = sizeOf(frame);
+      const bounds = boundsOf(frame, pictureRef.current);
+      setZoomed(
+        (current) =>
+          current && { ...current, zoom: settleZoom(current.zoom, bounds) },
+      );
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [zooming]);
   const hasPrevious = index > 0;
   const hasNext = index < count - 1;
   const show = (next: number) => {
@@ -202,17 +240,7 @@ export function PhotoViewer({ viewing, onChange }: Props) {
   const moving =
     offset !== null || (zoomed?.key === zoomKey && zoomed.moving);
 
-  /** The frame, and the picture in it at its whole size (its box, before any zoom). */
-  const measure = (): Bounds => ({
-    frame: {
-      width: frameRef.current?.clientWidth ?? 0,
-      height: frameRef.current?.clientHeight ?? 0,
-    },
-    picture: {
-      width: pictureRef.current?.offsetWidth ?? 0,
-      height: pictureRef.current?.offsetHeight ?? 0,
-    },
-  });
+  const measure = () => boundsOf(frameRef.current, pictureRef.current);
   /** The zoom now: a pinch's or a move's may be ahead of the last render. */
   const zoomNow = () => {
     const current = gesture.current;
@@ -238,8 +266,10 @@ export function PhotoViewer({ viewing, onChange }: Props) {
         else if (e.key === "ArrowLeft") show(index - 1);
       }}
       onClick={(e) => {
-        // A click beside the picture closes, as on a backdrop.
+        // A click beside the picture closes, as on a backdrop; not while it
+        // is zoomed, when the first way out is zooming out.
         if (
+          !zooming &&
           e.target instanceof HTMLElement &&
           e.target.dataset.backdrop !== undefined
         )
@@ -313,9 +343,8 @@ export function PhotoViewer({ viewing, onChange }: Props) {
           <div
             ref={frameRef}
             className={styles.frame}
-            // Zoomed in, a tap beside the picture doesn't close it.
-            data-backdrop={zooming ? undefined : true}
-            data-zoomed={zooming || undefined}
+            data-backdrop
+            data-zoomed={clipped || undefined}
             onTouchStart={(e) => {
               const frame = e.currentTarget;
               const [first, second] = [e.touches[0], e.touches[1]];
@@ -338,6 +367,8 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                 return;
               }
               if (!first) return;
+              // A pull may go past the frame, even while a zoom eases back.
+              if (zoom.scale <= 1 && clipped) setZoomed(null);
               if (
                 e.target instanceof Node &&
                 pictureRef.current?.contains(e.target)
@@ -424,6 +455,14 @@ export function PhotoViewer({ viewing, onChange }: Props) {
                 if (lifted) moveDrag(current, lifted);
                 endDrag(current, false);
               } else if (current) {
+                // Where the finger lifts counts, even past the last move.
+                if (current.kind === "pan" && lifted)
+                  current.zoom = panZoom(
+                    current.start,
+                    lifted.clientX - current.x,
+                    lifted.clientY - current.y,
+                    measure(),
+                  );
                 // The picture settles; a finger left on it goes on moving it.
                 const settled = settleZoom(current.zoom, measure());
                 setZoom(settled, false);
@@ -441,9 +480,17 @@ export function PhotoViewer({ viewing, onChange }: Props) {
               }
               const down = tap.current;
               tap.current = null;
-              // A tap is short, and on the picture.
-              if (!down || !lifted || e.timeStamp - down.time > DOUBLE_TAP_TIME)
+              // A tap is short, stays where it landed, and is on the picture.
+              // Anything else between two taps keeps them from being a double tap.
+              if (
+                !down ||
+                !lifted ||
+                e.timeStamp - down.time > DOUBLE_TAP_TIME ||
+                dragAxis(lifted.clientX - down.x, lifted.clientY - down.y)
+              ) {
+                lastTap.current = null;
                 return;
+              }
               const up = {
                 x: lifted.clientX,
                 y: lifted.clientY,
@@ -464,6 +511,7 @@ export function PhotoViewer({ viewing, onChange }: Props) {
             onTouchCancel={() => {
               const current = gesture.current;
               tap.current = null;
+              lastTap.current = null;
               if (current?.kind === "drag") endDrag(current, true);
               else if (current) {
                 gesture.current = null;
@@ -477,6 +525,9 @@ export function PhotoViewer({ viewing, onChange }: Props) {
               photo={photo}
               transform={transform}
               moving={moving}
+              onEased={() => {
+                if (!zooming) setZoomed(null);
+              }}
             />
             {hasPrevious && (
               <button
@@ -724,6 +775,7 @@ function Picture({
   photo,
   transform,
   moving,
+  onEased,
   ref,
 }: {
   photo: Photo;
@@ -731,6 +783,8 @@ function Picture({
   transform?: string;
   /** Under a finger now: it follows at once, with no easing. */
   moving: boolean;
+  /** It has eased to where `transform` puts it, or stopped easing. */
+  onEased: () => void;
   ref: Ref<HTMLDivElement>;
 }) {
   const { t } = useTranslation();
@@ -751,6 +805,14 @@ function Picture({
         data-sized={sized}
         data-dragging={moving}
         style={style}
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget && e.propertyName === "transform")
+            onEased();
+        }}
+        onTransitionCancel={(e) => {
+          if (e.target === e.currentTarget && e.propertyName === "transform")
+            onEased();
+        }}
         data-backdrop={sized ? undefined : ""}
       >
         {photo.smallUrl && state !== "loaded" && (
@@ -802,6 +864,21 @@ function moveDrag(current: Drag, touch: { clientX: number; clientY: number }) {
   current.dx = touch.clientX - current.startX;
   current.dy = touch.clientY - current.startY;
   current.axis ??= dragAxis(current.dx, current.dy);
+}
+
+/** The frame, and the picture in it at its whole size: its box, before any zoom. */
+function boundsOf(frame: HTMLElement | null, picture: HTMLElement | null): Bounds {
+  return {
+    frame: { width: frame?.clientWidth ?? 0, height: frame?.clientHeight ?? 0 },
+    picture: {
+      width: picture?.offsetWidth ?? 0,
+      height: picture?.offsetHeight ?? 0,
+    },
+  };
+}
+
+function sizeOf(element: HTMLElement): string {
+  return `${element.clientWidth}×${element.clientHeight}`;
 }
 
 /** Where a finger is, from the middle of the frame: where the picture's middle is, unmoved. */
