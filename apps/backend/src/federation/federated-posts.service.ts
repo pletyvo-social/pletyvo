@@ -110,7 +110,13 @@ export function whereFederable<T extends ObjectLiteral>(
   {
     friends = false,
     withHiddenAuthor = false,
-  }: { friends?: boolean; withHiddenAuthor?: boolean } = {},
+    groupMembers = false,
+  }: {
+    friends?: boolean;
+    withHiddenAuthor?: boolean;
+    /** Posts for a group's members too, on its wall: for the servers of its members alone. */
+    groupMembers?: boolean;
+  } = {},
 ): SelectQueryBuilder<T> {
   const openAnyway = withHiddenAuthor ? `${alias}.authorActorId` : undefined;
   // A post's own rules, its columns as `columns` name them.
@@ -127,16 +133,21 @@ export function whereFederable<T extends ObjectLiteral>(
         AND ${openProfile(columns.author, `${as}_friends`, openAnyway)}))`;
   };
   const parent = '"federable_parent"';
+  const own = {
+    visibility: `${alias}.visibility`,
+    author: `${alias}.authorActorId`,
+    wall: `${alias}.wallActorId`,
+  };
+  // Only posts proper: what is said under one for members isn't sent.
+  const forMembers = groupMembers
+    ? `OR (${alias}.visibility = 'followers'
+        AND EXISTS (SELECT 1 FROM "groups" "federable_members_group"
+          WHERE "federable_members_group"."actor_id" = ${alias}.wallActorId)
+        AND ${openAuthorAndWall(own, 'federable_members', openAnyway)})`
+    : '';
   return query.andWhere(
     `((${alias}.replyToPostId IS NULL
-        AND ${federablePost(
-          {
-            visibility: `${alias}.visibility`,
-            author: `${alias}.authorActorId`,
-            wall: `${alias}.wallActorId`,
-          },
-          'federable',
-        )})
+        AND (${federablePost(own, 'federable')} ${forMembers}))
       OR (${alias}.replyToPostId IS NOT NULL
         AND ${openProfile(`${alias}.authorActorId`, 'federable_commenter', openAnyway)}
         AND EXISTS (SELECT 1 FROM "posts" ${parent}
@@ -232,13 +243,16 @@ export class FederatedPosts {
    */
   async find(
     id: string,
-    { withHiddenAuthor = false }: { withHiddenAuthor?: boolean } = {},
+    {
+      withHiddenAuthor = false,
+      groupMembers = false,
+    }: { withHiddenAuthor?: boolean; groupMembers?: boolean } = {},
   ): Promise<Post | null> {
     if (!postIdSchema.safeParse(id).success) return null;
     return whereFederable(
       this.posts.createQueryBuilder('post').where('post.id = :id', { id }),
       'post',
-      { friends: true, withHiddenAuthor },
+      { friends: true, withHiddenAuthor, groupMembers },
     ).getOne();
   }
 
@@ -559,8 +573,19 @@ export class FederatedPosts {
       // Whom it is for is whom its post is for: the post itself, or the
       // one a comment is under. Never as:Public when that isn't everyone.
       const audience = parent ?? post;
-      const addressed =
-        audience.visibility === 'public'
+      // A post for a group's members: to its members collection (not
+      // served to anyone; the servers of its members read it), the group
+      // named as its wall. Never as:Public, never anyone's followers.
+      const forMembers =
+        !parent &&
+        post.visibility === 'followers' &&
+        wallActor?.type === 'group';
+      const addressed = forMembers
+        ? {
+            tos: [new URL(`${uriOf(post.wallActorId).href}/members`)],
+            ccs: [uriOf(post.wallActorId)],
+          }
+        : audience.visibility === 'public'
           ? {
               tos: [PUBLIC_COLLECTION],
               ccs: [

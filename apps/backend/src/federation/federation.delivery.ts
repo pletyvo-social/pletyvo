@@ -133,7 +133,10 @@ export class FederationDelivery {
     // A deletion ends what other servers had: it goes even once its
     // author hid their profile from them.
     const ending = change === 'deleted';
-    const post = await this.posts.find(postId, { withHiddenAuthor: ending });
+    const post = await this.posts.find(postId, {
+      withHiddenAuthor: ending,
+      groupMembers: true,
+    });
     if (!post || ending !== (post.deletedAt !== null)) return;
     const author = await this.actors.findById(post.authorActorId, {
       withHidden: ending,
@@ -151,15 +154,23 @@ export class FederationDelivery {
     }
     const group = await this.groupOf(post);
     const { ctx, signal } = handOff;
+    // Whatever is on a group's wall goes to the servers of its members on
+    // other servers too; a post for its members, to them alone.
+    const memberServers = await this.remoteMembers(post.wallActorId);
+    const forMembers =
+      post.visibility === 'followers' &&
+      (await this.actorRows.existsBy({ id: post.wallActorId, type: 'group' }));
     // A post for friends (on its author's own wall, so in no group) goes
     // to their friends alone, not to whoever only follows them.
-    const authorFollowers =
-      post.visibility === 'public'
+    const authorFollowers = forMembers
+      ? []
+      : post.visibility === 'public'
         ? await this.follows.remoteFollowers([author.actor.id])
         : await this.follows.remoteFriends(author.actor.id);
-    const groupFollowers = group
-      ? await this.follows.remoteFollowers([group.actor.id])
-      : [];
+    const groupFollowers =
+      group && !forMembers
+        ? await this.follows.remoteFollowers([group.actor.id])
+        : [];
 
     const [note] = await this.posts.notes(ctx, [post], { signal });
     if (change === 'deleted') {
@@ -167,7 +178,7 @@ export class FederationDelivery {
         handOff,
         post,
         author,
-        [...authorFollowers, ...groupFollowers],
+        [...authorFollowers, ...groupFollowers, ...memberServers],
         this.posts.delete(post, note),
       );
       return;
@@ -177,7 +188,7 @@ export class FederationDelivery {
         handOff,
         post,
         author,
-        [...authorFollowers, ...groupFollowers],
+        [...authorFollowers, ...groupFollowers, ...memberServers],
         this.posts.update(post, note),
       );
       return;
@@ -186,10 +197,10 @@ export class FederationDelivery {
       handOff,
       post,
       author,
-      authorFollowers,
+      [...authorFollowers, ...memberServers],
       this.posts.create(post, note),
     );
-    if (group) {
+    if (group && !forMembers) {
       await this.send(
         handOff,
         post,
@@ -264,6 +275,30 @@ export class FederationDelivery {
       author.id,
       ...(group ? [group.actor.id] : []),
     ]);
+  }
+
+  /**
+   * The active members of the group `groupActorId` who live on other
+   * servers (none when it is no group): their servers get what is on its
+   * wall, posts for its members too (GroupMembershipFederation told them
+   * of the membership).
+   */
+  private async remoteMembers(groupActorId: string): Promise<RemoteFollower[]> {
+    const actors = await this.actorRows
+      .createQueryBuilder('actor')
+      .where('actor.domain IS NOT NULL')
+      .andWhere(
+        `actor.id IN (SELECT "m"."member_actor_id" FROM "group_members" "m"
+          WHERE "m"."group_actor_id" = :group AND "m"."status" = 'active')`,
+        { group: groupActorId },
+      )
+      .orderBy('actor.id')
+      .getMany();
+    return actors.map((actor) => ({
+      uri: actor.uri,
+      inboxUrl: actor.inboxUrl,
+      sharedInboxUrl: actor.sharedInboxUrl,
+    }));
   }
 
   /**

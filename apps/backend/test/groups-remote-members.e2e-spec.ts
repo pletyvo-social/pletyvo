@@ -5,7 +5,11 @@ import { newId } from '../src/common/ids.js';
 import { RemoteActorLookup } from '../src/federation/remote-actor-lookup.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
-import { remoteHandle } from './support/remote-friends.js';
+import {
+  deliver,
+  remoteActivity,
+  remoteHandle,
+} from './support/remote-friends.js';
 import { type Received, RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -63,11 +67,12 @@ describe('Group members from other servers (e2e)', () => {
     t.app.get<Repository<GroupMember>>(getRepositoryToken(GroupMember));
   /** Stores `remote`'s actor here, as a lookup would. */
   const known = async (server: RemoteServer) => {
+    const owner = await registerUser(t);
     await invite(
-      await registerUser(t),
-      (await createGroup(await registerUser(t))).slug,
+      owner,
+      (await createGroup(owner)).slug,
       remoteHandle(server),
-    );
+    ).expect(201);
     const actor = await t.app.get(ActorsService).findRemote(server.actorId);
     return actor!;
   };
@@ -299,6 +304,151 @@ describe('Group members from other servers (e2e)', () => {
           s.received.filter((a) => a.actor === url),
         ),
       ).toEqual([]);
+    });
+  });
+
+  describe('posts on the wall, to the servers of its members', () => {
+    type Note = {
+      id: string;
+      type: string;
+      to: string | string[];
+      cc?: string | string[];
+      attributedTo: string;
+    };
+    const list = (value: string | string[] | undefined) =>
+      value === undefined ? [] : Array.isArray(value) ? value : [value];
+    /** A group with a member on the Pletyvo server, and a follower on another. */
+    const setUp = async () => {
+      const owner = await registerUser(t);
+      const { slug, url } = await createGroup(owner, 'open');
+      await remoteRow(pletyvo, slug, 'active');
+      expect(
+        await deliver(
+          t,
+          mastodon,
+          '/inbox',
+          remoteActivity(mastodon, 'Follow', url),
+        ),
+      ).toBe(202);
+      await mastodon.waitFor((a) => a.type === 'Accept' && a.actor === url);
+      return { owner, slug, url };
+    };
+    const write = async (
+      owner: Person,
+      slug: string,
+      content: string,
+      visibility: string,
+      as?: string,
+    ) =>
+      (
+        await http()
+          .post(`/api/v1/walls/${slug}/posts`)
+          .set(owner.auth)
+          .send({ content, visibility, ...(as ? { as } : {}) })
+          .expect(201)
+      ).body as { id: string; url: string };
+    const created = (server: RemoteServer, id: string) =>
+      server.received.find(
+        (a) => a.type === 'Create' && (a.object as Note | undefined)?.id === id,
+      );
+
+    it('sends a post for members to the servers of its members alone, addressed to its members', async () => {
+      const { owner, slug, url } = await setUp();
+      const post = await write(owner, slug, 'Members only', 'followers');
+      const create = await pletyvo.waitFor(
+        (a) => a.type === 'Create' && (a.object as Note).id === post.url,
+      );
+      const note = create.object as Note;
+      expect(list(note.to)).toEqual([`${url}/members`]);
+      expect(list(note.cc)).toEqual([url]);
+      expect(JSON.stringify(create)).not.toContain(
+        'https://www.w3.org/ns/activitystreams#Public',
+      );
+      // Its followers, who aren't members, get nothing of it.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(created(mastodon, post.url)).toBeUndefined();
+      expect(
+        mastodon.received.filter(
+          (a) => a.type === 'Announce' && JSON.stringify(a).includes(post.url),
+        ),
+      ).toEqual([]);
+    });
+
+    it('sends a public post to the servers of its members too, and announces it to its followers', async () => {
+      const { owner, slug, url } = await setUp();
+      const post = await write(owner, slug, 'For everyone', 'public');
+      await pletyvo.waitFor(
+        (a) => a.type === 'Create' && (a.object as Note).id === post.url,
+      );
+      await mastodon.waitFor((a) => a.type === 'Announce' && a.actor === url);
+    });
+
+    it('sends what the group writes itself, members-only, as the group', async () => {
+      const { owner, slug, url } = await setUp();
+      const group = await t.app.get(ActorsService).findLocal(slug);
+      const post = await write(
+        owner,
+        slug,
+        'From the group',
+        'followers',
+        group!.id,
+      );
+      const create = await pletyvo.waitFor(
+        (a) => a.type === 'Create' && (a.object as Note).id === post.url,
+      );
+      expect(create.actor).toBe(url);
+      expect((create.object as Note).attributedTo).toBe(url);
+    });
+
+    it('sends an edit and a deletion of a post for members to the servers of its members', async () => {
+      const { owner, slug } = await setUp();
+      const post = await write(owner, slug, 'Members only', 'followers');
+      await pletyvo.waitFor(
+        (a) => a.type === 'Create' && (a.object as Note).id === post.url,
+      );
+      await http()
+        .patch(`/api/v1/posts/${post.id}`)
+        .set(owner.auth)
+        .send({ content: 'Members only, edited' })
+        .expect(200);
+      await pletyvo.waitFor(
+        (a) => a.type === 'Update' && (a.object as Note).id === post.url,
+      );
+      await http()
+        .delete(`/api/v1/posts/${post.id}`)
+        .set(owner.auth)
+        .expect(204);
+      await pletyvo.waitFor(
+        (a) =>
+          a.type === 'Delete' && JSON.stringify(a.object).includes(post.url),
+      );
+      expect(
+        mastodon.received.filter((a) => JSON.stringify(a).includes(post.url)),
+      ).toEqual([]);
+    });
+
+    it('sends nothing for members once no member is on another server', async () => {
+      const owner = await registerUser(t);
+      const { slug } = await createGroup(owner, 'open');
+      const post = await write(owner, slug, 'Members only', 'followers');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(
+        [pletyvo, older, mastodon].flatMap((server) =>
+          server.received.filter((a) => JSON.stringify(a).includes(post.url)),
+        ),
+      ).toEqual([]);
+    });
+
+    it('stops sending to a server whose member left the group', async () => {
+      const { owner, slug } = await setUp();
+      await http()
+        .delete(member(slug, remoteHandle(pletyvo)))
+        .query({ expect: 'active' })
+        .set(owner.auth)
+        .expect(204);
+      const post = await write(owner, slug, 'After they left', 'followers');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(created(pletyvo, post.url)).toBeUndefined();
     });
   });
 });
