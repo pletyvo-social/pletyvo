@@ -60,12 +60,14 @@ pnpm --filter docs docs:dev
 
 ## Перевірки перед pull request
 
-| Застосунок | Команди |
+Команди кожного рядка запускайте в його теці.
+
+| Тека | Команди |
 | --- | --- |
-| Бекенд | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (потрібен `pnpm db:up`), і `pnpm openapi` після зміни маршруту |
-| Фронтенд | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| `apps/backend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (потрібен `pnpm db:up`), і `pnpm openapi` після зміни маршруту |
+| `apps/frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | `packages/e2ee` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (перевіряє й збережені вектори) |
-| Документація | `pnpm --filter docs docs:build` (падає на битих посиланнях) |
+| Корінь репозиторію | `pnpm --filter docs docs:build` для цієї документації (падає на битих посиланнях) |
 
 Правила бекенду для контриб'юторів і агентів — у [`apps/backend/AGENTS.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/AGENTS.md). Коротко: валідація — Zod, схема змінюється лише через написані вручну міграції, ідентифікатори — UUIDv7, кожна нова змінна середовища документується одразу в трьох місцях, а кожен маршрут API описано через `@ApiRoute()`, тож OpenAPI-файл і guard'и не можуть розійтися.
 

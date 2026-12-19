@@ -60,12 +60,14 @@ pnpm --filter docs docs:dev
 
 ## Checks before a pull request
 
-| App | Commands |
+Run each row's commands in its folder.
+
+| Folder | Commands |
 | --- | --- |
-| Backend | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (needs `pnpm db:up`), and `pnpm openapi` after changing a route |
-| Frontend | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| `apps/backend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (needs `pnpm db:up`), and `pnpm openapi` after changing a route |
+| `apps/frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | `packages/e2ee` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (also checks the stored vectors) |
-| Docs | `pnpm --filter docs docs:build` (fails on dead links) |
+| The repository's root | `pnpm --filter docs docs:build` for these docs (fails on dead links) |
 
 The backend's own rules for contributors and coding agents are in [`apps/backend/AGENTS.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/AGENTS.md). The short version: validation is Zod, the schema changes only through hand-written migrations, ids are UUIDv7, every new environment variable is documented in three places at once, and every API route is described by `@ApiRoute()` so the OpenAPI file and the guards can't disagree.
 

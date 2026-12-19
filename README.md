@@ -17,7 +17,7 @@
 
 > **Status: early development.** The web app, its API and federation work, and they change quickly. The first public server is [pletyvo.net.ua](https://pletyvo.net.ua); all public servers are listed at [pletyvo.social/servers](https://pletyvo.social/servers).
 
-*Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends, read and comment on each other's posts, and follow each other's groups.
+*Pletyvo* (Ukrainian *плетиво*, "weave") is a social network built around **people and communities, not engagement**. It has a profile with a wall your friends can write on, posts, and groups. You can also **run your own server**. Servers talk to each other, so people on different servers can be friends and read and comment on each other's posts, and people on other fediverse software can follow a public group.
 
 It is a non-commercial, open-source project from Ukraine, built in English and Ukrainian from day one.
 
@@ -58,7 +58,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 ## Principles
 
 - **Federated.** Anyone can host a server, and servers interoperate over ActivityPub, so Pletyvo is part of the wider fediverse. Moving your profile to another server is planned.
-- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Private messages are end-to-end encrypted, with post-quantum keys: the server can't read them, and each chat's messages expire after a time its people choose.
+- **Privacy first.** You choose who sees your profile and each post. No trackers, no third-party analytics, no CDN or Google Fonts. Private messages are end-to-end encrypted, with post-quantum keys: the server can't read them. A chat deletes its messages after a set time, 90 days unless the server says otherwise; either person can change it for the messages that follow, or turn it off.
 - **Calm by design.** The feed is chronological. There are no ads, no recommendation algorithm and no AI-generated content.
 - **Yours to shape.** You can customise your profile and pick a colour scheme: the light «Затишок» or the dark «Жарина». Palettes of your own are coming.
 - **Installable.** Pletyvo is a web app you can install on your phone or computer (Android, iOS, desktop), with no app store and no tracking.
@@ -74,12 +74,12 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Friends** | Friend requests with a note; friends across servers |
 | **Feed** | Chronological feed from friends and groups, filterable by *All / Friends / Groups* |
 | **Groups** | Create and join groups, find them by topic; group page with description, members, moderators and posts; group profiles (personas) to post as, posting as the group, and a pinned post |
-| **Private messages** | End-to-end encrypted chats and files, between Pletyvo servers too; messages expire after a time set per chat |
+| **Private messages** | End-to-end encrypted chats and files, between Pletyvo servers too; messages deleted after a set time, which either person can change for new messages or turn off |
 | **Search** | People and posts, and people on other servers by their address |
 | **Accounts** | Sign-up and sign-in, sessions with refresh tokens; optional email confirmation and hCaptcha; the colour scheme kept on the account |
 | **Moderation** | Administrators block for a while, ban and verify people of their server; anyone can block a person from messaging them |
 | **Media** | Image uploads for avatars, covers, posts and comments, on a volume or in S3-compatible storage |
-| **Federation** | WebFinger and NodeInfo; ActivityPub actors for users and groups; friends, follows, posts, comments, likes and reposts across servers; following a public group from another server |
+| **Federation** | WebFinger and NodeInfo; ActivityPub actors for users and groups; friends, follows, posts, comments, likes and reposts across servers; other fediverse software can follow a public group (joining a group on another server isn't built yet) |
 | **Self-hosting** | Docker Compose or Podman Quadlets, with PostgreSQL, Redis, Caddy and CrowdSec; optional worker containers for the background work |
 | **Installable web app** | Add to home screen on Android, iOS and desktop; opens full screen; app shell works offline |
 | **Notifications** | A bell for friend requests, posts on your wall and group news, live while the app is open; optional push to a closed browser (Web Push, through the browser's own push service); a switch per kind |
