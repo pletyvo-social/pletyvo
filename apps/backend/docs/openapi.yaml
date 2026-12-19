@@ -6454,9 +6454,9 @@ paths:
               type: object
               properties:
                 content:
-                  minLength: 1
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
                   maxLength: 5000
-                  description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
                 visibility:
                   default: public
@@ -6482,8 +6482,6 @@ paths:
                   default: false
                   description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
                   type: boolean
-              required:
-                - content
               additionalProperties: false
       responses:
         "201":
@@ -6609,7 +6607,7 @@ paths:
                 content:
                   nullable: true
                   maxLength: 5000
-                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) only for a share: a post or a comment needs some."
+                  description: "Plain text; line breaks are kept and http(s) addresses become links. Empty (or null) for a share, or a post or a comment with pictures: one without needs some."
                   type: string
               required:
                 - content
@@ -6626,7 +6624,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `COMMENT_TOO_LONG`: It is a comment, and the text is over 2000 characters.
-            - `CONTENT_REQUIRED`: The text is empty, and it is not a share.
+            - `CONTENT_REQUIRED`: The text is empty, and it is neither a share nor has pictures.
           content:
             application/json:
               schema:

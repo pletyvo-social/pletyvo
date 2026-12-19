@@ -206,8 +206,8 @@ export class PostsService {
         uri: this.urls.post(id),
         ...author,
         wallActorId: wall.actor.id,
-        contentSource: input.content,
-        contentHtml: renderPlainText(input.content),
+        contentSource: input.content ?? '',
+        contentHtml: input.content ? renderPlainText(input.content) : '',
         visibility: input.visibility,
       });
       if (input.mediaIds.length > 0) {
@@ -651,9 +651,13 @@ export class PostsService {
       wall.role,
     );
     const content = input.content ?? '';
-    // A share may be left without words, as it may be shared; a post or a
-    // comment has nothing to show without them.
-    if (!content && !post.sharedPostId) {
+    // A share may be left without words, as it may be shared, and so may
+    // what has pictures; anything else has nothing to show without them.
+    if (
+      !content &&
+      !post.sharedPostId &&
+      !(await this.postMedia.existsBy({ postId: post.id }))
+    ) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'CONTENT_REQUIRED',

@@ -307,6 +307,54 @@ describe('Media (e2e)', () => {
       .expect(400);
   });
 
+  it('takes a post of photos alone, and refuses one with neither text nor photos', async () => {
+    const me = await registerUser(t);
+    const photo = await upload(me, 'post_image');
+    const res = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ mediaIds: [photo] })
+      .expect(201);
+    expect(res.body).toMatchObject({ content: '', text: '' });
+    expect(res.body.media.map((m: { id: string }) => m.id)).toEqual([photo]);
+
+    for (const body of [{}, { content: '  \n ', mediaIds: [] }]) {
+      const empty = await http()
+        .post('/api/v1/walls/me/posts')
+        .set(me.auth)
+        .send(body)
+        .expect(400);
+      expect(empty.body).toMatchObject({
+        errorCode: 'VALIDATION_FAILED',
+        issues: [{ path: 'content' }],
+      });
+    }
+
+    // Its text may be cleared again; a post of words alone keeps some.
+    const worded = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'words', mediaIds: [await upload(me, 'post_image')] })
+      .expect(201);
+    const cleared = await http()
+      .patch(`/api/v1/posts/${worded.body.id}`)
+      .set(me.auth)
+      .send({ content: null })
+      .expect(200);
+    expect(cleared.body).toMatchObject({ content: '', text: '' });
+    const plain = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'only words' })
+      .expect(201);
+    const refused = await http()
+      .patch(`/api/v1/posts/${plain.body.id}`)
+      .set(me.auth)
+      .send({ content: '' })
+      .expect(400);
+    expect(refused.body.errorCode).toBe('CONTENT_REQUIRED');
+  });
+
   // Moves the clock a day on: keep it last.
   it('deletes uploads attached nowhere after a day, files and all', async () => {
     const me = await registerUser(t);

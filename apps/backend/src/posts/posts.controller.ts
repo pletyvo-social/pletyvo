@@ -298,7 +298,8 @@ export class PostsController {
       [HttpStatus.BAD_REQUEST]: {
         COMMENT_TOO_LONG:
           'It is a comment, and the text is over 2000 characters.',
-        CONTENT_REQUIRED: 'The text is empty, and it is not a share.',
+        CONTENT_REQUIRED:
+          'The text is empty, and it is neither a share nor has pictures.',
       },
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
