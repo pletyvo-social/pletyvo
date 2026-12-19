@@ -54,6 +54,7 @@ import type {
  * once a minute, however many ask.
  */
 export const TOPIC_COUNTS_TTL_MS = 60_000;
+import { RemoteGroupsService } from './remote-groups.service.js';
 
 /** A local group: its actor (slug, name, description) and its settings. */
 export interface GroupRecord {
@@ -105,6 +106,7 @@ export class GroupsService {
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
     private readonly clock: Clock,
+    private readonly remoteGroups: RemoteGroupsService,
   ) {}
 
   /** A local group by slug or handle, any case; a 404 otherwise. */
@@ -413,11 +415,27 @@ export class GroupsService {
       relations: { actor: true },
     });
     const byId = new Map(groups.map((group) => [group.actorId, group]));
-    return {
-      items: await this.summaries(
-        page.map((row) => byId.get(row.groupActorId)!),
+    // The rest are groups of other Pletyvo servers, from their cards here.
+    const local = page.filter((row) => byId.has(row.groupActorId));
+    const [here, elsewhere] = await Promise.all([
+      this.summaries(
+        local.map((row) => byId.get(row.groupActorId)!),
         page,
       ),
+      this.remoteGroups.summaries(
+        page
+          .filter((row) => !byId.has(row.groupActorId))
+          .map((row) => row.groupActorId),
+        page,
+      ),
+    ]);
+    const hereOf = new Map(local.map((row, i) => [row.groupActorId, here[i]]));
+    return {
+      items: page.flatMap((row) => {
+        const summary =
+          hereOf.get(row.groupActorId) ?? elsewhere.get(row.groupActorId);
+        return summary ? [summary] : [];
+      }),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     };
   }

@@ -1,0 +1,694 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type { I18nKey } from '@nestjs/i18n';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { isActor } from '@fedify/vocab';
+import { type DataSource, type EntityManager, In, Repository } from 'typeorm';
+import type { z } from 'zod';
+import { Actor } from '../actors/actor.entity.js';
+import { ActorsService } from '../actors/actors.service.js';
+import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
+import { AppException } from '../common/app.exception.js';
+import { newId } from '../common/ids.js';
+import type { Viewer } from '../common/viewer.js';
+import {
+  FEDERATION_SETTINGS,
+  FederationService,
+  type FederationSettings,
+} from '../federation/federation.service.js';
+import { GroupPeers } from '../federation/group-peers.js';
+import { RemoteActors } from '../federation/remote-actors.js';
+import { toRemoteActor } from '../federation/remote-actor.js';
+import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
+import { htmlToPlainText } from '../federation/remote-text.js';
+import { SignedFetch } from '../federation/signed-fetch.js';
+import { type Address, parseAddress } from '../instance/address.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { MAX_POST_LENGTH } from '../posts/post-options.js';
+import { Post } from '../posts/post.entity.js';
+import type { PageQuery } from '../posts/post.schemas.js';
+import { renderPlainText } from '../posts/render-post.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
+import {
+  type RemoteGroupCard,
+  remoteGroupCardSchema,
+  type RemoteGroupPost,
+  remoteGroupPostPageSchema,
+  type RemoteMembership,
+  remoteMembershipSchema,
+  remoteMemberPageSchema,
+} from './group-members-api.views.js';
+import { GroupMember } from './group-member.entity.js';
+import type { MembersQuery } from './group.schemas.js';
+import type {
+  GroupSummary,
+  GroupView,
+  MemberPage,
+  MembershipView,
+} from './group.views.js';
+import { RemoteGroup } from './remote-group.entity.js';
+
+/** As GroupsService says it (not imported from there: it imports this). */
+const groupNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'GROUP_NOT_FOUND',
+    'errors.groups.notFound',
+  );
+
+/** The most of an answer read: a page of posts with their words. */
+const MAX_ANSWER_BYTES = 1024 * 1024;
+
+/** The group's server didn't answer, or not with anything usable. */
+class Unreachable extends Error {}
+
+/**
+ * What the group's server answers with an error, and how this server says
+ * it to its own person (its own words for the same code).
+ */
+const RELAYED_ERRORS: Record<string, I18nKey> = {
+  GROUP_NOT_FOUND: 'errors.groups.notFound',
+  INVITE_ONLY: 'errors.groups.inviteOnly',
+  BANNED_FROM_GROUP: 'errors.groups.banned',
+  MEMBERSHIP_CHANGED: 'errors.groups.memberChanged',
+  MEMBERS_HIDDEN: 'errors.groups.membersHidden',
+  POST_NOT_FOUND: 'errors.posts.notFound',
+  REMOTE_GROUPS_UNSUPPORTED: 'errors.groups.remoteUnsupported',
+  FORBIDDEN: 'errors.http.forbidden',
+};
+
+const errorBody = (body: Buffer): { errorCode?: unknown } => {
+  try {
+    return JSON.parse(body.toString('utf8')) as { errorCode?: unknown };
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * Groups on other Pletyvo servers, for people here (docs/guide/federation.md):
+ * what they ask of one goes to its server, signed with their key, through
+ * the API between servers (GroupMembersApiController there), and its
+ * answer comes back as the app's own views. Its server decides everything;
+ * this one keeps what its people need: their copy of their membership
+ * (group_members), a small card of the group (remote_groups), and the
+ * posts they were shown, kept by uri on the group's wall (as RemotePosts
+ * keeps those its server sends), their words read as plain text.
+ *
+ * While its server is silent, the group shows as last known, saying so
+ * (`unreachable`); what would change something there answers 502
+ * REMOTE_SERVER_UNREACHABLE.
+ */
+@Injectable()
+export class RemoteGroupsService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @InjectRepository(GroupMember)
+    private readonly members: Repository<GroupMember>,
+    @InjectRepository(RemoteGroup)
+    private readonly cards: Repository<RemoteGroup>,
+    @InjectRepository(Post) private readonly posts: Repository<Post>,
+    @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
+    private readonly actors: ActorsService,
+    private readonly remoteActors: RemoteActors,
+    private readonly federation: FederationService,
+    private readonly signed: SignedFetch,
+    private readonly peers: GroupPeers,
+    private readonly memberships: RemoteGroupMemberships,
+    private readonly profiles: ProfilesService,
+    private readonly urls: InstanceUrls,
+    private readonly activity: ActivityLog,
+    @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
+  ) {}
+
+  /** `name` as the address of a group on another server (`@slug@server`); null for anything else. */
+  address(name: string): Address | null {
+    const address = parseAddress(name);
+    return address && address.host !== this.urls.domain.toLowerCase()
+      ? address
+      : null;
+  }
+
+  /** The group as its server shows it to `viewer`; as last known, saying so, while it is silent. */
+  async view(viewer: Viewer, name: string): Promise<GroupView> {
+    const group = await this.group(viewer, name);
+    try {
+      const card = await this.call(
+        viewer,
+        group,
+        'GET',
+        `/groups/${this.slugOf(group)}`,
+        remoteGroupCardSchema,
+      );
+      await this.keepMembership(viewer, group, card.membership);
+      await this.keepCard(group, card);
+      return this.viewOf(group, card, false);
+    } catch (error) {
+      if (error instanceof Unreachable) return this.lastKnown(viewer, group);
+      if (
+        error instanceof AppException &&
+        error.errorCode === 'GROUP_NOT_FOUND'
+      )
+        await this.keepMembership(viewer, group, null);
+      throw error;
+    }
+  }
+
+  /**
+   * The posts of its wall its server shows `viewer`, kept here (in its
+   * order); `unreachable` when it is silent, for the caller to show what
+   * is kept here instead.
+   */
+  async wall(
+    viewer: Viewer,
+    name: string,
+    { cursor, limit }: PageQuery,
+  ): Promise<{
+    group: Actor;
+    posts: Post[];
+    nextCursor: string | null;
+    unreachable: boolean;
+  }> {
+    const group = await this.group(viewer, name);
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor) query.set('cursor', cursor);
+    try {
+      const page = await this.call(
+        viewer,
+        group,
+        'GET',
+        `/groups/${this.slugOf(group)}/posts?${query}`,
+        remoteGroupPostPageSchema,
+      );
+      const posts: Post[] = [];
+      for (const item of page.items) {
+        const kept = await this.keepPost(group, item);
+        if (kept) posts.push(kept);
+      }
+      return { group, posts, nextCursor: page.nextCursor, unreachable: false };
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      return { group, posts: [], nextCursor: null, unreachable: true };
+    }
+  }
+
+  async memberList(
+    viewer: Viewer,
+    name: string,
+    { cursor, limit }: Pick<MembersQuery, 'cursor' | 'limit'>,
+  ): Promise<MemberPage> {
+    const group = await this.group(viewer, name);
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor) query.set('cursor', cursor);
+    const page = await this.act(viewer, group, () =>
+      this.call(
+        viewer,
+        group,
+        'GET',
+        `/groups/${this.slugOf(group)}/members?${query}`,
+        remoteMemberPageSchema,
+      ),
+    );
+    const actors = new Map<string, Actor>();
+    for (const item of page.items) {
+      const actor = await this.actorAt(item.actor.uri);
+      if (actor) actors.set(item.actor.uri, actor);
+    }
+    const summaries = await this.profiles.summaries(
+      [...actors.values()].map((actor) => actor.id),
+    );
+    return {
+      items: page.items.flatMap((item) => {
+        const actor = actors.get(item.actor.uri);
+        const summary = actor && summaries.get(actor.id);
+        return summary
+          ? [
+              {
+                actor: summary,
+                role: item.role,
+                status: 'active' as const,
+                joinedAt: item.joinedAt,
+              },
+            ]
+          : [];
+      }),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /**
+   * Joins, asks to join or accepts an invitation, through its server.
+   * Once a member, the latest of its posts are kept here, so the feed has
+   * them before the next one comes.
+   */
+  async join(viewer: Viewer, name: string): Promise<MembershipView> {
+    const group = await this.group(viewer, name);
+    const membership = await this.act(viewer, group, () =>
+      this.call(
+        viewer,
+        group,
+        'POST',
+        `/groups/${this.slugOf(group)}/join`,
+        remoteMembershipSchema,
+        {},
+      ),
+    );
+    await this.keepMembership(viewer, group, membership);
+    this.record(
+      membership.status === 'active'
+        ? 'group.remote_joined'
+        : 'group.remote_join_requested',
+      viewer,
+      group,
+    );
+    return membership;
+  }
+
+  /** Leaves, takes back a request or turns down an invitation, through its server. */
+  async leave(
+    viewer: Viewer,
+    name: string,
+    expect?: 'active' | 'pending' | 'invited',
+  ): Promise<void> {
+    const group = await this.group(viewer, name);
+    const query = expect ? `?expect=${expect}` : '';
+    await this.act(viewer, group, () =>
+      this.call(
+        viewer,
+        group,
+        'POST',
+        `/groups/${this.slugOf(group)}/leave${query}`,
+        null,
+        {},
+      ),
+    );
+    await this.keepMembership(viewer, group, null);
+    this.record('group.remote_left', viewer, group);
+  }
+
+  /** Cards of groups on other servers, among `groupActorIds`, for lists of groups (GroupsService.mine()). */
+  async summaries(
+    groupActorIds: readonly string[],
+    memberships: GroupMember[],
+  ): Promise<Map<string, GroupSummary>> {
+    if (groupActorIds.length === 0) return new Map();
+    const [actors, cards] = await Promise.all([
+      this.actorRows.findBy({ id: In([...groupActorIds]) }),
+      this.cards.findBy({ actorId: In([...groupActorIds]) }),
+    ]);
+    const cardOf = new Map(cards.map((card) => [card.actorId, card]));
+    const mine = new Map(memberships.map((row) => [row.groupActorId, row]));
+    const found = new Map<string, GroupSummary>();
+    for (const actor of actors) {
+      if (actor.domain === null || actor.type !== 'group') continue;
+      const card = cardOf.get(actor.id);
+      const row = mine.get(actor.id);
+      const handle = `@${actor.username}@${actor.domain}`;
+      found.set(actor.id, {
+        slug: handle,
+        handle,
+        url: actor.uri,
+        name: actor.displayName ?? actor.username ?? handle,
+        description: actor.summary,
+        topics: card?.topics ?? [],
+        // Before its card is read: invited, or asked to join, it was.
+        joinPolicy: card?.joinPolicy ?? 'invite',
+        avatar: null,
+        accent: card?.accent ?? 'sand',
+        coverPattern: card?.coverPattern ?? 'weave',
+        cover: null,
+        counts: { members: card?.members ?? 0 },
+        membership: row
+          ? { role: row.role, status: row.status, joinedAt: row.joinedAt }
+          : null,
+      });
+    }
+    return found;
+  }
+
+  /**
+   * The group `name` names: known here, or looked up on its server; a 404
+   * for a server that takes no group members, and for whoever isn't
+   * signed in here (only they can be asked for).
+   */
+  private async group(viewer: Viewer | null, name: string): Promise<Actor> {
+    const address = this.address(name);
+    if (!address || !viewer?.id) throw groupNotFound();
+    if (!(await this.peers.supports(address.host))) throw groupNotFound();
+    let actor = await this.remoteActors.known(address.name, address.host);
+    if (actor?.type !== 'group') {
+      const user = { id: viewer.id, actorId: viewer.actorId };
+      try {
+        actor = await this.remoteActors.resolve(
+          user as Parameters<RemoteActors['resolve']>[0],
+          address.name,
+          address.host,
+        );
+      } catch (error) {
+        if (error instanceof AppException && error.getStatus() === 404)
+          throw groupNotFound();
+        throw error;
+      }
+    }
+    if (actor.type !== 'group') throw groupNotFound();
+    return actor;
+  }
+
+  private slugOf(group: Actor): string {
+    return encodeURIComponent(group.username!);
+  }
+
+  /** Runs what changes something there; its silence is a 502. */
+  private async act<T>(
+    _viewer: Viewer,
+    group: Actor,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof Unreachable) throw this.unreachable(group);
+      throw error;
+    }
+  }
+
+  private unreachable(group: Actor): AppException {
+    return new AppException(
+      HttpStatus.BAD_GATEWAY,
+      'REMOTE_SERVER_UNREACHABLE',
+      'errors.groups.remoteUnreachable',
+      { server: group.domain },
+    );
+  }
+
+  /**
+   * A signed request of the API between servers, in `viewer`'s name; the
+   * answer read with `schema` (none for a 204). Its errors come back as
+   * this server's for the same code; silence, a failure there or an answer
+   * that isn't what the schema says, as Unreachable.
+   */
+  private async call<S extends z.ZodType>(
+    viewer: Viewer,
+    group: Actor,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    schema: S | null,
+    body?: object,
+  ): Promise<z.infer<S>> {
+    const as = await this.actors.findById(viewer.actorId);
+    if (!as) throw groupNotFound();
+    const url = new URL(`/group-members-api${path}`, group.uri);
+    let answer: { status: number; body: Buffer };
+    try {
+      answer =
+        method === 'GET'
+          ? await this.signed.get(as, url, {
+              accept: 'application/json',
+              maxBytes: MAX_ANSWER_BYTES,
+              errorBodies: true,
+            })
+          : await this.signed.send(as, url, {
+              method,
+              body,
+              maxBytes: MAX_ANSWER_BYTES,
+              errorBodies: true,
+            });
+    } catch {
+      throw new Unreachable();
+    }
+    if (answer.status >= 200 && answer.status < 300) {
+      if (!schema) return undefined as z.infer<S>;
+      const parsed = schema.safeParse(errorBody(answer.body));
+      if (!parsed.success) throw new Unreachable();
+      return parsed.data;
+    }
+    const { errorCode } = errorBody(answer.body);
+    const key = typeof errorCode === 'string' && RELAYED_ERRORS[errorCode];
+    if (key && answer.status >= 400 && answer.status < 500)
+      throw new AppException(answer.status, errorCode as string, key);
+    if (answer.status === 404) throw groupNotFound();
+    throw new Unreachable();
+  }
+
+  /** The group as last known here, saying its server is silent; 502 when nothing is known. */
+  private async lastKnown(viewer: Viewer, group: Actor): Promise<GroupView> {
+    const card = await this.cards.findOneBy({ actorId: group.id });
+    if (!card) throw this.unreachable(group);
+    const row = await this.members.findOneBy({
+      groupActorId: group.id,
+      memberActorId: viewer.actorId,
+    });
+    const handle = `@${group.username}@${group.domain}`;
+    return this.viewOf(
+      group,
+      {
+        slug: group.username!,
+        handle,
+        uri: group.uri,
+        name: group.displayName ?? handle,
+        description: group.summary,
+        rules: card.rules,
+        topics: card.topics,
+        joinPolicy: card.joinPolicy,
+        postPolicy: card.postPolicy,
+        accent: card.accent,
+        coverPattern: card.coverPattern,
+        avatar: null,
+        cover: null,
+        counts: { members: card.members, posts: 0 },
+        membership: row
+          ? { role: row.role, status: row.status, joinedAt: row.joinedAt }
+          : null,
+        permissions: { comment: false, seeMembers: false },
+      },
+      true,
+    );
+  }
+
+  private viewOf(
+    group: Actor,
+    card: RemoteGroupCard,
+    unreachable: boolean,
+  ): GroupView {
+    return {
+      id: group.id,
+      // Its address is its name here: `/g/@slug@server`.
+      slug: card.handle,
+      handle: card.handle,
+      url: group.uri,
+      name: card.name,
+      description: card.description,
+      rules: card.rules,
+      topics: card.topics,
+      joinPolicy: card.joinPolicy,
+      postPolicy: card.postPolicy,
+      personasAllowed: false,
+      membersWriteAsGroup: false,
+      membersHidden: !card.permissions.seeMembers,
+      hiddenFromSearch: false,
+      appearance: {
+        accent: card.accent,
+        coverPattern: card.coverPattern,
+        avatar: null,
+        cover: null,
+      },
+      counts: card.counts,
+      membership: card.membership,
+      permissions: {
+        edit: false,
+        post: false,
+        writeAsGroup: false,
+        moderate: false,
+        seeMembers: card.permissions.seeMembers,
+      },
+      createdAt: group.createdAt,
+      ...(unreachable ? { unreachable: true } : {}),
+    };
+  }
+
+  /**
+   * Keeps `viewer`'s copy of their membership as its server says it is:
+   * none (and the group's posts for members go, once nobody here is one),
+   * or its status and role. Once it becomes active, the latest posts are
+   * kept here.
+   */
+  private async keepMembership(
+    viewer: Viewer,
+    group: Actor,
+    membership: RemoteMembership | null,
+  ): Promise<void> {
+    const own = { groupActorId: group.id, memberActorId: viewer.actorId };
+    const before = await this.members.findOneBy(own);
+    if (!membership) {
+      if (before) {
+        await this.members.delete({ id: before.id });
+        await this.memberships.forget(group.id);
+      }
+      return;
+    }
+    // A ban isn't kept: its server answers it whenever asked.
+    if (membership.status === 'banned') {
+      if (before) {
+        await this.members.delete({ id: before.id });
+        await this.memberships.forget(group.id);
+      }
+      return;
+    }
+    if (before) {
+      await this.members.update(
+        { id: before.id },
+        {
+          status: membership.status,
+          role: membership.role,
+          joinedAt:
+            membership.status === 'active'
+              ? (membership.joinedAt ?? before.joinedAt ?? new Date())
+              : null,
+        },
+      );
+    } else {
+      await this.members
+        .createQueryBuilder()
+        .insert()
+        .values({
+          id: newId(),
+          ...own,
+          role: membership.role,
+          status: membership.status,
+          joinedAt:
+            membership.status === 'active'
+              ? (membership.joinedAt ?? new Date())
+              : null,
+        })
+        .orIgnore()
+        .execute();
+    }
+    if (membership.status === 'active' && before?.status !== 'active')
+      await this.wall(viewer, `@${group.username}@${group.domain}`, {
+        limit: 20,
+      }).catch(() => undefined);
+  }
+
+  /** Keeps the group's card while someone here is in touch with it; forgets it otherwise. */
+  private async keepCard(group: Actor, card: RemoteGroupCard): Promise<void> {
+    await this.actorRows.update(
+      { id: group.id },
+      { displayName: card.name, summary: card.description },
+    );
+    if (!(await this.members.existsBy({ groupActorId: group.id }))) {
+      await this.cards.delete({ actorId: group.id });
+      return;
+    }
+    await this.cards.upsert(
+      {
+        actorId: group.id,
+        rules: card.rules,
+        topics: card.topics,
+        joinPolicy: card.joinPolicy,
+        postPolicy: card.postPolicy,
+        accent: card.accent,
+        coverPattern: card.coverPattern,
+        members: card.counts.members,
+        refreshedAt: new Date(),
+      },
+      ['actorId'],
+    );
+  }
+
+  /**
+   * Keeps a post of the group's wall here, by uri, as RemotePosts keeps
+   * those its server sends: its words read as plain text (its HTML is not
+   * trusted), dated when it says it was written but never later than now.
+   * One for members only while someone here is one. Null when its author
+   * can't be read.
+   */
+  private async keepPost(
+    group: Actor,
+    item: RemoteGroupPost,
+  ): Promise<Post | null> {
+    const text = htmlToPlainText(item.contentHtml, MAX_POST_LENGTH);
+    const html = renderPlainText(text);
+    const known = await this.posts.findOneBy({ uri: item.uri });
+    if (known) {
+      if (known.deletedAt) return null;
+      if (known.contentSource !== text) {
+        await this.posts.update(
+          { id: known.id },
+          { contentSource: text, contentHtml: html, editedAt: item.editedAt },
+        );
+        return this.posts.findOneByOrFail({ id: known.id });
+      }
+      return known;
+    }
+    const author = await this.actorAt(item.author.uri);
+    if (!author) return null;
+    const visibility =
+      item.visibility === 'members' ? 'followers' : item.visibility;
+    const insert = (manager: EntityManager) =>
+      manager
+        .createQueryBuilder()
+        .insert()
+        .into(Post)
+        .values({
+          id: newId(),
+          uri: item.uri,
+          authorActorId: author.id,
+          wallActorId: group.id,
+          visibility,
+          replyToPostId: null,
+          contentSource: text,
+          contentHtml: html,
+          createdAt: () => 'LEAST(CAST(:published AS timestamptz), now())',
+        })
+        .setParameter('published', item.createdAt)
+        .orIgnore()
+        .execute();
+    if (visibility === 'followers') {
+      const kept = await this.db.transaction(async (manager) => {
+        await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+          group.id,
+        ]);
+        if (
+          !(await manager.existsBy(GroupMember, {
+            groupActorId: group.id,
+            status: 'active',
+          }))
+        )
+          return false;
+        await insert(manager);
+        return true;
+      });
+      if (!kept) return null;
+    } else {
+      await insert(this.db.manager);
+    }
+    return this.posts.findOneBy({ uri: item.uri });
+  }
+
+  /** The actor at `uri`: known here, or read from its server and kept. */
+  private async actorAt(uri: string): Promise<Actor | null> {
+    const known = await this.actors.findRemote(uri);
+    if (known) return known;
+    try {
+      const ctx = this.federation.context();
+      const object = await ctx.lookupObject(uri);
+      if (!isActor(object)) return null;
+      const input = await toRemoteActor(
+        object,
+        ctx.documentLoader,
+        this.settings.allowInsecure,
+      );
+      if (!input || input.domain === this.urls.domain) return null;
+      return await this.actors.upsertRemote(input);
+    } catch {
+      return null;
+    }
+  }
+
+  private record(event: ActivityEvent, viewer: Viewer, group: Actor): void {
+    this.activity.record(event, {
+      userId: viewer.id ?? undefined,
+      actorId: viewer.actorId,
+      groupId: group.id,
+    });
+  }
+}

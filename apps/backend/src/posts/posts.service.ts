@@ -20,6 +20,7 @@ import { newId } from '../common/ids.js';
 import { likeChange, postChange } from '../federation/federation-outbox.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
+import { RemoteGroupsService } from '../groups/remote-groups.service.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
@@ -112,6 +113,7 @@ export class PostsService {
     private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
+    private readonly remoteGroups: RemoteGroupsService,
     private readonly profiles: ProfilesService,
     private readonly personas: PersonasService,
     private readonly postAs: PostAs,
@@ -239,6 +241,33 @@ export class PostsService {
     viewer: Viewer | null,
     page: PageQuery,
   ): Promise<PostPage> {
+    // A group of another Pletyvo server: what its server shows the viewer,
+    // kept here; what is kept here while it is silent.
+    if (this.remoteGroups.address(wallName)) {
+      if (!viewer)
+        throw new AppException(
+          HttpStatus.NOT_FOUND,
+          'WALL_NOT_FOUND',
+          'errors.posts.wallNotFound',
+        );
+      const found = await this.remoteGroups.wall(viewer, wallName, page);
+      if (!found.unreachable) {
+        return {
+          items: await this.views(found.posts, viewer),
+          nextCursor: found.nextCursor,
+        };
+      }
+      return this.page(
+        whereTopLevel(
+          this.posts
+            .createQueryBuilder('post')
+            .where('post.wallActorId = :wall', { wall: found.group.id }),
+          'post',
+        ),
+        viewer,
+        page,
+      );
+    }
     const { actor } = await this.walls.byName(wallName, viewer);
     const query = this.posts
       .createQueryBuilder('post')

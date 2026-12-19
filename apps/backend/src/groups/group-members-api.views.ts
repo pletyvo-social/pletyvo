@@ -4,8 +4,21 @@ import {
   GROUP_POST_POLICIES,
   GROUP_ROLES,
   JOIN_POLICIES,
+  MEMBER_STATUSES,
 } from './group-options.js';
-import { membershipSchema } from './group.views.js';
+
+/** A time, as JSON carries it: read back into a Date by the asking server. */
+const time = () => z.coerce.date();
+
+/** The asking person's membership: a member, a request, an invitation or a ban. */
+export const remoteMembershipSchema = z
+  .object({
+    role: z.enum(GROUP_ROLES),
+    status: z.enum(MEMBER_STATUSES),
+    joinedAt: time().nullable(),
+  })
+  .meta({ id: 'RemoteMembership' });
+export type RemoteMembership = z.infer<typeof remoteMembershipSchema>;
 
 /*
  * What the API between Pletyvo servers answers about groups
@@ -56,7 +69,7 @@ export const remoteGroupCardSchema = z
       members: z.int().min(0),
       posts: z.int().min(0).describe('Those the asking person may read.'),
     }),
-    membership: membershipSchema
+    membership: remoteMembershipSchema
       .nullable()
       .describe(
         "The asking person's: a member, a request, an invitation or a ban.",
@@ -81,8 +94,8 @@ export const remoteGroupPostSchema = z
         'public: anyone; members: active members; wall_only: anyone, on the wall alone (not in feeds).',
       ),
     pinned: z.boolean(),
-    createdAt: z.date(),
-    editedAt: z.date().nullable(),
+    createdAt: time(),
+    editedAt: time().nullable(),
   })
   .meta({ id: 'RemoteGroupPost' });
 export type RemoteGroupPost = z.infer<typeof remoteGroupPostSchema>;
@@ -101,7 +114,7 @@ export const remoteMemberSchema = z
   .object({
     actor: remoteActorSchema,
     role: z.enum(GROUP_ROLES),
-    joinedAt: z.date().nullable(),
+    joinedAt: time().nullable(),
   })
   .meta({ id: 'RemoteMember' });
 
@@ -148,8 +161,8 @@ export const remoteCommentSchema = z
     media: z.array(remoteImageSchema),
     likes: z.int().min(0),
     liked: z.boolean(),
-    createdAt: z.date(),
-    editedAt: z.date().nullable(),
+    createdAt: time(),
+    editedAt: time().nullable(),
     mine: z.boolean().describe('Written by the asking person.'),
   })
   .meta({ id: 'RemoteComment' });

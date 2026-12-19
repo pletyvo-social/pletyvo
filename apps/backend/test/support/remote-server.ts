@@ -46,6 +46,20 @@ export class RemoteServer {
     string,
     (url: URL) => number | object | Uint8Array
   >();
+  /** Names WebFinger answers besides `remote`, and their actor ids (`webFinger()`). */
+  private readonly names = new Map<string, string>();
+  /** What a POST, PUT or DELETE of a path answers (`answer()`). */
+  private readonly answers = new Map<
+    string,
+    (url: URL, body: unknown) => { status: number; body?: unknown }
+  >();
+  /** Every POST, PUT or DELETE that isn't to an inbox: method, path with query, JSON body, signer's key id. */
+  readonly sent: {
+    method: string;
+    path: string;
+    body: unknown;
+    signedBy: string | null;
+  }[] = [];
   private server!: Server;
   private keys!: CryptoKeyPair;
   private publicKeyPem!: string;
@@ -72,20 +86,25 @@ export class RemoteServer {
       // host that isn't https (`FEDERATION_ALLOW_INSECURE`).
       const host = new URL(remote.origin).host;
       const asked = new URL(req.url!, remote.origin);
+      const resource = asked.searchParams.get('resource') ?? '';
+      const named =
+        resource === `acct:remote@${host}`
+          ? remote.actorId
+          : remote.names.get(resource);
       if (
         req.method === 'GET' &&
         asked.pathname === '/.well-known/webfinger' &&
-        asked.searchParams.get('resource') === `acct:remote@${host}`
+        named
       ) {
         res.writeHead(200, { 'Content-Type': 'application/jrd+json' });
         res.end(
           JSON.stringify({
-            subject: `acct:remote@${host}`,
+            subject: resource,
             links: [
               {
                 rel: 'self',
                 type: 'application/activity+json',
-                href: remote.actorId,
+                href: named,
               },
             ],
           }),
@@ -116,6 +135,30 @@ export class RemoteServer {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(answer));
         }
+        return;
+      }
+      const answer =
+        req.method !== 'GET' &&
+        !asked.pathname.endsWith('/inbox') &&
+        remote.answers.get(`${req.method} ${asked.pathname}`);
+      if (answer) {
+        const signedBy = signerOf(req.headers);
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          const body: unknown = text ? JSON.parse(text) : undefined;
+          remote.sent.push({
+            method: req.method!,
+            path: req.url!,
+            body,
+            signedBy,
+          });
+          const { status, body: reply } = answer(asked, body);
+          if (reply === undefined) return void res.writeHead(status).end();
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(reply));
+        });
         return;
       }
       if (req.method === 'POST' && asked.pathname.endsWith('/inbox')) {
@@ -284,6 +327,23 @@ export class RemoteServer {
       usage: { users: {}, localPosts: 0 },
       metadata: groupMembers ? { pletyvo: { groupMembers: 1 } } : {},
     }));
+  }
+
+  /** WebFinger answers `acct:{name}@{this server}` with `actorId`. */
+  webFinger(name: string, actorId: string): void {
+    this.names.set(`acct:${name}@${new URL(this.origin).host}`, actorId);
+  }
+
+  /**
+   * POSTs, PUTs or DELETEs of `path` (`method`, any query) answer what
+   * `reply` gives for the URL and the JSON body; recorded in `sent`.
+   */
+  answer(
+    method: 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    reply: (url: URL, body: unknown) => { status: number; body?: unknown },
+  ): void {
+    this.answers.set(`${method} ${path}`, reply);
   }
 
   /** Waits until the inbox has received an activity `match` accepts. */

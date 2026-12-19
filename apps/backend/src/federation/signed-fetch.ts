@@ -27,6 +27,8 @@ export class SignedFetchError extends Error {
 
 export interface SignedSendOptions {
   method: 'POST' | 'PUT' | 'DELETE';
+  /** Read the body of an answer that isn't a success too (its error, as JSON), within `maxBytes`. */
+  errorBodies?: boolean;
   /** Sent as JSON; none when left out. */
   body?: unknown;
   /** The most of a successful answer that is read: more is an error. */
@@ -36,6 +38,8 @@ export interface SignedSendOptions {
 }
 
 export interface SignedGetOptions {
+  /** Read the body of an answer that isn't a success too (its error, as JSON), within `maxBytes`. */
+  errorBodies?: boolean;
   /** The `Accept` header. */
   accept: string;
   /** The most of a successful answer that is read: more is an error. */
@@ -73,12 +77,12 @@ export class SignedFetch {
   get(
     as: Actor,
     url: URL,
-    { accept, maxBytes, timeoutMs = TIMEOUT_MS }: SignedGetOptions,
+    { accept, maxBytes, timeoutMs = TIMEOUT_MS, errorBodies }: SignedGetOptions,
   ): Promise<{ status: number; body: Buffer }> {
     return this.request(
       as,
       url,
-      { method: 'GET', accept },
+      { method: 'GET', accept, errorBodies },
       maxBytes,
       timeoutMs,
     );
@@ -94,12 +98,18 @@ export class SignedFetch {
   send(
     as: Actor,
     url: URL,
-    { method, body, maxBytes, timeoutMs = TIMEOUT_MS }: SignedSendOptions,
+    {
+      method,
+      body,
+      maxBytes,
+      timeoutMs = TIMEOUT_MS,
+      errorBodies,
+    }: SignedSendOptions,
   ): Promise<{ status: number; body: Buffer }> {
     return this.request(
       as,
       url,
-      { method, accept: 'application/json', body },
+      { method, accept: 'application/json', body, errorBodies },
       maxBytes,
       timeoutMs,
     );
@@ -112,10 +122,12 @@ export class SignedFetch {
       method,
       accept,
       body,
+      errorBodies = false,
     }: {
       method: 'GET' | SignedSendOptions['method'];
       accept: string;
       body?: unknown;
+      errorBodies?: boolean;
     },
     maxBytes: number,
     timeoutMs: number,
@@ -153,7 +165,7 @@ export class SignedFetch {
       // Covers the body too: reading it fails once the time is up.
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) {
+    if (!response.ok && !errorBodies) {
       await response.body?.cancel();
       return { status: response.status, body: Buffer.alloc(0) };
     }

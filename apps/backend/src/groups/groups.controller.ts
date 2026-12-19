@@ -54,7 +54,8 @@ import {
   type TopicList,
   topicListSchema,
 } from './group.views.js';
-import { GroupsService } from './groups.service.js';
+import { RemoteGroupsService } from './remote-groups.service.js';
+import { groupNotFound, GroupsService } from './groups.service.js';
 
 const GROUP_NOT_FOUND = {
   GROUP_NOT_FOUND: 'No local group by that name.',
@@ -71,7 +72,10 @@ const STATUS_CONFLICT = {
 /** Groups: `:slug` is a group's slug or handle. */
 @Controller('groups')
 export class GroupsController {
-  constructor(private readonly groups: GroupsService) {}
+  constructor(
+    private readonly groups: GroupsService,
+    private readonly remote: RemoteGroupsService,
+  ) {}
 
   @ApiRoute({
     summary: 'Create a group',
@@ -144,6 +148,11 @@ export class GroupsController {
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @CurrentUser() viewer: User | undefined,
   ): Promise<GroupView> {
+    // `@slug@server` of another Pletyvo server: asked there, in the viewer's name.
+    if (this.remote.address(slug)) {
+      if (!viewer) throw groupNotFound();
+      return this.remote.view(viewer, slug);
+    }
     return this.groups.view(slug, viewer ?? null);
   }
 
@@ -177,7 +186,10 @@ export class GroupsController {
 /** Joining, leaving, and the members of a group. */
 @Controller('groups')
 export class GroupMembersController {
-  constructor(private readonly members: GroupMembersService) {}
+  constructor(
+    private readonly members: GroupMembersService,
+    private readonly remote: RemoteGroupsService,
+  ) {}
 
   @ApiRoute({
     summary: 'Join a group',
@@ -202,6 +214,7 @@ export class GroupMembersController {
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @CurrentUser() user: User,
   ): Promise<MembershipView> {
+    if (this.remote.address(slug)) return this.remote.join(user, slug);
     return this.members.join(user, slug);
   }
 
@@ -230,6 +243,8 @@ export class GroupMembersController {
     @Query({ schema: leaveQuerySchema }) query: LeaveQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
+    if (this.remote.address(slug))
+      return this.remote.leave(user, slug, query.expect);
     return this.members.leave(user, slug, query.expect);
   }
 
@@ -255,6 +270,11 @@ export class GroupMembersController {
     @Query({ schema: membersQuerySchema }) query: MembersQuery,
     @CurrentUser() user: User,
   ): Promise<MemberPage> {
+    if (this.remote.address(slug)) {
+      // Another server shows its members only.
+      if (query.status !== 'active') throw groupNotFound();
+      return this.remote.memberList(user, slug, query);
+    }
     return this.members.list(slug, user, query);
   }
 

@@ -133,6 +133,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteGroupMemberships,
   ],
   exports: [
+    FEDERATION_SETTINGS,
     FederationService,
     RemoteActors,
     RemoteE2ee,

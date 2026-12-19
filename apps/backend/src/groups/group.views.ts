@@ -87,6 +87,12 @@ export const groupViewSchema = z
       .describe(
         'Whether the group stays out of group search, the topic lists and post search for anyone but its members.',
       ),
+    unreachable: z
+      .boolean()
+      .optional()
+      .describe(
+        "A group on another Pletyvo server whose server didn't answer: shown as last known here.",
+      ),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),

@@ -3822,7 +3822,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Membership"
+                $ref: "#/components/schemas/RemoteMembership"
         "400":
           description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
           content:
@@ -8971,6 +8971,9 @@ components:
         hiddenFromSearch:
           type: boolean
           description: Whether the group stays out of group search, the topic lists and post search for anyone but its members.
+        unreachable:
+          description: "A group on another Pletyvo server whose server didn't answer: shown as last known here."
+          type: boolean
         appearance:
           type: object
           properties:
@@ -9491,7 +9494,7 @@ components:
           nullable: true
           description: "The asking person's: a member, a request, an invitation or a ban."
           allOf:
-            - $ref: "#/components/schemas/Membership"
+            - $ref: "#/components/schemas/RemoteMembership"
         permissions:
           type: object
           properties:
@@ -9544,6 +9547,32 @@ components:
         - width
         - height
         - alt
+      additionalProperties: false
+    RemoteMembership:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+            - member
+            - moderator
+            - admin
+            - owner
+        status:
+          type: string
+          enum:
+            - active
+            - pending
+            - invited
+            - banned
+        joinedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - role
+        - status
+        - joinedAt
       additionalProperties: false
     RemoteGroupPostPage:
       type: object

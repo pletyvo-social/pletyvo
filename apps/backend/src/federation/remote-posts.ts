@@ -519,10 +519,6 @@ export class RemotePosts {
   }
 
   /**
-   * Who sent the Create, fetched: a person on another server, or null
-   * (logged). Stored (`upsertRemote()`) once what they sent is taken.
-   */
-  /**
    * The group on whose wall the Note is, and for whom there: a group of
    * the Note's own server named in its `to` or `cc`, that people here are
    * active members of; for its members (its members collection) or for
@@ -547,6 +543,10 @@ export class RemotePosts {
     return null;
   }
 
+  /**
+   * Who sent the Create, fetched: a person on another server, or null
+   * (logged). Stored (`upsertRemote()`) once what they sent is taken.
+   */
   private senderOf(
     ctx: InboxContext<void>,
     create: Create,
