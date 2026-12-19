@@ -120,8 +120,13 @@
   min-height: 0;
   padding: var(--space-2) 96px;
   container-type: size;
-  /* One finger drags the picture; two still zoom the page. */
-  touch-action: pinch-zoom;
+  /* Every finger here is the viewer's: a swipe, a pull, a pinch, a double tap. */
+  touch-action: none;
+}
+
+/* Zoomed in, the picture stays in its frame, clear of the bar and the captions. */
+.frame[data-zoomed] {
+  overflow: hidden;
 }
 
 .picture {

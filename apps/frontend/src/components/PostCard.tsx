@@ -6,16 +6,16 @@ import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { deleteRight, placeOf, setPinned, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, serverOf, signedName, type Image } from '../lib/views'
+import { actorName, serverOf, signedName } from '../lib/views'
 import { ActorLink } from './ActorLink'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { ActorAvatar } from './ActorAvatar'
 import { Card } from './Card'
 import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
+import { Gallery } from './Gallery'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
-import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import { ShareDialog } from './ShareDialog'
 import { VerifiedBadge } from './VerifiedBadge'
 import styles from './PostCard.module.css'
@@ -338,63 +338,6 @@ export function PostCard({
 }
 
 /**
- * Up to four pictures in a grid; the last one says how many more there are.
- * A picture opens in the viewer, which goes through all of them.
- */
-function Gallery({ media, about }: { media: Image[]; about: () => PhotoAbout }) {
-  const { t } = useTranslation()
-  const [viewing, setViewing] = useState<PhotoViewing | null>(null)
-  const shown = media.slice(0, 4)
-  const more = media.length - shown.length
-  const single = media.length === 1 ? media[0] : undefined
-  return (
-    <div
-      className={styles.gallery}
-      data-count={shown.length}
-      style={single ? { aspectRatio: `${single.width} / ${single.height}` } : undefined}
-    >
-      {shown.map((image, n) => (
-        <a
-          key={image.id}
-          href={image.url}
-          target="_blank"
-          rel="noopener"
-          className={styles.tile}
-          aria-label={image.altText ? undefined : t('post.openImage', { n: n + 1, count: media.length })}
-          aria-haspopup="dialog"
-          onClick={(e) => {
-            // A new tab when asked for one (Ctrl, ⌘, Shift, middle button).
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-            e.preventDefault()
-            setViewing({ photos: media, index: n, about: about() })
-          }}
-        >
-          <img
-            src={image.smallUrl}
-            alt={image.altText ?? ''}
-            width={image.width}
-            height={image.height}
-            loading="lazy"
-            decoding="async"
-          />
-          {image.altText && (
-            <span className={styles.altBadge} aria-hidden="true">
-              ALT
-            </span>
-          )}
-          {more > 0 && n === shown.length - 1 && (
-            <span className={styles.more} aria-hidden="true">
-              +{more}
-            </span>
-          )}
-        </a>
-      ))}
-      <PhotoViewer viewing={viewing} onChange={setViewing} />
-    </div>
-  )
-}
-
-/**
  * The post a share shares, small and framed under the sharer's words. It
  * opens that post: its page here, or its own server's for one from elsewhere
  * (the author's handle says which); in the share dialog it opens nothing.
@@ -445,6 +388,8 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
       {html && <div className={`${styles.text} ${styles.embedText}`} dangerouslySetInnerHTML={{ __html: html }} />}
       {post.media.length > 0 && (
         <Gallery
+          size="sm"
+          className={styles.embedGallery}
           media={post.media}
           about={() => ({
             name,

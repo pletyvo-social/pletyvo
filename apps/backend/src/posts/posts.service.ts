@@ -185,41 +185,17 @@ export class PostsService {
           );
         }
       }
-      await this.media.claim(
-        manager,
-        user.actorId,
-        input.mediaIds,
-        'post_image',
-      );
-      // A photo in an album is in no post. An album taking one of these
-      // claims it exclusively (AlbumsService.addPhotos): this waited for it,
-      // so its row is seen here.
-      if (input.mediaIds.length > 0) {
-        const inAlbums = await manager.query<unknown[]>(
-          'SELECT 1 FROM "album_photos" WHERE "media_id" = ANY($1) LIMIT 1',
-          [input.mediaIds],
-        );
-        if (inAlbums.length > 0) throw invalidMedia();
-      }
+      await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
         ...author,
         wallActorId: wall.actor.id,
-        contentSource: input.content,
-        contentHtml: renderPlainText(input.content),
+        contentSource: input.content ?? '',
+        contentHtml: input.content ? renderPlainText(input.content) : '',
         visibility: input.visibility,
       });
-      if (input.mediaIds.length > 0) {
-        await manager.insert(
-          PostMedia,
-          input.mediaIds.map((mediaId, position) => ({
-            postId: id,
-            mediaId,
-            position,
-          })),
-        );
-      }
+      await this.attachMedia(manager, id, input.mediaIds);
       if (input.pinned) {
         await lockGroup(manager, wall.actor.id);
         await manager.update(
@@ -425,16 +401,18 @@ export class PostsService {
       // The persona first, as its deletion takes it first, then the post.
       const author = await this.postAs.resolve(manager, user, wall, input.as);
       await lockLivePost(manager, post.id);
+      await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
         id,
         uri: this.urls.post(id),
         ...author,
         wallActorId: post.wallActorId,
-        contentSource: input.content,
-        contentHtml: renderPlainText(input.content),
+        contentSource: input.content ?? '',
+        contentHtml: input.content ? renderPlainText(input.content) : '',
         visibility: post.visibility,
         replyToPostId: post.id,
       });
+      await this.attachMedia(manager, id, input.mediaIds);
       await this.outbox.add(
         manager,
         postChange({ id, replyToPostId: post.id }, 'created'),
@@ -651,9 +629,13 @@ export class PostsService {
       wall.role,
     );
     const content = input.content ?? '';
-    // A share may be left without words, as it may be shared; a post or a
-    // comment has nothing to show without them.
-    if (!content && !post.sharedPostId) {
+    // A share may be left without words, as it may be shared, and so may
+    // what has pictures; anything else has nothing to show without them.
+    if (
+      !content &&
+      !post.sharedPostId &&
+      !(await this.postMedia.existsBy({ postId: post.id }))
+    ) {
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'CONTENT_REQUIRED',
@@ -873,6 +855,39 @@ export class PostsService {
     };
   }
 
+  /**
+   * The user's `post_image` uploads for a post or a comment, claimed in its
+   * transaction. A photo in an album is in no post: an album taking one of
+   * these claims it exclusively (AlbumsService.addPhotos), so this waited
+   * for it, and its row is seen here.
+   */
+  private async claimMedia(
+    manager: EntityManager,
+    user: User,
+    mediaIds: string[],
+  ): Promise<void> {
+    await this.media.claim(manager, user.actorId, mediaIds, 'post_image');
+    if (mediaIds.length === 0) return;
+    const inAlbums = await manager.query<unknown[]>(
+      'SELECT 1 FROM "album_photos" WHERE "media_id" = ANY($1) LIMIT 1',
+      [mediaIds],
+    );
+    if (inAlbums.length > 0) throw invalidMedia();
+  }
+
+  /** Pictures claimed with `claimMedia()`, in the order given. */
+  private async attachMedia(
+    manager: EntityManager,
+    postId: string,
+    mediaIds: string[],
+  ): Promise<void> {
+    if (mediaIds.length === 0) return;
+    await manager.insert(
+      PostMedia,
+      mediaIds.map((mediaId, position) => ({ postId, mediaId, position })),
+    );
+  }
+
   private async viewOne(post: Post, viewer: User | null): Promise<PostView> {
     const [view] = await this.views([post], viewer);
     return view;
@@ -1087,13 +1102,17 @@ export class PostsService {
     viewer: User | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, roles, likes, personas, groups] = await Promise.all([
+    const [actors, attached, roles, likes, personas, groups] = await Promise.all([
       this.profiles.summaries(
         comments.flatMap((comment) => [
           comment.authorActorId,
           ...(comment.postedByActorId ? [comment.postedByActorId] : []),
         ]),
       ),
+      this.postMedia.find({
+        where: { postId: In(comments.map((comment) => comment.id)) },
+        order: { position: 'ASC' },
+      }),
       this.groups.rolesOf(
         viewer?.actorId ?? null,
         comments.map((comment) => comment.wallActorId),
@@ -1107,6 +1126,7 @@ export class PostsService {
         ? this.groupsOf(comments)
         : new Map<string, GroupSettings>(),
     ]);
+    const images = await this.media.images(attached.map((m) => m.mediaId));
     return Promise.all(
       comments.map(async (comment) => ({
         id: comment.id,
@@ -1121,6 +1141,9 @@ export class PostsService {
         ),
         content: comment.contentHtml,
         text: comment.contentSource,
+        media: attached
+          .filter((m) => m.postId === comment.id)
+          .flatMap((m) => images.get(m.mediaId) ?? []),
         createdAt: comment.createdAt,
         editedAt: comment.editedAt,
         likes: likes.get(comment.id) ?? NO_LIKES,

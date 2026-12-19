@@ -2,6 +2,7 @@ import { access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import sharp from 'sharp';
+import { DataSource } from 'typeorm';
 import type { Env } from '../src/config/env.schema.js';
 import { MediaCleanup } from '../src/media/media.cleanup.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -307,6 +308,54 @@ describe('Media (e2e)', () => {
       .expect(400);
   });
 
+  it('takes a post of photos alone, and refuses one with neither text nor photos', async () => {
+    const me = await registerUser(t);
+    const photo = await upload(me, 'post_image');
+    const res = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ mediaIds: [photo] })
+      .expect(201);
+    expect(res.body).toMatchObject({ content: '', text: '' });
+    expect(res.body.media.map((m: { id: string }) => m.id)).toEqual([photo]);
+
+    for (const body of [{}, { content: '  \n ', mediaIds: [] }]) {
+      const empty = await http()
+        .post('/api/v1/walls/me/posts')
+        .set(me.auth)
+        .send(body)
+        .expect(400);
+      expect(empty.body).toMatchObject({
+        errorCode: 'VALIDATION_FAILED',
+        issues: [{ path: 'content' }],
+      });
+    }
+
+    // Its text may be cleared again; a post of words alone keeps some.
+    const worded = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'words', mediaIds: [await upload(me, 'post_image')] })
+      .expect(201);
+    const cleared = await http()
+      .patch(`/api/v1/posts/${worded.body.id}`)
+      .set(me.auth)
+      .send({ content: null })
+      .expect(200);
+    expect(cleared.body).toMatchObject({ content: '', text: '' });
+    const plain = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'only words' })
+      .expect(201);
+    const refused = await http()
+      .patch(`/api/v1/posts/${plain.body.id}`)
+      .set(me.auth)
+      .send({ content: '' })
+      .expect(400);
+    expect(refused.body.errorCode).toBe('CONTENT_REQUIRED');
+  });
+
   // Moves the clock a day on: keep it last.
   it('deletes uploads attached nowhere after a day, files and all', async () => {
     const me = await registerUser(t);
@@ -372,6 +421,26 @@ describe('Media (e2e)', () => {
       .set(me.auth)
       .expect(204);
 
+    // A comment's photo whose post an older version deleted: that one
+    // left the comment's post_media row behind.
+    const inStaleComment = await upload(me, 'post_image');
+    const under = await http()
+      .post('/api/v1/walls/me/posts')
+      .set(me.auth)
+      .send({ content: 'deleted long ago' })
+      .expect(201);
+    const stale = await http()
+      .post(`/api/v1/posts/${under.body.id}/comments`)
+      .set(me.auth)
+      .send({ mediaIds: [inStaleComment] })
+      .expect(201);
+    await t.app
+      .get(DataSource)
+      .query(
+        `UPDATE posts SET content_source = '', content_html = '', deleted_at = now() WHERE id = ANY($1)`,
+        [[under.body.id, stale.body.id]],
+      );
+
     const cleanup = t.app.get(MediaCleanup);
     const young = await upload(me, 'post_image');
     await cleanup.run();
@@ -379,13 +448,14 @@ describe('Media (e2e)', () => {
 
     t.clock.advance(25 * 60 * 60 * 1000);
     const fresh = await upload(await registerUser(t), 'post_image');
-    expect(await cleanup.run()).toBeGreaterThanOrEqual(6);
+    expect(await cleanup.run()).toBeGreaterThanOrEqual(7);
     for (const id of [
       replaced,
       unused,
       inDeletedPost,
       outOfAlbum,
       inDeletedAlbum,
+      inStaleComment,
       young,
     ]) {
       expect(await stored(id)).toBe(false);

@@ -66,7 +66,7 @@ export function PersonaPage() {
           {p.writtenBy ? (
             <>
               {p.writtenBy.visibleTo === 'moderators' && <Icon name="lock" size={12} />}
-              {t('persona.playedBy')}{' '}
+              {t('persona.writtenBy')}{' '}
               <ActorLink actor={p.writtenBy.actor} className={authorStyles.who}>
                 {actorName(p.writtenBy.actor)}
               </ActorLink>
