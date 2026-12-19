@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { dragAxis, dragOffset, dragResult, PULL_TO_CLOSE, SWIPE_STEP } from './photoGesture'
+import {
+  DOUBLE_TAP_TIME,
+  DOUBLE_TAP_ZOOM,
+  doubleTapZoom,
+  dragAxis,
+  dragOffset,
+  dragResult,
+  isDoubleTap,
+  MAX_ZOOM,
+  NO_ZOOM,
+  panZoom,
+  pinchZoom,
+  PULL_TO_CLOSE,
+  settleZoom,
+  SWIPE_STEP,
+} from './photoGesture'
 
 describe('dragAxis', () => {
   it('waits until the finger has moved a little', () => {
@@ -44,5 +59,80 @@ describe('dragOffset', () => {
   it('moves down only', () => {
     expect(dragOffset('y', 8, 50, 0, 1)).toEqual({ x: 0, y: 50 })
     expect(dragOffset('y', 0, -50, 0, 1)).toEqual({ x: 0, y: 0 })
+  })
+})
+
+// A 400 × 300 picture in a 400 × 600 frame, as a wide photo on a phone.
+const bounds = { frame: { width: 400, height: 600 }, picture: { width: 400, height: 300 } }
+
+describe('pinchZoom', () => {
+  it('grows with the fingers and keeps the point between them under them', () => {
+    // Fingers 100 px apart, 100 px right of the middle, then 200 px apart there.
+    expect(pinchZoom(NO_ZOOM, { x: 100, y: 0 }, 100, { x: 100, y: 0 }, 200)).toEqual({ scale: 2, x: -100, y: 0 })
+  })
+
+  it('carries the picture along when the fingers move together', () => {
+    expect(pinchZoom({ scale: 2, x: 0, y: 0 }, { x: 0, y: 0 }, 100, { x: 30, y: -20 }, 100)).toEqual({
+      scale: 2,
+      x: 30,
+      y: -20,
+    })
+  })
+
+  it(`stops at ${MAX_ZOOM} times`, () => {
+    expect(pinchZoom(NO_ZOOM, { x: 0, y: 0 }, 10, { x: 0, y: 0 }, 1000).scale).toBe(MAX_ZOOM)
+  })
+})
+
+describe('settleZoom', () => {
+  it('lets the picture spring back whole when pinched smaller, or hardly larger', () => {
+    expect(settleZoom({ scale: 0.7, x: 12, y: 4 }, bounds)).toEqual(NO_ZOOM)
+    expect(settleZoom({ scale: 1.05, x: 12, y: 4 }, bounds)).toEqual(NO_ZOOM)
+  })
+
+  it('brings an edge back to the frame, and centres what is smaller than it', () => {
+    // At 2×: 800 × 600, so 200 px of room each side, none up or down.
+    expect(settleZoom({ scale: 2, x: 350, y: 80 }, bounds)).toEqual({ scale: 2, x: 200, y: 0 })
+  })
+})
+
+describe('panZoom', () => {
+  it('follows the finger as far as the edges', () => {
+    expect(panZoom({ scale: 3, x: 0, y: 0 }, -150, 100, bounds)).toEqual({ scale: 3, x: -150, y: 100 })
+    // At 3×: 1200 × 900, 400 px of room each side, 150 up and down.
+    expect(panZoom({ scale: 3, x: 0, y: 0 }, -900, 400, bounds)).toEqual({ scale: 3, x: -400, y: 150 })
+  })
+})
+
+describe('doubleTapZoom', () => {
+  it(`zooms in ${DOUBLE_TAP_ZOOM} times on the point tapped`, () => {
+    expect(doubleTapZoom(NO_ZOOM, { x: 40, y: 20 }, bounds)).toEqual({
+      scale: DOUBLE_TAP_ZOOM,
+      x: 40 * (1 - DOUBLE_TAP_ZOOM),
+      y: 20 * (1 - DOUBLE_TAP_ZOOM),
+    })
+  })
+
+  it('stays inside the edges near a corner', () => {
+    // At 2.5×: 1000 × 750, 300 px of room each side, 75 up and down.
+    expect(doubleTapZoom(NO_ZOOM, { x: -190, y: 140 }, bounds)).toEqual({ scale: 2.5, x: 285, y: -75 })
+  })
+
+  it('zooms out when zoomed in', () => {
+    expect(doubleTapZoom({ scale: 3, x: 100, y: 0 }, { x: 0, y: 0 }, bounds)).toEqual(NO_ZOOM)
+  })
+})
+
+describe('isDoubleTap', () => {
+  const first = { x: 100, y: 100, time: 1000 }
+
+  it('is a second tap soon after and near the first', () => {
+    expect(isDoubleTap(first, { x: 110, y: 95, time: 1000 + DOUBLE_TAP_TIME })).toBe(true)
+  })
+
+  it('is not one too late, too far, or alone', () => {
+    expect(isDoubleTap(first, { x: 100, y: 100, time: 1001 + DOUBLE_TAP_TIME })).toBe(false)
+    expect(isDoubleTap(first, { x: 180, y: 100, time: 1100 })).toBe(false)
+    expect(isDoubleTap(null, first)).toBe(false)
   })
 })
