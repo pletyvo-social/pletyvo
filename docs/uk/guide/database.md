@@ -226,7 +226,7 @@ erDiagram
 erDiagram
   actors ||--o| groups : "actor_id"
   actors |o--o{ groups : "created_by_actor_id"
-  groups ||--o{ group_members : "group_actor_id"
+  actors ||--o{ group_members : "group_actor_id"
   actors ||--o{ group_members : "member_actor_id"
   actors ||--o{ follows : "follower_actor_id"
   actors ||--o{ follows : "followed_actor_id"
@@ -433,6 +433,8 @@ erDiagram
 Група — це актор типу `group`: її slug, назва й опис лишаються в `actors`, оформлення — у `profile_appearance`. Рядок `groups` додає `topics` (до 5, з GIN-індексом для пошуку), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) і `created_by_actor_id`.
 
 `group_members` має один рядок на актора й групу з `role` (`member`, `moderator`, `admin`, `owner`) і `status` (`active`, `pending`, `invited`, `banned`). Роль вища за `member` буває лише в активних учасників, і кожен активний учасник має `joined_at`.
+
+`groups.hidden_from_search` не пускає групу в пошук груп, лічильники тем і пошук дописів для всіх, крім її учасників. Група рядка `group_members` — будь-який актор-група (`group_actor_id` вказує на `actors`): група тут або на іншому сервері Плетива, чиї учасники звідси зберігають копію свого членства. `remote_groups` зберігає невелику картку такої групи, поки хтось тут із нею пов'язаний: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, копії аватара й обкладинки (і звідки вони, `avatar_source`, `cover_source`), `members` і `refreshed_at`.
 
 ### `media`
 
