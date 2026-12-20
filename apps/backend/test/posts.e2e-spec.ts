@@ -1,6 +1,7 @@
 import { AuthorizationService } from '@nestjs/authorization';
 import { DataSource } from 'typeorm';
 import { ActivityLog } from '../src/common/activity-log.js';
+import { newId } from '../src/common/ids.js';
 import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
@@ -311,6 +312,27 @@ describe('Posts and walls (e2e)', () => {
       texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
     ).toEqual([]);
     await http().get(`/api/v1/posts/${limited}`).set(me.auth).expect(404);
+  });
+
+  it('leaves out the walls of people the user follows one way', async () => {
+    const me = await registerUser(t);
+    const followed = await registerUser(t);
+    // Accepted, but not followed back: not a friend.
+    await t.app.get(DataSource).query(
+      `INSERT INTO "follows" ("id", "follower_actor_id", "followed_actor_id", "status")
+       SELECT $1, follower.id, followed.id, 'accepted'
+         FROM "actors" follower, "actors" followed
+        WHERE follower.username = $2 AND follower.domain IS NULL
+          AND followed.username = $3 AND followed.domain IS NULL`,
+      [newId(), me.account.username, followed.account.username],
+    );
+    await post(followed, 'me', 'Followed, for everyone').expect(201);
+
+    const texts = (res: { body: { items: { text: string }[] } }) =>
+      res.body.items.map((p) => p.text);
+    expect(
+      texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
+    ).toEqual([]);
   });
 
   it('shows the owner’s friends only the owner’s friends-only posts, not a guest’s', async () => {

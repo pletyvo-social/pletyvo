@@ -387,31 +387,40 @@ export class PostsService {
    * from a friend's wall, `followers` posts the friend wrote there, not
    * what others wrote there for the friend alone.
    */
-  feed(user: User, page: PageQuery): Promise<PostPage> {
-    const query = this.posts.createQueryBuilder('post').where(
-      new Brackets((feed) =>
-        feed.where('post.wallActorId = :me').orWhere(
-          new Brackets((others) =>
-            others
-              .where(
-                new Brackets((walls) =>
-                  walls
-                    .where(
-                      `post.wallActorId IN (SELECT "feed_member"."group_actor_id" FROM "group_members" "feed_member"
-                        WHERE "feed_member"."member_actor_id" = :me AND "feed_member"."status" = 'active')`,
-                    )
-                    .orWhere(
-                      `post.wallActorId IN (${friendIdsSql('me', 'feed_friend')})`,
-                    ),
-                ),
-              )
-              .andWhere(`post.visibility <> 'wall_only'`),
-          ),
+  async feed(user: User, page: PageQuery): Promise<PostPage> {
+    // The walls go in as their ids, not as subqueries: planned with them,
+    // a feed of a few walls reads those walls' posts by index, where a
+    // subquery's guess walked every post, newest first, to fill a page.
+    const walls = await this.feedWalls(user.actorId);
+    const query = this.posts
+      .createQueryBuilder('post')
+      .where(
+        new Brackets((feed) =>
+          feed
+            .where('post.wallActorId = :me')
+            .orWhere(
+              new Brackets((others) =>
+                others
+                  .where('post.wallActorId = ANY(:walls)')
+                  .andWhere(`post.visibility <> 'wall_only'`),
+              ),
+            ),
         ),
-      ),
-      { me: user.actorId },
-    );
+        { me: user.actorId, walls },
+      );
     return this.page(whereTopLevel(query, 'post'), user, page);
+  }
+
+  /** The walls of the actor's friends and of the groups they're an active member of. */
+  private async feedWalls(actorId: string): Promise<string[]> {
+    const rows: { id: string }[] = await this.db.query(
+      `SELECT "group_actor_id" AS id FROM "group_members"
+        WHERE "member_actor_id" = $1 AND "status" = 'active'
+       UNION
+       ${friendIdsSql('viewer', 'feed_friend').replaceAll(':viewer', '$1')}`,
+      [actorId],
+    );
+    return rows.map((row) => row.id);
   }
 
   /**
