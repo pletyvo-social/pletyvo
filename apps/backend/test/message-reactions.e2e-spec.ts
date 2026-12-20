@@ -129,6 +129,36 @@ describe('Encrypted reactions to messages (e2e)', () => {
         .expect((res) => expect(res.body.errorCode).toBe('VALIDATION_FAILED'));
   });
 
+  it('never takes an emoji in the clear, nor junk for a ciphertext or a key', async () => {
+    const { bob, id, message } = await chat();
+    const keyId = message.keyId;
+    for (const body of [
+      { emoji: '🔥' },
+      { keyId, emoji: '🔥' },
+      { keyId, ciphertext: '🔥' },
+      { keyId, ciphertext: toBase64Url(new TextEncoder().encode('🔥')) },
+      { keyId, ciphertext: Buffer.from(sealed(), 'utf8').toString('base64') },
+      { keyId, ciphertext: `${sealed()}=` },
+      { keyId, ciphertext: `${sealed()} ` },
+      { keyId, ciphertext: '' },
+      { keyId, ciphertext: null },
+      { keyId, ciphertext: 284 },
+      { keyId, ciphertext: [sealed()] },
+      { keyId: 'not-a-uuid', ciphertext: sealed() },
+      { keyId: null, ciphertext: sealed() },
+      { ciphertext: sealed() },
+      {},
+    ])
+      await react(bob, id, message.id, body)
+        .expect(400)
+        .expect((res) =>
+          expect(res.body.errorCode, JSON.stringify(body)).toBe(
+            'VALIDATION_FAILED',
+          ),
+        );
+    expect(await reactionsOf(bob, id, message.id)).toEqual([]);
+  });
+
   it('refuses a key the conversation does not have', async () => {
     const { bob, id, message } = await chat();
     const res = await react(bob, id, message.id, {

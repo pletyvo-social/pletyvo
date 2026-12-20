@@ -21,9 +21,12 @@ export const REACTION_CIPHERTEXT_BYTES = NONCE_BYTES + PADDED_BYTES + TAG_BYTES;
 /** One fully-qualified Unicode emoji, skin tones and joined sequences too. */
 const ONE_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
 
-/** Whether `value` is exactly one emoji a reaction may be. */
-export function isReactionEmoji(value: string): boolean {
-  return ONE_EMOJI.test(value);
+/**
+ * Whether `value` is exactly one emoji a reaction may be. Text only: a
+ * regular expression would read `['👍']` as the text `'👍'`.
+ */
+export function isReactionEmoji(value: unknown): value is string {
+  return typeof value === 'string' && ONE_EMOJI.test(value);
 }
 
 /** What a reaction says, readable only on the two people's devices. */

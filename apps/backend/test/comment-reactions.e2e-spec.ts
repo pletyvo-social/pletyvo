@@ -101,20 +101,82 @@ describe('Reactions to comments (e2e)', () => {
     });
   });
 
-  it('takes emoji with skin tones and joined sequences, and refuses anything else', async () => {
-    const { author, reply } = await thread();
-    for (const emoji of ['👩🏽‍❤️‍💋‍👨🏿', '🏳️‍🌈', '👍🏽'])
+  it('takes emoji with skin tones, flags, keycaps and joined sequences', async () => {
+    const { author, open, reply } = await thread();
+    for (const emoji of ['👩🏽‍❤️‍💋‍👨🏿', '🏳️‍🌈', '👍🏽', '🇺🇦', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '#️⃣', '🐦‍🔥']) {
       await react(author, reply.id, emoji).expect(200);
-
-    for (const emoji of ['a', '👍👍', ':blob:', '', '❤']) {
-      const refused = await react(author, reply.id, emoji).expect(400);
-      expect(refused.body.errorCode).toBe('VALIDATION_FAILED');
+      const [shown] = await commentsOf(author, open.id);
+      expect(shown.reactions.items).toEqual([{ emoji, count: 1, mine: true }]);
     }
-    await http()
-      .put(`/api/v1/posts/${reply.id}/reaction`)
-      .set(author.auth)
-      .send({ emoji: '👍', extra: true })
-      .expect(400);
+  });
+
+  it('refuses what is not one emoji, and keeps the reaction given before', async () => {
+    const { author, open, reply } = await thread();
+    await react(author, reply.id, '😂').expect(200);
+    for (const emoji of [
+      '',
+      'a',
+      'nice',
+      '1',
+      '\u00a9',
+      '\u2764',
+      '👍👍',
+      '👍x',
+      ' 👍',
+      '👍\n',
+      '<b>👍</b>',
+      ':blob:',
+      '🇦🇦',
+      '👍\u200d👍',
+      '\u200d',
+      '\u202e👍',
+      '\ud83d',
+      '👍'.repeat(17),
+      'a'.repeat(10_000),
+    ]) {
+      const refused = await react(author, reply.id, emoji).expect(400);
+      const label = JSON.stringify(
+        emoji.length > 20 ? `${emoji.slice(0, 8)}… (${emoji.length})` : emoji,
+      );
+      expect(refused.body.errorCode, label).toBe('VALIDATION_FAILED');
+      const paths = (refused.body.issues as { path: string }[]).map(
+        (issue) => issue.path,
+      );
+      expect(new Set(paths), label).toEqual(new Set(['emoji']));
+    }
+    for (const body of [
+      {},
+      { emoji: null },
+      { emoji: 1 },
+      { emoji: ['👍'] },
+      { emoji: { text: '👍' } },
+      { emoji: '👍', extra: true },
+    ])
+      await http()
+        .put(`/api/v1/posts/${reply.id}/reaction`)
+        .set(author.auth)
+        .send(body)
+        .expect(400);
+    const [shown] = await commentsOf(author, open.id);
+    expect(shown.reactions.items).toEqual([
+      { emoji: '😂', count: 1, mine: true },
+    ]);
+  });
+
+  it("says in the person's language that it must be one emoji", async () => {
+    const { author, reply } = await thread();
+    for (const [language, message] of [
+      ['en', 'Must be one emoji.'],
+      ['uk', 'Має бути одне емодзі.'],
+    ]) {
+      const refused = await http()
+        .put(`/api/v1/posts/${reply.id}/reaction`)
+        .set(author.auth)
+        .set('Accept-Language', language)
+        .send({ emoji: 'nice' })
+        .expect(400);
+      expect(refused.body.issues).toEqual([{ path: 'emoji', message }]);
+    }
   });
 
   it('refuses a reaction to a post, and to what the user cannot read', async () => {

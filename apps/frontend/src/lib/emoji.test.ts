@@ -25,6 +25,15 @@ describe('loadEmoji and searchEmoji', () => {
     expect(en.find((entry) => entry.emoji === '🔥')?.tones).toBeUndefined()
   })
 
+  // Whatever the picker offers must be a reaction the server and devices take.
+  it('offers only emoji a reaction may be, in every language and skin tone', async () => {
+    for (const language of ['en', 'uk'] as const) {
+      const offered = (await loadEmoji(language)).flatMap((entry) => [entry.emoji, ...(entry.tones ?? [])])
+      expect(offered.length).toBeGreaterThan(1800)
+      expect(offered.filter((emoji) => !isReactionEmoji(emoji))).toEqual([])
+    }
+  })
+
   it('finds 🔥 by “fire” in English, by its Ukrainian name, and by English among Ukrainian names', async () => {
     const [en, uk] = await Promise.all([loadEmoji('en'), loadEmoji('uk')])
     expect(searchEmoji(en, 'fire')[0].emoji).toBe('🔥')
@@ -50,6 +59,11 @@ describe('recent emoji', () => {
   it('reads nothing from broken storage', () => {
     localStorage.setItem('k', '{')
     expect(readRecentEmoji('k')).toEqual([])
+  })
+
+  it('reads only emoji from storage: no text, several emoji or a custom shortcode', () => {
+    localStorage.setItem('k', JSON.stringify(['🔥', 'nice', '👍👍', ':blob:', '', 7, null, ['👍'], '👍🏽']))
+    expect(readRecentEmoji('k')).toEqual(['🔥', '👍🏽'])
   })
 })
 

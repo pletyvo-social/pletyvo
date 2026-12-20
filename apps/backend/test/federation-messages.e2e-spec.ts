@@ -2199,5 +2199,43 @@ describe('Encrypted messages between servers (e2e)', () => {
       },
       LONG,
     );
+
+    it(
+      'drops a reaction to a message that is an emoji in the clear, or not the encrypted form',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        const content = (fields: Record<string, unknown>) =>
+          JSON.stringify({
+            v: 1,
+            keyId: sealed.keyId,
+            ciphertext: sealedReaction(),
+            ...fields,
+          });
+        for (const changes of [
+          // As a comment's reaction: the emoji in the clear.
+          { content: '🔥', mediaType: undefined },
+          { content: '🔥' },
+          { content: 'not json' },
+          { content: content({ v: 2 }) },
+          { content: content({ keyId: 'not-a-uuid' }) },
+          { content: content({ ciphertext: '🔥' }) },
+          { content: content({ ciphertext: toBase64Url(randomBytes(283)) }) },
+          { content: content({ ciphertext: toBase64Url(randomBytes(285)) }) },
+          { content: content({ ciphertext: undefined }) },
+          {
+            content: JSON.stringify({ v: 1, keyId: sealed.keyId, emoji: '🔥' }),
+          },
+          { content: undefined },
+        ])
+          await handled(
+            reacted,
+            bo,
+            emojiReact(bo, sealed.uri, alice.actor, sealed.keyId, changes),
+            inboxOf(alice),
+          );
+        expect(await reactionsOf(alice, id, row.id)).toEqual([]);
+      },
+      LONG,
+    );
   });
 });

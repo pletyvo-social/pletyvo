@@ -2,10 +2,20 @@ import {
   type AccountRecordJson,
   accountRecordFromJson,
   type ChatKeyEnvelopeJson,
+  concat,
   deriveAccountKeys,
+  E2eeError,
+  encodeFields,
   generateRootSecret,
   buildAccountRecord,
   accountRecordToJson,
+  hkdf,
+  randomBytes,
+  seal,
+  toBase64Url,
+  u32be,
+  utf8,
+  uuidBytes,
 } from '@pletyvo/e2ee'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api'
@@ -398,5 +408,53 @@ describe('Device', () => {
     await world.device(OLENA, 2)
     await expect(taras.react(world.conversationFor(TARAS), rowOf(world, taras, 0), '👍')).rejects.toBeInstanceOf(KeysChangedError)
     expect(world.reactions.size).toBe(0)
+  })
+
+  it('sends nothing for what is not one emoji', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    await send(world, olena, 'hello')
+    for (const junk of ['', 'nice', '👍👍', '👍 ', ':blob:', '<b>👍</b>', '\u2764', '\u202e👍'])
+      await expect(taras.react(world.conversationFor(TARAS), rowOf(world, taras, 0), junk), JSON.stringify(junk)).rejects.toBeInstanceOf(E2eeError)
+    expect(world.reactions.size).toBe(0)
+  })
+
+  it('shows no reaction the server garbled, nor one a changed client sealed around junk', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    const taras = await world.device(TARAS)
+    await send(world, olena, 'one')
+    await send(world, olena, 'two')
+    await taras.react(world.conversationFor(TARAS), rowOf(world, taras, 0), '😂')
+    const [first, second] = world.rows
+    const given = world.reactions.get(first.id)![0]
+    const { chatKey } = (await olena.chatKeys(world.conversationFor(OLENA))).keys.get(given.keyId)!
+    // Sealed as a reaction is, with the right key, but around `json`.
+    const sealedAround = async (json: unknown) => {
+      const body = utf8(JSON.stringify(json))
+      const padded = new Uint8Array(256)
+      padded.set(concat(u32be(body.length), body))
+      const label = utf8('pletyvo/e2ee/v1/reaction')
+      const key = hkdf(chatKey, encodeFields(utf8(second.senderUri), uuidBytes(second.clientId), utf8(TARAS)), label)
+      const aad = encodeFields(label, uuidBytes(given.keyId), utf8(second.senderUri), uuidBytes(second.clientId), utf8(TARAS))
+      return toBase64Url(await seal(key, padded, aad))
+    }
+    const sentAt = new Date().toISOString()
+    // The rule this test rides on: the right emoji, sealed so, reads.
+    world.reactions.set(second.id, [{ ...given, ciphertext: await sealedAround({ v: 1, type: 'reaction', emoji: '🔥', sentAt }) }])
+    expect(await reactionsRead(world, olena)).toEqual([[['😂', false]], [['🔥', false]]])
+
+    for (const ciphertext of [
+      'not base64!',
+      '',
+      toBase64Url(randomBytes(284)),
+      toBase64Url(randomBytes(12)),
+      ...(await Promise.all(['nice', '🔥🔥', '', ':blob:', '🔥 ', 7, null, ['🔥']].map((emoji) => sealedAround({ v: 1, type: 'reaction', emoji, sentAt })))),
+      await sealedAround({ v: 1, type: 'reaction', sentAt }),
+    ]) {
+      world.reactions.set(second.id, [{ ...given, ciphertext }])
+      expect(await reactionsRead(world, olena), ciphertext.slice(0, 16)).toEqual([[['😂', false]], []])
+    }
   })
 })

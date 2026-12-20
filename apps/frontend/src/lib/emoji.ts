@@ -63,11 +63,11 @@ export function searchEmoji(list: EmojiEntry[], query: string, english?: EmojiEn
 
 const RECENT_LIMIT = 24
 
-/** The emoji picked last under `key`, the newest first. */
+/** The emoji picked last under `key`, the newest first: emoji only, whatever storage holds. */
 export function readRecentEmoji(key: string): string[] {
   try {
     const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').slice(0, RECENT_LIMIT) : []
+    return Array.isArray(list) ? list.filter(isReactionEmoji).slice(0, RECENT_LIMIT) : []
   } catch {
     return []
   }

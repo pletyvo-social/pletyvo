@@ -2346,6 +2346,56 @@ describe('Posts from other servers (e2e)', () => {
       expect(rows).toEqual([]);
     });
 
+    it('drops an EmojiReact that is not one emoji, and keeps the reaction it had', async () => {
+      const { open, said } = await olenasComment();
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(said.id), '😂'),
+      );
+      for (const content of [
+        '',
+        'nice',
+        '<p>🔥</p>',
+        '🔥 ',
+        '🔥🔥',
+        '🇦🇦',
+        '\u2764',
+        '\u202e👍',
+        '👍\u200d👍',
+        '👍'.repeat(17),
+        'a'.repeat(5_000),
+      ])
+        await delivered(
+          'emojiReact',
+          remote,
+          emojiReact(remote, uriOf(said.id), content),
+        );
+      // No content at all.
+      await delivered('emojiReact', remote, {
+        ...emojiReact(remote, uriOf(said.id), ''),
+        content: undefined,
+      });
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([
+        { emoji: '😂', count: 1, mine: false },
+      ]);
+      const notified = async () =>
+        (
+          (await t.http().get('/api/v1/notifications').set(olena.auth)).body
+            .items as {
+            type: string;
+            emoji: string | null;
+            comment: { id: string } | null;
+          }[]
+        )
+          .filter(
+            (item) => item.type === 'reaction' && item.comment?.id === said.id,
+          )
+          .map((item) => item.emoji);
+      await until(async () => (await notified()).length > 0);
+      expect(await notified()).toEqual(['😂']);
+    });
+
     it('takes a reaction back with an Undo of it, and keeps one undone before it came undone', async () => {
       const { open, said } = await olenasComment();
       const first = emojiReact(remote, uriOf(said.id), '😮');

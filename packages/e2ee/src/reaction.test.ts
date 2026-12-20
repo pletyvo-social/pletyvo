@@ -25,6 +25,50 @@ const reactor = 'https://b.example/users/bob';
 const where = { chatKey, keyId, messageSender, messageClientId, reactor };
 const sentAt = '2026-12-20T12:00:00.000Z';
 
+/** One emoji each, of every kind people pick. */
+const EMOJI = [
+  '👍',
+  '❤️',
+  '👍🏾',
+  '🏽',
+  '🇺🇦',
+  '🏴󠁧󠁢󠁳󠁣󠁴󠁿',
+  '#️⃣',
+  '©️',
+  '🏳️‍🌈',
+  '👩🏽‍❤️‍💋‍👨🏿',
+  '🐦‍🔥',
+];
+
+/** Not one emoji: text, several, broken sequences, markup, control characters. */
+const JUNK = [
+  '',
+  'a',
+  'УКР',
+  '1',
+  '\u00a9',
+  '\u2764',
+  '#\u20e3',
+  '👍👍',
+  '👍x',
+  '👍 ',
+  ' 👍',
+  '\n👍',
+  '👍\u0000',
+  '\u202e👍',
+  '<b>👍</b>',
+  ':blob:',
+  '🇦🇦',
+  '🇦',
+  '👍🏽🏽',
+  '👍\u200d👍',
+  '\u200d',
+  '\ufe0f',
+  '\ud83d',
+  '👍'.repeat(17),
+  'a'.repeat(10_000),
+];
+
 /** Whatever JSON, padded and sealed as a reaction is. */
 const sealedByHand = (json: unknown) => {
   const body = utf8(JSON.stringify(json));
@@ -88,10 +132,51 @@ describe('a reaction', () => {
   });
 
   it('refuses to encrypt what is not one emoji', async () => {
-    for (const emoji of ['a', '👍👍', '', ':blob:'])
+    for (const emoji of JUNK)
+      expect(
+        await codeOf(() => encryptReaction({ ...where, emoji, sentAt })),
+        JSON.stringify(emoji.slice(0, 20)),
+      ).toBe('invalid_input');
+    for (const emoji of [null, 1, ['👍']] as unknown as string[])
       expect(
         await codeOf(() => encryptReaction({ ...where, emoji, sentAt })),
       ).toBe('invalid_input');
+  });
+
+  it('encrypts and decrypts every kind of emoji', async () => {
+    for (const emoji of EMOJI) {
+      const ciphertext = await encryptReaction({ ...where, emoji, sentAt });
+      expect(ciphertext.length).toBe(REACTION_CIPHERTEXT_BYTES);
+      expect((await decryptReaction({ ...where, ciphertext })).emoji).toBe(
+        emoji,
+      );
+    }
+  });
+
+  // What a changed client could seal with the right key: it must not show.
+  it('refuses a reaction sealed around what is not one emoji', async () => {
+    for (const emoji of [
+      ...JUNK.filter((value) => value.length < 100),
+      null,
+      7,
+      ['👍'],
+      { text: '👍' },
+    ]) {
+      const ciphertext = await sealedByHand({
+        v: 1,
+        type: 'reaction',
+        emoji,
+        sentAt,
+      });
+      expect(
+        await codeOf(() => decryptReaction({ ...where, ciphertext })),
+        JSON.stringify(emoji),
+      ).toBe('decrypt_failed');
+    }
+    const noEmoji = await sealedByHand({ v: 1, type: 'reaction', sentAt });
+    expect(
+      await codeOf(() => decryptReaction({ ...where, ciphertext: noEmoji })),
+    ).toBe('decrypt_failed');
   });
 
   it('says so when it is of a newer version, and refuses another kind', async () => {
@@ -104,7 +189,12 @@ describe('a reaction', () => {
     expect(
       await codeOf(() => decryptReaction({ ...where, ciphertext: newer })),
     ).toBe('unsupported_version');
-    const text = await sealedByHand({ v: 1, type: 'text', emoji: '👍', sentAt });
+    const text = await sealedByHand({
+      v: 1,
+      type: 'text',
+      emoji: '👍',
+      sentAt,
+    });
     expect(
       await codeOf(() => decryptReaction({ ...where, ciphertext: text })),
     ).toBe('decrypt_failed');
@@ -151,13 +241,20 @@ describe('a reaction', () => {
 });
 
 describe('isReactionEmoji', () => {
-  it('takes one emoji, skin tones and joined ones too', () => {
-    for (const emoji of ['👍', '❤️', '🏳️‍🌈', '👩🏽‍❤️‍💋‍👨🏿', '👍🏾'])
-      expect(isReactionEmoji(emoji)).toBe(true);
+  it('takes one emoji: skin tones, flags, keycaps and joined ones too', () => {
+    for (const emoji of EMOJI) expect(isReactionEmoji(emoji), emoji).toBe(true);
   });
 
-  it('refuses text, two emoji, nothing and an unqualified heart', () => {
-    for (const value of ['a', '👍👍', '', ':blob:', '❤', '👍 '])
-      expect(isReactionEmoji(value)).toBe(false);
+  it('refuses text, several emoji, broken sequences and control characters', () => {
+    for (const value of JUNK)
+      expect(isReactionEmoji(value), JSON.stringify(value.slice(0, 20))).toBe(
+        false,
+      );
+  });
+
+  // A regular expression reads ['👍'] as the text '👍'.
+  it('refuses what is no text, an emoji in a list too', () => {
+    for (const value of [null, undefined, 1, ['👍'], { emoji: '👍' }])
+      expect(isReactionEmoji(value), JSON.stringify(value)).toBe(false);
   });
 });
