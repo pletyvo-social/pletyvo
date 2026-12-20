@@ -2,7 +2,17 @@ import type { AccountRecord } from '@pletyvo/e2ee'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import { type Device, KeysChangedError, type Readout } from '../e2ee/device'
-import { conversationById, deleteMessage, markRead, messagesOf, type Conversation, type MessageRow } from './api'
+import {
+  conversationById,
+  deleteMessage,
+  markRead,
+  messageReactions,
+  messagesOf,
+  unreactToMessage,
+  type Conversation,
+  type MessageReactionView,
+  type MessageRow,
+} from './api'
 import { emitMessageEvent } from './events'
 import { type SealedFile, sealAndUpload } from './files'
 import { previewsNow } from './previews'
@@ -19,6 +29,8 @@ vi.mock('./api', () => ({
   block: vi.fn(),
   unblock: vi.fn(),
   unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })),
+  unreactToMessage: vi.fn(),
+  messageReactions: vi.fn(),
 }))
 vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
 vi.mock('./files', async (importOriginal) => ({ ...(await importOriginal<typeof import('./files')>()), sealAndUpload: vi.fn() }))
@@ -51,6 +63,7 @@ const row = (id: string, mine: boolean): MessageRow => ({
   deletedAt: null,
   expiresAt: null,
   retention: null,
+  reactions: [],
 })
 
 const changedRecord = { actor: TARAS, keyVersion: 2 } as AccountRecord
@@ -475,5 +488,99 @@ describe('Thread', () => {
     await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('photo'))
     const sent = device.send.mock.calls.map((call) => (call[1] as { attachmentIds: string[] }).attachmentIds)
     expect(sent).toEqual([['upload-1'], ['upload-1'], ['upload-2']])
+  })
+})
+
+describe('Thread: reactions', () => {
+  /** A reaction the fake device reads as its ciphertext, when it has its key. */
+  const reaction = (emoji: string, mine: boolean, keyId = 'k1'): MessageReactionView => ({
+    actorUri: mine ? OLENA : TARAS,
+    mine,
+    keyId,
+    ciphertext: emoji,
+    publishedAt: '2026-12-16T10:00:00Z',
+  })
+
+  /** The fake device, with chat keys `held` (it reads only reactions under them). */
+  function reactingDevice(held: Set<string>) {
+    const device = fakeDevice(calls)
+    return {
+      ...device,
+      chatKeys: vi.fn(async () => {
+        calls.push('keys')
+        return { keys: new Map([...held].map((id) => [id, {}])), missingKeyIds: new Set<string>(), unverifiedKeyIds: new Set<string>(), changed: null }
+      }),
+      readReactions: vi.fn(async (_c: Conversation, r: MessageRow, keys: { keys: Map<string, unknown> }) =>
+        r.reactions.filter((x) => keys.keys.has(x.keyId)).map((x) => ({ emoji: x.ciphertext, mine: x.mine })),
+      ),
+      react: vi.fn(),
+    }
+  }
+
+  const reactionsOf = (thread: ReturnType<typeof threadOf>) =>
+    Object.fromEntries(thread.snapshot().messages.flatMap((m) => (m.kind === 'row' ? [[m.id, m.reactions.map((r) => `${r.emoji}${r.mine ? '*' : ''}`)]] : [])))
+
+  it("shows what each row's reactions say", async () => {
+    vi.mocked(messagesOf).mockResolvedValue({
+      items: [{ ...row('02', false), reactions: [reaction('🔥', true), reaction('😂', false)] }, row('01', true)],
+      hasMore: false,
+    })
+    const thread = threadOf('reactions-shown', reactingDevice(new Set(['k1'])) as unknown as Device)
+    await thread.open()
+    expect(reactionsOf(thread)).toEqual({ '01': [], '02': ['🔥*', '😂'] })
+  })
+
+  it('asks for the chat keys again when a reaction comes under one it has not got', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [row('02', false)], hasMore: false })
+    const held = new Set(['k1'])
+    const device = reactingDevice(held)
+    const thread = threadOf('reactions-new-key', device as unknown as Device)
+    await thread.open()
+    // Taras started over: his reaction is under a key made since.
+    held.add('k2')
+    vi.mocked(messageReactions).mockResolvedValue({ items: [reaction('👍', false, 'k2')] })
+    calls.length = 0
+    emitMessageEvent({ event: 'message_reaction', conversationId: 'reactions-new-key', messageId: '02' })
+    await vi.waitFor(() => expect(reactionsOf(thread)).toEqual({ '02': ['👍'] }))
+    expect(messageReactions).toHaveBeenCalledWith('reactions-new-key', '02')
+    // That message's reactions only, and the keys: no page of messages.
+    expect(calls).toEqual(['keys'])
+  })
+
+  it('shows a reaction at once, and goes back when the server refuses it', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [{ ...row('02', false), reactions: [reaction('😂', false)] }], hasMore: false })
+    const device = reactingDevice(new Set(['k1']))
+    const thread = threadOf('reactions-refused', device as unknown as Device)
+    await thread.open()
+    let refuse: (error: unknown) => void = () => {}
+    device.react.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    const reacting = thread.react('02', '🔥')
+    expect(reactionsOf(thread)).toEqual({ '02': ['😂', '🔥*'] })
+    expect(device.react).toHaveBeenCalledWith(conversation, expect.objectContaining({ id: '02' }), '🔥')
+    refuse(new ApiError(403, 'MESSAGE_REACTION_REFUSED', 'no'))
+    await expect(reacting).rejects.toMatchObject({ code: 'MESSAGE_REACTION_REFUSED' })
+    expect(reactionsOf(thread)).toEqual({ '02': ['😂'] })
+  })
+
+  it('shows what the server answers once it took the reaction', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [row('02', false)], hasMore: false })
+    const device = reactingDevice(new Set(['k1']))
+    const thread = threadOf('reactions-taken', device as unknown as Device)
+    await thread.open()
+    device.react.mockResolvedValue({ items: [reaction('🔥', true)] })
+    await thread.react('02', '🔥')
+    expect(reactionsOf(thread)).toEqual({ '02': ['🔥*'] })
+  })
+
+  it('takes the reaction back when the same emoji is picked again', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [{ ...row('02', false), reactions: [reaction('🔥', true)] }], hasMore: false })
+    vi.mocked(unreactToMessage).mockResolvedValue({ items: [] })
+    const device = reactingDevice(new Set(['k1']))
+    const thread = threadOf('reactions-back', device as unknown as Device)
+    await thread.open()
+    await thread.react('02', '🔥')
+    expect(unreactToMessage).toHaveBeenCalledWith('reactions-back', '02')
+    expect(device.react).not.toHaveBeenCalled()
+    expect(reactionsOf(thread)).toEqual({ '02': [] })
   })
 })

@@ -95,7 +95,8 @@ export function ReactionChips({
 
 /**
  * The quick reactions in a row, the viewer's pressed, and a chevron that
- * swaps the row for every emoji. Picking one calls `onPick`.
+ * swaps the row for every emoji, or calls `onExpand` to show them
+ * elsewhere. Picking one calls `onPick`.
  */
 export function QuickReactions({ current, onPick, onExpand }: { current: string | null; onPick: (emoji: string) => void; onExpand?: () => void }) {
   const { t } = useTranslation()
@@ -114,10 +115,7 @@ export function QuickReactions({ current, onPick, onExpand }: { current: string 
         aria-label={t('reactions.more')}
         title={t('reactions.more')}
         aria-expanded={false}
-        onClick={() => {
-          setAll(true)
-          onExpand?.()
-        }}
+        onClick={() => (onExpand ? onExpand() : setAll(true))}
       >
         <Icon name="chevronDown" size={18} />
       </button>

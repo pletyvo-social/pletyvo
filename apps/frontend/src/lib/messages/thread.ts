@@ -3,7 +3,16 @@ import type { AccountRecord } from '@pletyvo/e2ee'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
-import { type ChatKeys, type Device, ForgedRecordError, KeysChangedError, OwnKeysReplacedError, type Readout, takenAsWritten } from '../e2ee/device'
+import {
+  type ChatKeys,
+  type Device,
+  ForgedRecordError,
+  KeysChangedError,
+  OwnKeysReplacedError,
+  type Readout,
+  type ShownReaction,
+  takenAsWritten,
+} from '../e2ee/device'
 import { onSignedOut, sessionGeneration } from '../session'
 import {
   acceptConversation,
@@ -13,9 +22,12 @@ import {
   declineConversation,
   deleteMessage,
   markRead,
+  messageReactions,
   messagesOf,
+  type MessageReactionView,
   type MessageRow,
   unblock,
+  unreactToMessage,
 } from './api'
 import { onMessageEvent } from './events'
 import { type FileRef, makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
@@ -31,6 +43,9 @@ import { refreshUnreadMessages } from './unread'
  */
 
 const PAGE = 30
+
+/** What a row's reactions are, to know when they changed: read once per change. */
+const signatureOf = (reactions: MessageReactionView[]) => reactions.map((r) => `${r.actorUri} ${r.keyId} ${r.ciphertext}`).join('\n')
 
 /** A message of the person's own, still on its way, or refused. */
 export type Outgoing = {
@@ -48,7 +63,8 @@ export type Outgoing = {
 }
 
 export type Shown =
-  | { kind: 'row'; id: string; row: MessageRow; readout: Readout }
+  /** `reactions`: what the row's reactions say on this device, the person's own pick at once. */
+  | { kind: 'row'; id: string; row: MessageRow; readout: Readout; reactions: ShownReaction[] }
   | { kind: 'outgoing'; id: string; outgoing: Outgoing }
 
 export type ThreadState = {
@@ -87,6 +103,14 @@ export class Thread {
   private readonly rows = new Map<string, MessageRow>()
   private readonly readouts = new Map<string, Readout>()
   private readonly outgoing = new Map<string, Outgoing>()
+  /**
+   * What each row's reactions said when last read: `complete` once every
+   * one's key was here (one under a key still to come is read again).
+   */
+  private readonly reactionReads = new Map<string, { signature: string; shown: ShownReaction[]; complete: boolean }>()
+  /** The person's own pick, shown until the server answers; `turn` tells the latest. */
+  private readonly picks = new Map<string, { emoji: string | null; turn: number }>()
+  private pickTurn = 0
   private keys: ChatKeys | null = null
   private loaded = false
   private readUpTo: string | null = null
@@ -144,6 +168,7 @@ export class Thread {
       if (at <= now) {
         this.rows.delete(row.id)
         this.readouts.delete(row.id)
+        this.reactionReads.delete(row.id)
       } else next = Math.min(next, at)
     }
     // Timers wait at most about 24.8 days: a longer one wakes early and sets the next.
@@ -167,6 +192,7 @@ export class Thread {
       id: row.id,
       row,
       readout: this.readouts.get(row.id) ?? { status: 'waiting' },
+      reactions: this.reactionsShown(row.id),
     }))
     for (const outgoing of [...this.outgoing.values()].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)))
       messages.push({ kind: 'outgoing', id: `outgoing:${outgoing.clientId}`, outgoing })
@@ -176,6 +202,15 @@ export class Thread {
       const readout = this.readouts.get(newest.id)
       if (readout) setPreview(this.id, { messageId: newest.id, mine: newest.mine, readout, files: newest.attachments.length, expiresAt: newest.expiresAt })
     }
+  }
+
+  /** A row's reactions as read, with the person's own pick on its way in place of theirs. */
+  private reactionsShown(messageId: string): ShownReaction[] {
+    const shown = this.reactionReads.get(messageId)?.shown ?? []
+    const pick = this.picks.get(messageId)
+    if (!pick) return shown
+    const others = shown.filter((reaction) => !reaction.mine)
+    return pick.emoji ? [...others, { emoji: pick.emoji, mine: true }] : others
   }
 
   private get conversation(): Conversation {
@@ -221,6 +256,7 @@ export class Thread {
       if (gap) {
         this.rows.clear()
         this.readouts.clear()
+        this.reactionReads.clear()
         this.pagedUpTo = null
         this.pagedFrom = null
       }
@@ -250,21 +286,41 @@ export class Thread {
     }
   }
 
-  /** Asks for the chat keys (with `fresh`, or when a row needs one) and decrypts what isn't yet. */
+  /**
+   * Asks for the chat keys (with `fresh`, or when a row or a new reaction
+   * needs one) and decrypts what isn't yet: messages, then reactions.
+   */
   private async readAll(fresh: boolean) {
     const unread = [...this.rows.values()].filter((row) => {
       const readout = this.readouts.get(row.id)
       return !readout || readout.status === 'waiting' || readout.status === 'unverified'
     })
-    if (unread.length === 0 && !fresh) return
-    if (fresh || !this.keys || unread.some((row) => !this.keys!.keys.has(row.keyId))) {
+    const changedReactions = [...this.rows.values()].filter((row) => this.reactionReads.get(row.id)?.signature !== signatureOf(row.reactions))
+    if (unread.length === 0 && changedReactions.length === 0 && !fresh) return
+    const needsKey = (keyId: string) => !this.keys!.keys.has(keyId)
+    const refetch =
+      fresh ||
+      !this.keys ||
+      unread.some((row) => needsKey(row.keyId)) ||
+      changedReactions.some((row) => row.reactions.some((reaction) => needsKey(reaction.keyId)))
+    if (refetch) {
       this.keys = await this.device.chatKeys(this.conversation)
       if (this.keys.changed && !this.state.changed) this.set({ changed: this.keys.changed })
     }
+    const keys = this.keys!
     for (const row of unread) {
-      const readout = await this.device.read(this.conversation, row, this.keys)
+      const readout = await this.device.read(this.conversation, row, keys)
       // Taken back, or read again, meanwhile: what it says now stands.
       if (this.rows.get(row.id) === row) this.readouts.set(row.id, readout)
+    }
+    for (const row of [...this.rows.values()]) {
+      const signature = signatureOf(row.reactions)
+      const known = this.reactionReads.get(row.id)
+      // Read again only when they changed, or keys came that some waited for.
+      if (known && known.signature === signature && (known.complete || !refetch)) continue
+      const shown = row.reactions.length ? await this.device.readReactions(this.conversation, row, keys) : []
+      const complete = row.reactions.every((reaction) => keys.keys.has(reaction.keyId))
+      if (this.rows.get(row.id) === row) this.reactionReads.set(row.id, { signature, shown, complete })
     }
   }
 
@@ -338,6 +394,58 @@ export class Thread {
     this.rows.set(messageId, { ...row, ciphertext: null, deletedAt: new Date().toISOString() })
     this.readouts.set(messageId, { status: 'deleted' })
     this.publish()
+  }
+
+  /** Keeps `reactions` as a message's now, and reads them. */
+  private async reactionsAre(messageId: string, reactions: MessageReactionView[]) {
+    const row = this.rows.get(messageId)
+    if (!row) return
+    this.rows.set(messageId, { ...row, reactions })
+    // Kept though a key can't be read now: the next read tries again.
+    await this.readAll(false).catch(() => undefined)
+  }
+
+  /** A `message_reaction` event: that message's reactions only are read again. */
+  async reactionsCame(messageId: string): Promise<void> {
+    if (!this.loaded || !this.rows.has(messageId)) return
+    try {
+      const { items } = await messageReactions(this.id, messageId)
+      await this.reactionsAre(messageId, items)
+      this.publish()
+    } catch {
+      // The next event, or reading the chat again, brings them.
+    }
+  }
+
+  /**
+   * Reacts to a message with `emoji`, sealed on this device, or takes the
+   * person's reaction back (null, or the emoji they gave already). Shown
+   * at once; refused, it goes back, and this throws what was refused.
+   */
+  async react(messageId: string, emoji: string | null): Promise<void> {
+    const row = this.rows.get(messageId)
+    if (!row) return
+    const current = this.reactionsShown(messageId).find((reaction) => reaction.mine)?.emoji ?? null
+    const wanted = emoji === current ? null : emoji
+    const turn = ++this.pickTurn
+    const latest = () => this.picks.get(messageId)?.turn === turn
+    this.picks.set(messageId, { emoji: wanted, turn })
+    this.publish()
+    try {
+      const { items } = wanted ? await this.device.react(this.conversation, row, wanted) : await unreactToMessage(this.id, messageId)
+      if (!latest()) return
+      await this.reactionsAre(messageId, items)
+      if (latest()) this.picks.delete(messageId)
+      this.publish()
+    } catch (error) {
+      if (latest()) {
+        this.picks.delete(messageId)
+        this.publish()
+      }
+      if (error instanceof KeysChangedError) this.set({ changed: error.record })
+      if (error instanceof OwnKeysReplacedError) ownKeysReplaced()
+      throw error
+    }
   }
 
   /** Marks read up to the newest row, if it is newer than what was marked. */
@@ -568,6 +676,7 @@ onMessageEvent((event) => {
   if (!thread) return
   if (event.event === 'message') void thread.loadNewer()
   else if (event.event === 'message_deleted') thread.messageDeleted(event.messageId)
+  else if (event.event === 'message_reaction') void thread.reactionsCame(event.messageId)
   else if (event.event === 'chat_key') void thread.keysCame()
   else if (event.event === 'chat_accepted' || event.event === 'chat_request') void thread.refreshConversation()
 })

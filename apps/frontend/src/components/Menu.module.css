@@ -86,3 +86,9 @@
   margin: var(--space-1) var(--space-2);
   background: var(--color-border);
 }
+
+/* Above the items: quick reactions, say. */
+.top {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--color-border);
+}

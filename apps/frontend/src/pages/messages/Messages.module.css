@@ -1021,3 +1021,9 @@
   max-width: 78%;
   text-align: right;
 }
+
+/* Reactions under a bubble, on its side. */
+.reactions {
+  max-width: 62%;
+  padding: 0 var(--space-1);
+}

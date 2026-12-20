@@ -1286,7 +1286,8 @@
       "deleteBody": "It will be deleted for you and for {{name}}.",
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "Couldn't copy the message."
+      "copyFailed": "Couldn't copy the message.",
+      "reactFailed": "Couldn't send your reaction."
     },
     "link": {
       "title": "Open this link?",

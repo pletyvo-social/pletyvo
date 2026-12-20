@@ -43,6 +43,20 @@ export type Conversation = {
 /** `MessageAttachment`: `id` is what to ask this server for, `ref` what the payload names. */
 export type MessageAttachment = { id: string; ref: string; size: number }
 
+/** `MessageReaction`: one person's reaction to a message, still encrypted. */
+export type MessageReactionView = {
+  /** Who reacted: part of what the ciphertext is bound to. */
+  actorUri: string
+  mine: boolean
+  /** The chat key it is under: the one in use when it was given, not necessarily the message's. */
+  keyId: string
+  ciphertext: string
+  publishedAt: string
+}
+
+/** `MessageReactionList`: oldest first, one per person. */
+export type MessageReactionList = { items: MessageReactionView[] }
+
 /** `Message`: a row, still encrypted. */
 export type MessageRow = {
   id: string
@@ -59,6 +73,8 @@ export type MessageRow = {
   expiresAt: string | null
   /** On a change of the chat's retention, the value it set; null on any other message. */
   retention: string | null
+  /** Reactions to it, oldest first. */
+  reactions: MessageReactionView[]
 }
 
 export type MessagePage = { items: MessageRow[]; hasMore: boolean }
@@ -138,6 +154,16 @@ export const postMessage = (id: string, body: SendBody) =>
 
 export const deleteMessage = (id: string, messageId: string) =>
   api<void>(`/conversations/${id}/messages/${messageId}`, { method: 'DELETE' })
+
+/** Reacts to a message with an emoji sealed on the device: its reactions now. */
+export const reactToMessage = (id: string, messageId: string, body: { keyId: string; ciphertext: string }) =>
+  api<MessageReactionList>(`/conversations/${id}/messages/${messageId}/reaction`, { method: 'PUT', body })
+
+export const unreactToMessage = (id: string, messageId: string) =>
+  api<MessageReactionList>(`/conversations/${id}/messages/${messageId}/reaction`, { method: 'DELETE' })
+
+export const messageReactions = (id: string, messageId: string) =>
+  api<MessageReactionList>(`/conversations/${id}/messages/${messageId}/reactions`)
 
 export const markRead = (id: string, upTo: string) => api<void>(`/conversations/${id}/read`, { method: 'POST', body: { upTo } })
 

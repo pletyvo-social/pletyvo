@@ -27,6 +27,7 @@ const row = (mine: boolean): MessageRow => ({
   deletedAt: null,
   expiresAt: null,
   retention: null,
+  reactions: [],
 })
 
 const ok = (text: string, attachments: FileRef[] = []): Readout => ({
@@ -34,7 +35,13 @@ const ok = (text: string, attachments: FileRef[] = []): Readout => ({
   payload: { v: 1, type: 'text', text, sentAt: '2026-12-17T10:00:00.000Z', attachments },
 })
 
-const shownRow = (mine: boolean, readout: Readout): Shown => ({ kind: 'row', id: 'm1', row: row(mine), readout })
+const shownRow = (mine: boolean, readout: Readout, reactions: { emoji: string; mine: boolean }[] = []): Shown => ({
+  kind: 'row',
+  id: 'm1',
+  row: row(mine),
+  readout,
+  reactions,
+})
 
 describe('MessageBubble menu', () => {
   let host: HTMLDivElement
@@ -52,7 +59,7 @@ describe('MessageBubble menu', () => {
     }
     writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    thread = { remove: vi.fn().mockResolvedValue(undefined), retry: vi.fn(), discard: vi.fn() } as unknown as Thread
+    thread = { remove: vi.fn().mockResolvedValue(undefined), retry: vi.fn(), discard: vi.fn(), react: vi.fn().mockResolvedValue(undefined) } as unknown as Thread
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -64,10 +71,10 @@ describe('MessageBubble menu', () => {
     vi.restoreAllMocks()
   })
 
-  function render(shown: Shown, remote = false, accepted = true) {
+  function render(shown: Shown, remote = false, accepted = true, canReact = false) {
     act(() =>
       root.render(
-        createElement(MemoryRouter, null, createElement(MessageBubble, { shown, thread, otherName: 'Olena', remote, accepted })),
+        createElement(MemoryRouter, null, createElement(MessageBubble, { shown, thread, otherName: 'Olena', remote, accepted, canReact })),
       ),
     )
   }
@@ -273,5 +280,78 @@ describe('MessageBubble menu', () => {
     })
     expect(host.querySelector('strong')?.textContent).toBe('x')
     expect(moreButton()).toBeNull()
+  })
+
+  describe('reactions', () => {
+    const sticker: Readout = {
+      status: 'ok',
+      payload: { v: 1, type: 'sticker', sticker: { id: '00000000-0000-4000-8000-000000000001', caption: 'Cat' }, sentAt: '2026-12-17T10:00:00.000Z' },
+    }
+    const quick = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="group"] button')]
+    const chips = () => [...host.querySelectorAll<HTMLButtonElement>('ul[aria-label="Reactions"] button')]
+
+    it("gives the other person's sticker a menu of the quick reactions alone", () => {
+      render(shownRow(false, sticker), false, true, true)
+      act(() => moreButton()!.click())
+      expect(quick().map((b) => b.textContent)).toEqual(['👍', '❤️', '😂', '😮', '😢', '🔥', ''])
+      expect(items()).toEqual([])
+    })
+
+    it('puts the quick reactions above Copy, and none on a message that says nothing', () => {
+      render(shownRow(false, ok('hi')), false, true, true)
+      act(() => moreButton()!.click())
+      expect(quick()).toHaveLength(7)
+      expect(items()).toEqual(['Copy'])
+      render(shownRow(false, { status: 'deleted' }), false, true, true)
+      expect(moreButton()).toBeNull()
+    })
+
+    it('reacts from the quick row, and closes the menu', () => {
+      render(shownRow(false, ok('hi')), false, true, true)
+      act(() => moreButton()!.click())
+      act(() => quick().find((b) => b.textContent === '🔥')!.click())
+      expect(thread.react).toHaveBeenCalledWith('m1', '🔥')
+      expect(menu()).toBeNull()
+    })
+
+    it("takes the person's reaction back from its chip, and gives theirs from the other's", () => {
+      render(shownRow(false, ok('hi'), [{ emoji: '😂', mine: false }, { emoji: '🔥', mine: true }]), false, true, true)
+      expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+        ['😂1', 'false'],
+        ['🔥1', 'true'],
+      ])
+      act(() => chips()[1].click())
+      expect(thread.react).toHaveBeenLastCalledWith('m1', null)
+      act(() => chips()[0].click())
+      expect(thread.react).toHaveBeenLastCalledWith('m1', '😂')
+    })
+
+    it('counts one emoji the two people both gave', () => {
+      render(shownRow(false, ok('hi'), [{ emoji: '👍', mine: false }, { emoji: '👍', mine: true }]), false, true, true)
+      expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['👍2', 'true']])
+    })
+
+    it('says when a reaction was refused', async () => {
+      vi.mocked(thread.react).mockRejectedValue(new Error('offline'))
+      render(shownRow(false, ok('hi')), false, true, true)
+      act(() => moreButton()!.click())
+      await act(async () => quick()[0].click())
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't send your reaction.")
+    })
+
+    it('opens every emoji from the chevron, in place of the menu', () => {
+      render(shownRow(false, ok('hi')), false, true, true)
+      act(() => moreButton()!.click())
+      act(() => host.querySelector<HTMLButtonElement>('[role="menu"] button[aria-label="More emoji"]')!.click())
+      expect(menu()).toBeNull()
+      expect(document.querySelector('dialog input[type="search"]')).not.toBeNull()
+    })
+
+    it('shows reactions but takes none where the chat does not take them', () => {
+      render(shownRow(false, ok('hi'), [{ emoji: '😂', mine: false }]), false, false, false)
+      act(() => moreButton()!.click())
+      expect(quick()).toEqual([])
+      expect(chips()[0].getAttribute('aria-disabled')).toBe('true')
+    })
   })
 })

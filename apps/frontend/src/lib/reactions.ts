@@ -22,6 +22,16 @@ export function applyReaction(items: ReactionCount[], emoji: string | null): Rea
   return next.filter((item) => item.count > 0)
 }
 
+/** Reactions as each person gave them (a message's), counted by emoji in the order first given. */
+export function countReactions(given: { emoji: string; mine: boolean }[]): ReactionCount[] {
+  const counts = new Map<string, ReactionCount>()
+  for (const { emoji, mine } of given) {
+    const known = counts.get(emoji) ?? { emoji, count: 0, mine: false }
+    counts.set(emoji, { emoji, count: known.count + 1, mine: known.mine || mine })
+  }
+  return [...counts.values()]
+}
+
 /** Reacts to a comment, or takes the reaction back (`null`): its reactions now. */
 export function setReaction(commentId: string, emoji: string | null): Promise<Reactions> {
   return emoji

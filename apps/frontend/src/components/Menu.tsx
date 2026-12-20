@@ -21,6 +21,8 @@ type Props = {
   at?: { x: number; y: number } | null
   /** The button can't be pressed (an action from the list is under way, say). */
   disabled?: boolean
+  /** Shown above the items, in the list (quick reactions, say): the arrow keys go through its buttons first. */
+  top?: ReactNode
 }
 
 /** The least room kept between an open list and the window's edge. */
@@ -56,8 +58,11 @@ function limitsOf(element: HTMLElement) {
   return viewport
 }
 
+/** What the arrow keys go through: the top's buttons, then the items. */
+const STOPS = '[data-menu-top] button, [role="menuitem"]'
+
 /** A button that opens a list of actions. Arrow keys move, Escape closes. */
-export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange, at, disabled }: Props) {
+export function Menu({ items, label, trigger, buttonClassName, open: openFromOutside, onOpenChange, at, disabled, top }: Props) {
   const [ownOpen, setOwnOpen] = useState(false)
   const open = openFromOutside ?? ownOpen
   const setOpen = (value: boolean) => {
@@ -102,7 +107,7 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
   useEffect(() => {
     if (!open) return
     // Not scrolled to: a list opened at a point is already where it is seen.
-    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+    root.current?.querySelector<HTMLElement>(STOPS)?.focus({ preventScroll: true })
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) closeFromOutside()
     }
@@ -127,12 +132,13 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
   }
 
   function keys(e: KeyboardEvent) {
-    const all = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    const all = [...(root.current?.querySelectorAll<HTMLElement>(STOPS) ?? [])]
     const at = all.indexOf(document.activeElement as HTMLElement)
     if (e.key === 'Escape') {
       e.preventDefault()
       close()
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (at >= 0 || !(e.target as Element).closest('[data-menu-top]'))) {
+      // A field or a grid in the top keeps its own arrows.
       e.preventDefault()
       const step = e.key === 'ArrowDown' ? 1 : -1
       all[(at + step + all.length) % all.length]?.focus()
@@ -169,6 +175,11 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
             ...(place.maxHeight !== null ? { maxHeight: place.maxHeight, overflowY: 'auto' } : {}),
           }}
         >
+          {top && (
+            <li role="none" data-menu-top="" className={styles.top}>
+              {top}
+            </li>
+          )}
           {items.map((item) =>
             'separator' in item ? (
               <li key={item.id} role="separator" className={styles.separator} />

@@ -169,7 +169,15 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           <p className={styles.threadEmpty}>{t('messages.thread.empty', { name })}</p>
         )}
         {state.status === 'failed' && <LoadState failed message={messagingErrorText(state.error, { remote })} onRetry={() => void thread.open()} />}
-        <Messages accepted={conversation.state === 'accepted'} messages={state.messages} thread={thread} name={name} remote={remote} locale={locale} />
+        <Messages
+          accepted={conversation.state === 'accepted'}
+          canReact={conversation.state === 'accepted' && !conversation.blockedByMe}
+          messages={state.messages}
+          thread={thread}
+          name={name}
+          remote={remote}
+          locale={locale}
+        />
         {state.refreshing && state.messages.length === 0 && <LoadState failed={false} onRetry={() => void thread.open()} />}
       </div>
 
@@ -204,7 +212,23 @@ function recordProblem(error: unknown, remote: boolean): { text: string; blocks:
   return null
 }
 
-function Messages({ accepted, messages, thread, name, remote, locale }: { accepted: boolean; messages: Shown[]; thread: Thread; name: string; remote: boolean; locale: string }) {
+function Messages({
+  accepted,
+  canReact,
+  messages,
+  thread,
+  name,
+  remote,
+  locale,
+}: {
+  accepted: boolean
+  canReact: boolean
+  messages: Shown[]
+  thread: Thread
+  name: string
+  remote: boolean
+  locale: string
+}) {
   const dayOf = (shown: Shown) => new Date(shown.kind === 'row' ? shown.row.createdAt : shown.outgoing.startedAt)
   return (
     <div className={styles.messages}>
@@ -217,7 +241,7 @@ function Messages({ accepted, messages, thread, name, remote, locale }: { accept
             {shown.kind === 'row' && shown.readout.status === 'ok' && shown.readout.payload.type === 'retention' ? (
               <RetentionLine value={shown.readout.payload.value} mine={shown.row.mine} name={name} />
             ) : (
-              <MessageBubble accepted={accepted} shown={shown} thread={thread} otherName={name} remote={remote} />
+              <MessageBubble accepted={accepted} canReact={canReact} shown={shown} thread={thread} otherName={name} remote={remote} />
             )}
           </Fragment>
         )

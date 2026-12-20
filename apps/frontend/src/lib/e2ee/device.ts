@@ -8,9 +8,11 @@ import {
   classifyRecord,
   createChatKey,
   decryptMessage,
+  decryptReaction,
   deriveAccountKeys,
   E2eeError,
   encryptMessage,
+  encryptReaction,
   envelopeFromJson,
   envelopeToJson,
   equalBytes,
@@ -36,7 +38,7 @@ import {
 } from '@pletyvo/e2ee'
 import { ApiError } from '../api'
 import * as http from '../messages/api'
-import type { Conversation, MessageRow, TrustMarkJson } from '../messages/api'
+import type { Conversation, MessageReactionList, MessageRow, TrustMarkJson } from '../messages/api'
 import { retentionMinutes } from '../messages/retention'
 
 /**
@@ -49,7 +51,13 @@ export function takenAsWritten(row: MessageRow, payload: MessagePayload): boolea
 }
 
 /** The routes a device calls: the API, or a fake one in tests. */
-export type DeviceServer = Pick<typeof http, 'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage' | 'availableStickerIds'>
+export type DeviceServer = Pick<
+  typeof http,
+  'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage' | 'availableStickerIds' | 'reactToMessage'
+>
+
+/** A reaction as this device read it. */
+export type ShownReaction = { emoji: string; mine: boolean }
 
 /*
  * One device of a person's: what the web app does with encrypted messages,
@@ -351,6 +359,36 @@ export class Device {
   }
 
   /**
+   * The emoji of `row`'s reactions, with the keys `chatKeys()` gave, each
+   * under its own key. Drops what doesn't decrypt as that person's on that
+   * message, and what isn't from the two people. Never an emoji that
+   * didn't decrypt.
+   */
+  async readReactions(conversation: Conversation, row: MessageRow, keys: ChatKeys): Promise<ShownReaction[]> {
+    const shown: ShownReaction[] = []
+    for (const reaction of row.reactions) {
+      const reactor = reaction.mine ? this.actor : conversation.with.url
+      if (reaction.actorUri !== reactor) continue
+      const key = keys.keys.get(reaction.keyId)
+      if (!key) continue
+      try {
+        const payload = await decryptReaction({
+          chatKey: key.chatKey,
+          keyId: reaction.keyId,
+          messageSender: row.senderUri,
+          messageClientId: row.clientId,
+          reactor,
+          ciphertext: fromBase64Url(reaction.ciphertext),
+        })
+        shown.push({ emoji: payload.emoji, mine: reaction.mine })
+      } catch (error) {
+        if (!(error instanceof E2eeError)) throw error
+      }
+    }
+    return shown
+  }
+
+  /**
    * The other person's record this device goes by, read when it has none.
    * Throws `KeysChangedError` when theirs changed and the person hasn't
    * accepted it yet.
@@ -408,6 +446,15 @@ export class Device {
       const row = await this.server.postMessage(conversation.id, { clientId, keyId: sealed.keyId, ciphertext: sealed.ciphertext, ...body })
       return { row, payload: sealed.payload }
     }
+    return this.againIfStale(attempt)
+  }
+
+  /**
+   * Runs `attempt`, and once more with the other person's record read
+   * again when the server says the keys in use were replaced. Their keys
+   * changed: `KeysChangedError`. Own keys replaced: `OwnKeysReplacedError`.
+   */
+  private async againIfStale<T>(attempt: (fresh: boolean) => Promise<T>): Promise<T> {
     try {
       return await attempt(false)
     } catch (error) {
@@ -419,6 +466,27 @@ export class Device {
       if (isStale(error)) throw new OwnKeysReplacedError()
       throw error
     }
+  }
+
+  /**
+   * Reacts to `row` with `emoji`, sealed under the conversation's send key
+   * (which may be newer than the message's) and bound to the message and
+   * to this person. As `send()` when keys were replaced.
+   */
+  async react(conversation: Conversation, row: MessageRow, emoji: string): Promise<MessageReactionList> {
+    return this.againIfStale(async (fresh) => {
+      const { envelope, chatKey } = await this.sendKey(conversation, fresh)
+      const ciphertext = await encryptReaction({
+        chatKey,
+        keyId: envelope.keyId,
+        messageSender: row.senderUri,
+        messageClientId: row.clientId,
+        reactor: this.actor,
+        emoji,
+        sentAt: new Date().toISOString(),
+      })
+      return this.server.reactToMessage(conversation.id, row.id, { keyId: envelope.keyId, ciphertext: toBase64Url(ciphertext) })
+    })
   }
 
   /**
