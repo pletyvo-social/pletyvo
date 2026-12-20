@@ -1048,7 +1048,16 @@ describe('Posts from other servers (e2e)', () => {
 
     it('aren’t taken from a Create that waits while the friendship ends', async () => {
       const ivan = await registerUser(t);
-      await befriendRemote(t, ivan, friend);
+      // The follow-back can establish the friendship before the Accept
+      // finishes. Both Accept and unfriend call pair(), so let this Accept
+      // finish before installing the one-shot gate for unfriend below.
+      const accepted = vi.spyOn(t.app.get(RemoteFriendships), 'accepted');
+      const { follow } = await befriendRemote(t, ivan, friend);
+      await until(async () =>
+        accepted.mock.calls.some(([, uri]) => uri === follow),
+      );
+      await handled(accepted, accepted.mock.calls.length);
+      accepted.mockRestore();
       const db = t.app.get(DataSource);
       // The Create stops once it has checked the friendship and stored its
       // author.
