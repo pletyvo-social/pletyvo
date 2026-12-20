@@ -9,7 +9,7 @@ The same process answers two kinds of clients:
 | | Client API | Federation |
 | --- | --- | --- |
 | Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
-| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*` |
+| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*` |
 | Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
 | Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
 | Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
@@ -167,7 +167,7 @@ A group's `pinned_post_id` is one post written as the group: its wall leads its 
 
 Members of a group here may live on other Pletyvo servers, and people here may be members of groups there (the whole story: [Federation](./federation#groups-across-pletyvo-servers)).
 
-- **On the group's server.** `GroupPeers` reads another server's NodeInfo to tell whether it takes group members. `GroupMembersService` invites people there (looked up by address) and records what its moderators decide about them in the outbox; `GroupMembershipFederation` sends it as `Invite`, `Accept`, `Reject` or `Remove`, signed by the group. `GroupMembersApiController` (`/group-members-api/*`, signed requests only, checked by `SignedRequests` with the body's digest) answers what their servers relay in their name, through `GroupMembersApiService`, which calls the same services with a `Viewer` whose `id` is null: rules go by `actorId`. `FederationDelivery` sends posts on a group's wall to the servers of its members too, those for members to them alone.
+- **On the group's server.** `GroupPeers` reads another server's NodeInfo to tell whether it takes group members. `GroupMembersService` invites people there (looked up by address) and records what its moderators decide about them in the outbox; `GroupMembershipFederation` sends it as `Invite`, `Accept`, `Reject` or `Remove`, signed by the group. `GroupMembersApiController` (`/group-members-api/*`, requests signed by a person of another server with an address only, checked by `SignedRequests` with the body's digest) answers what their servers relay in their name, through `GroupMembersApiService`, which calls the same services with a `Viewer` whose `id` is null: rules go by `actorId`. `FederationDelivery` sends posts on a group's wall to the servers of its members too, those for members to them alone.
 - **On a member's server.** `RemoteGroupMemberships` takes the group's activities and keeps the person's copy of their membership in `group_members` (whose group may be any group's actor) and tells them; it forgets the group's posts for members once nobody here is one. `RemotePosts` keeps the group's posts on its wall. `RemoteGroupsService` relays what people here ask (`/groups/@slug@server`, its wall, likes, comments) with `SignedFetch`, keeps a card of the group (`remote_groups`) and copies its pictures; `GroupsController`, `GroupMembersController` and `PostsService` hand it the requests for groups of other servers.
 
 ## Encrypted messages
