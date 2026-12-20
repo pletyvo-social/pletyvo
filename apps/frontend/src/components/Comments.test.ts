@@ -318,3 +318,54 @@ describe('Comments: photos', () => {
     expect(items[1].querySelector('img[src^="https://example.org/media"]')).toBeNull()
   })
 })
+
+describe('Comments: under a post of a group of another server', () => {
+  let host: HTMLDivElement
+  let root: Root
+  const elsewhere = { ...group, handle: '@g1@b.example', url: 'https://b.example/groups/g1' }
+
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    vi.mocked(fetchComments).mockResolvedValue({ items: [], nextCursor: null })
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  async function render(over: Partial<Post>) {
+    await act(async () =>
+      root.render(
+        createElement(
+          MyProfileContext,
+          { value: store },
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(Comments, {
+              post: { ...post, author: elsewhere, wall: elsewhere, ...over } as Post,
+              id: 'c',
+              count: 0,
+              onCountChange: () => {},
+            }),
+          ),
+        ),
+      ),
+    )
+  }
+
+  it('takes words alone: its server takes no pictures from here yet', async () => {
+    await render({})
+    expect(host.querySelector('textarea')).not.toBeNull()
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Add photos' || b.getAttribute('aria-label') === 'Add photos')).toBe(false)
+    expect(host.querySelector('input[type="file"]')).toBeNull()
+  })
+
+  it('leads someone not in the group to the group of that server, here', async () => {
+    await render({ permissions: { ...post.permissions, comment: false } })
+    const join = [...host.querySelectorAll('a')].find((a) => a.getAttribute('href')?.startsWith('/g/'))
+    expect(join?.getAttribute('href')).toBe('/g/@g1@b.example')
+  })
+})
