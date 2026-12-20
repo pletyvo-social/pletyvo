@@ -272,8 +272,8 @@ function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canRea
             onClick={like.toggle}
           >
             <Icon name="heart" size={12} filled={like.liked} />
-            {/* Empty at 0, but it keeps room for a digit, so the first like moves nothing. */}
-            <span className={styles.count}>{like.count > 0 ? like.count : ''}</span>
+            {/* None at 0: room kept for it would push the dot before React off-centre. */}
+            {like.count > 0 && <span className={styles.count}>{like.count}</span>}
           </button>
           {canReact && (
             <>

@@ -452,6 +452,14 @@ describe('Comments: reactions', () => {
     expect(chips()).toEqual([{ text: '🔥1', pressed: 'true' }])
   })
 
+  // An empty count kept room after the heart: the dot before React sat off-centre.
+  it('keeps no empty room after the heart at no likes, so the dot before React sits in the middle', async () => {
+    await render([comment(), { ...comment(), id: 'c-2', likes: { count: 3, liked: false } }])
+    const likes = [...host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].filter((b) => b.getAttribute('aria-label')?.startsWith('Like'))
+    expect(likes.map((b) => b.textContent)).toEqual(['', '3'])
+    expect(likes[0].querySelectorAll('span')).toHaveLength(0)
+  })
+
   it('opens every emoji from the chevron', async () => {
     await render([comment()])
     await act(async () => reactButton()!.click())
