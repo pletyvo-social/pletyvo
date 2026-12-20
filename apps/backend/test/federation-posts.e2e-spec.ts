@@ -2126,4 +2126,238 @@ describe('Posts from other servers (e2e)', () => {
       ]);
     });
   });
+
+  describe('reactions to comments between servers', () => {
+    const LITEPUB = {
+      EmojiReact: 'http://litepub.social/ns#EmojiReact',
+    };
+    const instanceUrl = () =>
+      (t.app.get(ConfigService) as ConfigService<Env, true>).get(
+        'INSTANCE_URL',
+        { infer: true },
+      );
+    /** The ActivityPub id of a post or comment here. */
+    const uriOf = (id: string) => `${instanceUrl()}/posts/${id}`;
+    const react = (by: Person, id: string, emoji: string) =>
+      t
+        .http()
+        .put(`/api/v1/posts/${id}/reaction`)
+        .set(by.auth)
+        .send({ emoji })
+        .expect(200);
+    const unreact = (by: Person, id: string) =>
+      t.http().delete(`/api/v1/posts/${id}/reaction`).set(by.auth).expect(200);
+    const reactionsOn = async (by: Person, postId: string, commentId: string) =>
+      (
+        (
+          await t
+            .http()
+            .get(`/api/v1/posts/${postId}/comments`)
+            .set(by.auth)
+            .expect(200)
+        ).body.items as {
+          id: string;
+          reactions: { items: { emoji: string; count: number }[] };
+        }[]
+      ).find((item) => item.id === commentId)?.reactions.items;
+    /** A post of Olena's, and her own comment on it. */
+    const olenasComment = async () => {
+      const open = (
+        await t
+          .http()
+          .post('/api/v1/walls/me/posts')
+          .set(olena.auth)
+          .send({ content: 'React here', visibility: 'public' })
+          .expect(201)
+      ).body as { id: string };
+      const said = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${open.id}/comments`)
+          .set(olena.auth)
+          .send({ content: 'This one' })
+          .expect(201)
+      ).body as { id: string };
+      return { open, said };
+    };
+    let reactions = 0;
+    /** An EmojiReact of `object` by `from`'s actor. */
+    const emojiReact = (
+      from: RemoteServer,
+      object: string,
+      content: string,
+      fields: Record<string, unknown> = {},
+    ) => {
+      reactions += 1;
+      return {
+        '@context': ['https://www.w3.org/ns/activitystreams', LITEPUB],
+        id: `${from.origin}/reactions/${reactions}`,
+        type: 'EmojiReact',
+        actor: from.actorId,
+        object,
+        content,
+        ...fields,
+      };
+    };
+    const undoOf = (react: ReturnType<typeof emojiReact>) => ({
+      '@context': ['https://www.w3.org/ns/activitystreams', LITEPUB],
+      id: `${react.id}#undo`,
+      type: 'Undo',
+      actor: react.actor,
+      object: {
+        id: react.id,
+        type: 'EmojiReact',
+        actor: react.actor,
+        object: react.object,
+      },
+    });
+    /** Delivers to the shared inbox, and waits until `method` handled it. */
+    const delivered = async (
+      method: 'emojiReact' | 'undo',
+      from: RemoteServer,
+      activity: object,
+    ) => {
+      const spy = vi.spyOn(t.app.get(InboxHandlers), method);
+      const before = spy.mock.results.length;
+      expect(await deliver(t, from, '/inbox', activity)).toBe(202);
+      await until(async () => spy.mock.results.length > before);
+      await spy.mock.results[before].value;
+    };
+
+    it('sends a reaction to a comment written there, the one it replaces taken back first, and its Undo', async () => {
+      const { note, id } = await storedNote();
+      const created = watch('created');
+      const reply = noteBy(remote, {
+        inReplyTo: note.id,
+        content: '<p>React to me</p>',
+      });
+      await send(remote, 'Create', reply);
+      await handled(created, 1);
+      const [stored] = (
+        await t
+          .http()
+          .get(`/api/v1/posts/${id}/comments`)
+          .set(olena.auth)
+          .expect(200)
+      ).body.items as { id: string }[];
+      const reactor = actorUri(t, olena);
+      const isReact = (activity: Received, content: string) =>
+        activity.type === 'EmojiReact' &&
+        activity.actor === reactor &&
+        activity.object === reply.id &&
+        activity.content === content;
+
+      await react(olena, stored.id, '🔥');
+      const first = await remote.waitFor((activity) => isReact(activity, '🔥'));
+      expect(first.id).toMatch(`${reactor}#reactions/`);
+      expect([first.to].flat()).toEqual([remote.actorId]);
+
+      await react(olena, stored.id, '😂');
+      const second = await remote.waitFor((activity) =>
+        isReact(activity, '😂'),
+      );
+      const ids = remote.received.map((activity) => activity.id);
+      const replaced = remote.received.find(
+        (activity) =>
+          activity.type === 'Undo' &&
+          (activity.object as Received | undefined)?.id === first.id,
+      );
+      expect(replaced).toMatchObject({
+        actor: reactor,
+        object: { type: 'EmojiReact', id: first.id, object: reply.id },
+      });
+      expect(ids.indexOf(replaced!.id)).toBeLessThan(ids.indexOf(second.id));
+
+      await unreact(olena, stored.id);
+      const undo = await remote.waitFor(
+        (activity) =>
+          activity.type === 'Undo' &&
+          (activity.object as Received | undefined)?.id === second.id,
+      );
+      expect(undo).toMatchObject({
+        actor: reactor,
+        object: { type: 'EmojiReact', id: second.id, content: '😂' },
+      });
+    });
+
+    it('stores a reaction to a comment here, replaces it with a newer one, and tells its author', async () => {
+      const { open, said } = await olenasComment();
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(said.id), '👍'),
+      );
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([
+        { emoji: '👍', count: 1, mine: false },
+      ]);
+      await until(async () => {
+        const items = (
+          await t.http().get('/api/v1/notifications').set(olena.auth)
+        ).body.items as { type: string; emoji: string | null }[];
+        return items.some(
+          (item) => item.type === 'reaction' && item.emoji === '👍',
+        );
+      });
+
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(said.id), '❤️'),
+      );
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([
+        { emoji: '❤️', count: 1, mine: false },
+      ]);
+    });
+
+    it('drops a custom emoji, two emoji, and a reaction to a post', async () => {
+      const { open, said } = await olenasComment();
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(said.id), ':blobcat:', {
+          tag: [
+            {
+              type: 'Emoji',
+              name: ':blobcat:',
+              icon: {
+                type: 'Image',
+                url: `${remote.origin}/emoji/blobcat.png`,
+              },
+            },
+          ],
+        }),
+      );
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(said.id), '👍👍'),
+      );
+      await delivered(
+        'emojiReact',
+        remote,
+        emojiReact(remote, uriOf(open.id), '👍'),
+      );
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([]);
+      const rows = (await t.app
+        .get(DataSource)
+        .query(`SELECT 1 FROM post_reactions WHERE post_id = ANY($1)`, [
+          [open.id, said.id],
+        ])) as unknown[];
+      expect(rows).toEqual([]);
+    });
+
+    it('takes a reaction back with an Undo of it, and keeps one undone before it came undone', async () => {
+      const { open, said } = await olenasComment();
+      const first = emojiReact(remote, uriOf(said.id), '😮');
+      await delivered('emojiReact', remote, first);
+      await delivered('undo', remote, undoOf(first));
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([]);
+
+      // Its Undo came first: the EmojiReact that comes later stays undone.
+      const late = emojiReact(remote, uriOf(said.id), '😢');
+      await delivered('undo', remote, undoOf(late));
+      await delivered('emojiReact', remote, late);
+      expect(await reactionsOn(olena, open.id, said.id)).toEqual([]);
+    });
+  });
 });

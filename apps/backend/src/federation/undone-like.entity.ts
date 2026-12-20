@@ -1,14 +1,14 @@
 import { CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
 
 /**
- * A Like another server took back with an Undo, kept for a day
- * (`UndoneLikesCleanup`). The Undo can be processed before its Like is
- * stored: while the Like still fetches who sent it, or waits to be tried
- * again. The Like finds this then, and is dropped.
+ * A Like, or an EmojiReact of a comment, another server took back with an
+ * Undo, kept for a day (`UndoneLikesCleanup`). The Undo can be processed
+ * before its Like is stored: while the Like still fetches who sent it, or
+ * waits to be tried again. The Like finds this then, and is dropped.
  */
 @Entity('undone_likes')
 export class UndoneLike {
-  /** The Like activity's id. */
+  /** The Like (or EmojiReact) activity's id. */
   @PrimaryColumn('text', { primaryKeyConstraintName: 'undone_likes_pkey' })
   uri: string;
 

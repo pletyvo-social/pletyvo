@@ -125,6 +125,10 @@ export type ActivityEvent =
   // Someone on another server liked a local post or comment, or took it back.
   | 'federation.liked'
   | 'federation.unliked'
+  // Someone on another server reacted to a local comment, or took it back
+  // (never which emoji).
+  | 'federation.reacted'
+  | 'federation.unreacted'
   // Someone on another server reacted to a message in a conversation with
   // a person here (the emoji is encrypted), or took it back.
   | 'federation.message_reacted'
