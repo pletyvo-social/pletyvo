@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { emojiData } from './emoji-data.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -21,6 +22,8 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    // The emoji picker's lists, cut down to what it uses (emoji-data.ts).
+    emojiData(),
     // Installable web app: manifest + service worker (src/sw.ts, with Workbox's
     // precache manifest injected at build time). The app is served from our own
     // origin; the third parties are hCaptcha's widget (hcaptcha.com), and the

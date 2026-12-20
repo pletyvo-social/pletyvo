@@ -5,7 +5,11 @@ import {
   type FriendRemovedEvent,
   type FriendRequestEvents,
 } from '../friends/friend.events.js';
-import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
+import {
+  type LikeEvent,
+  POST_EVENTS,
+  type ReactionEvent,
+} from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
 
 /**
@@ -126,6 +130,23 @@ export function likeChange(
   );
 }
 
+/**
+ * A local person's reaction to a comment written on another server, given,
+ * changed or taken back, with its EmojiReact's id (and, on a change, the
+ * id of the one it replaces). Keyed as likes are: in order per person and
+ * comment.
+ */
+export function reactionChange(
+  change: 'reacted' | 'unreacted',
+  event: ReactionEvent & { uri: string },
+): NewOutboxMessage<ReactionEvent> {
+  return message(
+    POST_EVENTS[change],
+    likeKey(event.actorId, event.postId),
+    event,
+  );
+}
+
 /** Topics of what goes back for a Follow from another server (FollowActivities). */
 export const FOLLOW_TOPICS = {
   activity: 'follow.activity',
@@ -182,6 +203,8 @@ export const MESSAGE_TOPICS = {
   sent: 'message.sent',
   deleted: 'message.deleted',
   accepted: 'conversation.accepted',
+  reacted: 'message.reacted',
+  unreacted: 'message.unreacted',
 } as const;
 
 /** A local person sent a message to someone on another server. */
@@ -217,6 +240,53 @@ export function messageDeleted(
     MESSAGE_TOPICS.deleted,
     conversationKey(deleted.conversationId),
     deleted,
+  );
+}
+
+/**
+ * A local person reacted to a message of a conversation with someone on
+ * another server, or changed their reaction: what is stored when its turn
+ * comes is sent.
+ */
+export interface MessageReacted {
+  conversationId: string;
+  messageId: string;
+  actorId: string;
+}
+
+export function messageReacted(
+  reacted: MessageReacted,
+): NewOutboxMessage<MessageReacted> {
+  return message(
+    MESSAGE_TOPICS.reacted,
+    conversationKey(reacted.conversationId),
+    reacted,
+  );
+}
+
+/**
+ * A local person took back their reaction to a message of a conversation
+ * with someone on another server. The row is gone by then: what to name is
+ * kept here.
+ */
+export interface MessageUnreacted {
+  conversationId: string;
+  /** The message's permanent id. */
+  messageUri: string;
+  actorId: string;
+  /** The reaction's id between servers, as its `EmojiReact` had it. */
+  uri: string;
+  /** When it was taken back (ISO): a reaction given after it stays. */
+  at: string;
+}
+
+export function messageUnreacted(
+  unreacted: MessageUnreacted,
+): NewOutboxMessage<MessageUnreacted> {
+  return message(
+    MESSAGE_TOPICS.unreacted,
+    conversationKey(unreacted.conversationId),
+    unreacted,
   );
 }
 

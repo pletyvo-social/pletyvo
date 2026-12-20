@@ -40,6 +40,17 @@ describe('pushBodyKey', () => {
     expect(bodies('en').like_comment).toBe('liked your comment');
     expect(bodies('en').like).toBe('liked your post');
   });
+
+  // Several people may each have picked another emoji; one taken back has none.
+  it('names the emoji of a reaction only when one person gave it and it is still there', () => {
+    const reaction = (actorCount: number, emoji: string | null) =>
+      ({ type: 'reaction', comment, actorCount, emoji }) as NotificationView;
+    expect(pushBodyKey(reaction(1, '😂'))).toBe('reaction');
+    expect(pushBodyKey(reaction(3, '😂'))).toBe('reaction_plain');
+    expect(pushBodyKey(reaction(1, null))).toBe('reaction_plain');
+    expect(bodies('en').reaction_plain).toBe('reacted to your comment');
+    expect(bodies('uk').reaction_plain).toBe('реакція на ваш коментар');
+  });
 });
 
 describe('pathOf', () => {

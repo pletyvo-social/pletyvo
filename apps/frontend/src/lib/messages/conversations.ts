@@ -76,7 +76,8 @@ export function useConversations(list: 'chats' | 'requests'): ConversationList {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = onMessageEvent((event) => {
-      if (event.event === 'chat_key') return
+      // A key, or a reaction, changes nothing the list shows.
+      if (event.event === 'chat_key' || event.event === 'message_reaction') return
       clearTimeout(timer)
       timer = setTimeout(() => void read(true, countRef.current), SETTLE_MS)
     })

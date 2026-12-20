@@ -19,4 +19,9 @@ describe('unread message counts', () => {
     emitMessageEvent({ event: 'chat_key', conversationId: 'c1', keyId: 'k1' })
     expect(unreadMessages).not.toHaveBeenCalled()
   })
+
+  it('are not asked for again for a reaction: it counts as nothing unread', () => {
+    emitMessageEvent({ event: 'message_reaction', conversationId: 'c1', messageId: 'm1' })
+    expect(unreadMessages).not.toHaveBeenCalled()
+  })
 })

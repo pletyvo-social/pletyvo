@@ -101,12 +101,26 @@ export class InstanceUrls {
     return `${this.actor('person', name)}#likes/${idSchema.parse(likeId)}`;
   }
 
+  /** The id of a local person's EmojiReact of a comment on another server, as `likeActivity()`'s. */
+  reactionActivity(name: string, reactionId: string): string {
+    return `${this.actor('person', name)}#reactions/${idSchema.parse(reactionId)}`;
+  }
+
   /**
    * A message's permanent id between servers: `{base}/e2ee/messages/{id}`.
    * Encrypted messages go between Pletyvo servers only (docs/urls.md).
    */
   message(id: string): string {
     return `${this.base}/e2ee/messages/${idSchema.parse(id)}`;
+  }
+
+  /**
+   * A reaction to a message, its id between servers:
+   * `{base}/e2ee/reactions/{id}`. The `EmojiReact` that carries it has
+   * this id; an `Undo` names it.
+   */
+  messageReaction(id: string): string {
+    return `${this.base}/e2ee/reactions/${idSchema.parse(id)}`;
   }
 
   /**

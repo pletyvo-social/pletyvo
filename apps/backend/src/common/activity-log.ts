@@ -39,6 +39,9 @@ export type ActivityEvent =
   | 'comment.deleted'
   | 'comment.liked'
   | 'comment.unliked'
+  // A reaction to a comment given or changed, or taken back (never which emoji).
+  | 'comment.reacted'
+  | 'comment.unreacted'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'
@@ -92,6 +95,9 @@ export type ActivityEvent =
   | 'conversation.key_added'
   | 'message.sent'
   | 'message.deleted'
+  // A person reacted to a message (the emoji is encrypted), or took it back.
+  | 'message.reacted'
+  | 'message.unreacted'
   | 'attachment.uploaded'
   // A person blocked someone, or took the block back.
   | 'block.added'
@@ -119,6 +125,14 @@ export type ActivityEvent =
   // Someone on another server liked a local post or comment, or took it back.
   | 'federation.liked'
   | 'federation.unliked'
+  // Someone on another server reacted to a local comment, or took it back
+  // (never which emoji).
+  | 'federation.reacted'
+  | 'federation.unreacted'
+  // Someone on another server reacted to a message in a conversation with
+  // a person here (the emoji is encrypted), or took it back.
+  | 'federation.message_reacted'
+  | 'federation.message_unreacted'
   // A person on another server sent a post, an edit of it, or its deletion
   // (`actorId` theirs, `postId` the stored post).
   | 'federation.post_received'

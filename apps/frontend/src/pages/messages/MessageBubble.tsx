@@ -1,4 +1,6 @@
-import { SentSticker } from '../../components/Stickers'
+import { QuickReactions, ReactionChips } from '../../components/Reactions'
+import { EmojiGrid } from '../../components/EmojiGrid'
+import { Sheet, SentSticker } from '../../components/Stickers'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -8,14 +10,33 @@ import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
+import { countReactions } from '../../lib/reactions'
 import type { Shown, Thread } from '../../lib/messages/thread'
 import { formatClock } from '../../lib/time'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
 
-/** One message: what it says once decrypted, or why it says nothing. Never text that didn't decrypt. */
-export function MessageBubble({ shown, thread, otherName, remote, accepted }: { accepted:boolean; shown: Shown; thread: Thread; otherName: string; remote: boolean }) {
+/**
+ * One message: what it says once decrypted, or why it says nothing. Never
+ * text that didn't decrypt. With `canReact` (a chat both took up, no
+ * block), its menu starts with the quick reactions.
+ */
+export function MessageBubble({
+  shown,
+  thread,
+  otherName,
+  remote,
+  accepted,
+  canReact = false,
+}: {
+  accepted: boolean
+  shown: Shown
+  thread: Thread
+  otherName: string
+  remote: boolean
+  canReact?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const [confirming, setConfirming] = useState(false)
@@ -24,6 +45,10 @@ export function MessageBubble({ shown, thread, otherName, remote, accepted }: { 
   // Where a right click or a tap opened the menu; null: at its ⋯ (a long message's ⋯ may be out of view).
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle')
+  const [reactError, setReactError] = useState<unknown>(null)
+  // Every emoji, opened from the chevron: where the bubble is.
+  const [allEmoji, setAllEmoji] = useState<DOMRect>()
+  const bubble = useRef<HTMLDivElement>(null)
   // What went down on the bubble last, and whether its menu was open then (before an outside press closed it).
   const press = useRef<{ pointer: string; menuWasOpen: boolean } | null>(null)
 
@@ -94,7 +119,16 @@ export function MessageBubble({ shown, thread, otherName, remote, accepted }: { 
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
   if ((said || sticker) && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
-  const hasMenu = items.length > 0
+  const reactable = canReact && (said !== null || sticker !== null)
+  const hasMenu = items.length > 0 || reactable
+  const myReaction = shown.reactions.find((reaction) => reaction.mine)?.emoji ?? null
+
+  function react(emoji: string | null) {
+    setMenuOpen(false)
+    setAllEmoji(undefined)
+    setReactError(null)
+    thread.react(row.id, emoji).catch(setReactError)
+  }
 
   async function copy() {
     try {
@@ -108,6 +142,7 @@ export function MessageBubble({ shown, thread, otherName, remote, accepted }: { 
   return (
     <div className={styles.line} data-mine={mine || undefined}>
       <div
+        ref={bubble}
         className={styles.bubble}
         data-mine={mine || undefined}
         data-notice={notice ? '' : undefined}
@@ -160,6 +195,19 @@ export function MessageBubble({ shown, thread, otherName, remote, accepted }: { 
               buttonClassName={styles.bubbleMenu}
               trigger={<Icon name="more" size={16} />}
               items={items}
+              top={
+                reactable ? (
+                  <QuickReactions
+                    inMenu
+                    current={myReaction}
+                    onPick={react}
+                    onExpand={() => {
+                      setMenuOpen(false)
+                      setAllEmoji(bubble.current?.getBoundingClientRect())
+                    }}
+                  />
+                ) : undefined
+              }
               open={menuOpen}
               onOpenChange={(open) => {
                 // Opened from ⋯ itself: the list hangs from it.
@@ -171,6 +219,23 @@ export function MessageBubble({ shown, thread, otherName, remote, accepted }: { 
           )}
         </span>
       </div>
+      {notice === null && (
+        <ReactionChips
+          className={styles.reactions}
+          items={countReactions(shown.reactions)}
+          onToggle={canReact ? (emoji) => react(emoji === myReaction ? null : emoji) : undefined}
+        />
+      )}
+      {reactError !== null && (
+        <p className={styles.sendError} role="alert">
+          {t('messages.bubble.reactFailed')} {messagingErrorText(reactError, { remote })}
+        </p>
+      )}
+      {allEmoji && (
+        <Sheet title={t('reactions.title')} anchor={allEmoji} close={() => setAllEmoji(undefined)}>
+          <EmojiGrid onPick={react} autoFocusSearch />
+        </Sheet>
+      )}
       {copied === 'done' && (
         <p className={styles.sending} role="status">
           {t('messages.bubble.copied')}

@@ -6,6 +6,7 @@
  * - `friend_request`: someone asks to be friends. `friend_accepted`: they said yes.
  * - `comment`, `reply`: a comment on the person's post, a reply to their comment.
  * - `like`, `repost`: their post or comment was liked, their post shared.
+ * - `reaction`: someone reacted to their comment with an emoji.
  * - `mention`: they were mentioned with @. `wall_post`: someone wrote on their wall.
  * - `group_invite`: an invitation to a group. `group_join_request`: someone
  *   asks to join a group they moderate. `group_join_approved`: their request
@@ -23,6 +24,7 @@ export const NOTIFICATION_TYPES = [
   'group_invite',
   'group_join_request',
   'group_join_approved',
+  'reaction',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -30,6 +32,7 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 const GROUPED_TYPES: ReadonlySet<NotificationType> = new Set([
   'like',
   'repost',
+  'reaction',
 ]);
 
 /**

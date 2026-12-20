@@ -7,6 +7,7 @@ import {
   type Accept,
   type Activity,
   type Actor as ApActor,
+  EmojiReact,
   Follow,
   getTypeId,
   isActor,
@@ -22,13 +23,21 @@ import {
   type RemoteActorInput,
 } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
+import { reactionEmojiSchema } from '../common/emoji.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import { PostLike } from '../posts/post-like.entity.js';
-import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
+import { PostReaction } from '../posts/post-reaction.entity.js';
+import {
+  type LikeEvent,
+  POST_EVENTS,
+  type ReactionEvent,
+} from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
@@ -44,6 +53,7 @@ import {
 } from './federation.service.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
+import { toDate } from './temporal.js';
 import { UndoneLike } from './undone-like.entity.js';
 
 /**
@@ -71,6 +81,8 @@ export class InboxHandlers {
     @Inject(FEDERATION_SETTINGS)
     private readonly settings: FederationSettings,
     private readonly outbox: Outbox<EntityManager>,
+    private readonly conversations: ConversationsService,
+    private readonly reactions: MessageReactionsService,
   ) {}
 
   /**
@@ -256,6 +268,88 @@ export class InboxHandlers {
   }
 
   /**
+   * A remote actor reacts to a local comment other servers may see, when
+   * they may read its post: one emoji as the content, as Pleroma, Akkoma
+   * and Pletyvo send it. A custom `:shortcode:` emoji, more than one, or a
+   * reaction to a post (only comments take them) is dropped. One reaction
+   * a person: a later EmojiReact replaces theirs. An Undo of it that came
+   * first (noted with the undone likes) keeps it out, as for a Like.
+   */
+  async emojiReact(ctx: InboxContext<void>, react: EmojiReact): Promise<void> {
+    if (!react.id || !react.actorId)
+      return this.ignore(react, 'it names no reaction');
+    const emoji = reactionEmojiSchema.safeParse(react.content?.toString());
+    if (!emoji.success) return this.ignore(react, 'its content is no emoji');
+    const uri = react.id.href;
+    const actorUri = react.actorId.href;
+    const comment = await this.localPost(ctx, react.objectId);
+    if (!comment) return this.ignore(react, 'its object is no post here');
+    if (!comment.replyToPostId)
+      return this.ignore(react, 'its object is no comment');
+    const author = await this.federated.findById(comment.authorActorId);
+    if (!author) return this.ignore(react, 'its object is no post here');
+    const documentLoader = await ctx.getDocumentLoader({
+      identifier: author.identifier,
+    });
+    const reactor = await react.getActor({ documentLoader });
+    if (!isActor(reactor) || reactor.id?.href !== actorUri)
+      return this.ignore(react, 'its actor is unknown');
+    const input = await toRemoteActor(
+      reactor,
+      documentLoader,
+      this.settings.allowInsecure,
+    );
+    if (!input || input.domain === this.urls.domain)
+      return this.ignore(react, 'its actor is unusable');
+
+    const remote = await this.actors.upsertRemote(input);
+    const read = await this.db.manager.findOneBy(Post, {
+      id: comment.replyToPostId,
+    });
+    if (!read || !(await this.posts.readableBy(read, remote)))
+      return this.ignore(react, 'its actor may not read its object');
+    let stored: 'stored' | 'kept' | 'undone' | 'deleted';
+    try {
+      stored = await this.db.transaction(async (manager) => {
+        await lockLike(manager, uri);
+        if (await manager.existsBy(UndoneLike, { uri, actorUri })) {
+          return 'undone';
+        }
+        // As for a Like: held live, a deletion waits and clears this too.
+        if (!(await lockLivePostOrComment(manager, comment))) return 'deleted';
+        const rows = (await manager.query(
+          `INSERT INTO post_reactions (post_id, actor_id, emoji, uri, created_at)
+           VALUES ($1, $2, $3, $4, now())
+           ON CONFLICT (post_id, actor_id) DO UPDATE SET
+             emoji = EXCLUDED.emoji, uri = EXCLUDED.uri, created_at = EXCLUDED.created_at
+           WHERE post_reactions.uri IS DISTINCT FROM EXCLUDED.uri
+           RETURNING post_id`,
+          [comment.id, remote.id, emoji.data, uri],
+        )) as unknown[];
+        return rows.length > 0 ? 'stored' : 'kept';
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error, 'post_reactions_uri_key')) throw error;
+      return this.ignore(react, 'its id names another reaction');
+    }
+    if (stored === 'undone') return this.ignore(react, 'it was undone');
+    if (stored === 'deleted')
+      return this.ignore(react, 'its object is no post here');
+    if (stored === 'stored') {
+      this.activity.record('federation.reacted', {
+        actorId: remote.id,
+        postId: comment.replyToPostId,
+        commentId: comment.id,
+      });
+      this.events.emit(POST_EVENTS.reacted, {
+        postId: comment.id,
+        actorId: remote.id,
+        emoji: emoji.data,
+      } satisfies ReactionEvent);
+    }
+  }
+
+  /**
    * A remote actor accepts a local person's Follow, named by its id (ours,
    * never fetched): only the actor it followed may.
    */
@@ -284,11 +378,16 @@ export class InboxHandlers {
     if (!found) this.ignore(reject, 'its object is no follow of its actor');
   }
 
-  /** Undo(Follow) ends the follow, Undo(Like) the like. Other undos are dropped. */
+  /**
+   * Undo(Follow) ends the follow, Undo(Like) the like, Undo(EmojiReact) the
+   * reaction. Other undos are dropped.
+   */
   async undo(ctx: InboxContext<void>, undo: Undo): Promise<void> {
     if (!undo.actorId) return;
     const object = await objectOf(ctx, undo);
     if (object instanceof Like) return this.undoLike(ctx, undo, object);
+    if (object instanceof EmojiReact)
+      return this.undoReaction(ctx, undo, object);
     const follow = object;
     if (!(follow instanceof Follow)) return this.ignore(undo, 'not a Follow');
     // Only the follower takes their follow back.
@@ -308,6 +407,90 @@ export class InboxHandlers {
         targetActorId: target.id,
       });
     }
+  }
+
+  /**
+   * Takes back the actor's reaction that `react` names: on a message stored
+   * here, the one with its id, or any of theirs given no later than the
+   * Undo says it was sent (a reaction changed, then taken back, before the
+   * change came); on a local comment, `undoCommentReaction()`.
+   */
+  private async undoReaction(
+    ctx: InboxContext<void>,
+    undo: Undo,
+    react: EmojiReact,
+  ): Promise<void> {
+    // Only who reacted takes their reaction back.
+    if (!react.actorId || react.actorId.href !== undo.actorId?.href)
+      return this.ignore(undo, 'its actor is not who reacted');
+    if (!react.id || !react.objectId)
+      return this.ignore(undo, 'its EmojiReact names no reaction');
+    const message = await this.conversations.byUri(react.objectId.href);
+    if (!message) return this.undoCommentReaction(ctx, undo, react);
+    const reactor = await this.actors.findRemote(react.actorId.href);
+    if (
+      !(await this.reactions.removeRemote({
+        message,
+        actorUri: react.actorId.href,
+        reactor,
+        uri: react.id.href,
+        before: undo.published ? toDate(undo.published) : null,
+      }))
+    )
+      this.ignore(undo, 'its reaction is not here');
+  }
+
+  /**
+   * Takes back the actor's reaction to a local comment, when it is the one
+   * that EmojiReact gave (a later one stays). Every Undo is remembered, as
+   * for likes, so an EmojiReact not stored yet stays undone.
+   */
+  private async undoCommentReaction(
+    ctx: InboxContext<void>,
+    undo: Undo,
+    react: EmojiReact,
+  ): Promise<void> {
+    const parsed = react.objectId && ctx.parseUri(react.objectId);
+    const postId =
+      parsed?.type === 'object'
+        ? postIdSchema.safeParse(parsed.values.id).data
+        : undefined;
+    if (!postId) return this.ignore(undo, 'its object is no post here');
+    const uri = react.id!.href;
+    const actorUri = undo.actorId!.href;
+    const removed = await this.db.transaction(async (manager) => {
+      await lockLike(manager, uri);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(UndoneLike)
+        .values({ uri, actorUri })
+        .orIgnore()
+        .execute();
+      const { raw } = await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PostReaction)
+        .where('post_id = :postId', { postId })
+        .andWhere('uri = :uri', { uri })
+        .andWhere(
+          `actor_id = (SELECT "id" FROM "actors" WHERE "uri" = :actorUri AND "domain" IS NOT NULL)`,
+          { actorUri },
+        )
+        .returning('post_id, actor_id, emoji')
+        .execute();
+      return (raw as { post_id: string; actor_id: string; emoji: string }[])[0];
+    });
+    if (!removed) return this.ignore(undo, 'its reaction is not here');
+    this.activity.record('federation.unreacted', {
+      actorId: removed.actor_id,
+      commentId: removed.post_id,
+    });
+    this.events.emit(POST_EVENTS.unreacted, {
+      postId: removed.post_id,
+      actorId: removed.actor_id,
+      emoji: removed.emoji,
+    } satisfies ReactionEvent);
   }
 
   /**

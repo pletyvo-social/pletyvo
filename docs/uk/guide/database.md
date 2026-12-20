@@ -155,6 +155,8 @@ erDiagram
   posts ||--o{ post_media : "post_id"
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
+  posts ||--o{ post_reactions : "post_id"
+  actors ||--o{ post_reactions : "actor_id"
   actors {
     uuid id PK
     text type
@@ -191,6 +193,13 @@ erDiagram
     text alt_text
     text storage_key "ours, or"
     text remote_url "another server's"
+    timestamptz created_at
+  }
+  post_reactions {
+    uuid post_id PK, FK "a comment"
+    uuid actor_id PK, FK
+    text emoji "one RGI emoji"
+    text uri UK "EmojiReact id"
     timestamptz created_at
   }
 ```
@@ -283,6 +292,10 @@ erDiagram
   conversations ||--o{ messages : "conversation_id"
   conversations ||--o{ message_attachments : "conversation_id"
   messages ||--o{ message_attachments : "message_id"
+  messages ||--o{ message_reactions : "message_id"
+  actors ||--o{ message_reactions : "actor_id"
+  messages ||--o{ message_reaction_removals : "message_id"
+  actors ||--o{ message_reaction_removals : "actor_id"
   conversation_keys ||..o{ messages : "key_id"
   messages ||..o{ conversation_participants : "last_message_id, last_read_message_id"
   actors {
@@ -362,6 +375,21 @@ erDiagram
     uuid remote_id
     timestamptz created_at
   }
+  message_reactions {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    uuid id
+    uuid key_id
+    bytea ciphertext "284 bytes"
+    text uri UK
+    boolean undelivered
+    timestamptz published_at
+  }
+  message_reaction_removals {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    timestamptz removed_before
+  }
   blocks {
     uuid id PK
     uuid blocker_actor_id FK
@@ -425,6 +453,10 @@ erDiagram
 
 `post_media` прикріплює до поста до 10 зображень, по порядку (`position` від 0 до 9).
 
+### `post_reactions`
+
+Одна реакція емодзі на людину й коментар (`post_id` — завжди коментар: дописи верхнього рівня реакцій не беруть). `emoji` — одне емодзі RGI, щонайбільше 64 байти; інше його замінює. `uri` — ідентифікатор `EmojiReact` реакції між серверами: наш для місцевої людини на коментарі іншого сервера, їхній для людини з іншого сервера, порожній в інших випадках. Коментар показує до 20 емодзі з кількостями, а власне емодзі читача — і понад них (`post_reactions_post_id_emoji_idx`); хто що дав, гортається сторінками за актором. Видалення коментаря видаляє його реакції.
+
 ### `photo_albums` і `album_photos`
 
 Людина тримає до 100 альбомів, по 200 фото в кожному. `photo_albums` має назву `title` (до 100 символів), необов'язковий опис `description` (до 500) і необов'язкову обкладинку `cover_media_id`; коли обкладинку не вибрано, її заступає найновіше фото. `album_photos` кладе одне зображення (`media` виду `post_image`) в один альбом, з необов'язковим підписом `caption` (до 500) і часом `added_at`, за яким альбом упорядковано. Зображення буває щонайбільше в одному альбомі, а вже прикріплене до поста додати не можна.
@@ -467,6 +499,8 @@ erDiagram
 
 `messages` має один рядок на повідомлення. `id` дає порядок і посторінкове читання. `client_id` — ідентифікатор, який дав пристрій відправника: унікальний для розмови й відправника, тож повторне надсилання повертає той самий рядок, поки він є. `key_id` не має зовнішнього ключа, бо між серверами повідомлення може прийти раніше за свій ключ розмови. `ciphertext` — щонайбільше 32768 байтів; `uri` — постійний ідентифікатор повідомлення між серверами, унікальний, тож друга доставка відкидається. `undelivered` позначає повідомлення, надіслане, коли отримувач заблокував відправника або відхилив запит: його бачить лише відправник. Коли відхилено запит з іншого сервера, його повідомлення теж так позначаються й спорожнюються (без шифротексту, з `deleted_at`); рядки лишаються, доки не мине їхній строк, щоб пізніше прийняття могло назвати його перше повідомлення. Видалене повідомлення зберігає рядок із `deleted_at` і без шифротексту, щоб пристрій, якого не було, дізнався про видалення. `expires_at` задається, коли рядок зберігають, за `message_retention_minutes` його розмови (null: повідомлення лишаються, так само в кожній розмові, що старша за цю можливість; нова розмова бере `DEFAULT_MESSAGE_RETENTION`). `message_retention_chosen_at` каже, коли хтось у розмові обрав це значення, тут чи на іншому сервері (null: це типове значення сервера); між серверами діє найновіший вибір. Щохвилини завдання видаляє прострочені рядки, разом із видаленими й недоставленими, і їхні файли (`messages_expires_at_idx`, частковий). Повідомлення, що змінило строк, несе встановлене значення в `retention_minutes` (0: видалення вимкнено): його шифротекст каже те саме двом людям, а це значення читають і передають сервери.
 
+`message_reactions` має один рядок на людину й повідомлення: емодзі, зашифроване на пристрої цієї людини, якого сервер не може прочитати. `key_id` називає ключ розмови, яким воно зашифроване, — чинний, коли реакцію дали (не обов'язково ключ повідомлення); `ciphertext` завжди має 284 байти. `uri` — її ідентифікатор між серверами, а `published_at` каже, яка з двох реакцій однієї людини новіша: старішу, що приходить пізніше, відкидають. `undelivered` позначає реакцію, дану, коли інша людина заблокувала того, хто реагує: бачить її лише він, як і з повідомленням. Рядки йдуть разом зі своїм повідомленням. `message_reaction_removals` зберігає для людини й повідомлення, до якого часу інший сервер сказав, що її реакції скасовано (час `Undo`): її реакцію, дану не пізніше й оброблену із запізненням (після повторної спроби), не зберігають. Рядки йдуть разом зі своїм повідомленням.
+
 `message_attachments` має один рядок на зашифрований файл: завантажений тут або оголошений повідомленням з іншого сервера. `message_id` порожній, доки завантаження не візьме якесь повідомлення, а завантаження, яких ніхто не взяв за добу, видаляються щогодини. `storage_key` — де цей сервер тримає шифротекст (`e2ee/` і 64 випадкові шістнадцяткові символи); він порожній для файлу, який поки що є лише на сервері відправника і який забирають, коли хтось уперше його відкриває (`remote_id` — його ідентифікатор там). `byte_size` — зашифрований розмір.
 
 ### `blocks`
@@ -493,6 +527,9 @@ erDiagram
 | `E2eeAccounts` | `e2ee_accounts`, `e2ee_trust_marks` |
 | `Conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks` |
 | `MuteMessagePushes` | `message` серед push-сповіщень, які людина може вимкнути (`notification_settings.muted_types`) |
+| `MessageReactions` | `message_reactions` |
+| `CommentReactions` | `post_reactions`; сповіщення `reaction`, яке людина може вимкнути |
+| `MessageReactionRemovals` | `message_reaction_removals` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

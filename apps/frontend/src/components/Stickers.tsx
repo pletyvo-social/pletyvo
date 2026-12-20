@@ -7,6 +7,7 @@ import { useMyProfile } from '../lib/myProfile'
 import { useResource } from '../lib/useResource'
 import { readRecent, recentStickers, rememberSticker, stickerImage, type Sticker, type StickerRef, type Pack, type Packs } from '../lib/stickers'
 import { Button } from './Button'
+import { EmojiGrid } from './EmojiGrid'
 import styles from './Stickers.module.css'
 
 export function Sheet({ children, close, anchor, title }: { children: ReactNode; close: () => void; anchor?: DOMRect; title: string }) {
@@ -67,21 +68,88 @@ export function Sheet({ children, close, anchor, title }: { children: ReactNode;
   )
 }
 
-export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: boolean; onPick: (s: Sticker) => void; warn?: boolean }) {
+const TAB_KEY = 'picker-tab'
+type PickerTab = 'emoji' | 'stickers'
+
+/** The tab the picker opened on last, of those it has now. */
+function lastTab(tabs: PickerTab[]): PickerTab {
+  try {
+    const saved = localStorage.getItem(TAB_KEY)
+    return tabs.find((tab) => tab === saved) ?? tabs[0]
+  } catch {
+    return tabs[0]
+  }
+}
+
+/**
+ * The button beside a field that opens emoji and stickers, each on its tab
+ * when both are given (`onEmoji`, `onPick`), the last one used first. An
+ * emoji goes into the field and the picker stays open; a sticker is sent,
+ * and closes it.
+ */
+export function StickerPicker({
+  disabled,
+  onPick,
+  onEmoji,
+  warn = false,
+}: {
+  disabled?: boolean
+  onPick?: (s: Sticker) => void
+  onEmoji?: (emoji: string) => void
+  warn?: boolean
+}) {
   const { t } = useTranslation()
   const [panel, setPanel] = useState<{ anchor: DOMRect; dock: Element | null }>()
   if (disabled && panel) setPanel(undefined)
   const { anchor, dock } = panel ?? {}
   const trigger = useRef<HTMLButtonElement>(null)
+  const tabs: PickerTab[] = [...(onEmoji ? (['emoji'] as const) : []), ...(onPick ? (['stickers'] as const) : [])]
+  const [chosen, setChosen] = useState<PickerTab>(() => lastTab(tabs))
+  const tab = tabs.includes(chosen) ? chosen : tabs[0]
+  const title = tabs.length > 1 ? t('picker.title') : tab === 'emoji' ? t('picker.emoji') : t('stickers.title')
   const close = () => setPanel(undefined)
   const choices = anchor && (
-    <Choices
-      warn={warn}
-      choose={(s) => {
-        close()
-        if (!disabled) onPick(s)
-      }}
-    />
+    <>
+      {tabs.length > 1 && (
+        <div className={styles.kinds} role="tablist" aria-label={title}>
+          {tabs.map((each) => (
+            <button
+              type="button"
+              role="tab"
+              key={each}
+              aria-selected={each === tab}
+              onClick={() => {
+                setChosen(each)
+                try {
+                  localStorage.setItem(TAB_KEY, each)
+                } catch {
+                  /* Storage may be disabled. */
+                }
+              }}
+            >
+              {t(each === 'emoji' ? 'picker.emoji' : 'picker.stickers')}
+            </button>
+          ))}
+        </div>
+      )}
+      <div role="tabpanel" className={styles.panel}>
+        {tab === 'emoji' ? (
+          <EmojiGrid
+            onPick={(emoji) => {
+              if (!disabled) onEmoji?.(emoji)
+            }}
+          />
+        ) : (
+          <Choices
+            warn={warn}
+            choose={(s) => {
+              close()
+              if (!disabled) onPick?.(s)
+            }}
+          />
+        )}
+      </div>
+    </>
   )
   useEffect(() => {
     if (!dock) return
@@ -106,8 +174,8 @@ export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: b
         ref={trigger}
         aria-expanded={!!anchor}
         disabled={disabled}
-        aria-label={t('stickers.title')}
-        title={t('stickers.title')}
+        aria-label={title}
+        title={title}
         onClick={({ currentTarget: button }) =>
           setPanel(
             anchor
@@ -129,7 +197,7 @@ export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: b
           createPortal(
             <div
               role="dialog"
-              aria-label={t('stickers.title')}
+              aria-label={title}
               className={styles.dock}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') close()
@@ -141,7 +209,7 @@ export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: b
             dock,
           )
         ) : (
-          <Sheet title={t('stickers.title')} anchor={anchor} close={close}>
+          <Sheet title={title} anchor={anchor} close={close}>
             {choices}
           </Sheet>
         ))}

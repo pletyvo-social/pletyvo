@@ -1,6 +1,11 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { type Conversation, listConversations } from './api'
-import { readShown } from './conversations'
+import { readShown, useConversations } from './conversations'
+import { emitMessageEvent } from './events'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const all = Array.from({ length: 120 }, (_, i) => ({ id: `c${String(i).padStart(3, '0')}` }) as Conversation)
 
@@ -24,5 +29,33 @@ describe('readShown', () => {
   it('reads a page at least', async () => {
     vi.mocked(listConversations).mockClear()
     expect((await readShown('requests', 0)).items).toHaveLength(20)
+  })
+})
+
+describe('useConversations', () => {
+  it('reads the list again for a message, and not for a reaction', async () => {
+    vi.useFakeTimers()
+    try {
+      function Probe() {
+        useConversations('chats')
+        return null
+      }
+      const root = createRoot(document.createElement('div'))
+      await act(async () => root.render(createElement(Probe)))
+      vi.mocked(listConversations).mockClear()
+      await act(async () => {
+        emitMessageEvent({ event: 'message_reaction', conversationId: 'c001', messageId: 'm1' })
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(listConversations).not.toHaveBeenCalled()
+      await act(async () => {
+        emitMessageEvent({ event: 'message', conversationId: 'c001', messageId: 'm2' })
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(listConversations).toHaveBeenCalled()
+      act(() => root.unmount())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

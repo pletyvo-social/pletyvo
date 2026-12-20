@@ -138,3 +138,14 @@ export function sendRefused(
       );
   }
 }
+
+/**
+ * Reactions go only in a chat both people have taken up, and not from
+ * someone who blocked the other.
+ */
+export const reactionRefused = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'MESSAGE_REACTION_REFUSED',
+    'errors.messages.reactionRefused',
+  );

@@ -1614,6 +1614,7 @@ paths:
 
         - `message`: `conversationId` has the new message `messageId`, from the other person or from another tab of the user’s.
         - `message_deleted`: the message `messageId` of `conversationId` was deleted.
+        - `message_reaction`: someone reacted to the message `messageId` of `conversationId`, changed or took back their reaction: ask for its reactions again.
         - `chat_key`: `conversationId` has one more chat key, `keyId`.
         - `chat_request`: someone who needs the user’s consent wrote to them for the first time, in `conversationId`.
         - `chat_accepted`: the request `conversationId`, the user’s own or one to them, was accepted and is a chat now.
@@ -1703,6 +1704,7 @@ paths:
                       - group_invite
                       - group_join_request
                       - group_join_approved
+                      - reaction
                       - message
                   description: Types the user gets no notifications of, and `message` for no pushes of new messages; [] for all of them.
               required:
@@ -5878,6 +5880,192 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/reaction:
+    put:
+      summary: React to a comment
+      description: "One emoji, from whoever signed in may read the comment. One reaction a person: another emoji replaces theirs, the same one again changes nothing. Only comments take reactions. On the wall of a group of another Pletyvo server, none yet."
+      operationId: postsReact
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emoji:
+                  type: string
+                  maxLength: 64
+                  description: "One emoji (RGI): skin tones, flags and joined sequences too; no custom `:shortcode:`."
+              required:
+                - emoji
+              additionalProperties: false
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reactions"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `REACTION_ONLY_ON_COMMENTS`: It is a post, not a comment.
+            - `REACTION_NOT_HERE`: The comment is on the wall of a group of another Pletyvo server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a reaction back
+      description: Not reacting already changes nothing. The reaction is taken back even from a comment the user may no longer read; that is still answered 404, without its reactions.
+      operationId: postsUnreact
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reactions"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `REACTION_ONLY_ON_COMMENTS`: It is a post, not a comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/reactions:
+    get:
+      summary: Who reacted to a comment
+      description: Each person with their emoji, the newest first, in pages. Whoever may read the comment. A post has none.
+      operationId: postsReactions
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of who reacted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReactorPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/posts/{id}/pin:
     put:
       summary: Pin a post to the top of its group
@@ -8021,7 +8209,7 @@ paths:
   /api/v1/conversations/{id}/keys:
     get:
       summary: The chat keys of a conversation
-      description: "Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history. With a person on another server, keys their messages name that are not here yet (`missingKeyIds`) are asked of that server first, a few at a time and for 5 seconds at most: ask again while any is listed."
+      description: "Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history. With a person on another server, keys their messages or reactions name that are not here yet (`missingKeyIds`) are asked of that server first, a few at a time and for 5 seconds at most: ask again while any is listed."
       operationId: conversationsKeys
       tags:
         - Conversations
@@ -8644,6 +8832,227 @@ paths:
           description: |-
             - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
             - `MESSAGE_NOT_FOUND`: No such message in this conversation, or the user didn’t send it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/messages/{messageId}/reaction:
+    put:
+      summary: React to a message
+      description: "One emoji, encrypted on the user’s device under the chat key it sends with now; the server can’t read which. One reaction per person and message: another replaces it. Only in a chat both people took up. Counts as nothing unread and is pushed to nobody; both people’s open tabs hear `message_reaction`."
+      operationId: conversationsReact
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyId:
+                  type: string
+                  format: uuid
+                  description: "The chat key the reaction is encrypted with: the one the device sends with now."
+                ciphertext:
+                  description: "The reaction, encrypted and padded on the device: 284 bytes as base64url."
+                  type: string
+                  minLength: 379
+                  maxLength: 379
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyId
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "200":
+          description: The message’s reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageReactionList"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `MESSAGE_REACTION_REFUSED`: The chat is a request no one answered yet, or the user blocked the other person."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `MESSAGE_NOT_FOUND`: No such message in this conversation, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `E2EE_SETUP_REQUIRED`: The user hasn’t turned encrypted messages on.
+            - `E2EE_KEY_VERSION_STALE`: The chat key is for keys one of the two people has replaced. Read the other person’s record again (`GET /e2ee/keys/{handle}`), make a new chat key and send again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |-
+            - `CHAT_KEY_UNKNOWN`: `keyId` names no chat key of this conversation.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a reaction back
+      description: The user’s reaction to the message goes, for both people. None to take back changes nothing.
+      operationId: conversationsUnreact
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The message’s reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `MESSAGE_NOT_FOUND`: No such message in this conversation, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/conversations/{id}/messages/{messageId}/reactions:
+    get:
+      summary: Reactions to a message
+      description: What the user’s device decrypts to show them; what a `message_reaction` event asks it to read again.
+      operationId: conversationsReactions
+      tags:
+        - Conversations
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The conversation.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The message’s reactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `CONVERSATION_NOT_FOUND`: No such conversation, or the user is not in it.
+            - `MESSAGE_NOT_FOUND`: No such message in this conversation, or it was deleted.
           content:
             application/json:
               schema:
@@ -9775,6 +10184,7 @@ components:
             - group_invite
             - group_join_request
             - group_join_approved
+            - reaction
         actors:
           type: array
           items:
@@ -9832,6 +10242,10 @@ components:
             - friends
             - requested
             - incoming
+        emoji:
+          nullable: true
+          description: For a `reaction`, the emoji of who reacted last, as it is now; null otherwise, or once taken back.
+          type: string
         read:
           type: boolean
         createdAt:
@@ -9847,6 +10261,7 @@ components:
         - comment
         - group
         - friendship
+        - emoji
         - read
         - createdAt
       additionalProperties: false
@@ -9879,6 +10294,7 @@ components:
               - group_invite
               - group_join_request
               - group_join_approved
+              - reaction
               - message
           description: "Types the user gets no notifications of; `message`: no pushes of new messages."
       required:
@@ -11208,6 +11624,8 @@ components:
           format: date-time
         likes:
           $ref: "#/components/schemas/Likes"
+        reactions:
+          $ref: "#/components/schemas/Reactions"
         permissions:
           type: object
           properties:
@@ -11231,7 +11649,60 @@ components:
         - createdAt
         - editedAt
         - likes
+        - reactions
         - permissions
+      additionalProperties: false
+    Reactions:
+      type: object
+      properties:
+        items:
+          maxItems: 21
+          type: array
+          items:
+            type: object
+            properties:
+              emoji:
+                type: string
+              count:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+                description: The viewer's reaction; false when signed out.
+            required:
+              - emoji
+              - count
+              - mine
+            additionalProperties: false
+          description: The most given first, then the first given; at most 20, and the viewer's own after them when it is not among them.
+      required:
+        - items
+      additionalProperties: false
+    ReactorPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              actor:
+                $ref: "#/components/schemas/ActorSummary"
+              emoji:
+                type: string
+            required:
+              - actor
+              - emoji
+            additionalProperties: false
+          description: The newest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
       additionalProperties: false
     PersonaList:
       type: object
@@ -11785,7 +12256,7 @@ components:
           items:
             type: string
             format: uuid
-          description: "Key ids that messages here name and no envelope has yet: their keys are still to come from the other person’s server."
+          description: "Key ids that messages or reactions here name and no envelope has yet: their keys are still to come from the other person’s server."
       required:
         - items
         - marks
@@ -11869,6 +12340,11 @@ components:
           nullable: true
           description: On a message that changed the chat’s retention, the value it set (`0`, `<n>m` or `<n>d`), which its decrypted notice must match; null on any other.
           type: string
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageReaction"
+          description: Reactions to it the user sees, oldest first.
       required:
         - id
         - conversationId
@@ -11882,6 +12358,7 @@ components:
         - deletedAt
         - expiresAt
         - retention
+        - reactions
       additionalProperties: false
     MessageAttachment:
       type: object
@@ -11902,6 +12379,33 @@ components:
         - ref
         - size
       additionalProperties: false
+    MessageReaction:
+      type: object
+      properties:
+        actorUri:
+          type: string
+          description: "The actor URI of who reacted: part of what the ciphertext is bound to."
+        mine:
+          type: boolean
+          description: The user reacted.
+        keyId:
+          type: string
+          format: uuid
+          description: "The chat key it is encrypted with: the one in use when it was given, not necessarily the message’s."
+        ciphertext:
+          type: string
+          description: "The reaction, encrypted and padded on the device: 284 bytes as base64url."
+        publishedAt:
+          description: When it was given or last changed.
+          type: string
+          format: date-time
+      required:
+        - actorUri
+        - mine
+        - keyId
+        - ciphertext
+        - publishedAt
+      additionalProperties: false
     AttachmentLink:
       type: object
       properties:
@@ -11915,6 +12419,17 @@ components:
       required:
         - url
         - size
+      additionalProperties: false
+    MessageReactionList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageReaction"
+          description: Oldest first; one per person.
+      required:
+        - items
       additionalProperties: false
     BlockList:
       type: object

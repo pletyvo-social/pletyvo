@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import { fetchComments, postComment } from '../lib/comments'
+import { fetchReactors, setReaction } from '../lib/reactions'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { jpeg, pick, stubPictures } from '../test/pictures'
 import type { Identity } from '../lib/personas'
@@ -17,6 +18,11 @@ vi.mock('../lib/comments', async (original) => ({
   ...(await original<typeof import('../lib/comments')>()),
   fetchComments: vi.fn(),
   postComment: vi.fn(),
+}))
+vi.mock('../lib/reactions', async (original) => ({
+  ...(await original<typeof import('../lib/reactions')>()),
+  setReaction: vi.fn(),
+  fetchReactors: vi.fn(),
 }))
 
 const store = { profile: { username: 'olena', handle: '@olena@example.org', displayName: 'Olena' } } as unknown as MyProfileStore
@@ -111,6 +117,7 @@ describe('Comments: whom to comment as', () => {
       createdAt: '2026-12-15T10:00:00.000Z',
       editedAt: null,
       likes: { count: 0, liked: false },
+      reactions: { items: [] },
       permissions: { edit: true, delete: true },
     })
     const field = host.querySelector<HTMLTextAreaElement>('textarea')!
@@ -166,6 +173,7 @@ describe('Comments: photos', () => {
     createdAt: '2026-12-15T10:00:00.000Z',
     editedAt: null,
     likes: { count: 0, liked: false },
+    reactions: { items: [] },
     permissions: { edit: false, delete: false },
   })
 
@@ -367,5 +375,134 @@ describe('Comments: under a post of a group of another server', () => {
     await render({ permissions: { ...post.permissions, comment: false } })
     const join = [...host.querySelectorAll('a')].find((a) => a.getAttribute('href')?.startsWith('/g/'))
     expect(join?.getAttribute('href')).toBe('/g/@g1@b.example')
+  })
+})
+
+describe('Comments: reactions', () => {
+  let host: HTMLDivElement
+  let root: Root
+  const author = actor('lesia', 'person', 'Lesia')
+  const elsewhere = { ...group, handle: '@g1@b.example', url: 'https://b.example/groups/g1' }
+  const comment = (reactions: { emoji: string; count: number; mine: boolean }[] = []) => ({
+    id: 'c-1',
+    postId: 'post-1',
+    author,
+    writtenBy: null,
+    content: '<p>Привіт</p>',
+    media: [],
+    createdAt: '2026-12-15T10:00:00.000Z',
+    editedAt: null,
+    likes: { count: 0, liked: false },
+    reactions: { items: reactions },
+    permissions: { edit: false, delete: false },
+  })
+
+  beforeEach(() => {
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    vi.mocked(setReaction).mockReset()
+    vi.mocked(fetchReactors).mockResolvedValue({ items: [], nextCursor: null })
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  async function render(items: ReturnType<typeof comment>[], wall: typeof author | typeof elsewhere = author) {
+    vi.mocked(fetchComments).mockResolvedValue({ items, nextCursor: null })
+    await act(async () =>
+      root.render(
+        createElement(
+          MyProfileContext,
+          { value: store },
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(Comments, { post: { ...post, wall, author: wall } as Post, id: 'c', count: items.length, onCountChange: () => {} }),
+          ),
+        ),
+      ),
+    )
+  }
+  const reactButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="React"]')
+  const chips = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('ul[aria-label="Reactions"] button')].map((b) => ({
+      text: b.textContent,
+      pressed: b.getAttribute('aria-pressed'),
+    }))
+
+  it('reacts from the quick row the button beside like opens', async () => {
+    vi.mocked(setReaction).mockResolvedValue({ items: [{ emoji: '🔥', count: 1, mine: true }] })
+    await render([comment()])
+    expect(reactButton()).not.toBeNull()
+    await act(async () => reactButton()!.click())
+    const quick = document.querySelector('dialog[aria-label="Reactions"] [role="group"]')!
+    expect([...quick.querySelectorAll('button')].slice(0, 6).map((b) => b.textContent)).toEqual(['👍', '❤️', '😂', '😮', '😢', '🔥'])
+    await act(async () => [...quick.querySelectorAll('button')].find((b) => b.textContent === '🔥')!.click())
+    expect(setReaction).toHaveBeenCalledWith('c-1', '🔥')
+    expect(document.querySelector('dialog[aria-label="Reactions"]')).toBeNull()
+    expect(chips()).toEqual([{ text: '🔥1', pressed: 'true' }])
+  })
+
+  // An empty count kept room after the heart: the dot before React sat off-centre.
+  it('keeps no empty room after the heart at no likes, so the dot before React sits in the middle', async () => {
+    await render([comment(), { ...comment(), id: 'c-2', likes: { count: 3, liked: false } }])
+    const likes = [...host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].filter((b) => b.getAttribute('aria-label')?.startsWith('Like'))
+    expect(likes.map((b) => b.textContent)).toEqual(['', '3'])
+    expect(likes[0].querySelectorAll('span')).toHaveLength(0)
+  })
+
+  it('opens every emoji from the chevron', async () => {
+    await render([comment()])
+    await act(async () => reactButton()!.click())
+    await act(async () => document.querySelector<HTMLButtonElement>('dialog[aria-label="Reactions"] button[aria-label="More emoji"]')!.click())
+    expect(document.querySelector('dialog[aria-label="Reactions"] input[type="search"]')).not.toBeNull()
+  })
+
+  it('takes back the viewer\'s own reaction from its chip', async () => {
+    vi.mocked(setReaction).mockResolvedValue({ items: [] })
+    await render([comment([{ emoji: '👍', count: 2, mine: true }, { emoji: '😂', count: 1, mine: false }])])
+    expect(chips()).toEqual([
+      { text: '👍2', pressed: 'true' },
+      { text: '😂1', pressed: 'false' },
+    ])
+    await act(async () => host.querySelector<HTMLButtonElement>('ul[aria-label="Reactions"] button')!.click())
+    expect(setReaction).toHaveBeenLastCalledWith('c-1', null)
+  })
+
+  it('shows reactions but takes none under a group of another server', async () => {
+    await render([comment([{ emoji: '👍', count: 1, mine: false }])], elsewhere)
+    expect(reactButton()).toBeNull()
+    expect(chips()).toEqual([{ text: '👍1', pressed: 'false' }])
+    const chip = host.querySelector<HTMLButtonElement>('ul[aria-label="Reactions"] button')!
+    expect(chip.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => chip.click())
+    expect(setReaction).not.toHaveBeenCalled()
+  })
+
+  it('lists everyone who reacted, a page at a time', async () => {
+    const [taras, petro] = [actor('taras', 'person', 'Taras'), actor('petro', 'person', 'Petro')]
+    vi.mocked(fetchReactors)
+      .mockResolvedValueOnce({ items: [{ actor: taras, emoji: '👍' }], nextCursor: 'taras' })
+      .mockResolvedValueOnce({ items: [{ actor: petro, emoji: '😂' }], nextCursor: null })
+    await render([comment([{ emoji: '👍', count: 1, mine: false }, { emoji: '😂', count: 1, mine: false }])])
+    const chip = host.querySelector<HTMLButtonElement>('ul[aria-label="Reactions"] button')!
+    await act(async () => chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+    const sheet = () => document.querySelector('dialog[aria-label="Who reacted"]')!
+    const listed = () => [...sheet().querySelectorAll('li')].map((li) => li.textContent)
+    await vi.waitFor(() => expect(listed()).toEqual(['TTaras👍']))
+    const more = () => [...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Show more')
+    await act(async () => more()!.click())
+    expect(fetchReactors).toHaveBeenLastCalledWith('c-1', 'taras')
+    await vi.waitFor(() => expect(listed()).toEqual(['TTaras👍', 'PPetro😂']))
+    expect(more()).toBeUndefined()
   })
 })

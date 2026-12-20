@@ -8,6 +8,8 @@
 export const MESSAGE_EVENTS = {
   created: 'message.created',
   deleted: 'message.deleted',
+  /** Someone reacted to a message, changed or took back their reaction. */
+  reacted: 'message.reacted',
   keyAdded: 'conversation.key_added',
   /** A request reached the person it is for: with its first message, once. */
   requested: 'conversation.requested',
@@ -34,6 +36,10 @@ export interface MessageDeletedEvent extends ConversationEvent {
   messageId: string;
 }
 
+export interface MessageReactedEvent extends ConversationEvent {
+  messageId: string;
+}
+
 export interface ChatKeyAddedEvent extends ConversationEvent {
   keyId: string;
 }
@@ -55,6 +61,7 @@ export interface ConversationReadEvent extends ConversationEvent {
 export interface MessageEvents {
   [MESSAGE_EVENTS.created]: MessageCreatedEvent;
   [MESSAGE_EVENTS.deleted]: MessageDeletedEvent;
+  [MESSAGE_EVENTS.reacted]: MessageReactedEvent;
   [MESSAGE_EVENTS.keyAdded]: ChatKeyAddedEvent;
   [MESSAGE_EVENTS.requested]: ConversationRequestedEvent;
   [MESSAGE_EVENTS.accepted]: ConversationAcceptedEvent;

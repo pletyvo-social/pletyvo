@@ -221,4 +221,32 @@ describe('Menu', () => {
       expect(document.activeElement).toBe(menuItems[1])
     })
   })
+
+  describe('with something on top', () => {
+    const top = createElement('div', { role: 'group', 'aria-label': 'Reactions' }, [
+      createElement('button', { key: 'a', type: 'button' }, '👍'),
+      createElement('button', { key: 'b', type: 'button' }, '🔥'),
+      createElement('input', { key: 'c', type: 'search', 'aria-label': 'Search' }),
+    ])
+
+    it('shows it first, and the arrow keys go through its buttons before the items', () => {
+      act(() => root.render(createElement(Menu, { label: 'Actions', items, top, open: true, onOpenChange: vi.fn() })))
+      const [first, second] = [...list()!.querySelectorAll<HTMLElement>('li [role="group"] button')]
+      expect(list()!.firstElementChild!.contains(first)).toBe(true)
+      expect(document.activeElement).toBe(first)
+      const down = () => act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+      down()
+      expect(document.activeElement).toBe(second)
+      down()
+      expect(document.activeElement).toBe(host.querySelector('[role="menuitem"]'))
+    })
+
+    it('leaves the arrow keys to a field in it', () => {
+      act(() => root.render(createElement(Menu, { label: 'Actions', items, top, open: true, onOpenChange: vi.fn() })))
+      const field = list()!.querySelector<HTMLInputElement>('input')!
+      act(() => field.focus())
+      act(() => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+      expect(document.activeElement).toBe(field)
+    })
+  })
 })

@@ -7,6 +7,7 @@ import {
   Activity,
   Create,
   Delete,
+  EmojiReact,
   Follow,
   Invite,
   Like,
@@ -134,6 +135,11 @@ export class FederationRoutes implements OnModuleInit {
       .on(TentativeAccept, (_ctx, activity) => this.inbox.ignore(activity))
       .on(TentativeReject, (_ctx, activity) => this.inbox.ignore(activity))
       .on(Like, (ctx, like) => this.inbox.like(ctx, like))
+      // A reaction to an encrypted message first, as above; else to a comment.
+      .on(EmojiReact, async (ctx, react) => {
+        if (!(await this.remoteMessages.reacted(ctx, react)))
+          await this.inbox.emojiReact(ctx, react);
+      })
       .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
       // Posts of people on other servers.
       .on(Create, async (ctx, create) => {

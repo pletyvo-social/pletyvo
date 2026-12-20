@@ -4,6 +4,7 @@ import { Accept, type Activity, Delete } from '@fedify/vocab';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
+import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { buildChatMessage } from './chat-message.js';
 import {
@@ -17,10 +18,16 @@ import {
   conversationKey,
   MESSAGE_TOPICS,
   type MessageDeleted,
+  type MessageReacted,
   type MessageSent,
+  type MessageUnreacted,
 } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
 import { recipientOf } from './friend-activities.js';
+import {
+  buildMessageReaction,
+  buildMessageUnreaction,
+} from './message-reaction.js';
 import { FederationHandOffs, type HandOff } from './hand-offs.js';
 import { secureRecipients } from './secure-recipients.js';
 
@@ -53,6 +60,7 @@ export class MessageFederation {
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
     private readonly conversations: ConversationsService,
+    private readonly reactions: MessageReactionsService,
     private readonly urls: InstanceUrls,
   ) {}
 
@@ -119,6 +127,57 @@ export class MessageFederation {
           to: new URL(people.recipient.uri),
           object: new URL(event.uri),
         }),
+      );
+    });
+  }
+
+  @OnOutboxMessage(MESSAGE_TOPICS.reacted, consumer('MessageFederation'))
+  reacted(event: MessageReacted, context: OutboxHandlerContext): Promise<void> {
+    return this.run(context, 'EmojiReact', async (handOff) => {
+      // The reaction as it is now: changed since, the newer one goes.
+      const found = await this.reactions.forDelivery(
+        event.messageId,
+        event.actorId,
+      );
+      if (!found) return;
+      const people = await this.people(event.conversationId, event.actorId);
+      if (!people) return;
+      await this.send(
+        handOff,
+        people,
+        event.conversationId,
+        buildMessageReaction(
+          found.reaction,
+          found.messageUri,
+          people.sender.actor,
+          people.recipient,
+        ),
+      );
+    });
+  }
+
+  @OnOutboxMessage(MESSAGE_TOPICS.unreacted, consumer('MessageFederation'))
+  unreacted(
+    event: MessageUnreacted,
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.run(context, 'Undo', async (handOff) => {
+      // Also from a person hidden since, as a Delete.
+      const people = await this.people(event.conversationId, event.actorId, {
+        withHidden: true,
+      });
+      if (!people) return;
+      await this.send(
+        handOff,
+        people,
+        event.conversationId,
+        buildMessageUnreaction(
+          event.uri,
+          event.messageUri,
+          people.sender.actor,
+          people.recipient,
+          new Date(event.at),
+        ),
       );
     });
   }

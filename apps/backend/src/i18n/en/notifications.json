@@ -19,7 +19,9 @@
       "wall_post": "wrote on your wall",
       "group_invite": "invited you to “{group}”",
       "group_join_request": "asks to join “{group}”",
-      "group_join_approved": "Your request to join was approved"
+      "group_join_approved": "Your request to join was approved",
+      "reaction": "reacted {emoji} to your comment",
+      "reaction_plain": "reacted to your comment"
     }
   }
 }

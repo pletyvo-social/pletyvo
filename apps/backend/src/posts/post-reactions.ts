@@ -1,0 +1,66 @@
+import type { EntityManager } from 'typeorm';
+import { MAX_REACTION_KINDS, type ReactionsView } from './post.views.js';
+
+export const NO_REACTIONS: ReactionsView = { items: [] };
+
+/**
+ * The reactions to each of the comments: each emoji with how many gave it,
+ * the most given first, then the first given, at most `MAX_REACTION_KINDS`
+ * a comment and the viewer's own beyond them; and whether the viewer's is
+ * that one.
+ */
+export async function reactionsOfMany(
+  manager: EntityManager,
+  ids: readonly string[],
+  viewerActorId: string | null,
+): Promise<Map<string, ReactionsView>> {
+  const found = new Map<string, ReactionsView>();
+  if (ids.length === 0) return found;
+  const rows = await manager.query<
+    { post_id: string; emoji: string; count: number; mine: boolean }[]
+  >(
+    `SELECT post_id, emoji, count, mine FROM (
+       SELECT post_id, emoji, count(*)::int AS count,
+              COALESCE(bool_or(actor_id = $2), false) AS mine,
+              row_number() OVER (
+                PARTITION BY post_id ORDER BY count(*) DESC, min(created_at), emoji
+              ) AS place
+         FROM post_reactions
+        WHERE post_id = ANY($1)
+        GROUP BY post_id, emoji
+     ) ranked
+     WHERE place <= $3 OR mine
+     ORDER BY post_id, place`,
+    [[...new Set(ids)], viewerActorId, MAX_REACTION_KINDS],
+  );
+  for (const row of rows) {
+    const view = found.get(row.post_id) ?? { items: [] };
+    view.items.push({ emoji: row.emoji, count: row.count, mine: row.mine });
+    found.set(row.post_id, view);
+  }
+  return found;
+}
+
+/**
+ * Who reacted to the comment and with what, the newest first: a page of
+ * `limit`, after the reaction of `cursor` (an actor's id) when given. A
+ * cursor whose reaction was taken back meanwhile ends the list.
+ */
+export async function reactorsOf(
+  manager: EntityManager,
+  postId: string,
+  { cursor, limit }: { cursor?: string; limit: number },
+): Promise<{ actorId: string; emoji: string }[]> {
+  const rows = await manager.query<{ actor_id: string; emoji: string }[]>(
+    `SELECT r.actor_id, r.emoji
+       FROM post_reactions r
+      WHERE r.post_id = $1
+        AND ($2::uuid IS NULL OR (r.created_at, r.actor_id) < (
+              SELECT c.created_at, c.actor_id FROM post_reactions c
+               WHERE c.post_id = $1 AND c.actor_id = $2))
+      ORDER BY r.created_at DESC, r.actor_id DESC
+      LIMIT $3`,
+    [postId, cursor ?? null, limit],
+  );
+  return rows.map((row) => ({ actorId: row.actor_id, emoji: row.emoji }));
+}

@@ -14,6 +14,9 @@ import { Conversation } from './conversation.entity.js';
 import { ConversationListeners } from './conversation.listeners.js';
 import { ConversationsService } from './conversations.service.js';
 import { MessageAttachment } from './message-attachment.entity.js';
+import { MessageReactionRemoval } from './message-reaction-removal.entity.js';
+import { MessageReaction } from './message-reaction.entity.js';
+import { MessageReactionsService } from './message-reactions.service.js';
 import { Message } from './message.entity.js';
 import { MessageRetentionCleanup } from './message-retention.cleanup.js';
 
@@ -32,6 +35,8 @@ import { MessageRetentionCleanup } from './message-retention.cleanup.js';
       ConversationKey,
       Message,
       MessageAttachment,
+      MessageReaction,
+      MessageReactionRemoval,
       Block,
     ]),
     E2eeModule,
@@ -43,10 +48,11 @@ import { MessageRetentionCleanup } from './message-retention.cleanup.js';
   ],
   providers: [
     ConversationsService,
+    MessageReactionsService,
     ConversationListeners,
     AttachmentsCleanup,
     MessageRetentionCleanup,
   ],
-  exports: [ConversationsService],
+  exports: [ConversationsService, MessageReactionsService],
 })
 export class ConversationsModule {}

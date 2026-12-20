@@ -20,7 +20,7 @@ Messages are turned on from the Messages page, which then shows the recovery key
 
 ## What is protected
 
-- **The text and the files.** A leaked database or backup, a server operator who reads the data (out of curiosity or under an order), another server, and anyone on the network see no message text and no file content. That holds now, and against a quantum computer later.
+- **The text, the files and the reactions.** A leaked database or backup, a server operator who reads the data (out of curiosity or under an order), another server, and anyone on the network see no message text, no file content and no emoji anyone reacted with. That holds now, and against a quantum computer later.
 - **Who wrote what.** A server cannot forge a message, change one, or move one to another chat or another sender. Your device refuses it.
 - **The keys of people you know.** Once your devices have seen someone's signing key, a server cannot hand them a fake chat key in that person's name.
 
@@ -32,7 +32,7 @@ Nine things, said plainly.
 2. **The server delivers the app.** The web app's code comes from the server. An operator who changes that code can steal keys. The encryption protects you from an operator who reads data, not from one who alters the app.
 3. **First contact is trusted.** The first time your devices see someone's signing key they have nothing to compare it with, so a server could hand over a fake one. The *safety code* lets the two of you compare keys over another channel. A later change of key is noticed and you are warned.
 4. **A server that hides what you accepted.** A new device learns which keys your earlier devices accepted from *trust marks* stored on your server. The server cannot forge a mark, but it can hide them. Then every person you know looks like a first contact on that device, and the server could hand over fake keys. Old chat keys signed by the real person would then fail to verify, so the attack shows, but nothing stops it outright. Comparing safety codes on the new device does.
-5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, and who blocked whom. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
+5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, who reacted to which message and when (not with what), and who blocked whom. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
 6. **Nothing can be scanned.** The server cannot check a message or a file for spam, malware or illegal content. Requests from strangers are held back by limits, not by reading them. Reporting a message to moderators is not built yet.
 7. **Withholding.** A server can drop, delay or reorder messages.
 8. **The libraries.** The post-quantum code (`@noble/post-quantum`) has had no independent audit. Because both the key agreement and the signatures are hybrids, a flaw in the post-quantum half leaves the classical half standing.
@@ -64,3 +64,14 @@ How the servers pass messages to each other is in [How two servers talk](./feder
 ## Stickers
 
 An encrypted `sticker` message contains a sticker ID and caption. The browser loads the image separately from `/api/v1/stickers/{id}/image` on the sender’s server. That server can see which image was requested, when and from which IP address, including the recipient’s IP address. Recent stickers stay on the device.
+
+## Reactions
+
+Either of you can react to a message with one emoji: tap the message, then pick one of the six in its menu, or open every emoji from the chevron. Another emoji replaces yours; tapping your own under the message takes it back. Reactions are possible once both of you took up the chat, and not while you have blocked the other person. If they blocked you, your reaction shows to you and reaches nobody, as a message would.
+
+- **What is encrypted.** The emoji, on the device, under the chat key in use at that moment (which may be newer than the message's). The ciphertext is always 284 bytes, whatever the emoji. Its key is derived for that message, by its sender and its client id, and for whoever reacts.
+- **What the server sees.** That a person reacted to a message, and when; that they changed it or took it back. Never which emoji.
+- **What it can do with one.** Delete it, or hand back an earlier reaction of the same person to the same message. It cannot read one, forge one, or move one to another message or another person: devices refuse it.
+- **Quiet.** A reaction counts as nothing unread and is pushed to nobody. An open chat shows it at once.
+- **Other servers.** A reaction to someone on another Pletyvo server goes to their server as it is stored (see [How two servers talk](./federation#reactions)). One lost on the way is not sent again later.
+

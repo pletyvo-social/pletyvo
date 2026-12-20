@@ -11,10 +11,12 @@ import { Group } from '../groups/group.entity.js';
 import { canWriteAsGroup, type MemberStatus } from '../groups/group-options.js';
 import { Persona } from '../personas/persona.entity.js';
 import { PostLike } from '../posts/post-like.entity.js';
+import { PostReaction } from '../posts/post-reaction.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import {
   type LikeEvent,
+  type ReactionEvent,
   POST_EVENTS,
   type PostEvent,
 } from '../posts/post.events.js';
@@ -39,6 +41,8 @@ export class NotificationListeners {
     private readonly notifications: NotificationsService,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
     @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
+    @InjectRepository(PostReaction)
+    private readonly reactions: Repository<PostReaction>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     @InjectRepository(GroupMember)
     private readonly members: Repository<GroupMember>,
@@ -183,6 +187,45 @@ export class NotificationListeners {
   postUnliked({ postId, actorId }: LikeEvent): Promise<void> {
     return this.safely(() =>
       this.notifications.unnotifyLike(`like:${actorId}:${postId}`, {
+        postId,
+        actorId,
+      }),
+    );
+  }
+
+  /**
+   * A reaction to a comment tells its author, once: a changed emoji finds
+   * the row already written, which then shows the new one.
+   */
+  @OnEvent(POST_EVENTS.reacted)
+  commentReacted({ postId, actorId }: ReactionEvent): Promise<void> {
+    return this.safely(async () => {
+      const comment = await this.posts.findOneBy({
+        id: postId,
+        deletedAt: IsNull(),
+      });
+      if (!comment?.replyToPostId) return;
+      const recipient = await this.recipientOf(comment);
+      if (!recipient || recipient === actorId) return;
+      await this.notify(
+        {
+          type: 'reaction',
+          recipientActorId: recipient,
+          actorId,
+          postId: comment.replyToPostId,
+          commentId: comment.id,
+          sourceKey: `reaction:${actorId}:${postId}`,
+        },
+        () => this.reactions.existsBy({ postId, actorId }),
+      );
+    });
+  }
+
+  /** Unless the person reacted again by now (`unnotifyReaction()`). */
+  @OnEvent(POST_EVENTS.unreacted)
+  commentUnreacted({ postId, actorId }: ReactionEvent): Promise<void> {
+    return this.safely(() =>
+      this.notifications.unnotifyReaction(`reaction:${actorId}:${postId}`, {
         postId,
         actorId,
       }),

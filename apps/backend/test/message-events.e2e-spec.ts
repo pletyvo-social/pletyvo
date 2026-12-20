@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { getQueueToken } from '@nestjs/bullmq';
+import { toBase64Url } from '@pletyvo/e2ee';
 import type { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
@@ -287,6 +289,71 @@ describe('Live events and push for messages (e2e)', () => {
     });
   });
 
+  it('tells nothing of a reaction to a message kept from who blocked its sender, after the block too', async () => {
+    const { alice, bob, id } = await friends();
+    const before = await alice.send(id, 'до');
+    await http()
+      .put(`/api/v1/blocks/${name(alice.person)}`)
+      .set(bob.person.auth)
+      .expect(204);
+    const kept = await alice.send(id, 'ти мене чуєш?');
+    await http()
+      .delete(`/api/v1/blocks/${name(alice.person)}`)
+      .set(bob.person.auth)
+      .expect(204);
+    const his = await tab(bob);
+    const reactTo = (message: { id: string; keyId: string }) =>
+      http()
+        .put(`/api/v1/conversations/${id}/messages/${message.id}/reaction`)
+        .set(alice.person.auth)
+        .send({
+          keyId: message.keyId,
+          ciphertext: toBase64Url(randomBytes(284)),
+        })
+        .expect(200);
+
+    await reactTo(kept);
+    // Then one to a message he has: the first reaction his tab hears.
+    await reactTo(before);
+    expect(await next(his, 'message_reaction')).toEqual({
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: before.id },
+    });
+  });
+
+  it('tells who blocked the reactor that the reaction they saw was taken back, when it is changed', async () => {
+    const { alice, bob, id } = await friends();
+    const sent = await alice.send(id, 'реагуй');
+    const reactAs = (ciphertext: string) =>
+      http()
+        .put(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+        .set(bob.person.auth)
+        .send({ keyId: sent.keyId, ciphertext })
+        .expect(200);
+    await reactAs(toBase64Url(randomBytes(284)));
+    await http()
+      .put(`/api/v1/blocks/${name(bob.person)}`)
+      .set(alice.person.auth)
+      .expect(204);
+    const hers = await tab(alice);
+
+    // Changed while she blocks him: the one she saw goes, the new one is his alone.
+    await reactAs(toBase64Url(randomBytes(284)));
+    expect(await next(hers, 'message_reaction')).toEqual({
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: sent.id },
+    });
+    const of = async (who: Device) =>
+      (
+        await http()
+          .get(`/api/v1/conversations/${id}/messages/${sent.id}/reactions`)
+          .set(who.person.auth)
+          .expect(200)
+      ).body.items as { mine: boolean }[];
+    expect(await of(alice)).toEqual([]);
+    expect(await of(bob)).toEqual([expect.objectContaining({ mine: true })]);
+  });
+
   it('the push names who wrote and where to read it, in the receiver`s language, and nothing of the message', async () => {
     const { alice, bob, id } = await friends('uk');
     await http()
@@ -427,5 +494,33 @@ describe('Live events and push for messages (e2e)', () => {
       .get('/api/v1/notifications/unread-count')
       .set(bob.person.auth)
       .expect(200, { count: 1 });
+  });
+
+  it('tells both people`s tabs of a reaction, and pushes nothing', async () => {
+    const { alice, bob, id } = await friends();
+    const to = await browser(alice);
+    const sent = await alice.send(id, 'реагуй');
+    const hers = await tab(alice);
+    const his = await tab(bob);
+
+    await http()
+      .put(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+      .set(bob.person.auth)
+      .send({ keyId: sent.keyId, ciphertext: toBase64Url(randomBytes(284)) })
+      .expect(200);
+    const told = {
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: sent.id },
+    };
+    expect(await next(hers, 'message_reaction')).toEqual(told);
+    expect(await next(his, 'message_reaction')).toEqual(told);
+
+    await http()
+      .delete(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+      .set(bob.person.auth)
+      .expect(200);
+    expect(await next(hers, 'message_reaction')).toEqual(told);
+    await afterAnotherPush(alice, to);
+    expect(pushed(to).map((push) => push.type)).toEqual(['friend_request']);
   });
 });

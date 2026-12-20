@@ -26,6 +26,7 @@ describe('the sizes the server checks', () => {
         'PADDING_BUCKETS',
         'MESSAGE_OVERHEAD_BYTES',
         'MAX_MESSAGE_CIPHERTEXT_BYTES',
+        'REACTION_CIPHERTEXT_BYTES',
         'MAX_ENVELOPE_JSON_BYTES',
         'MAX_ATTACHMENTS',
         'REQUEST_MESSAGE_LIMIT',

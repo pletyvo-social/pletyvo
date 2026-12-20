@@ -12,6 +12,7 @@ import { GroupMember } from '../groups/group-member.entity.js';
 import { Group } from '../groups/group.entity.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { PostLike } from '../posts/post-like.entity.js';
+import { PostReaction } from '../posts/post-reaction.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { User } from '../users/user.entity.js';
@@ -48,6 +49,7 @@ import { WebPushModule } from './web-push.module.js';
       Actor,
       Post,
       PostLike,
+      PostReaction,
       Follow,
       GroupMember,
       Group,

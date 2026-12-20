@@ -3,6 +3,7 @@ import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
+import { insertAtCaret } from '../../lib/insertAtCaret'
 import { pickProblem } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
 import styles from './Messages.module.css'
@@ -28,6 +29,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
   const [files, setFiles] = useState<File[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const fieldId = useId()
   const disabled = disabledReason !== undefined
   const canSend = !disabled && (text.trim() !== '' || files.length > 0)
@@ -109,6 +111,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
           {t('messages.composer.label')}
         </label>
         <textarea
+          ref={field}
           id={fieldId}
           className={styles.field}
           rows={1}
@@ -132,7 +135,14 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
             }
           }}
         />
-        <StickerPicker disabled={disabled} onPick={(s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })} />
+        <StickerPicker
+          disabled={disabled}
+          onPick={(s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })}
+          onEmoji={(emoji) => {
+            const value = field.current && insertAtCaret(field.current, emoji, MESSAGE_MAX)
+            if (value != null) setText(value)
+          }}
+        />
         <button type="submit" className={styles.send} disabled={!canSend} aria-label={t('messages.composer.send')}>
           <span className={styles.sendText}>{t('messages.composer.send')}</span>
           <span className={styles.sendIcon}>

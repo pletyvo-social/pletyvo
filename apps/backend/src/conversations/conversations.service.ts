@@ -58,6 +58,7 @@ import {
 } from './conversation.errors.js';
 import { MESSAGE_EVENTS, type MessageEvents } from './conversation.events.js';
 import { MessageAttachment } from './message-attachment.entity.js';
+import { MessageReaction } from './message-reaction.entity.js';
 import { Message } from './message.entity.js';
 import { retentionOf } from './message-retention.js';
 
@@ -132,7 +133,7 @@ const FILE_MAGIC = Buffer.from(FILE_MAGIC_HEX, 'hex');
 const pairOf = (actorId: string, otherActorId: string): [string, string] =>
   actorId < otherActorId ? [actorId, otherActorId] : [otherActorId, actorId];
 
-const otherOf = (conversation: Conversation, actorId: string): string =>
+export const otherOf = (conversation: Conversation, actorId: string): string =>
   conversation.actorLowId === actorId
     ? conversation.actorHighId
     : conversation.actorLowId;
@@ -142,7 +143,7 @@ const otherOf = (conversation: Conversation, actorId: string): string =>
  * has now (`versions`, by actor id). Of its two wraps, the creator's is the
  * one that names them; the other is the other person's.
  */
-function wrappedToCurrent(
+export function wrappedToCurrent(
   key: ConversationKey,
   conversation: Conversation,
   versions: ReadonlyMap<string, number>,
@@ -442,15 +443,23 @@ export class ConversationsService {
   }
 
   /**
-   * Key ids the conversation's messages name that no envelope here has:
-   * from another server a message may arrive before its key.
+   * Key ids the conversation's messages and their reactions name that no
+   * envelope here has: from another server either may arrive before its key.
    */
   async missingKeyIds(conversationId: string): Promise<string[]> {
+    // Messages name keys, and so do reactions: one may be sealed under a
+    // key no message of the chat names yet.
     const rows = await this.db.query<{ key_id: string }[]>(
-      `SELECT DISTINCT m.key_id FROM messages m
-       WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM conversation_keys k WHERE k.id = m.key_id)
-       ORDER BY m.key_id`,
+      `SELECT key_id FROM (
+         SELECT m.key_id FROM messages m
+          WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
+         UNION
+         SELECT r.key_id FROM message_reactions r
+           JOIN messages m ON m.id = r.message_id
+          WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
+       ) named
+       WHERE NOT EXISTS (SELECT 1 FROM conversation_keys k WHERE k.id = named.key_id)
+       ORDER BY key_id`,
       [conversationId],
     );
     return rows.map((row) => row.key_id);
@@ -1281,6 +1290,8 @@ export class ConversationsService {
         throw messageNotFound();
       }
       storageKeys = await this.detach(manager, messageId);
+      // Its row stays, emptied: its reactions go with what it said.
+      await manager.delete(MessageReaction, { messageId });
       if (!row.undelivered && other.domain !== null) {
         await this.outbox.add(
           manager,
@@ -1330,8 +1341,12 @@ export class ConversationsService {
         .returning('id, conversation_id')
         .execute();
       const [found] = emptied.raw as { id: string; conversation_id: string }[];
-      // Those of its files this server fetched are deleted with it.
-      if (found) storageKeys = await this.detach(manager, found.id);
+      // Those of its files this server fetched are deleted with it, and
+      // its reactions.
+      if (found) {
+        storageKeys = await this.detach(manager, found.id);
+        await manager.delete(MessageReaction, { messageId: found.id });
+      }
       return found;
     });
     if (!row) return false;
@@ -1713,7 +1728,12 @@ export class ConversationsService {
    * its people of this server; `local` is who of its two is of this server.
    * Anyone else is answered as if it didn't exist.
    */
-  private async lockFor(
+  /**
+   * The conversation, locked until the transaction ends, and which of its
+   * two people are of this server; `actorId` must be one of them, or it
+   * is not found.
+   */
+  async lockFor(
     manager: EntityManager,
     conversationId: string,
     actorId: string,

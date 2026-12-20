@@ -95,6 +95,16 @@ export interface MessageView {
   deletedAt: string | null;
   expiresAt: string | null;
   retention: string | null;
+  reactions: ReactionView[];
+}
+
+/** A reaction to a message, as a page of messages carries it. */
+export interface ReactionView {
+  actorUri: string;
+  mine: boolean;
+  keyId: string;
+  ciphertext: string;
+  publishedAt: string;
 }
 
 /** The body of `POST /conversations/{id}/messages`. */

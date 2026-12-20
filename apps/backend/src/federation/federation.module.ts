@@ -45,6 +45,7 @@ import {
 } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
 import { LikeFederation } from './like-federation.js';
+import { ReactionFederation } from './reaction-federation.js';
 import { MessageFederation } from './message-federation.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 import { RemoteActors } from './remote-actors.js';
@@ -121,6 +122,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     FollowActivities,
     FriendFederation,
     LikeFederation,
+    ReactionFederation,
     RemoteActorLookup,
     RemoteActors,
     UndoneLikesCleanup,

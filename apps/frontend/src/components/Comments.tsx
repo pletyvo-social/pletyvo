@@ -1,8 +1,10 @@
-import { SentSticker, StickerPicker } from './Stickers'
+import { Sheet, SentSticker, StickerPicker } from './Stickers'
+import { QuickReactions, ReactionChips } from './Reactions'
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
+import { insertAtCaret } from '../lib/insertAtCaret'
 import { asOf, type Identity } from '../lib/personas'
 import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
@@ -10,6 +12,8 @@ import { useDraftImages } from '../lib/draftImages'
 import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { POST_LIMITS, type Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
+import { useReactions } from '../lib/useReactions'
+import { fetchReactors, type ReactorPage } from '../lib/reactions'
 import { useFormatRelative } from '../lib/time'
 import { actorName, actorPath, avatarColorOf, serverOf, signedName } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
@@ -140,7 +144,13 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
           ) : (
             <ul className={styles.list}>
               {state.items.map((comment) => (
-                <CommentItem key={comment.id} comment={comment} onDelete={() => setDeleting(comment)} />
+                <CommentItem
+                  key={comment.id}
+                  comment={comment}
+                  // A group of another server takes no reactions from here, for now.
+                  canReact={!elsewhere}
+                  onDelete={() => setDeleting(comment)}
+                />
               ))}
             </ul>
           )}
@@ -188,7 +198,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
   )
 }
 
-function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => void }) {
+function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canReact: boolean; onDelete: () => void }) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
@@ -197,6 +207,9 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
   const server = author.type === 'person' ? serverOf(author.handle) : undefined
   const html = useMemo(() => cleanPostHtml(comment.content), [comment.content])
   const like = useLike(comment.id, comment.likes)
+  const reactions = useReactions(comment.id, comment.reactions.items)
+  const [picking, setPicking] = useState<DOMRect>()
+  const [showingWho, setShowingWho] = useState(false)
   return (
     <li className={styles.item}>
       <ActorAvatar actor={author} size={32} />
@@ -227,6 +240,13 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
           />
         )}
         <ModeratorsLine author={author} writtenBy={comment.writtenBy} />
+        <ReactionChips
+          className={styles.reactions}
+          items={reactions.items}
+          onToggle={canReact ? (emoji) => reactions.set(emoji) : undefined}
+          who={() => fetchReactors(comment.id).then(namesOf)}
+          onWho={() => setShowingWho(true)}
+        />
         <div className={styles.meta}>
           <PlayedBy writtenBy={comment.writtenBy} />
           <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
@@ -252,17 +272,108 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
             onClick={like.toggle}
           >
             <Icon name="heart" size={12} filled={like.liked} />
-            {/* Empty at 0, but it keeps room for a digit, so the first like moves nothing. */}
-            <span className={styles.count}>{like.count > 0 ? like.count : ''}</span>
+            {/* None at 0: room kept for it would push the dot before React off-centre. */}
+            {like.count > 0 && <span className={styles.count}>{like.count}</span>}
           </button>
+          {canReact && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className={[styles.metaButton, styles.like].join(' ')}
+                aria-label={t('comments.react')}
+                title={t('comments.react')}
+                aria-expanded={!!picking}
+                onClick={(e) => setPicking(picking ? undefined : e.currentTarget.getBoundingClientRect())}
+              >
+                <Icon name="smile" size={12} />
+              </button>
+            </>
+          )}
         </div>
         {like.failed && (
           <p className={styles.error} role="alert">
             {t('post.likeFailed')}
           </p>
         )}
+        {reactions.failed && (
+          <p className={styles.error} role="alert">
+            {t('comments.reactFailed')}
+          </p>
+        )}
+        {picking && (
+          <Sheet title={t('reactions.title')} anchor={picking} close={() => setPicking(undefined)}>
+            <QuickReactions
+              current={reactions.mine}
+              onPick={(emoji) => {
+                setPicking(undefined)
+                reactions.set(emoji)
+              }}
+            />
+          </Sheet>
+        )}
+        {showingWho && <WhoReacted commentId={comment.id} close={() => setShowingWho(false)} />}
       </div>
     </li>
+  )
+}
+
+const namesOf = (page: ReactorPage) => page.items.map((each) => ({ name: actorName(each.actor), emoji: each.emoji }))
+
+/** Everyone who reacted to a comment, each with their emoji, the newest first. */
+function WhoReacted({ commentId, close }: { commentId: string; close: () => void }) {
+  const { t } = useTranslation()
+  const [page, setPage] = useState<ReactorPage | 'failed'>()
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    fetchReactors(commentId).then(
+      (found) => live.current && setPage(found),
+      () => live.current && setPage('failed'),
+    )
+    return () => {
+      live.current = false
+    }
+  }, [commentId])
+  const showMore = () => {
+    if (!page || page === 'failed' || !page.nextCursor || more === 'loading') return
+    setMore('loading')
+    fetchReactors(commentId, page.nextCursor).then(
+      (next) => {
+        if (!live.current) return
+        setPage({ items: [...page.items, ...next.items], nextCursor: next.nextCursor })
+        setMore('idle')
+      },
+      () => live.current && setMore('failed'),
+    )
+  }
+  return (
+    <Sheet title={t('reactions.who')} close={close}>
+      {page === 'failed' ? (
+        <p>{t('reactions.loadFailed')}</p>
+      ) : !page ? (
+        <p>…</p>
+      ) : (
+        <>
+          <ul className={styles.reactors}>
+            {page.items.map(({ actor, emoji }) => (
+              <li key={actor.id}>
+                <ActorAvatar actor={actor} size={28} />
+                <span className={styles.reactorName}>{actorName(actor)}</span>
+                <span className={styles.reactorEmoji}>{emoji}</span>
+              </li>
+            ))}
+          </ul>
+          {more === 'failed' && <p role="alert">{t('reactions.loadFailed')}</p>}
+          {page.nextCursor && (
+            <button type="button" className={styles.metaButton} disabled={more === 'loading'} onClick={showMore}>
+              {t('reactions.showMore')}
+            </button>
+          )}
+        </>
+      )}
+    </Sheet>
   )
 }
 
@@ -396,7 +507,15 @@ function CommentForm({
             onKeyDown={onKeyDown}
             onPaste={withPictures ? pictures.paste : undefined}
           />
-          {withPictures && <StickerPicker disabled={busy} warn={!!as && as.kind !== 'me'} onPick={(s) => void send(undefined, s.id)} />}
+          <StickerPicker
+            disabled={busy}
+            warn={!!as && as.kind !== 'me'}
+            onPick={withPictures ? (s) => void send(undefined, s.id) : undefined}
+            onEmoji={(emoji) => {
+              const value = field.current && insertAtCaret(field.current, emoji)
+              if (value != null) setText(value)
+            }}
+          />
           {withPictures && pictures.input}
           {withPictures && (
             <button

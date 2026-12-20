@@ -80,7 +80,7 @@ export const chatKeyListSchema = z
     missingKeyIds: z
       .array(z.uuid())
       .describe(
-        'Key ids that messages here name and no envelope has yet: their keys are still to come from the other person’s server.',
+        'Key ids that messages or reactions here name and no envelope has yet: their keys are still to come from the other person’s server.',
       ),
   })
   .meta({ id: 'ChatKeyList' });
@@ -112,6 +112,40 @@ export const attachmentLinkSchema = z
   })
   .meta({ id: 'AttachmentLink' });
 export type AttachmentLink = z.infer<typeof attachmentLinkSchema>;
+
+/** A reaction to a message: one emoji, encrypted on the reactor's device. */
+export const messageReactionViewSchema = z
+  .object({
+    actorUri: z
+      .string()
+      .describe(
+        'The actor URI of who reacted: part of what the ciphertext is bound to.',
+      ),
+    mine: z.boolean().describe('The user reacted.'),
+    keyId: z
+      .uuid()
+      .describe(
+        'The chat key it is encrypted with: the one in use when it was given, not necessarily the message’s.',
+      ),
+    ciphertext: z
+      .string()
+      .describe(
+        'The reaction, encrypted and padded on the device: 284 bytes as base64url.',
+      ),
+    publishedAt: z.date().describe('When it was given or last changed.'),
+  })
+  .meta({ id: 'MessageReaction' });
+export type MessageReactionView = z.infer<typeof messageReactionViewSchema>;
+
+/** `GET`, `PUT` and `DELETE` of a message's reactions. */
+export const messageReactionListSchema = z
+  .object({
+    items: z
+      .array(messageReactionViewSchema)
+      .describe('Oldest first; one per person.'),
+  })
+  .meta({ id: 'MessageReactionList' });
+export type MessageReactionList = z.infer<typeof messageReactionListSchema>;
 
 /** A message: ciphertext, and what it is bound to. */
 export const messageViewSchema = z
@@ -149,6 +183,9 @@ export const messageViewSchema = z
       .describe(
         'On a message that changed the chat’s retention, the value it set (`0`, `<n>m` or `<n>d`), which its decrypted notice must match; null on any other.',
       ),
+    reactions: z
+      .array(messageReactionViewSchema)
+      .describe('Reactions to it the user sees, oldest first.'),
   })
   .meta({ id: 'Message' });
 export type MessageView = z.infer<typeof messageViewSchema>;

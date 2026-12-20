@@ -30,6 +30,8 @@ export const PADDING_BUCKETS = [
 /** A message's ciphertext is a bucket and this much: nonce 12, tag 16. */
 export const MESSAGE_OVERHEAD_BYTES = 28;
 export const MAX_MESSAGE_CIPHERTEXT_BYTES = 32768;
+/** A reaction to a message: its payload padded to 256, nonce 12, tag 16. */
+export const REACTION_CIPHERTEXT_BYTES = 284;
 /** A chat key envelope as JSON. */
 export const MAX_ENVELOPE_JSON_BYTES = 16384;
 

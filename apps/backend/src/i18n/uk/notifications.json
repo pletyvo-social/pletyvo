@@ -21,7 +21,9 @@
       "wall_post": "новий запис на вашій стіні",
       "group_invite": "запрошення до групи «{group}»",
       "group_join_request": "хоче вступити до групи «{group}»",
-      "group_join_approved": "Вашу заявку на вступ схвалено"
+      "group_join_approved": "Вашу заявку на вступ схвалено",
+      "reaction": "реакція {emoji} на ваш коментар",
+      "reaction_plain": "реакція на ваш коментар"
     }
   }
 }

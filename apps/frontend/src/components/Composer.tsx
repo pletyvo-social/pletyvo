@@ -1,8 +1,9 @@
 import { StickerPicker, SentSticker } from './Stickers'
 import type { Sticker } from '../lib/stickers'
-import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
+import { insertAtCaret } from '../lib/insertAtCaret'
 import { POST_LIMITS, POST_VISIBILITIES, type PostPlace, type PostVisibility } from '../lib/posts'
 import { Button } from './Button'
 import { type DraftImage, useDraftImages } from '../lib/draftImages'
@@ -48,6 +49,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
   const hintId = useId()
   const [sticker, setSticker] = useState<Sticker>()
   const [text, setText] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -91,6 +93,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
         {label}
       </label>
       <textarea
+        ref={field}
         id={id}
         rows={rows}
         className={styles.input}
@@ -126,7 +129,16 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
           <Icon name="image" size={18} />
           {t('composer.addImage')}
         </Button>
-        <StickerPicker warn={warnSticker} disabled={busy || pictures.reading || !!images.length} onPick={setSticker} />
+        <StickerPicker
+          warn={warnSticker}
+          disabled={busy || pictures.reading}
+          // A sticker goes alone, without photos.
+          onPick={images.length ? undefined : setSticker}
+          onEmoji={(emoji) => {
+            const value = field.current && insertAtCaret(field.current, emoji)
+            if (value != null) setText(value)
+          }}
+        />
         {tools}
         <span className={styles.vis}>
           <label htmlFor={visId} className={styles.visLabel}>

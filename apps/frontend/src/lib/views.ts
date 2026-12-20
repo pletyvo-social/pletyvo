@@ -188,6 +188,7 @@ export type NotificationType =
   | 'group_invite'
   | 'group_join_request'
   | 'group_join_approved'
+  | 'reaction'
 
 /**
  * `Notification`: one line of the list, which may stand for several of one
@@ -203,11 +204,13 @@ export type NotificationView = {
   actorCount: number
   /** The post it is about; for a comment, the post it is on. */
   post: { id: string; excerpt: string; wall: ActorSummary } | null
-  /** Set when a comment was liked: the line is about it, not about `post`. */
+  /** Set when a comment was liked or reacted to: the line is about it, not about `post`. */
   comment: { id: string; excerpt: string } | null
   group: ActorSummary | null
   /** On friend requests and accepted ones: where the two stand now. */
   friendship: Friendship | null
+  /** On a reaction: the emoji of who reacted last, as it is now (null once taken back). */
+  emoji: string | null
   read: boolean
   createdAt: string
 }

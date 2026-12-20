@@ -64,7 +64,11 @@ export function pathOf(
  * a comment says so, as the post it is on isn't what was liked.
  */
 export function pushBodyKey(view: NotificationView): string {
-  return view.type === 'like' && view.comment ? 'like_comment' : view.type;
+  if (view.type === 'like' && view.comment) return 'like_comment';
+  // Of several people, each may have picked another emoji; none, once taken back.
+  if (view.type === 'reaction' && (view.actorCount > 1 || !view.emoji))
+    return 'reaction_plain';
+  return view.type;
 }
 
 /**

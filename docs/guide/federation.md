@@ -153,6 +153,58 @@ What is not healed:
 - **What was sent during a block or a declined request.** After Bob unblocks Alice, or writes to her after declining, server B first moves past everything she sent meanwhile without storing it. Those messages never arrive. A message she sends right after the unblock is lost with them if its delivery fails before that first pass.
 - **Order.** Messages of one chat leave in the order they were sent. If a delivery is retried, a later one may arrive first, and the receiving server orders by arrival. The real time is inside the encrypted message.
 
+## Reactions
+
+A reaction is one emoji, given to a comment or to a private message. Each person has at most one on each; another emoji replaces it.
+
+### To comments
+
+Bob's reaction to Alice's comment goes to the comment's server as an `EmojiReact`, the activity Pleroma, Akkoma and Misskey use, with the emoji as its `content`:
+
+```json
+{
+  "type": "EmojiReact",
+  "id": "https://b.example/users/bob#reactions/019b3a…",
+  "actor": "https://b.example/users/bob",
+  "to": "https://a.example/users/alice",
+  "object": "https://a.example/posts/019b39…",
+  "content": "🔥"
+}
+```
+
+Another emoji sends an `Undo` of the earlier `EmojiReact`, then the new one. Taking the reaction back sends an `Undo`. They leave in order, for each person and comment.
+
+Coming in, server A keeps an `EmojiReact` whose `content` is one Unicode emoji, on a comment it holds, from someone who may read that comment. It replaces that person's earlier reaction, in the order they arrive. A notification tells Alice, grouped like likes.
+
+What is left out:
+
+- **Posts.** Reactions go on comments only. An `EmojiReact` of a post is dropped.
+- **Custom emoji.** A `:shortcode:` with a picture, as Misskey and Akkoma send, is dropped.
+- **Misskey's emoji likes.** A `Like` that carries an emoji stays a plain like.
+- **Mastodon** shows no emoji reactions and ignores them.
+- **Comments in a group of another Pletyvo server.** People here can't react to them yet; the button is hidden.
+
+### To private messages
+
+Between Pletyvo servers only, like the messages. A reaction goes to the other person's own inbox as an `EmojiReact` of the message, in the same media type as `ChatMessage`:
+
+```json
+{
+  "type": "EmojiReact",
+  "id": "https://b.example/e2ee/reactions/019b3b…",
+  "actor": "https://b.example/users/bob",
+  "to": "https://a.example/users/alice",
+  "object": "https://a.example/e2ee/messages/019b2f6e-…",
+  "mediaType": "application/vnd.pletyvo.e2ee-message+json",
+  "content": "{\"v\":1,\"keyId\":\"…\",\"ciphertext\":\"…\"}",
+  "published": "2026-12-20T10:00:00Z"
+}
+```
+
+`content` holds the id of the chat key the reaction is under and its ciphertext, always 284 bytes: no server can read the emoji. `published` tells which of two reactions of one person is the newer. An `Undo` takes a reaction back and says when, so a reaction given after it stays. Server A keeps a reaction only from the other person of an accepted chat that neither of them blocked.
+
+A reaction whose delivery is lost is not healed: the outbox catch-up carries messages, not reactions. It shows once the person reacts again.
+
 ## Groups across Pletyvo servers
 
 A person on another Pletyvo server can be a member of a group here, and people here can be members of groups there. Software that isn't Pletyvo keeps the old way: following a public group and getting its public posts.

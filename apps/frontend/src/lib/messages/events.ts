@@ -7,6 +7,8 @@
 export type MessageEvent =
   | { event: 'message'; conversationId: string; messageId: string }
   | { event: 'message_deleted'; conversationId: string; messageId: string }
+  /** Someone reacted to a message, or took a reaction back: its reactions are read again. */
+  | { event: 'message_reaction'; conversationId: string; messageId: string }
   | { event: 'chat_key'; conversationId: string; keyId: string }
   | { event: 'chat_request'; conversationId: string }
   | { event: 'chat_accepted'; conversationId: string }
@@ -14,7 +16,7 @@ export type MessageEvent =
   /** The stream came back after a while, or a push came: anything may have changed. */
   | { event: 'resync' }
 
-const NAMES = new Set(['message', 'message_deleted', 'chat_key', 'chat_request', 'chat_accepted', 'messages_read'])
+const NAMES = new Set(['message', 'message_deleted', 'message_reaction', 'chat_key', 'chat_request', 'chat_accepted', 'messages_read'])
 
 const listeners = new Set<(event: MessageEvent) => void>()
 
