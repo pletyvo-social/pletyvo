@@ -3,6 +3,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, 
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
+import { insertAtCaret } from '../lib/insertAtCaret'
 import { asOf, type Identity } from '../lib/personas'
 import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
@@ -396,7 +397,15 @@ function CommentForm({
             onKeyDown={onKeyDown}
             onPaste={withPictures ? pictures.paste : undefined}
           />
-          {withPictures && <StickerPicker disabled={busy} warn={!!as && as.kind !== 'me'} onPick={(s) => void send(undefined, s.id)} />}
+          <StickerPicker
+            disabled={busy}
+            warn={!!as && as.kind !== 'me'}
+            onPick={withPictures ? (s) => void send(undefined, s.id) : undefined}
+            onEmoji={(emoji) => {
+              const value = field.current && insertAtCaret(field.current, emoji)
+              if (value != null) setText(value)
+            }}
+          />
           {withPictures && pictures.input}
           {withPictures && (
             <button

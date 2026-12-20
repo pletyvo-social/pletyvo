@@ -7,6 +7,7 @@
 !apps/frontend/package.json
 !apps/frontend/index.html
 !apps/frontend/vite.config.ts
+!apps/frontend/emoji-data.ts
 !apps/frontend/tsconfig*.json
 !apps/frontend/nginx.conf
 !apps/frontend/public

@@ -307,3 +307,36 @@
 .arrows {
   display: flex;
 }
+
+/* Emoji | Stickers, above the picker's panel. */
+.kinds {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+.kinds button {
+  flex: 1;
+  min-height: 34px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kinds button[aria-selected='true'] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 18%, transparent);
+}
+.kinds button:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+.panel {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}

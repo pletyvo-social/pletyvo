@@ -1436,5 +1436,35 @@
       "save": "Save",
       "dateInvalid": "Pick a time within the next 365 days."
     }
+  },
+  "picker": {
+    "title": "Emoji and stickers",
+    "emoji": "Emoji",
+    "stickers": "Stickers",
+    "searchEmoji": "Search emoji",
+    "emojiFailed": "Couldn’t load the emoji. Try again.",
+    "noEmoji": "No emoji found.",
+    "recent": "Recent",
+    "tone": "Skin tone",
+    "toneNone": "No skin tone",
+    "tones": [
+      "Light skin tone",
+      "Medium-light skin tone",
+      "Medium skin tone",
+      "Medium-dark skin tone",
+      "Dark skin tone"
+    ],
+    "groups": {
+      "0": "Smileys and emotion",
+      "1": "People and body",
+      "3": "Animals and nature",
+      "4": "Food and drink",
+      "5": "Travel and places",
+      "6": "Activities",
+      "7": "Objects",
+      "8": "Symbols",
+      "9": "Flags"
+    },
+    "noRecent": "The emoji you pick will show here."
   }
 }

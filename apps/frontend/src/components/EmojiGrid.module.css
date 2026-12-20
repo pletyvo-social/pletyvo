@@ -1,0 +1,110 @@
+.picker {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.top input {
+  flex: 1;
+  min-width: 0;
+}
+.tone,
+.tones button,
+.tabs button,
+.grid button,
+.retry {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.tone {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 22px;
+}
+.tones {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.tones button {
+  width: 40px;
+  height: 40px;
+  font-size: 22px;
+}
+.tones button[aria-checked='true'] {
+  background: var(--color-selected);
+  outline: 2px solid var(--color-primary);
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 6px;
+}
+.tabs button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 19px;
+  color: var(--color-text-muted);
+  filter: grayscale(0.6);
+}
+.tabs button[aria-selected='true'] {
+  filter: none;
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 2px;
+  height: 232px;
+  overflow-y: auto;
+  align-content: start;
+  overscroll-behavior: contain;
+}
+.grid button {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  line-height: 1;
+}
+.tone:hover,
+.tones button:hover,
+.tabs button:hover,
+.grid button:hover {
+  background: var(--color-surface-muted);
+}
+.tone:focus-visible,
+.tones button:focus-visible,
+.tabs button:focus-visible,
+.grid button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.state {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+.retry {
+  color: var(--color-link);
+  text-decoration: underline;
+}
