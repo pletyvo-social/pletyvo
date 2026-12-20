@@ -16,6 +16,46 @@ export const likesViewSchema = z
   .meta({ id: 'Likes' });
 export type LikesView = z.infer<typeof likesViewSchema>;
 
+/** The most kinds of emoji a comment shows: the most given. */
+export const MAX_REACTION_KINDS = 20;
+
+/** The emoji people reacted to a comment with, how many each, and the viewer's. */
+export const reactionsViewSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          emoji: z.string(),
+          count: z.int().min(1),
+          mine: z
+            .boolean()
+            .describe("The viewer's reaction; false when signed out."),
+        }),
+      )
+      .max(MAX_REACTION_KINDS)
+      .describe(
+        `The most given first, then the first given; at most ${MAX_REACTION_KINDS}.`,
+      ),
+  })
+  .meta({ id: 'Reactions' });
+export type ReactionsView = z.infer<typeof reactionsViewSchema>;
+
+/** Who reacted to a comment, and with what: a page. */
+export const reactorPageSchema = z
+  .object({
+    items: z
+      .array(z.object({ actor: actorSummarySchema, emoji: z.string() }))
+      .describe('The newest first.'),
+    nextCursor: z
+      .uuid()
+      .nullable()
+      .describe(
+        'Pass as `cursor` for the next, older page; null on the last one.',
+      ),
+  })
+  .meta({ id: 'ReactorPage' });
+export type ReactorPage = z.infer<typeof reactorPageSchema>;
+
 /** The post a post shares, as it is now. */
 export const sharedPostViewSchema = z
   .object({
@@ -135,6 +175,7 @@ export const commentViewSchema = z
     createdAt: z.date(),
     editedAt: z.date().nullable(),
     likes: likesViewSchema,
+    reactions: reactionsViewSchema,
     permissions: z.object({ edit: z.boolean(), delete: z.boolean() }),
   })
   .meta({ id: 'Comment' });

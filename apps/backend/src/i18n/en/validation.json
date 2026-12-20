@@ -4,6 +4,7 @@
     "reserved": "This name is reserved. Choose another one."
   },
   "stickerAlone": "Send a sticker without photos. In a comment, send it without text too.",
+  "emoji": "Must be one emoji.",
   "textOrPhoto": "Write something or add a photo.",
   "invalid": "This value isn't valid.",
   "invalid_type": "This field is missing or has the wrong type.",

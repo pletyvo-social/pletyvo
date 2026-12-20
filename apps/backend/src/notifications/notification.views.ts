@@ -49,6 +49,12 @@ export const notificationSchema = z
       .describe(
         'For friend requests and accepted ones, where the user and the person stand now (a request answered meanwhile shows it).',
       ),
+    emoji: z
+      .string()
+      .nullable()
+      .describe(
+        'For a `reaction`, the emoji of who reacted last, as it is now; null otherwise, or once taken back.',
+      ),
     read: z.boolean(),
     createdAt: z.date().describe('When the latest of the group happened.'),
   })

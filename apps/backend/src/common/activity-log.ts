@@ -39,6 +39,9 @@ export type ActivityEvent =
   | 'comment.deleted'
   | 'comment.liked'
   | 'comment.unliked'
+  // A reaction to a comment given or changed, or taken back (never which emoji).
+  | 'comment.reacted'
+  | 'comment.unreacted'
   | 'group.created'
   | 'group.updated'
   | 'group.joined'

@@ -22,6 +22,10 @@ export const POST_EVENTS = {
   commentDeleted: 'comment.deleted',
   liked: 'post.liked',
   unliked: 'post.unliked',
+  /** A reaction to a comment given or changed (`postId` is the comment). */
+  reacted: 'comment.reacted',
+  /** A reaction to a comment taken back (`postId` is the comment). */
+  unreacted: 'comment.unreacted',
 } as const;
 
 export interface PostEvent {
@@ -38,4 +42,20 @@ export interface LikeEvent {
    * federation sends, and what an Undo of it names.
    */
   uri?: string | null;
+}
+
+/** A reaction to a comment given, changed or taken back; `postId` is the comment. */
+export interface ReactionEvent {
+  postId: string;
+  actorId: string;
+  /** The emoji given, or the one taken back. */
+  emoji: string;
+  /**
+   * The id of the EmojiReact activity, when a local person's reaction goes
+   * to the server of the comment (its author is on another server): what
+   * federation sends, and what an Undo of it names.
+   */
+  uri?: string | null;
+  /** On a change, the id of the EmojiReact it replaces, which goes back first. */
+  replacedUri?: string | null;
 }

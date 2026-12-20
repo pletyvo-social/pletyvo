@@ -5,7 +5,11 @@ import {
   type FriendRemovedEvent,
   type FriendRequestEvents,
 } from '../friends/friend.events.js';
-import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
+import {
+  type LikeEvent,
+  POST_EVENTS,
+  type ReactionEvent,
+} from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
 
 /**
@@ -119,6 +123,23 @@ export function likeChange(
   change: 'liked' | 'unliked',
   event: LikeEvent & { uri: string },
 ): NewOutboxMessage<LikeEvent> {
+  return message(
+    POST_EVENTS[change],
+    likeKey(event.actorId, event.postId),
+    event,
+  );
+}
+
+/**
+ * A local person's reaction to a comment written on another server, given,
+ * changed or taken back, with its EmojiReact's id (and, on a change, the
+ * id of the one it replaces). Keyed as likes are: in order per person and
+ * comment.
+ */
+export function reactionChange(
+  change: 'reacted' | 'unreacted',
+  event: ReactionEvent & { uri: string },
+): NewOutboxMessage<ReactionEvent> {
   return message(
     POST_EVENTS[change],
     likeKey(event.actorId, event.postId),

@@ -1704,6 +1704,7 @@ paths:
                       - group_invite
                       - group_join_request
                       - group_join_approved
+                      - reaction
                       - message
                   description: Types the user gets no notifications of, and `message` for no pushes of new messages; [] for all of them.
               required:
@@ -5879,6 +5880,192 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/reaction:
+    put:
+      summary: React to a comment
+      description: "One emoji, from whoever signed in may read the comment. One reaction a person: another emoji replaces theirs, the same one again changes nothing. Only comments take reactions. On the wall of a group of another Pletyvo server, none yet."
+      operationId: postsReact
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emoji:
+                  type: string
+                  maxLength: 64
+                  description: "One emoji (RGI): skin tones, flags and joined sequences too; no custom `:shortcode:`."
+              required:
+                - emoji
+              additionalProperties: false
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reactions"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `REACTION_ONLY_ON_COMMENTS`: It is a post, not a comment.
+            - `REACTION_NOT_HERE`: The comment is on the wall of a group of another Pletyvo server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a reaction back
+      description: Not reacting already changes nothing. The reaction is taken back even from a comment the user may no longer read; that is still answered 404, without its reactions.
+      operationId: postsUnreact
+      tags:
+        - Posts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reactions"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `REACTION_ONLY_ON_COMMENTS`: It is a post, not a comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/posts/{id}/reactions:
+    get:
+      summary: Who reacted to a comment
+      description: Each person with their emoji, the newest first, in pages. Whoever may read the comment. A post has none.
+      operationId: postsReactions
+      tags:
+        - Posts
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of who reacted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReactorPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post, it was deleted, or the viewer may not see it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/posts/{id}/pin:
     put:
       summary: Pin a post to the top of its group
@@ -9997,6 +10184,7 @@ components:
             - group_invite
             - group_join_request
             - group_join_approved
+            - reaction
         actors:
           type: array
           items:
@@ -10054,6 +10242,10 @@ components:
             - friends
             - requested
             - incoming
+        emoji:
+          nullable: true
+          description: For a `reaction`, the emoji of who reacted last, as it is now; null otherwise, or once taken back.
+          type: string
         read:
           type: boolean
         createdAt:
@@ -10069,6 +10261,7 @@ components:
         - comment
         - group
         - friendship
+        - emoji
         - read
         - createdAt
       additionalProperties: false
@@ -10101,6 +10294,7 @@ components:
               - group_invite
               - group_join_request
               - group_join_approved
+              - reaction
               - message
           description: "Types the user gets no notifications of; `message`: no pushes of new messages."
       required:
@@ -11430,6 +11624,8 @@ components:
           format: date-time
         likes:
           $ref: "#/components/schemas/Likes"
+        reactions:
+          $ref: "#/components/schemas/Reactions"
         permissions:
           type: object
           properties:
@@ -11453,7 +11649,60 @@ components:
         - createdAt
         - editedAt
         - likes
+        - reactions
         - permissions
+      additionalProperties: false
+    Reactions:
+      type: object
+      properties:
+        items:
+          maxItems: 20
+          type: array
+          items:
+            type: object
+            properties:
+              emoji:
+                type: string
+              count:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+                description: The viewer's reaction; false when signed out.
+            required:
+              - emoji
+              - count
+              - mine
+            additionalProperties: false
+          description: The most given first, then the first given; at most 20.
+      required:
+        - items
+      additionalProperties: false
+    ReactorPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              actor:
+                $ref: "#/components/schemas/ActorSummary"
+              emoji:
+                type: string
+            required:
+              - actor
+              - emoji
+            additionalProperties: false
+          description: The newest first.
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next, older page; null on the last one.
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
       additionalProperties: false
     PersonaList:
       type: object

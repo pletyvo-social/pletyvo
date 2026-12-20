@@ -224,6 +224,19 @@ export class NotificationsService {
     );
   }
 
+  /** As `unnotifyLike()`, for a reaction to a comment. */
+  async unnotifyReaction(
+    sourceKey: string,
+    { postId, actorId }: { postId: string; actorId: string },
+  ): Promise<void> {
+    await this.takeBack(
+      `source_key = :sourceKey AND NOT EXISTS (
+         SELECT 1 FROM post_reactions r WHERE r.post_id = :postId AND r.actor_id = :actorId
+       )`,
+      { sourceKey, postId, actorId },
+    );
+  }
+
   /** Takes back everything told about a post: it was deleted. */
   async unnotifyPost(postId: string): Promise<void> {
     await this.takeBack('post_id = :postId', { postId });
@@ -532,7 +545,18 @@ export class NotificationsService {
     const commentIds = page.flatMap((row) =>
       row.comment_id ? [row.comment_id] : [],
     );
-    const [actors, posts, comments, friendships] = await Promise.all([
+    // For a reaction: the emoji of who reacted last, as it is now.
+    const reacted = page.flatMap((row) =>
+      row.type === 'reaction' && row.comment_id
+        ? [
+            {
+              postId: row.comment_id,
+              actorId: groups.get(row.group_key)!.actorIds[0],
+            },
+          ]
+        : [],
+    );
+    const [actors, posts, comments, friendships, emoji] = await Promise.all([
       this.profiles.summaries(
         page.flatMap((row) => [
           ...groups.get(row.group_key)!.actorIds.slice(0, 3),
@@ -543,6 +567,7 @@ export class NotificationsService {
       this.readablePosts(postIds, user.actorId),
       this.liveComments(commentIds),
       this.friendships(user.actorId, friendIds),
+      this.emojiOf(reacted),
     ]);
     const sharedWords = await this.sharedWords(
       [...posts.values()],
@@ -584,11 +609,34 @@ export class NotificationsService {
           friendship: FRIEND_TYPES.has(row.type)
             ? (friendships.get(group.actorIds[0]) ?? 'none')
             : null,
+          emoji:
+            row.type === 'reaction' && row.comment_id
+              ? (emoji.get(`${row.comment_id} ${group.actorIds[0]}`) ?? null)
+              : null,
           read: !group.unread,
           createdAt: row.created_at,
         },
       ];
     });
+  }
+
+  /** The emoji each reacted to each comment with now, by `{postId} {actorId}`. */
+  private async emojiOf(
+    pairs: { postId: string; actorId: string }[],
+  ): Promise<Map<string, string>> {
+    if (pairs.length === 0) return new Map();
+    const rows = await this.db.query<
+      { post_id: string; actor_id: string; emoji: string }[]
+    >(
+      `SELECT r.post_id, r.actor_id, r.emoji
+         FROM post_reactions r
+         JOIN unnest($1::uuid[], $2::uuid[]) AS p(post_id, actor_id)
+           ON p.post_id = r.post_id AND p.actor_id = r.actor_id`,
+      [pairs.map((pair) => pair.postId), pairs.map((pair) => pair.actorId)],
+    );
+    return new Map(
+      rows.map((row) => [`${row.post_id} ${row.actor_id}`, row.emoji]),
+    );
   }
 
   /** The posts `actorId` may read, of these. */

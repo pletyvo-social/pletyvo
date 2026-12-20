@@ -372,7 +372,7 @@ export class PushSubscriptionsService {
       `notifications.push.body.${pushBodyKey(view)}`,
       {
         locale,
-        args: { group },
+        args: { group, emoji: view.emoji ?? '' },
       },
     );
     return {

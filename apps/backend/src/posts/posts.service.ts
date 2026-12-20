@@ -17,7 +17,11 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
-import { likeChange, postChange } from '../federation/federation-outbox.js';
+import {
+  likeChange,
+  postChange,
+  reactionChange,
+} from '../federation/federation-outbox.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
 import { RemoteGroupsService } from '../groups/remote-groups.service.js';
@@ -36,7 +40,9 @@ import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
 import { PostLike } from './post-like.entity.js';
+import { PostReaction } from './post-reaction.entity.js';
 import { PostMedia } from './post-media.entity.js';
+import { NO_REACTIONS, reactionsOfMany, reactorsOf } from './post-reactions.js';
 import type {
   CreateCommentInput,
   CreatePostInput,
@@ -54,13 +60,20 @@ import {
 } from './post-visibility.js';
 import { Post } from './post.entity.js';
 import { PostPolicy, type PostRecord } from './post.policy.js';
-import { type LikeEvent, POST_EVENTS, type PostEvent } from './post.events.js';
+import {
+  type LikeEvent,
+  POST_EVENTS,
+  type PostEvent,
+  type ReactionEvent,
+} from './post.events.js';
 import type {
   CommentPage,
   CommentView,
   LikesView,
   PostPage,
   PostView,
+  ReactionsView,
+  ReactorPage,
   SharedPostView,
 } from './post.views.js';
 import { renderPlainText } from './render-post.js';
@@ -74,6 +87,20 @@ const postNotFound = () =>
   );
 
 const NO_LIKES: LikesView = { count: 0, liked: false };
+
+const reactionOnlyOnComments = () =>
+  new AppException(
+    HttpStatus.BAD_REQUEST,
+    'REACTION_ONLY_ON_COMMENTS',
+    'errors.posts.reactionOnlyOnComments',
+  );
+
+const reactionNotHere = () =>
+  new AppException(
+    HttpStatus.BAD_REQUEST,
+    'REACTION_NOT_HERE',
+    'errors.posts.reactionNotHere',
+  );
 
 const notShareable = () =>
   new AppException(
@@ -634,6 +661,116 @@ export class PostsService {
   }
 
   /**
+   * The user reacts to a comment they can read with one emoji; another
+   * emoji replaces theirs, the same one again changes nothing. Answers
+   * with its reactions as they are now. Not on a post (only comments take
+   * reactions), nor on a comment of a group of another server (nothing
+   * carries them there yet).
+   */
+  async react(user: Viewer, id: string, emoji: string): Promise<ReactionsView> {
+    const { post } = await this.visible(id, user);
+    if (post.replyToPostId === null) throw reactionOnlyOnComments();
+    if (await this.remoteGroups.onRemoteWall(post)) throw reactionNotHere();
+    const uri = await this.reactionUri(post, user);
+    const changed = await this.db.transaction(async (manager) => {
+      // Deleted since it was read (or its post was), it's a 404: a
+      // reaction stored now would outlive the deletion that cleared them.
+      if (!(await lockLivePostOrComment(manager, post))) throw postNotFound();
+      await lockReaction(manager, user.actorId, post.id);
+      const old = await manager.findOneBy(PostReaction, {
+        postId: post.id,
+        actorId: user.actorId,
+      });
+      if (old?.emoji === emoji) return null;
+      await manager.query(
+        `INSERT INTO post_reactions (post_id, actor_id, emoji, uri, created_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (post_id, actor_id) DO UPDATE SET
+           emoji = EXCLUDED.emoji, uri = EXCLUDED.uri, created_at = EXCLUDED.created_at`,
+        [post.id, user.actorId, emoji, uri],
+      );
+      const event: ReactionEvent = {
+        postId: post.id,
+        actorId: user.actorId,
+        emoji,
+        uri,
+        replacedUri: old?.uri ?? null,
+      };
+      if (uri)
+        await this.outbox.add(
+          manager,
+          reactionChange('reacted', { ...event, uri }),
+        );
+      return event;
+    });
+    if (changed) this.recordReaction(post, 'reacted', user, changed);
+    return this.reactionsOf(post.id, user);
+  }
+
+  /**
+   * Takes the user's reaction to a comment back; nothing to take back is
+   * fine too. As with likes, it goes even from a comment they may no
+   * longer read, but only who may read it learns its reactions.
+   */
+  async unreact(user: Viewer, id: string): Promise<ReactionsView> {
+    const removed = await this.db.transaction(async (manager) => {
+      await lockReaction(manager, user.actorId, id);
+      const { raw } = await manager
+        .createQueryBuilder()
+        .delete()
+        .from(PostReaction)
+        .where({ postId: id, actorId: user.actorId })
+        .returning(['emoji', 'uri'])
+        .execute();
+      const [row] = raw as { emoji: string; uri: string | null }[];
+      if (!row) return null;
+      const event: ReactionEvent = {
+        postId: id,
+        actorId: user.actorId,
+        emoji: row.emoji,
+        uri: row.uri,
+      };
+      if (row.uri)
+        await this.outbox.add(
+          manager,
+          reactionChange('unreacted', { ...event, uri: row.uri }),
+        );
+      return event;
+    });
+    if (removed) {
+      const comment = await this.posts.findOneBy({ id });
+      if (comment) this.recordReaction(comment, 'unreacted', user, removed);
+    }
+    const { post } = await this.visible(id, user);
+    if (post.replyToPostId === null) throw reactionOnlyOnComments();
+    return this.reactionsOf(post.id, user);
+  }
+
+  /** Who reacted to a comment the viewer can read, and with what: the newest first. */
+  async reactors(
+    viewer: Viewer | null,
+    id: string,
+    { cursor, limit }: PageQuery,
+  ): Promise<ReactorPage> {
+    const { post } = await this.visible(id, viewer);
+    const rows = await reactorsOf(this.db.manager, post.id, {
+      cursor,
+      limit: limit + 1,
+    });
+    const page = rows.slice(0, limit);
+    const actors = await this.profiles.summaries(
+      page.map((row) => row.actorId),
+    );
+    return {
+      items: page.flatMap((row) => {
+        const actor = actors.get(row.actorId);
+        return actor ? [{ actor, emoji: row.emoji }] : [];
+      }),
+      nextCursor: rows.length > limit ? page[page.length - 1].actorId : null,
+    };
+  }
+
+  /**
    * Shares a public post on the user's own wall, as a post of their own
    * with their words above it, or none. Sharing a share shares its original
    * when the user may read that; when it's gone, or hidden from the user,
@@ -964,6 +1101,40 @@ export class PostsService {
       actorId: user.actorId,
       uri,
     } satisfies LikeEvent);
+  }
+
+  /** A reaction given, changed or taken back: logged (never its emoji), and told. */
+  private recordReaction(
+    comment: Post,
+    change: 'reacted' | 'unreacted',
+    user: Viewer,
+    event: ReactionEvent,
+  ): void {
+    // Sent to the comment's server from the outbox (`reactionChange()`).
+    this.outbox.notify();
+    this.activity.record(`comment.${change}`, {
+      userId: user.id ?? undefined,
+      actorId: user.actorId,
+      postId: comment.replyToPostId ?? undefined,
+      commentId: comment.id,
+    });
+    this.events.emit(POST_EVENTS[change], event);
+  }
+
+  /**
+   * The id of the EmojiReact that tells the server of the comment's author,
+   * on another server, of the user's reaction; null for one written here.
+   * A new one for each emoji given, as `likeUri()` makes for likes.
+   */
+  private async reactionUri(post: Post, user: Viewer): Promise<string | null> {
+    const actors = await this.actors.findBy({
+      id: In([post.authorActorId, user.actorId]),
+    });
+    const author = actors.find((actor) => actor.id === post.authorActorId);
+    const reactor = actors.find((actor) => actor.id === user.actorId);
+    if (!author || author.domain === null || !reactor?.username) return null;
+    if (reactor.domain !== null) return null;
+    return this.urls.reactionActivity(reactor.username, newId());
   }
 
   /**
@@ -1335,6 +1506,18 @@ export class PostsService {
     );
   }
 
+  private async reactionsOf(
+    id: string,
+    viewer: Viewer,
+  ): Promise<ReactionsView> {
+    const reactions = await reactionsOfMany(
+      this.db.manager,
+      [id],
+      viewer.actorId,
+    );
+    return reactions.get(id) ?? NO_REACTIONS;
+  }
+
   private async likesOf(id: string, viewer: Viewer): Promise<LikesView> {
     const likes = await this.likesOfMany([id], viewer);
     return likes.get(id) ?? NO_LIKES;
@@ -1345,7 +1528,7 @@ export class PostsService {
     viewer: Viewer | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, attached, roles, likes, personas, groups] =
+    const [actors, attached, roles, likes, reactions, personas, groups] =
       await Promise.all([
         this.profiles.summaries(
           comments.flatMap((comment) => [
@@ -1364,6 +1547,11 @@ export class PostsService {
         this.likesOfMany(
           comments.map((comment) => comment.id),
           viewer,
+        ),
+        reactionsOfMany(
+          this.db.manager,
+          comments.map((comment) => comment.id),
+          viewer?.actorId ?? null,
         ),
         this.personas.findMany(
           comments.map((comment) => comment.authorActorId),
@@ -1395,6 +1583,7 @@ export class PostsService {
         createdAt: comment.createdAt,
         editedAt: comment.editedAt,
         likes: likes.get(comment.id) ?? NO_LIKES,
+        reactions: reactions.get(comment.id) ?? NO_REACTIONS,
         permissions: viewer
           ? await this.permissions(viewer, comment, roles, personas, groups)
           : { edit: false, delete: false },
@@ -1570,4 +1759,20 @@ async function lockLivePost(manager: EntityManager, id: string): Promise<void> {
   if (!(await lockLivePostOrComment(manager, { id, replyToPostId: null }))) {
     throw postNotFound();
   }
+}
+
+/**
+ * Lets one change of a person's reaction to a comment go at a time, until
+ * the transaction ends: what it replaced is read, then written over, with
+ * no other change between. A number (a hash) is locked, as there may be
+ * no row yet.
+ */
+async function lockReaction(
+  manager: EntityManager,
+  actorId: string,
+  postId: string,
+): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `reaction:${actorId} ${postId}`,
+  ]);
 }

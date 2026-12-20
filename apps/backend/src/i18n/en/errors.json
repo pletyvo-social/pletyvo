@@ -51,7 +51,9 @@
     "wallClosed": "You can't post on this wall.",
     "wallNotFound": "This wall doesn't exist.",
     "notShareable": "This post can't be shared: only public posts can.",
-    "notPinnable": "Only a post written as the group can be pinned, and only by its moderators."
+    "notPinnable": "Only a post written as the group can be pinned, and only by its moderators.",
+    "reactionOnlyOnComments": "Only comments take reactions.",
+    "reactionNotHere": "Reactions don't reach this group's server yet."
   },
   "groups": {
     "notFound": "This group doesn't exist.",

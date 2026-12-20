@@ -1,4 +1,5 @@
 import { i18nIssueMessage } from '@nestjs/i18n';
+import { reactionEmojiSchema } from '../common/emoji.js';
 import { z } from 'zod';
 import { optionalPlainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
@@ -141,6 +142,14 @@ export const pageQuerySchema = z.object({
 export type PageQuery = z.infer<typeof pageQuerySchema>;
 
 export const postIdParamSchema = z.uuid().describe('The post id.');
+
+/** `PUT /posts/{id}/reaction`: one emoji. */
+export const reactSchema = z.strictObject({
+  emoji: reactionEmojiSchema.describe(
+    'One emoji (RGI): skin tones, flags and joined sequences too; no custom `:shortcode:`.',
+  ),
+});
+export type ReactInput = z.infer<typeof reactSchema>;
 
 /** A person's handle or name as typed into a URL; `me` for the viewer. */
 export const wallParamSchema = z

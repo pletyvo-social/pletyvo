@@ -21,6 +21,8 @@ import {
   type PageQuery,
   pageQuerySchema,
   postIdParamSchema,
+  type ReactInput,
+  reactSchema,
   type SharePostInput,
   sharePostSchema,
   type UpdatePostInput,
@@ -36,6 +38,10 @@ import {
   commentViewSchema,
   type LikesView,
   likesViewSchema,
+  type ReactionsView,
+  reactionsViewSchema,
+  type ReactorPage,
+  reactorPageSchema,
   type PostPage,
   postPageSchema,
   type PostView,
@@ -244,6 +250,78 @@ export class PostsController {
     @CurrentUser() user: User,
   ): Promise<LikesView> {
     return this.posts.unlike(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'React to a comment',
+    description:
+      'One emoji, from whoever signed in may read the comment. One reaction a person: another emoji replaces theirs, the same one again changes nothing. Only comments take reactions. On the wall of a group of another Pletyvo server, none yet.',
+    response: {
+      description: 'Its reactions now.',
+      schema: reactionsViewSchema,
+    },
+    errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        REACTION_ONLY_ON_COMMENTS: 'It is a post, not a comment.',
+        REACTION_NOT_HERE:
+          'The comment is on the wall of a group of another Pletyvo server.',
+      },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Put(':id/reaction')
+  react(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Body({ schema: reactSchema }) input: ReactInput,
+    @CurrentUser() user: User,
+  ): Promise<ReactionsView> {
+    return this.posts.react(user, id, input.emoji);
+  }
+
+  @ApiRoute({
+    summary: 'Take a reaction back',
+    description:
+      'Not reacting already changes nothing. The reaction is taken back even from a comment the user may no longer read; that is still answered 404, without its reactions.',
+    response: {
+      description: 'Its reactions now.',
+      schema: reactionsViewSchema,
+    },
+    errors: {
+      [HttpStatus.BAD_REQUEST]: {
+        REACTION_ONLY_ON_COMMENTS: 'It is a post, not a comment.',
+      },
+      [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+    },
+  })
+  @Can.Anyone()
+  @Delete(':id/reaction')
+  unreact(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @CurrentUser() user: User,
+  ): Promise<ReactionsView> {
+    return this.posts.unreact(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Who reacted to a comment',
+    description:
+      'Each person with their emoji, the newest first, in pages. Whoever may read the comment. A post has none.',
+    access: 'optional',
+    response: {
+      description: 'A page of who reacted.',
+      schema: reactorPageSchema,
+    },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+  })
+  @Can.Anyone()
+  @Get(':id/reactions')
+  reactions(
+    @Param('id', { schema: postIdParamSchema }) id: string,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+    @CurrentUser() viewer: User | undefined,
+  ): Promise<ReactorPage> {
+    return this.posts.reactors(viewer ?? null, id, page);
   }
 
   @ApiRoute({

@@ -12,6 +12,7 @@ import { PersonasModule } from '../personas/personas.module.js';
 import { ProfileSettings } from '../profiles/profile-settings.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { PostLike } from './post-like.entity.js';
+import { PostReaction } from './post-reaction.entity.js';
 import { PostMedia } from './post-media.entity.js';
 import { Post } from './post.entity.js';
 import { PostPolicy } from './post.policy.js';
@@ -29,6 +30,7 @@ import { WallsService } from './walls.service.js';
       Post,
       PostMedia,
       PostLike,
+      PostReaction,
       // WallsService.visibleOf: many walls at once.
       Actor,
       Group,
