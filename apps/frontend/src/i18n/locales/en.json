@@ -364,7 +364,9 @@
       "confirm": "Delete",
       "failed": "Couldn't delete the comment. Try again."
     },
-    "commentAs": "Comment as: {{name}}"
+    "commentAs": "Comment as: {{name}}",
+    "react": "React",
+    "reactFailed": "Couldn't save your reaction. Try again."
   },
   "verified": {
     "label": "Verified user",
@@ -813,7 +815,11 @@
       "wall_post": "<b>{{name}}</b> wrote on your wall",
       "group_invite": "<b>{{name}}</b> invited you to “{{group}}”",
       "group_join_request": "<b>{{name}}</b> asks to join “{{group}}”",
-      "group_join_approved": "Your request to join “{{group}}” was approved"
+      "group_join_approved": "Your request to join “{{group}}” was approved",
+      "reaction": "<b>{{name}}</b> reacted {{emoji}} to your comment",
+      "reactionPlain": "<b>{{name}}</b> reacted to your comment",
+      "reactionOthers_one": "<b>{{name}}</b> and {{count}} other reacted to your comment",
+      "reactionOthers_other": "<b>{{name}}</b> and {{count}} others reacted to your comment"
     },
     "prompt": {
       "title": "Don't miss what's new",
@@ -864,7 +870,8 @@
         "group_invite": "Group invitations",
         "group_join_request": "Requests to join groups you moderate",
         "group_join_approved": "Approved requests to join",
-        "message": "New messages and chat requests"
+        "message": "New messages and chat requests",
+        "reaction": "Reactions"
       },
       "device": {
         "label": "Notifications in the browser on this device",
@@ -1466,5 +1473,14 @@
       "9": "Flags"
     },
     "noRecent": "The emoji you pick will show here."
+  },
+  "reactions": {
+    "title": "Reactions",
+    "more": "More emoji",
+    "chip_one": "{{emoji}}, {{count}} person",
+    "chip_other": "{{emoji}}, {{count}} people",
+    "andMore": "{{names}} and {{count}} more",
+    "who": "Who reacted",
+    "loadFailed": "Couldn't load who reacted."
   }
 }

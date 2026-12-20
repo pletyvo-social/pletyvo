@@ -29,6 +29,7 @@ const view = (over: Partial<NotificationView>): NotificationView => ({
   comment: null,
   group: null,
   friendship: null,
+  emoji: null,
   read: false,
   createdAt: '2026-12-12T10:00:00.000Z',
   ...over,
@@ -181,8 +182,41 @@ describe('SETTING_GROUPS', () => {
       'group_join_request',
       'like',
       'message',
+      'reaction',
       'repost',
       'wall_post',
     ])
+  })
+})
+
+describe('notificationMessage for a reaction to a comment', () => {
+  const text = (lng: 'uk' | 'en', v: NotificationView) => {
+    const { key, values } = notificationMessage(v)
+    return i18n.getFixedT(lng)(key, values)
+  }
+  const reacted = (count: number, emoji: string | null = '🔥') =>
+    view({
+      type: 'reaction',
+      actors: [olena, ivan],
+      actorCount: count,
+      emoji,
+      post: { id: 'p', excerpt: 'Допис', wall: me },
+      comment: { id: 'c', excerpt: 'Коментар' },
+    })
+
+  it('says with what emoji, and counts the others without one', () => {
+    expect(text('en', reacted(1))).toBe('<b>Олена Коваль</b> reacted 🔥 to your comment')
+    expect(text('uk', reacted(1))).toBe('Реакція 🔥 на ваш коментар: <b>Олена Коваль</b>')
+    expect(text('en', reacted(3))).toBe('<b>Олена Коваль</b> and 2 others reacted to your comment')
+    expect(text('uk', reacted(6))).toBe('На ваш коментар відреагували <b>Олена Коваль</b> та ще 5 людей')
+  })
+
+  it('names no emoji once it was taken back', () => {
+    expect(text('en', reacted(1, null))).toBe('<b>Олена Коваль</b> reacted to your comment')
+    expect(text('uk', reacted(1, null))).toBe('Реакція на ваш коментар: <b>Олена Коваль</b>')
+  })
+
+  it('can be turned off with the posts', () => {
+    expect(SETTING_GROUPS.find((group) => group.id === 'posts')?.types).toContain('reaction')
   })
 })

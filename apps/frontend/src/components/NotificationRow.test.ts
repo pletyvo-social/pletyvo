@@ -32,6 +32,7 @@ const like = (over: Partial<NotificationView>): NotificationView => ({
   comment: null,
   group: null,
   friendship: null,
+  emoji: null,
   read: true,
   createdAt: '2026-12-12T10:00:00.000Z',
   ...over,

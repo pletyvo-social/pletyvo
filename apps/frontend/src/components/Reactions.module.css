@@ -1,0 +1,94 @@
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  /* A long press opens who reacted, not the text menu. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+.chip[aria-disabled='true'] {
+  cursor: default;
+}
+.chip:not([aria-disabled='true']):hover {
+  border-color: var(--color-field-border);
+  color: var(--color-text);
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+.chip:focus-visible,
+.quick button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+.count {
+  font-variant-numeric: tabular-nums;
+}
+.quick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.quick button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.quick button:hover {
+  background: var(--color-surface-muted);
+  transform: scale(1.12);
+}
+.quick button[aria-pressed='true'] {
+  background: var(--color-selected);
+}
+.quick .more {
+  color: var(--color-text-muted);
+  font-size: 0;
+}
+.quick .more:hover {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick button {
+    transition: none;
+  }
+  .quick button:hover {
+    transform: none;
+  }
+}

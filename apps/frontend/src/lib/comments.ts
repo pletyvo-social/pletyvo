@@ -1,6 +1,7 @@
 import { api } from './api'
 import type { DraftImage } from './draftImages'
 import { type Likes, uploadOnce } from './posts'
+import type { Reactions } from './reactions'
 import type { ActorSummary, Image, Page, WrittenBy } from './views'
 
 /*
@@ -27,6 +28,7 @@ export type Comment = {
   createdAt: string
   editedAt: string | null
   likes: Likes
+  reactions: Reactions
   permissions: { edit: boolean; delete: boolean }
 }
 

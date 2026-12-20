@@ -30,6 +30,12 @@ const paths = {
     </>
   ),
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
+  smile: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 14.5q3.5 3 7 0M9.5 9.5v.5M14.5 9.5v.5" />
+    </>
+  ),
   comment: <path d="M5 5h14v10H10l-5 4z" />,
   pin: <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />,
   send: <path d="M4 12l16-8-6 16-3-7zM11 13l9-9" />,

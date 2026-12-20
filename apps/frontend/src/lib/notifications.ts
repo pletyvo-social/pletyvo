@@ -31,7 +31,7 @@ export type MutableType = NotificationType | 'message'
  */
 export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups' | 'messages'; types: MutableType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
-  { id: 'posts', types: ['wall_post', 'comment', 'like', 'repost'] },
+  { id: 'posts', types: ['wall_post', 'comment', 'like', 'reaction', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
   { id: 'messages', types: ['message'] },
 ]
@@ -54,7 +54,7 @@ export function badgeText(count: number): string {
 }
 
 /** Types that show "and N others" when several people did it. */
-const GROUPED: ReadonlySet<NotificationType> = new Set(['like', 'repost'])
+const GROUPED: ReadonlySet<NotificationType> = new Set(['like', 'repost', 'reaction'])
 
 type MessageKey =
   | `notifications.text.${NotificationType}`
@@ -62,11 +62,13 @@ type MessageKey =
   | 'notifications.text.repostOthers'
   | 'notifications.text.commentLike'
   | 'notifications.text.commentLikeOthers'
+  | 'notifications.text.reactionOthers'
+  | 'notifications.text.reactionPlain'
 
 /** What a line says, for `<Trans i18nKey={key} values={values} components={{ b: <b /> }} />`. */
 export function notificationMessage(view: NotificationView): {
   key: MessageKey
-  values: { name: string; group: string; count?: number }
+  values: { name: string; group: string; count?: number; emoji?: string }
 } {
   const name = view.actors[0] ? actorName(view.actors[0]) : '?'
   const group = view.group ? actorName(view.group) : ''
@@ -78,7 +80,13 @@ export function notificationMessage(view: NotificationView): {
       : { key: 'notifications.text.commentLike', values: { name, group } }
   }
   if (GROUPED.has(view.type) && others > 0) {
-    return { key: `notifications.text.${view.type as 'like' | 'repost'}Others`, values: { name, group, count: others } }
+    return { key: `notifications.text.${view.type as 'like' | 'repost' | 'reaction'}Others`, values: { name, group, count: others } }
+  }
+  // The emoji as it is now; once taken back, the line says no emoji.
+  if (view.type === 'reaction') {
+    return view.emoji
+      ? { key: 'notifications.text.reaction', values: { name, group, emoji: view.emoji } }
+      : { key: 'notifications.text.reactionPlain', values: { name, group } }
   }
   return { key: `notifications.text.${view.type}`, values: { name, group } }
 }

@@ -146,6 +146,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Reactions: chips under the comment, and who gave them. */
+
+.reactions {
+  padding-left: var(--space-3);
+  margin: 4px 0 2px;
+}
+
+.reactors {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 60dvh;
+  overflow: auto;
+}
+
+.reactors li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reactorName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reactorEmoji {
+  font-size: 20px;
+}
+
 /* The form */
 
 .form {
