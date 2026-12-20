@@ -226,8 +226,7 @@ erDiagram
 erDiagram
   actors ||--o| groups : "actor_id"
   actors |o--o{ groups : "created_by_actor_id"
-  actors ||--o{ group_members : "group_actor_id"
-  actors ||--o{ group_members : "member_actor_id"
+  actors ||--o{ group_members : "group_actor_id, member_actor_id"
   actors ||--o{ follows : "follower_actor_id"
   actors ||--o{ follows : "followed_actor_id"
   actors {
