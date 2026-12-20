@@ -195,6 +195,10 @@ erDiagram
   }
 ```
 
+### Stickers
+
+`sticker_packs.owner_actor_id` identifies a person or group. `stickers` stores display order, captions and references to `media`. `sticker_collections` stores each person’s ordered collection. Visibility is checked when opening, collecting or sending. Visibility changes, `removed_at` and `deleted_at` leave sent stickers visible. An administrator’s permanent takedown clears `posts.sticker_id` on posts and comments and deletes the files.
+
 ### Photo albums
 
 ```mermaid

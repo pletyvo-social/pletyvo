@@ -23,6 +23,7 @@ const UNATTACHED = `
     JOIN "posts" "p" ON "p"."id" = "pm"."post_id"
     WHERE "pm"."media_id" = "media"."id" AND "p"."deleted_at" IS NULL
   )
+  AND NOT EXISTS (SELECT 1 FROM stickers s WHERE s.media_id = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "album_photos" "ap" WHERE "ap"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."avatar_media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")

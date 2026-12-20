@@ -27,6 +27,7 @@ export type SharedPost = {
   wall: ActorSummary
   /** Safe HTML, like a post's `content`. */
   content: string
+  sticker?: import('./stickers').Sticker | null
   media: Image[]
   createdAt: string
   editedAt: string | null
@@ -49,6 +50,7 @@ export type Post = {
    */
   content: string
   visibility: PostVisibility
+  sticker?: import('./stickers').Sticker | null
   media: Image[]
   createdAt: string
   editedAt: string | null
@@ -110,7 +112,14 @@ export async function publishPost(wall: string, draft: PostDraft, { as, pinned }
   const mediaIds = await Promise.all(draft.images.map(uploadOnce))
   return api<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
     method: 'POST',
-    body: { content: draft.text, visibility: draft.visibility, mediaIds, ...(as && { as }), ...(pinned && { pinned }) },
+    body: {
+      ...(draft.stickerId && { stickerId: draft.stickerId }),
+      content: draft.text,
+      visibility: draft.visibility,
+      mediaIds,
+      ...(as && { as }),
+      ...(pinned && { pinned }),
+    },
   })
 }
 

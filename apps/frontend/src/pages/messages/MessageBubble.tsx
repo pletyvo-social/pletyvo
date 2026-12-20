@@ -1,3 +1,4 @@
+import { SentSticker } from '../../components/Stickers'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -38,6 +39,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
     return (
       <div className={styles.line} data-mine="">
         <div className={styles.bubble} data-mine="" data-pending="">
+          {outgoing.sticker && <SentSticker item={outgoing.sticker} size={140} mine />}
           {outgoing.text && <MessageText text={outgoing.text} />}
           {outgoing.files.length > 0 && (
             <ul className={styles.files}>
@@ -86,11 +88,12 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             ? t('messages.bubble.unreadable')
             : null
 
+  const sticker = readout.status === 'ok' && readout.payload.type === 'sticker' ? readout.payload.sticker : null
   const said = readout.status === 'ok' && readout.payload.type === 'text' ? readout.payload : null
   const text = said?.text ?? ''
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
-  if (said && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
+  if ((said || sticker) && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
   const hasMenu = items.length > 0
 
   async function copy() {
@@ -141,6 +144,8 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
             {notice}
           </p>
+        ) : sticker ? (
+          <SentSticker item={sticker} size={140} mine={mine} sender={remote && !mine ? row.senderUri : undefined} />
         ) : said ? (
           <>
             {said.text && <MessageText text={said.text} />}

@@ -23,6 +23,7 @@ import { Group } from '../groups/group.entity.js';
 import { RemoteGroupsService } from '../groups/remote-groups.service.js';
 import { GroupsService } from '../groups/groups.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { StickersService } from '../stickers/stickers.service.js';
 import { MediaService } from '../media/media.service.js';
 import { Persona } from '../personas/persona.entity.js';
 import { PersonasService } from '../personas/personas.service.js';
@@ -112,6 +113,7 @@ export class PostsService {
     @InjectRepository(PostLike) private readonly likes: Repository<PostLike>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     @InjectRepository(Group) private readonly groupRows: Repository<Group>,
+    private readonly stickers: StickersService,
     private readonly media: MediaService,
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
@@ -190,8 +192,10 @@ export class PostsService {
           );
         }
       }
+      await this.stickers.checkSend(manager, user, input.stickerId);
       await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
+        stickerId: input.stickerId ?? null,
         id,
         uri: this.urls.post(id),
         ...author,
@@ -457,8 +461,10 @@ export class PostsService {
       // The persona first, as its deletion takes it first, then the post.
       const author = await this.postAs.resolve(manager, user, wall, input.as);
       await lockLivePost(manager, post.id);
+      await this.stickers.checkSend(manager, user, input.stickerId);
       await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
+        stickerId: input.stickerId ?? null,
         id,
         uri: this.urls.post(id),
         ...author,
@@ -793,6 +799,7 @@ export class PostsService {
     // what has pictures; anything else has nothing to show without them.
     if (
       !content &&
+      !post.stickerId &&
       !post.sharedPostId &&
       !(await this.postMedia.existsBy({ postId: post.id }))
     ) {
@@ -1107,7 +1114,10 @@ export class PostsService {
     return view;
   }
 
-  private async views(posts: Post[], viewer: Viewer | null): Promise<PostView[]> {
+  private async views(
+    posts: Post[],
+    viewer: Viewer | null,
+  ): Promise<PostView[]> {
     if (posts.length === 0) return [];
     // Posts of groups of other servers: their likes and comments as counted there.
     const remote = await this.remoteGroups.states(viewer, posts);
@@ -1141,6 +1151,7 @@ export class PostsService {
         this.groupsOf(posts),
       ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
+    const stickers = await this.stickers.sent([...posts, ...originals]);
     const mediaOf = (postId: string) =>
       attached
         .filter((m) => m.postId === postId)
@@ -1151,6 +1162,7 @@ export class PostsService {
       author: actors.get(original.authorActorId)!,
       wall: actors.get(original.wallActorId)!,
       content: original.contentHtml,
+      sticker: stickers.get(original.stickerId ?? '') ?? null,
       media: mediaOf(original.id),
       createdAt: original.createdAt,
       editedAt: original.editedAt,
@@ -1175,6 +1187,7 @@ export class PostsService {
           content: post.contentHtml,
           text: post.contentSource,
           visibility: post.visibility,
+          sticker: stickers.get(post.stickerId ?? '') ?? null,
           media: mediaOf(post.id),
           share: post.sharedPostId
             ? { post: original ? sharedView(original) : null }
@@ -1323,31 +1336,35 @@ export class PostsService {
     viewer: Viewer | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
-    const [actors, attached, roles, likes, personas, groups] = await Promise.all([
-      this.profiles.summaries(
-        comments.flatMap((comment) => [
-          comment.authorActorId,
-          ...(comment.postedByActorId ? [comment.postedByActorId] : []),
-        ]),
-      ),
-      this.postMedia.find({
-        where: { postId: In(comments.map((comment) => comment.id)) },
-        order: { position: 'ASC' },
-      }),
-      this.groups.rolesOf(
-        viewer?.actorId ?? null,
-        comments.map((comment) => comment.wallActorId),
-      ),
-      this.likesOfMany(
-        comments.map((comment) => comment.id),
-        viewer,
-      ),
-      this.personas.findMany(comments.map((comment) => comment.authorActorId)),
-      comments.some(writtenAsGroup)
-        ? this.groupsOf(comments)
-        : new Map<string, GroupSettings>(),
-    ]);
+    const [actors, attached, roles, likes, personas, groups] =
+      await Promise.all([
+        this.profiles.summaries(
+          comments.flatMap((comment) => [
+            comment.authorActorId,
+            ...(comment.postedByActorId ? [comment.postedByActorId] : []),
+          ]),
+        ),
+        this.postMedia.find({
+          where: { postId: In(comments.map((comment) => comment.id)) },
+          order: { position: 'ASC' },
+        }),
+        this.groups.rolesOf(
+          viewer?.actorId ?? null,
+          comments.map((comment) => comment.wallActorId),
+        ),
+        this.likesOfMany(
+          comments.map((comment) => comment.id),
+          viewer,
+        ),
+        this.personas.findMany(
+          comments.map((comment) => comment.authorActorId),
+        ),
+        comments.some(writtenAsGroup)
+          ? this.groupsOf(comments)
+          : new Map<string, GroupSettings>(),
+      ]);
     const images = await this.media.images(attached.map((m) => m.mediaId));
+    const stickers = await this.stickers.sent(comments);
     return Promise.all(
       comments.map(async (comment) => ({
         id: comment.id,
@@ -1362,6 +1379,7 @@ export class PostsService {
         ),
         content: comment.contentHtml,
         text: comment.contentSource,
+        sticker: stickers.get(comment.stickerId ?? '') ?? null,
         media: attached
           .filter((m) => m.postId === comment.id)
           .flatMap((m) => images.get(m.mediaId) ?? []),
@@ -1519,6 +1537,7 @@ function policyRecord(
     authorActorId: post.authorActorId,
     wallActorId: post.wallActorId,
     visibility: post.visibility,
+    stickerId: post.stickerId,
     replyToPostId: post.replyToPostId,
     postedByActorId: post.postedByActorId,
     personaDeleted,

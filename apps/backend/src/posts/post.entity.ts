@@ -9,6 +9,7 @@ import {
   PrimaryColumn,
   Unique,
 } from 'typeorm';
+import { Sticker } from '../stickers/sticker.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import type { PostVisibility } from './post-options.js';
 
@@ -37,6 +38,16 @@ import type { PostVisibility } from './post-options.js';
 )
 @Index('posts_posted_by_actor_id_idx', ['postedByActorId'])
 export class Post {
+  @Index('posts_sticker_idx')
+  @Column('uuid', { name: 'sticker_id', nullable: true })
+  stickerId?: string | null;
+  @ManyToOne(() => Sticker, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'sticker_id',
+    foreignKeyConstraintName: 'posts_sticker_id_fkey',
+  })
+  sticker?: Sticker | null;
+
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
   id: string;

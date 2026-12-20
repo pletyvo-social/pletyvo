@@ -11,6 +11,7 @@ import type { Viewer } from '../common/viewer.js';
 import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
 
 export interface PostRecord {
+  stickerId?: string | null;
   authorActorId: string;
   wallActorId: string;
   visibility: PostVisibility;
@@ -101,6 +102,7 @@ export class PostPolicy {
    * only while they may still write as the group.
    */
   edit(user: Viewer, post: PostRecord, role: GroupRole | null): boolean {
+    if (post.replyToPostId && post.stickerId) return false;
     if (writtenAsGroup(post)) return groupVoiceChanges(user, post, role);
     return isWriter(user, post);
   }

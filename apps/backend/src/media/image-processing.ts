@@ -67,7 +67,19 @@ export async function processImage(
   input: Buffer,
   kind: MediaKind,
 ): Promise<ProcessedImage> {
+  if (kind === 'sticker' && input.length > 512 * 1024)
+    throw new AppException(
+      HttpStatus.PAYLOAD_TOO_LARGE,
+      'FILE_TOO_LARGE',
+      'errors.media.stickerSize',
+    );
   const type = uploadTypeOf(input);
+  if (kind === 'sticker' && type === 'image/jpeg')
+    throw new AppException(
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'errors.media.stickerType',
+    );
   const options = {
     limitInputPixels: MAX_INPUT_PIXELS,
     failOn: 'error' as const,
@@ -80,7 +92,13 @@ export async function processImage(
   }
   // The decoder must agree with the signature: a PNG header on a GIF body is refused.
   if (meta.format !== SHARP_FORMATS[type]) throw unsupported();
-  const animated = kind === 'post_image' && (meta.pages ?? 1) > 1;
+  if (
+    kind === 'sticker' &&
+    (meta.width > 512 || (meta.pageHeight ?? meta.height) > 512)
+  )
+    throw new AppException(400, 'INVALID_IMAGE', 'errors.media.stickerSize');
+  const animated =
+    (kind === 'post_image' || kind === 'sticker') && (meta.pages ?? 1) > 1;
   const pages = animated ? Math.min(meta.pages ?? 1, MAX_FRAMES) : 1;
 
   const variants = {} as Record<MediaVariant, ProcessedVariant>;

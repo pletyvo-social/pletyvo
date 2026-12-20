@@ -10,7 +10,7 @@ export const uploadSchema = strictObject({
   kind: z
     .enum(MEDIA_KINDS)
     .describe(
-      'What it is for, which decides its sizes: avatar (up to 1200, uncropped; 96×96 small), cover (1500×500), post_image (up to 2048).',
+      'What it is for, which decides its sizes: avatar (up to 1200, uncropped; 96×96 small), cover (1500×500), post_image (up to 2048), sticker (PNG, GIF or WebP up to 512 × 512 and 512 KiB).',
     ),
   altText: optionalPlainText(MAX_ALT_TEXT_LENGTH, { multiline: true })
     .optional()

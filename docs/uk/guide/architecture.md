@@ -76,6 +76,7 @@ flowchart TD
 | `InstanceModule` | `src/instance` | `InstanceUrls`: єдине місце, що будує канонічні адреси; правила локальних імен | немає |
 | `ActorsModule` | `src/actors` | `actors`, `actor_keys`: люди й групи, локальні та віддалені, і їхні пари ключів | немає |
 | `UsersModule` | `src/users` | `users`: локальні облікові записи, кожен прив'язаний до одного актора-людини | немає |
+| `StickersModule` | `src/stickers` | Паки наліпок людей і груп, колекції, доступ та остаточне видалення | `/sticker-packs/*`, `/stickers/*` |
 | `AuthModule` | `src/auth` | `refresh_tokens`: реєстрація, вхід, оновлення токенів з ротацією і виявленням повторного використання, сесії | `/auth/*` |
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, з `ProfilePolicy` | `/profiles/*` |
 | `GroupsModule` | `src/groups` | `groups`, `group_members`: створення груп, вступ, ролі, запрошення, бани, з `GroupPolicy` | `/groups/*` |
@@ -87,6 +88,8 @@ flowchart TD
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: шифротекст, запити на розмову й блокування, прибирання невикористаних завантажень | немає |
 | `MessagesModule` | `src/messages` | Нічим власним: API зашифрованих повідомлень для клієнта | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (журнал) і колонки модерації в `users`: адміністратори цього сервера блокують людей на час (з причиною, яку людина читає під час входу) або без терміну, розблоковують їх, верифікують. Усі маршрути — в одному контролері за `AdminGuard`, який пропускає лише облікові записи з `role = 'admin'`; тест падає, якщо маршрут під `/admin` обійшовся без нього | `/admin/*` |
+
+Наліпки обирає людина, навіть коли пише від імені групи чи персони. Той, хто відкриє пак, побачить власника. Власний пак може розкрити, хто стоїть за персоною.
 
 ## Домовленості всередині модуля
 

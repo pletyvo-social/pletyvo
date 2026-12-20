@@ -10,6 +10,24 @@ const statusOf = (promise: Promise<unknown>) =>
   );
 
 describe('processImage', () => {
+  it('limits stickers by bytes, type and unscaled dimensions', async () => {
+    const picture = sharp({
+      create: { width: 513, height: 12, channels: 3, background: 'red' },
+    });
+    expect(
+      await statusOf(processImage(await picture.png().toBuffer(), 'sticker')),
+    ).toBe(400);
+    expect(
+      await statusOf(processImage(await picture.jpeg().toBuffer(), 'sticker')),
+    ).toBe(415);
+    expect(await statusOf(processImage(Buffer.alloc(524289), 'sticker'))).toBe(
+      413,
+    );
+    const valid = await picture.resize(512).webp().toBuffer();
+    const result = await processImage(valid, 'sticker');
+    expect(result.variants.full.width).toBe(512);
+    expect(result.variants.small.width).toBe(128);
+  });
   it('leaves no metadata behind: no EXIF (GPS, camera), XMP or ICC', async () => {
     const input = await geotaggedJpeg();
     const before = await sharp(input).metadata();
@@ -59,6 +77,8 @@ describe('processImage', () => {
     const gif = await sharp(frames, { join: { animated: true } })
       .gif()
       .toBuffer();
+    const sticker = await processImage(gif, 'sticker');
+    expect((await sharp(sticker.variants.small.data).metadata()).pages).toBe(3);
     const post = await processImage(gif, 'post_image');
     expect((await sharp(post.variants.full.data).metadata()).pages).toBe(3);
     expect(post.variants.full).toMatchObject({ width: 90, height: 60 });

@@ -28,6 +28,7 @@ import {
   type AttachmentRef,
   type MessagePayload,
   type RetentionPayload,
+  type StickerPayload,
   type TextPayload,
   toBase64Url,
   type TrustMark,
@@ -426,8 +427,18 @@ export class Device {
    */
   async send(
     conversation: Conversation,
-    { text, files, attachmentIds, clientId }: { text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
-  ): Promise<{ row: MessageRow; payload: TextPayload }> {
+    {
+      sticker,
+      text,
+      files,
+      attachmentIds,
+      clientId,
+    }: { sticker?: StickerPayload['sticker']; text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
+  ): Promise<{ row: MessageRow; payload: TextPayload | StickerPayload }> {
+    if (sticker)
+      return this.post(conversation, clientId, (): StickerPayload => ({ v: 1, type: 'sticker', sticker, sentAt: new Date().toISOString() }), {
+        attachmentIds: [],
+      })
     return this.post(
       conversation,
       clientId,

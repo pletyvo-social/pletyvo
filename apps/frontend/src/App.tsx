@@ -1,3 +1,4 @@
+import { StickersPage, StickerEditor } from './pages/StickersPage'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
@@ -54,6 +55,11 @@ export default function App() {
             <Route path="feed" element={<FeedPage />} />
             <Route path="me" element={<ProfilePage key="me" />} />
             <Route path="me/edit" element={<EditProfilePage />} />
+            <Route path="me/stickers" element={<StickersPage />} />
+            <Route path="me/stickers/new" element={<StickerEditor />} />
+            <Route path="stickers/:id/edit" element={<StickerEditor />} />
+            <Route path="u/:username/stickers" element={<StickersPage />} />
+            <Route path="g/:slug/stickers" element={<StickersPage />} />
             <Route path="me/photos" element={<PhotosPage key="me" />} />
             <Route path="me/photos/posts" element={<PostPhotosPage key="me" />} />
             <Route path="u/:username" element={<KeyedProfile />} />

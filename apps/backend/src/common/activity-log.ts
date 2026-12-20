@@ -5,6 +5,14 @@ import { Global, Injectable, Logger, Module } from '@nestjs/common';
  * every new action (`post.created`, `post.liked`, ...).
  */
 export type ActivityEvent =
+  | 'sticker_pack.created'
+  | 'sticker_pack.updated'
+  | 'sticker_pack.deleted'
+  | 'sticker_pack.collected'
+  | 'sticker_pack.uncollected'
+  | 'sticker_pack.reordered'
+  | 'sticker_pack.taken_down'
+  | 'sticker.taken_down'
   | 'user.registered'
   | 'signup.started'
   | 'signup.code_resent'
@@ -148,6 +156,8 @@ export interface ActivityIds {
   /** A comment; `postId` is then the post it is under. */
   commentId?: string;
   mediaId?: string;
+  packId?: string;
+  stickerId?: string;
   albumId?: string;
   conversationId?: string;
   messageId?: string;
@@ -192,6 +202,8 @@ const ACTIVITY_ID_KEYS = [
   'postId',
   'commentId',
   'mediaId',
+  'packId',
+  'stickerId',
   'albumId',
   'conversationId',
   'messageId',

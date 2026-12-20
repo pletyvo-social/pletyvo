@@ -66,6 +66,7 @@ const KIND_FOLDERS = {
   avatar: 'avatars',
   cover: 'covers',
   post_image: 'post_images',
+  sticker: 'stickers',
 } as const satisfies Record<MediaKind, string>;
 
 /** Random bytes in a file name: 64 bits, as Mastodon's. */

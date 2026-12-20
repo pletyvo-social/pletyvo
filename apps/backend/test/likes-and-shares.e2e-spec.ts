@@ -2,6 +2,7 @@ import type { Response } from 'supertest';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { LikesAndShares1797100000000 } from '../src/database/migrations/1797100000000-likes-and-shares.js';
 import { GroupPersonas1797500000000 } from '../src/database/migrations/1797500000000-group-personas.js';
+import { Stickers1798800000000 } from '../src/database/migrations/1798800000000-stickers.js';
 import { WallsService } from '../src/posts/walls.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
@@ -635,7 +636,10 @@ describe('Likes and shares (e2e)', () => {
     const migration = new LikesAndShares1797100000000();
     // Later ones that change posts' columns: reverted first, as a revert of
     // every migration down to this one would, and run again after it.
-    const later = [new GroupPersonas1797500000000()];
+    const later = [
+      new GroupPersonas1797500000000(),
+      new Stickers1798800000000(),
+    ];
 
     /** Postgres's code for the transaction it ended to break a deadlock. */
     const DEADLOCK = '40P01';

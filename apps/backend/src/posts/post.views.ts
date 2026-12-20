@@ -1,3 +1,4 @@
+import { stickerSchema } from '../stickers/sticker.views.js';
 import { z } from 'zod';
 import { imageSchema } from '../media/media.views.js';
 import {
@@ -23,6 +24,7 @@ export const sharedPostViewSchema = z
     author: actorSummarySchema,
     wall: actorSummarySchema,
     content: z.string().describe('Safe HTML, as a post’s `content`.'),
+    sticker: stickerSchema.nullable(),
     media: z.array(imageSchema),
     createdAt: z.date(),
     editedAt: z.date().nullable(),
@@ -55,6 +57,7 @@ export const postViewSchema = z
     visibility: z
       .enum(POST_VISIBILITIES)
       .describe('Who may read it; see the `visibility` of a new post.'),
+    sticker: stickerSchema.nullable(),
     media: z.array(imageSchema).describe('Its pictures, in order.'),
     share: z
       .object({
@@ -120,15 +123,14 @@ export const commentViewSchema = z
     id: z.uuid(),
     postId: z.uuid().describe('The post it is under.'),
     author: actorSummarySchema,
-    writtenBy: writtenBySchema
-      .nullable()
-      .describe("As a post's `writtenBy`."),
+    writtenBy: writtenBySchema.nullable().describe("As a post's `writtenBy`."),
     content: z
       .string()
       .describe(
         'Safe HTML made from `text`: escaped, in <p> and <br>, http(s) links only.',
       ),
     text: z.string().nullable().describe('The text as written, for editing.'),
+    sticker: stickerSchema.nullable(),
     media: z.array(imageSchema).describe('Its pictures, in order.'),
     createdAt: z.date(),
     editedAt: z.date().nullable(),

@@ -1,3 +1,4 @@
+import { PackList } from './StickersPage'
 import { useState } from 'react'
 import { IdentityProvider } from '../components/IdentityProvider'
 import { useGroupIdentities } from '../lib/groupIdentities'
@@ -262,6 +263,7 @@ export function GroupPage() {
                 <LoadState failed={ids.failed} onRetry={ids.retry} />
               ) : view.permissions.post ? (
                 <Composer
+                  warnSticker={ids.chosen.kind !== 'me'}
                   label={t('group.newPost')}
                   placeholder={
                     ids.chosen.kind === 'persona'
@@ -348,6 +350,7 @@ export function GroupPage() {
       </main>
 
       <aside className={page.aside}>
+        {status === 'active' && !elsewhere && <PackList group={slug} aside manage={view.membership?.role !== 'member'} />}
         <Card>
           <CardTitle count={view.counts.members}>{t('group.membersTitle')}</CardTitle>
           {membersHidden ? (

@@ -174,7 +174,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
       </div>
 
       <MessageComposer
-        onSend={(text, files) => thread.send(text, files)}
+        onSend={(text, files, sticker) => thread.send(text, files, sticker)}
         disabledReason={disabledReason}
         noFilesReason={noFilesText(conversation.state)}
       />

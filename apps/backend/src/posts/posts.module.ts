@@ -6,6 +6,7 @@ import { FollowsModule } from '../follows/follows.module.js';
 import { Group } from '../groups/group.entity.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { StickersModule } from '../stickers/stickers.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { PersonasModule } from '../personas/personas.module.js';
 import { ProfileSettings } from '../profiles/profile-settings.entity.js';
@@ -38,6 +39,7 @@ import { WallsService } from './walls.service.js';
     ProfilesModule,
     GroupsModule,
     InstanceModule,
+    StickersModule,
     MediaModule,
     PersonasModule,
   ],

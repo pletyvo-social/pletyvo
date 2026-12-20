@@ -19,6 +19,7 @@ const valid = {
 describe('validateEnv', () => {
   it('treats empty values as unset, so defaults apply', () => {
     expect(validateEnv({ ...valid, PORT: '', DB_SSL: '' })).toMatchObject({
+      STICKER_PACK_MAX_STICKERS: 100,
       PORT: 3000,
       DB_SSL: false,
     });
@@ -48,6 +49,7 @@ describe('validateEnv', () => {
       ...valid,
       NODE_ENV: 'development',
       FEDERATION_ALLOW_INSECURE: false,
+      STICKER_PACK_MAX_STICKERS: 100,
       PORT: 4000,
       LOG_LEVEL: 'log',
       DB_PORT: 5432,

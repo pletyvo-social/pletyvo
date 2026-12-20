@@ -41,7 +41,12 @@ export async function deletePost(
   const { affected } = await manager.update(
     Post,
     { id, deletedAt: IsNull() },
-    { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
+    {
+      stickerId: null,
+      contentSource: '',
+      contentHtml: '',
+      deletedAt: () => 'now()',
+    },
   );
   if (!affected) return false;
   // Its pictures and its comments' are in no post now: the media cleanup
@@ -64,7 +69,12 @@ export async function deletePost(
   await manager.update(
     Post,
     { replyToPostId: id, deletedAt: IsNull() },
-    { contentSource: '', contentHtml: '', deletedAt: () => 'now()' },
+    {
+      stickerId: null,
+      contentSource: '',
+      contentHtml: '',
+      deletedAt: () => 'now()',
+    },
   );
   return true;
 }

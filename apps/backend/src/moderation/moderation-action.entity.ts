@@ -18,6 +18,8 @@ export const MODERATION_ACTIONS = [
   'unban',
   'verify',
   'unverify',
+  'takedown_sticker_pack',
+  'takedown_sticker',
 ] as const;
 export type ModerationActionType = (typeof MODERATION_ACTIONS)[number];
 
@@ -29,7 +31,7 @@ export type ModerationActionType = (typeof MODERATION_ACTIONS)[number];
 @Entity('moderation_actions')
 @Check(
   'moderation_actions_action_check',
-  `"action" IN ('block', 'unblock', 'ban', 'unban', 'verify', 'unverify')`,
+  `"action" IN ('block', 'unblock', 'ban', 'unban', 'verify', 'unverify','takedown_sticker_pack','takedown_sticker')`,
 )
 @Check(
   'moderation_actions_block_check',
@@ -40,7 +42,9 @@ export type ModerationActionType = (typeof MODERATION_ACTIONS)[number];
 // For the foreign key.
 @Index('moderation_actions_moderator_actor_id_idx', ['moderatorActorId'])
 export class ModerationAction {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'moderation_actions_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'moderation_actions_pkey',
+  })
   id: string;
 
   @Column('text')

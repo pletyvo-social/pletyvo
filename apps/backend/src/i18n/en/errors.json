@@ -81,6 +81,9 @@
     "pushEndpointUnsupported": "This browser's push service isn't supported."
   },
   "media": {
+    "stickerSize": "Stickers must fit within 512 × 512 pixels and 512 KB.",
+    "stickerType": "Choose a PNG, WebP or GIF sticker.",
+    "packFull": "Too many stickers in this pack.",
     "unsupportedType": "Upload a JPEG, PNG, WebP or GIF image.",
     "invalidImage": "This image can't be read, or it has too many pixels.",
     "fileRequired": "Attach an image in the \"file\" field.",

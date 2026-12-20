@@ -3,7 +3,12 @@
  * attached only where it fits: an avatar as an avatar, and so on. Mirrored
  * by media_kind_check.
  */
-export const MEDIA_KINDS = ['avatar', 'cover', 'post_image'] as const;
+export const MEDIA_KINDS = [
+  'avatar',
+  'cover',
+  'post_image',
+  'sticker',
+] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 /**
@@ -29,6 +34,10 @@ export const VARIANTS: Record<MediaKind, Record<MediaVariant, Size>> = {
   cover: {
     full: { width: 1500, height: 500, fit: 'cover' },
     small: { width: 600, height: 200, fit: 'cover' },
+  },
+  sticker: {
+    full: { width: 512, height: 512, fit: 'inside' },
+    small: { width: 128, height: 128, fit: 'inside' },
   },
   post_image: {
     full: { width: 2048, height: 2048, fit: 'inside' },

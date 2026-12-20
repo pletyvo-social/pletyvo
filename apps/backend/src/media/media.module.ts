@@ -44,6 +44,6 @@ import { OpaqueFiles } from './opaque-files.js';
   ],
   controllers: [MediaController, MediaFilesController],
   providers: [MediaService, MediaStorage, OpaqueFiles, MediaCleanup],
-  exports: [MediaService, OpaqueFiles],
+  exports: [MediaStorage, MediaService, OpaqueFiles],
 })
 export class MediaModule {}

@@ -1,3 +1,4 @@
+import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +14,7 @@ export const MESSAGE_MAX = 8000
 const enterSends = () => typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches
 
 type Props = {
-  onSend: (text: string, files: File[]) => void
+  onSend: (text: string, files: File[], sticker?: import('../../lib/stickers').StickerRef) => void
   /** Why nothing can be sent now; the field stays, disabled. */
   disabledReason?: string
   /** Files can't be sent yet (a request that waits): why. */
@@ -131,6 +132,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
             }
           }}
         />
+        <StickerPicker disabled={disabled} onPick={(s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })} />
         <button type="submit" className={styles.send} disabled={!canSend} aria-label={t('messages.composer.send')}>
           <span className={styles.sendText}>{t('messages.composer.send')}</span>
           <span className={styles.sendIcon}>
@@ -138,6 +140,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
           </span>
         </button>
       </div>
+      <div data-sticker-dock="" className="sticker-dock" />
       {noFilesReason && <p className={styles.composerHint}>{noFilesReason}</p>}
     </form>
   )
