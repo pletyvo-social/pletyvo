@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { getQueueToken } from '@nestjs/bullmq';
+import { toBase64Url } from '@pletyvo/e2ee';
 import type { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { RefreshCookie } from '../src/auth/refresh-cookie.js';
@@ -427,5 +429,33 @@ describe('Live events and push for messages (e2e)', () => {
       .get('/api/v1/notifications/unread-count')
       .set(bob.person.auth)
       .expect(200, { count: 1 });
+  });
+
+  it('tells both people`s tabs of a reaction, and pushes nothing', async () => {
+    const { alice, bob, id } = await friends();
+    const to = await browser(alice);
+    const sent = await alice.send(id, 'реагуй');
+    const hers = await tab(alice);
+    const his = await tab(bob);
+
+    await http()
+      .put(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+      .set(bob.person.auth)
+      .send({ keyId: sent.keyId, ciphertext: toBase64Url(randomBytes(284)) })
+      .expect(200);
+    const told = {
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: sent.id },
+    };
+    expect(await next(hers, 'message_reaction')).toEqual(told);
+    expect(await next(his, 'message_reaction')).toEqual(told);
+
+    await http()
+      .delete(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+      .set(bob.person.auth)
+      .expect(200);
+    expect(await next(hers, 'message_reaction')).toEqual(told);
+    await afterAnotherPush(alice, to);
+    expect(pushed(to).map((push) => push.type)).toEqual(['friend_request']);
   });
 });

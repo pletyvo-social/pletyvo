@@ -182,6 +182,8 @@ export const MESSAGE_TOPICS = {
   sent: 'message.sent',
   deleted: 'message.deleted',
   accepted: 'conversation.accepted',
+  reacted: 'message.reacted',
+  unreacted: 'message.unreacted',
 } as const;
 
 /** A local person sent a message to someone on another server. */
@@ -217,6 +219,53 @@ export function messageDeleted(
     MESSAGE_TOPICS.deleted,
     conversationKey(deleted.conversationId),
     deleted,
+  );
+}
+
+/**
+ * A local person reacted to a message of a conversation with someone on
+ * another server, or changed their reaction: what is stored when its turn
+ * comes is sent.
+ */
+export interface MessageReacted {
+  conversationId: string;
+  messageId: string;
+  actorId: string;
+}
+
+export function messageReacted(
+  reacted: MessageReacted,
+): NewOutboxMessage<MessageReacted> {
+  return message(
+    MESSAGE_TOPICS.reacted,
+    conversationKey(reacted.conversationId),
+    reacted,
+  );
+}
+
+/**
+ * A local person took back their reaction to a message of a conversation
+ * with someone on another server. The row is gone by then: what to name is
+ * kept here.
+ */
+export interface MessageUnreacted {
+  conversationId: string;
+  /** The message's permanent id. */
+  messageUri: string;
+  actorId: string;
+  /** The reaction's id between servers, as its `EmojiReact` had it. */
+  uri: string;
+  /** When it was taken back (ISO): a reaction given after it stays. */
+  at: string;
+}
+
+export function messageUnreacted(
+  unreacted: MessageUnreacted,
+): NewOutboxMessage<MessageUnreacted> {
+  return message(
+    MESSAGE_TOPICS.unreacted,
+    conversationKey(unreacted.conversationId),
+    unreacted,
   );
 }
 

@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -45,6 +46,8 @@ import {
   messagePageQuerySchema,
   type OpenConversationInput,
   openConversationSchema,
+  type ReactToMessageInput,
+  reactToMessageSchema,
   type SendMessageInput,
   sendMessageSchema,
 } from './message.schemas.js';
@@ -63,6 +66,8 @@ import {
   messageAttachmentSchema,
   type MessagePage,
   messagePageSchema,
+  type MessageReactionList,
+  messageReactionListSchema,
   type MessageView,
   messageViewSchema,
   type UnreadMessages,
@@ -440,6 +445,95 @@ export class ConversationsController {
     @CurrentUser() user: User,
   ): Promise<void> {
     return this.messages.remove(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'React to a message',
+    description:
+      'One emoji, encrypted on the user’s device under the chat key it sends with now; the server can’t read which. One reaction per person and message: another replaces it. Only in a chat both people took up. Counts as nothing unread and is pushed to nobody; both people’s open tabs hear `message_reaction`.',
+    response: {
+      description: 'The message’s reactions now.',
+      schema: messageReactionListSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        MESSAGE_NOT_FOUND:
+          'No such message in this conversation, or it was deleted.',
+      },
+      [HttpStatus.FORBIDDEN]: {
+        MESSAGE_REACTION_REFUSED:
+          'The chat is a request no one answered yet, or the user blocked the other person.',
+      },
+      [HttpStatus.CONFLICT]: { ...SETUP_REQUIRED, ...KEY_VERSION_STALE },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        CHAT_KEY_UNKNOWN: '`keyId` names no chat key of this conversation.',
+        ...PROFILE_NOT_FEDERATED,
+      },
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Put(':id/messages/:messageId/reaction')
+  react(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+    @Body({ schema: reactToMessageSchema }) input: ReactToMessageInput,
+    @CurrentUser() user: User,
+  ): Promise<MessageReactionList> {
+    return this.messages.react(user, id, messageId, input);
+  }
+
+  @ApiRoute({
+    summary: 'Take a reaction back',
+    description:
+      'The user’s reaction to the message goes, for both people. None to take back changes nothing.',
+    response: {
+      description: 'The message’s reactions now.',
+      schema: messageReactionListSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        MESSAGE_NOT_FOUND:
+          'No such message in this conversation, or it was deleted.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Delete(':id/messages/:messageId/reaction')
+  unreact(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+    @CurrentUser() user: User,
+  ): Promise<MessageReactionList> {
+    return this.messages.unreact(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'Reactions to a message',
+    description:
+      'What the user’s device decrypts to show them; what a `message_reaction` event asks it to read again.',
+    response: {
+      description: 'The message’s reactions.',
+      schema: messageReactionListSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...CONVERSATION_NOT_FOUND,
+        MESSAGE_NOT_FOUND:
+          'No such message in this conversation, or it was deleted.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get(':id/messages/:messageId/reactions')
+  reactions(
+    @Param('id', { schema: conversationIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+    @CurrentUser() user: User,
+  ): Promise<MessageReactionList> {
+    return this.messages.reactionsOf(user, id, messageId);
   }
 
   @ApiRoute({

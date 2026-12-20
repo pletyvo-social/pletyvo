@@ -16,6 +16,10 @@ import {
   ConversationsService,
 } from '../conversations/conversations.service.js';
 import type { MessageAttachment } from '../conversations/message-attachment.entity.js';
+import {
+  MessageReactionsService,
+  type StoredReaction,
+} from '../conversations/message-reactions.service.js';
 import type { Message } from '../conversations/message.entity.js';
 import { formatRetention } from '../conversations/message-retention.js';
 import type { E2eeAccount } from '../e2ee/e2ee-account.entity.js';
@@ -40,6 +44,7 @@ import type {
   ConversationListQuery,
   MarkReadInput,
   MessagePageQuery,
+  ReactToMessageInput,
   SendMessageInput,
 } from './message.schemas.js';
 import type {
@@ -51,6 +56,8 @@ import type {
   ConversationView,
   MessageAttachmentView,
   MessagePage,
+  MessageReactionList,
+  MessageReactionView,
   MessageView,
   UnreadMessages,
 } from './message.views.js';
@@ -105,6 +112,7 @@ export class MessagesService {
     private readonly clock: Clock,
     private readonly catchUp: CatchUp,
     private readonly remoteMessages: RemoteMessages,
+    private readonly reactions: MessageReactionsService,
   ) {}
 
   /**
@@ -307,12 +315,20 @@ export class MessagesService {
       self.id,
       query,
     );
-    const files = await this.conversations.attachmentsOf(
-      items.map((message) => message.id),
-    );
+    const ids = items.map((message) => message.id);
+    const [files, reactions] = await Promise.all([
+      this.conversations.attachmentsOf(ids),
+      this.reactions.ofMessages(ids, self.id),
+    ]);
     return {
       items: items.map((message) =>
-        this.messageView(message, self, other, files.get(message.id)),
+        this.messageView(
+          message,
+          self,
+          other,
+          files.get(message.id),
+          reactions.get(message.id),
+        ),
       ),
       hasMore,
     };
@@ -381,6 +397,48 @@ export class MessagesService {
     const storageKey =
       file.storageKey ?? (await this.fetchFile(user, conversationId, file));
     return { url: this.files.link(storageKey), size: file.byteSize };
+  }
+
+  /** The user reacts to a message, or changes their reaction. */
+  async react(
+    user: User,
+    conversationId: string,
+    messageId: string,
+    input: ReactToMessageInput,
+  ): Promise<MessageReactionList> {
+    const self = await this.self(user);
+    const { other } = await this.conversations.find(conversationId, self.id);
+    await this.people.mayReach(self, other);
+    return this.reactionList(
+      self,
+      await this.reactions.react(conversationId, messageId, self, input),
+    );
+  }
+
+  /** Takes the user's reaction to a message back. */
+  async unreact(
+    user: User,
+    conversationId: string,
+    messageId: string,
+  ): Promise<MessageReactionList> {
+    const self = await this.self(user);
+    return this.reactionList(
+      self,
+      await this.reactions.unreact(conversationId, messageId, self),
+    );
+  }
+
+  /** The reactions to a message the user sees. */
+  async reactionsOf(
+    user: User,
+    conversationId: string,
+    messageId: string,
+  ): Promise<MessageReactionList> {
+    const self = await this.self(user);
+    return this.reactionList(
+      self,
+      await this.reactions.list(conversationId, messageId, self.id),
+    );
   }
 
   async remove(
@@ -564,11 +622,19 @@ export class MessagesService {
     };
   }
 
+  private reactionList(
+    self: Actor,
+    reactions: StoredReaction[],
+  ): MessageReactionList {
+    return { items: reactions.map((reaction) => reactionView(reaction, self)) };
+  }
+
   private messageView(
     message: Message,
     self: Actor,
     other: Actor,
     files: MessageAttachment[] = [],
+    reactions: StoredReaction[] = [],
   ): MessageView {
     const mine = message.senderActorId === self.id;
     return {
@@ -587,8 +653,22 @@ export class MessagesService {
         message.retentionMinutes === null
           ? null
           : formatRetention(message.retentionMinutes),
+      reactions: reactions.map((reaction) => reactionView(reaction, self)),
     };
   }
+}
+
+function reactionView(
+  reaction: StoredReaction,
+  self: Actor,
+): MessageReactionView {
+  return {
+    actorUri: reaction.actorUri,
+    mine: reaction.actorId === self.id,
+    keyId: reaction.keyId,
+    ciphertext: reaction.ciphertext.toString('base64url'),
+    publishedAt: reaction.publishedAt,
+  };
 }
 
 /**

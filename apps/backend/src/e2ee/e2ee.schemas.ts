@@ -9,6 +9,7 @@ import {
   MAX_MESSAGE_CIPHERTEXT_BYTES,
   MESSAGE_OVERHEAD_BYTES,
   PADDING_BUCKETS,
+  REACTION_CIPHERTEXT_BYTES,
   RECOVERY_BUNDLE_BYTES,
   RECOVERY_SALT_BYTES,
   SIGNATURE_BYTES,
@@ -123,6 +124,14 @@ export const messageCiphertextTextSchema = z
   .refine((text) => CIPHERTEXT_CHARS.includes(text.length) && canonical(text), {
     error: i18nIssueMessage('validation.e2ee.ciphertext'),
   });
+
+/** A reaction to a message, encrypted on the device: always 284 bytes, kept as base64url text. */
+export const reactionCiphertextTextSchema = bytesTextSchema(
+  REACTION_CIPHERTEXT_BYTES,
+);
+
+/** A reaction to a message, encrypted on the device, as a `Buffer`. */
+export const reactionCiphertextSchema = bytesSchema(REACTION_CIPHERTEXT_BYTES);
 
 /** A message's ciphertext: one of the padded sizes, as a `Buffer`. */
 export const messageCiphertextSchema = messageCiphertextTextSchema.transform(

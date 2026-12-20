@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { getQueueToken } from '@nestjs/bullmq';
@@ -12,6 +12,7 @@ import {
   envelopeToJson,
   equalBytes,
   fromBase64Url,
+  toBase64Url,
   verifyAccountRecord,
 } from '@pletyvo/e2ee';
 import type { Queue } from 'bullmq';
@@ -1969,6 +1970,232 @@ describe('Encrypted messages between servers (e2e)', () => {
         expect(refused.body.errorCode).toBe('ATTACHMENT_UNAVAILABLE');
         expect(asks(cy.server).slice(before)).toEqual([]);
         expect(receive).toHaveBeenCalledTimes(1);
+      },
+      LONG,
+    );
+  });
+
+  describe('reactions to messages', () => {
+    const LONG = 30_000;
+    /** The inbox listeners of reactions: each delivery is done once they are. */
+    let reacted: ReturnType<typeof watchReacted>;
+    let undone: ReturnType<typeof watchUndone>;
+    const watchReacted = () => vi.spyOn(t.app.get(RemoteMessages), 'reacted');
+    const watchUndone = () => vi.spyOn(t.app.get(InboxHandlers), 'undo');
+
+    beforeEach(() => {
+      reacted = watchReacted();
+      undone = watchUndone();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const eventually = <T>(check: () => T | Promise<T>) =>
+      vi.waitFor(check, { timeout: 4000, interval: 50 });
+    const inboxOf = (of: Device) => `/users/${name(of)}/inbox`;
+    const sealedReaction = () => toBase64Url(randomBytes(284));
+    const all = (value: unknown) => [value ?? []].flat();
+    const reactionPath = (id: string, messageId: string) =>
+      `/api/v1/conversations/${id}/messages/${messageId}/reaction`;
+    /** Delivers the activity and waits for what `spy` made of it. */
+    const handled = async <T>(
+      spy: { mock: { results: { value: unknown }[] } },
+      from: RemotePletyvo,
+      activity: object,
+      inbox: string,
+    ): Promise<T> => {
+      const before = spy.mock.results.length;
+      expect(await deliver(t, from.server, inbox, activity)).toBe(202);
+      await eventually(() =>
+        expect(spy.mock.results.length).toBeGreaterThan(before),
+      );
+      return (await spy.mock.results[before].value) as T;
+    };
+    /** Bo writes to Alice; the message as stored here, by its row. */
+    const fromBo = async () => {
+      const { alice, id } = await friendOfBo();
+      const sealed = await bo.sealedTo(alice.record, 'Реагуй');
+      await deliver(t, remote, inboxOf(alice), bo.message(sealed, alice.actor));
+      const row = await eventually(async () => {
+        const [got] = await alice.read(id);
+        expect(got?.view).toBeDefined();
+        return got.view;
+      });
+      return { alice, id, sealed, row };
+    };
+    const emojiReact = (
+      from: RemotePletyvo,
+      messageUri: string,
+      to: string,
+      keyId: string,
+      changes: Record<string, unknown> = {},
+    ) => ({
+      '@context': [
+        'https://www.w3.org/ns/activitystreams',
+        { EmojiReact: 'http://litepub.social/ns#EmojiReact' },
+      ],
+      id: `${from.server.origin}/e2ee/reactions/${randomUUID()}`,
+      type: 'EmojiReact',
+      actor: from.server.actorId,
+      to,
+      object: messageUri,
+      mediaType: MESSAGE_MEDIA_TYPE,
+      content: JSON.stringify({ v: 1, keyId, ciphertext: sealedReaction() }),
+      published: new Date().toISOString(),
+      ...changes,
+    });
+    const undo = (
+      from: RemotePletyvo,
+      react: { id: string; object: string },
+      to: string,
+      published = new Date().toISOString(),
+    ) => ({
+      '@context': [
+        'https://www.w3.org/ns/activitystreams',
+        { EmojiReact: 'http://litepub.social/ns#EmojiReact' },
+      ],
+      id: `${react.id}#undo`,
+      type: 'Undo',
+      actor: from.server.actorId,
+      to,
+      object: {
+        id: react.id,
+        type: 'EmojiReact',
+        actor: from.server.actorId,
+        object: react.object,
+      },
+      published,
+    });
+    const reactionsOf = async (of: Device, id: string, messageId: string) =>
+      (
+        await http()
+          .get(`/api/v1/conversations/${id}/messages/${messageId}/reactions`)
+          .set(of.person.auth)
+          .expect(200)
+      ).body.items as { actorUri: string; mine: boolean; ciphertext: string }[];
+
+    it(
+      'sends a reaction to the other person`s server after its message, and its Undo',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        const sent = await alice.send(id, 'реагуй на своє');
+        await arrival(remote, `${uriOf(sent)}#create`);
+        const ciphertext = sealedReaction();
+        await http()
+          .put(reactionPath(id, sent.id))
+          .set(alice.person.auth)
+          .send({ keyId: sent.keyId, ciphertext })
+          .expect(200);
+
+        const react = await remote.waitFor(
+          (activity) =>
+            activity.type === 'EmojiReact' && activity.object === uriOf(sent),
+        );
+        const post = remote.posts.find((each) => each.activity === react)!;
+        expect(post.path).toBe(remote.inboxPath);
+        expect(post.signedBy).toBe(keyOf(alice));
+        expect(react).toMatchObject({
+          actor: alice.actor,
+          object: uriOf(sent),
+          mediaType: MESSAGE_MEDIA_TYPE,
+        });
+        expect(String(react.id)).toMatch(`${base}/e2ee/reactions/`);
+        expect(JSON.parse(react.content as string)).toEqual({
+          v: 1,
+          keyId: sent.keyId,
+          ciphertext,
+        });
+        expect(all(react.to)).toEqual([bo.person.id]);
+        expect(react).not.toHaveProperty('cc');
+
+        await http()
+          .delete(reactionPath(id, sent.id))
+          .set(alice.person.auth)
+          .expect(200);
+        const undone = await arrival(remote, `${String(react.id)}#undo`);
+        expect(undone.activity).toMatchObject({
+          type: 'Undo',
+          actor: alice.actor,
+          object: { id: react.id, object: uriOf(sent) },
+        });
+      },
+      LONG,
+    );
+
+    it(
+      'stores a reaction of the other person from their server, and takes it back with its Undo',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        const hers = await EventReader.open(live, alice.person.access);
+        readers.push(hers);
+        const react = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId);
+        await handled(reacted, bo, react, inboxOf(alice));
+        expect(
+          await hers.next((each) => each.event === 'message_reaction'),
+        ).toEqual({
+          event: 'message_reaction',
+          data: { conversationId: id, messageId: row.id },
+        });
+        expect(await reactionsOf(alice, id, row.id)).toEqual([
+          expect.objectContaining({ actorUri: bo.person.id, mine: false }),
+        ]);
+        // Her page carries it too, with its ciphertext as Bo's server sent it.
+        const [read] = await alice.read(id);
+        expect(read.view.reactions).toEqual([
+          expect.objectContaining({
+            actorUri: bo.person.id,
+            ciphertext: JSON.parse(react.content).ciphertext,
+          }),
+        ]);
+
+        // An Undo of another reaction, from before it, leaves this one.
+        await handled(
+          undone,
+          bo,
+          undo(
+            bo,
+            {
+              id: `${remote.origin}/e2ee/reactions/${randomUUID()}`,
+              object: sealed.uri,
+            },
+            alice.actor,
+            new Date(Date.now() - 60_000).toISOString(),
+          ),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toHaveLength(1);
+
+        await handled(undone, bo, undo(bo, react, alice.actor), inboxOf(alice));
+        expect(await reactionsOf(alice, id, row.id)).toEqual([]);
+      },
+      LONG,
+    );
+
+    it(
+      'keeps the newer of two reactions, and none from someone not in the chat or without a time',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        const newer = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId);
+        await handled(reacted, bo, newer, inboxOf(alice));
+        const older = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId, {
+          published: new Date(Date.now() - 60_000).toISOString(),
+        });
+        await handled(reacted, bo, older, inboxOf(alice));
+        const [kept] = await reactionsOf(alice, id, row.id);
+        expect(kept.ciphertext).toBe(JSON.parse(newer.content).ciphertext);
+
+        const untimed = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId);
+        delete (untimed as Partial<typeof untimed>).published;
+        await handled(reacted, bo, untimed, inboxOf(alice));
+        await handled(
+          reacted,
+          stranger,
+          emojiReact(stranger, sealed.uri, alice.actor, sealed.keyId),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toHaveLength(1);
       },
       LONG,
     );

@@ -7,6 +7,7 @@ import {
   type Accept,
   type Activity,
   type Actor as ApActor,
+  EmojiReact,
   Follow,
   getTypeId,
   isActor,
@@ -22,6 +23,8 @@ import {
   type RemoteActorInput,
 } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { parseAddress } from '../instance/address.js';
@@ -44,6 +47,7 @@ import {
 } from './federation.service.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { toRemoteActor } from './remote-actor.js';
+import { toDate } from './temporal.js';
 import { UndoneLike } from './undone-like.entity.js';
 
 /**
@@ -71,6 +75,8 @@ export class InboxHandlers {
     @Inject(FEDERATION_SETTINGS)
     private readonly settings: FederationSettings,
     private readonly outbox: Outbox<EntityManager>,
+    private readonly conversations: ConversationsService,
+    private readonly reactions: MessageReactionsService,
   ) {}
 
   /**
@@ -284,11 +290,15 @@ export class InboxHandlers {
     if (!found) this.ignore(reject, 'its object is no follow of its actor');
   }
 
-  /** Undo(Follow) ends the follow, Undo(Like) the like. Other undos are dropped. */
+  /**
+   * Undo(Follow) ends the follow, Undo(Like) the like, Undo(EmojiReact) the
+   * reaction. Other undos are dropped.
+   */
   async undo(ctx: InboxContext<void>, undo: Undo): Promise<void> {
     if (!undo.actorId) return;
     const object = await objectOf(ctx, undo);
     if (object instanceof Like) return this.undoLike(ctx, undo, object);
+    if (object instanceof EmojiReact) return this.undoReaction(undo, object);
     const follow = object;
     if (!(follow instanceof Follow)) return this.ignore(undo, 'not a Follow');
     // Only the follower takes their follow back.
@@ -308,6 +318,33 @@ export class InboxHandlers {
         targetActorId: target.id,
       });
     }
+  }
+
+  /**
+   * Takes back the actor's reaction that `react` names: on a message stored
+   * here, the one with its id, or any of theirs given no later than the
+   * Undo says it was sent (a reaction changed, then taken back, before the
+   * change came). An Undo of an `EmojiReact` of anything else is dropped.
+   */
+  private async undoReaction(undo: Undo, react: EmojiReact): Promise<void> {
+    // Only who reacted takes their reaction back.
+    if (!react.actorId || react.actorId.href !== undo.actorId?.href)
+      return this.ignore(undo, 'its actor is not who reacted');
+    if (!react.id || !react.objectId)
+      return this.ignore(undo, 'its EmojiReact names no reaction');
+    const message = await this.conversations.byUri(react.objectId.href);
+    if (!message) return this.ignore(undo, 'not a reaction to a message');
+    const reactor = await this.actors.findRemote(react.actorId.href);
+    if (
+      !reactor ||
+      !(await this.reactions.removeRemote({
+        message,
+        reactor,
+        uri: react.id.href,
+        before: undo.published ? toDate(undo.published) : null,
+      }))
+    )
+      this.ignore(undo, 'its reaction is not here');
   }
 
   /**

@@ -5,11 +5,13 @@ import {
   ChatMessage,
   type Create,
   type Delete,
+  type EmojiReact,
 } from '@fedify/vocab';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { Conversation } from '../conversations/conversation.entity.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
+import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { readChatMessage } from './chat-message.js';
 import {
@@ -18,7 +20,9 @@ import {
 } from './federated-actors.service.js';
 import { logFailure } from './federation-logging.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
+import { readMessageReaction } from './message-reaction.js';
 import { RemoteE2ee } from './remote-e2ee.js';
+import { toDate } from './temporal.js';
 
 /**
  * Encrypted messages as other Pletyvo servers' activities bring them: a
@@ -44,6 +48,7 @@ export class RemoteMessages {
     private readonly conversations: ConversationsService,
     private readonly accounts: E2eeAccounts,
     private readonly remote: RemoteE2ee,
+    private readonly reactions: MessageReactionsService,
   ) {}
 
   /**
@@ -155,6 +160,45 @@ export class RemoteMessages {
     if (message?.senderActorId !== sender.id) return false;
     if (!(await this.conversations.removeRemote(message.uri, sender.id)))
       this.inbox.ignore(activity, 'its object is deleted already');
+    return true;
+  }
+
+  /**
+   * The other person of a conversation, on another server, reacted to a
+   * message stored here: an `EmojiReact` of theirs, on their server, whose
+   * object is the message and whose content is as
+   * `buildMessageReaction()` writes it. Kept by the rules of
+   * `MessageReactionsService.receive()`. An `EmojiReact` of anything
+   * else (a post) goes on to what handles posts.
+   */
+  async reacted(_ctx: InboxContext<void>, react: EmojiReact): Promise<boolean> {
+    if (!react.actorId || !react.objectId) return false;
+    const message = await this.conversations.byUri(react.objectId.href);
+    if (!message) return false;
+    const ignore = (reason: string): true => {
+      this.inbox.ignore(react, reason);
+      return true;
+    };
+    if (!react.id || react.id.origin !== react.actorId.origin)
+      return ignore('its id is not its actor’s');
+    const content = readMessageReaction(react);
+    if (!content) return ignore('it is no encrypted reaction');
+    const reactor = await this.actors.findRemote(react.actorId.href);
+    if (!reactor) return ignore('its actor is no one in a conversation here');
+    const outcome = await this.reactions.receive({
+      messageUri: message.uri,
+      reactor,
+      uri: react.id.href,
+      publishedAt: react.published ? toDate(react.published) : null,
+      keyId: content.keyId,
+      ciphertext: content.ciphertext,
+    });
+    if (outcome !== 'stored')
+      ignore(
+        outcome === 'stale'
+          ? 'a newer reaction of theirs is here'
+          : 'its reaction is not taken',
+      );
     return true;
   }
 

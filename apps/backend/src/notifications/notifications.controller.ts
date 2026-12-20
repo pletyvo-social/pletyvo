@@ -90,6 +90,7 @@ export class NotificationsController {
       '',
       '- `message`: `conversationId` has the new message `messageId`, from the other person or from another tab of the user’s.',
       '- `message_deleted`: the message `messageId` of `conversationId` was deleted.',
+      '- `message_reaction`: someone reacted to the message `messageId` of `conversationId`, changed or took back their reaction: ask for its reactions again.',
       '- `chat_key`: `conversationId` has one more chat key, `keyId`.',
       '- `chat_request`: someone who needs the user’s consent wrote to them for the first time, in `conversationId`.',
       '- `chat_accepted`: the request `conversationId`, the user’s own or one to them, was accepted and is a chat now.',

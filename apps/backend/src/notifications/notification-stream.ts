@@ -40,6 +40,13 @@ const streamEventSchema = z.discriminatedUnion('event', [
     conversationId: z.uuid(),
     messageId: z.uuid(),
   }),
+  // Someone reacted to a message, changed or took back their reaction:
+  // the tab reads that message's reactions again.
+  z.object({
+    event: z.literal('message_reaction'),
+    conversationId: z.uuid(),
+    messageId: z.uuid(),
+  }),
   // The conversation has one more chat key: later messages may be under it.
   z.object({
     event: z.literal('chat_key'),

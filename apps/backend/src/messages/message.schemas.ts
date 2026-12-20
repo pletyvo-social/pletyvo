@@ -10,6 +10,7 @@ import { retentionSchema } from '../conversations/message-retention.js';
 import {
   envelopeSchema,
   messageCiphertextSchema,
+  reactionCiphertextSchema,
 } from '../e2ee/e2ee.schemas.js';
 
 /** A person in a path: `olena` or `@olena@example.org`. */
@@ -164,3 +165,17 @@ export const markReadSchema = strictObject({
     .describe('The last message read, on any of the user’s devices.'),
 });
 export type MarkReadInput = z.infer<typeof markReadSchema>;
+
+/** `PUT /conversations/{id}/messages/{messageId}/reaction`. */
+export const reactToMessageSchema = strictObject({
+  keyId: z
+    .uuid()
+    .toLowerCase()
+    .describe(
+      'The chat key the reaction is encrypted with: the one the device sends with now.',
+    ),
+  ciphertext: reactionCiphertextSchema.describe(
+    'The reaction, encrypted and padded on the device: 284 bytes as base64url.',
+  ),
+});
+export type ReactToMessageInput = z.infer<typeof reactToMessageSchema>;

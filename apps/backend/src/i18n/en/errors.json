@@ -128,6 +128,7 @@
     "chatKeyUnknown": "This message is encrypted with a key this conversation doesn't have.",
     "chatKeyInvalid": "This chat key isn't yours, or isn't for this conversation.",
     "messageNotFound": "This message doesn't exist.",
+    "reactionRefused": "You can't react in this chat.",
     "profileNotFederated": "Your profile is hidden from other servers, so you can't write to people there.",
     "attachmentInvalid": "Some of these files don't exist, aren't yours, or are already in a message.",
     "uploadInvalid": "This file wasn't encrypted the way messages need. Try sending it again.",

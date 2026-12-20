@@ -110,6 +110,15 @@ export class InstanceUrls {
   }
 
   /**
+   * A reaction to a message, its id between servers:
+   * `{base}/e2ee/reactions/{id}`. The `EmojiReact` that carries it has
+   * this id; an `Undo` names it.
+   */
+  messageReaction(id: string): string {
+    return `${this.base}/e2ee/reactions/${idSchema.parse(id)}`;
+  }
+
+  /**
    * The id of the `Accept` that tells another server a chat request of
    * its person was accepted: `{base}/e2ee/conversations/{id}#accept`.
    */

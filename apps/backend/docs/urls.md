@@ -49,6 +49,7 @@ addresses one server asks another at are fixed like the rest:
 | --- | --- |
 | Message (its id between servers) | `{base}/e2ee/messages/{id}`, `id` is the message's UUIDv7 |
 | The `Create` that sends a message, the `Delete` that takes it back | `{message}#create`, `{message}#delete` |
+| A reaction to a message (the `EmojiReact` that carries it) | `{base}/e2ee/reactions/{id}`, `id` is new (UUIDv7) with each change of the reaction |
 | The `Accept` of a chat request | `{base}/e2ee/conversations/{id}#accept`, `id` is the conversation's UUIDv7 on the accepting server |
 | A person's key record | `{base}/e2ee/keys/{username}`, with `?version=` for an older key version |
 | A chat key | `{base}/e2ee/chat-keys/{keyId}`, `keyId` as messages name it |

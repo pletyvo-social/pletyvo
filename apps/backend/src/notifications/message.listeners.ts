@@ -10,6 +10,7 @@ import {
   MESSAGE_EVENTS,
   type MessageCreatedEvent,
   type MessageDeletedEvent,
+  type MessageReactedEvent,
 } from '../conversations/conversation.events.js';
 import { User } from '../users/user.entity.js';
 import { NotificationStream, type StreamEvent } from './notification-stream.js';
@@ -63,6 +64,17 @@ export class MessageListeners {
     const { conversationId, messageId } = event;
     await this.tell(event.actorId, {
       event: 'message_deleted',
+      conversationId,
+      messageId,
+    });
+  }
+
+  /** A reaction: their open tabs hear of it; nothing is pushed. */
+  @OnEvent(MESSAGE_EVENTS.reacted)
+  async reacted(event: MessageReactedEvent): Promise<void> {
+    const { conversationId, messageId } = event;
+    await this.tell(event.actorId, {
+      event: 'message_reaction',
       conversationId,
       messageId,
     });
