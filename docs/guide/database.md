@@ -155,6 +155,8 @@ erDiagram
   posts ||--o{ post_media : "post_id"
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
+  posts ||--o{ post_reactions : "post_id"
+  actors ||--o{ post_reactions : "actor_id"
   actors {
     uuid id PK
     text type
@@ -191,6 +193,13 @@ erDiagram
     text alt_text
     text storage_key "ours, or"
     text remote_url "another server's"
+    timestamptz created_at
+  }
+  post_reactions {
+    uuid post_id PK, FK "a comment"
+    uuid actor_id PK, FK
+    text emoji "one RGI emoji"
+    text uri UK "EmojiReact id"
     timestamptz created_at
   }
 ```
@@ -283,6 +292,8 @@ erDiagram
   conversations ||--o{ messages : "conversation_id"
   conversations ||--o{ message_attachments : "conversation_id"
   messages ||--o{ message_attachments : "message_id"
+  messages ||--o{ message_reactions : "message_id"
+  actors ||--o{ message_reactions : "actor_id"
   conversation_keys ||..o{ messages : "key_id"
   messages ||..o{ conversation_participants : "last_message_id, last_read_message_id"
   actors {
@@ -362,6 +373,16 @@ erDiagram
     uuid remote_id
     timestamptz created_at
   }
+  message_reactions {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    uuid id
+    uuid key_id
+    bytea ciphertext "284 bytes"
+    text uri UK
+    boolean undelivered
+    timestamptz published_at
+  }
   blocks {
     uuid id PK
     uuid blocker_actor_id FK
@@ -425,6 +446,10 @@ Who may read a post is decided in one place for queries, `whereVisible()` in `sr
 
 `post_media` attaches up to 10 pictures to a post, in order (`position` 0 to 9).
 
+### `post_reactions`
+
+One emoji reaction per person and comment (`post_id` is always a comment: top-level posts take none). `emoji` is one RGI emoji, at most 64 bytes; another replaces it. `uri` is the reaction's `EmojiReact` id between servers: ours for a local person on a comment of another server, theirs for a person of another server, empty otherwise. The comment shows up to 20 emoji with their counts (`post_reactions_post_id_emoji_idx`); who gave which is paged by actor. Deleting a comment deletes its reactions.
+
 ### `photo_albums` and `album_photos`
 
 A person keeps up to 100 albums of up to 200 photos each. `photo_albums` has the `title` (up to 100 characters), an optional `description` (up to 500) and an optional `cover_media_id`; with no cover chosen, the newest photo stands in. `album_photos` puts one picture (`media` of kind `post_image`) in one album, with an optional `caption` (up to 500) and `added_at`, which orders the album. A picture is in at most one album, and one already attached to a post can't be added.
@@ -467,6 +492,8 @@ A conversation is two actors, stored in a fixed order (`actor_low_id < actor_hig
 
 `messages` has one row per message. The `id` gives the order and the paging. `client_id` is the id the sender's device gave it: unique per conversation and sender, so a repeated send answers the same row, while the row is there. `key_id` has no foreign key, because between servers a message may arrive before its chat key. `ciphertext` is at most 32768 bytes; `uri` is the message's permanent id between servers, unique, so a second delivery is dropped. `undelivered` marks a message sent while its receiver had blocked the sender or declined the request: only its sender ever sees it. When a request from another server is declined, its messages are marked so too and emptied (no ciphertext, `deleted_at` set); the rows stay, until their time is up, so that accepting it later can name its first message. A deleted message keeps its row with `deleted_at` set and no ciphertext, so a device that was away learns of the deletion. `expires_at` is set when the row is stored, from its conversation's `message_retention_minutes` (null: kept, also in every conversation from before there was a retention; a new conversation takes `DEFAULT_MESSAGE_RETENTION`). `message_retention_chosen_at` says when someone in the chat chose that value, here or on the other server (null: it is a server's default); between servers the newest choice wins. A job deletes expired rows every minute, tombstones and undelivered ones too, with their files (`messages_expires_at_idx`, partial). A message that changed the retention carries the value it set in `retention_minutes` (0: deleting turned off): its ciphertext says the same to the two people, and this is what servers read and pass on.
 
+`message_reactions` has one row per person and message: an emoji sealed on that person's device, which the server can't read. `key_id` names the chat key it is under, the one in use when it was given (not necessarily the message's); `ciphertext` is always 284 bytes. `uri` is its id between servers, and `published_at` says which of two reactions of one person is the newer: an older one that arrives later is dropped. `undelivered` marks a reaction given while the other person had blocked who reacted: only they see it, as with a message. Rows go with their message.
+
 `message_attachments` has one row per encrypted file: uploaded here, or announced by a message from another server. `message_id` is empty until a message takes the upload, and uploads that none took within a day are deleted every hour. `storage_key` is where this server keeps the ciphertext (`e2ee/` and 64 random hex characters); it is empty for a file still on its sender's server only, which is fetched when someone first opens it (`remote_id` is its id there). `byte_size` is the encrypted size.
 
 ### `blocks`
@@ -493,6 +520,8 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `E2eeAccounts` | `e2ee_accounts`, `e2ee_trust_marks` |
 | `Conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks` |
 | `MuteMessagePushes` | `message` among the pushes a person can turn off (`notification_settings.muted_types`) |
+| `MessageReactions` | `message_reactions` |
+| `CommentReactions` | `post_reactions`; the `reaction` notification, which a person can turn off |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 
