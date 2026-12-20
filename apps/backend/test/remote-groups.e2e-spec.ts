@@ -837,6 +837,63 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(after.body.items).toHaveLength(1);
     });
 
+    it('keeps no comment its server says someone here wrote, unless relayed for them', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const bohdan = await registerUser(t);
+      const [post] = kept;
+      comments.set(post.url, [
+        comment(post.url, 'Forged for Bohdan', actorUri(t, bohdan)),
+        comment(post.url, 'Forged for Olena', actorUri(t, olena)),
+        comment(post.url, 'Від Івана', false),
+      ]);
+      const list = await http()
+        .get(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .expect(200);
+      expect(
+        (list.body.items as { content: string }[]).map((c) => c.content),
+      ).toEqual([expect.stringContaining('Від Івана')]);
+      expect(
+        await memberships().manager.query(
+          `SELECT 1 FROM posts WHERE content_source LIKE 'Forged%'`,
+        ),
+      ).toEqual([]);
+    });
+
+    it('edits no comment here on a post of the group’s server', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      const made = await http()
+        .post(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Привіт' })
+        .expect(201);
+      const res = await http()
+        .patch(`/api/v1/posts/${made.body.id}`)
+        .set(olena.auth)
+        .send({ content: 'Змінено' })
+        .expect(403);
+      expect(res.body.errorCode).toBe('FORBIDDEN');
+      const stored = await memberships().manager.query(
+        `SELECT content_source FROM posts WHERE id = $1`,
+        [made.body.id],
+      );
+      expect(stored).toEqual([{ content_source: 'Привіт' }]);
+    });
+
+    it('shares a public post of the group, showing it under the share', async () => {
+      const { olena } = await memberWithPosts();
+      const open = (await feedOf(olena)).find((p) =>
+        p.content.includes('For everyone'),
+      ) as unknown as { id: string; url: string };
+      const res = await http()
+        .post(`/api/v1/posts/${open.id}/shares`)
+        .set(olena.auth)
+        .send({})
+        .expect(201);
+      expect(res.body.share.post).toMatchObject({ url: open.url });
+    });
+
     it('shows what it keeps when the group’s server doesn’t answer about likes', async () => {
       const { olena, kept } = await memberWithPosts();
       a.answer('POST', '/group-members-api/posts/state', () => ({
@@ -1039,6 +1096,62 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .expect(200);
       expect(asked(`/media/${g.slug}-photo.png`)).toBe(1);
     });
+
+    const pictureRows = async (uri: string) =>
+      (
+        await memberships().manager.query(
+          `SELECT pm.position FROM post_media pm JOIN posts p ON p.id = pm.post_id
+           WHERE p.uri = $1 ORDER BY pm.position`,
+          [uri],
+        )
+      ).map((row: { position: number }) => row.position);
+
+    it('copies the missing pictures of a kept post once when two pages ask at once', async () => {
+      const g = group();
+      const paths = [1, 2, 3].map((n) => `/media/${g.slug}-twice-${n}.png`);
+      for (const p of paths) a.serveBytes(p, Buffer.from('not yet'));
+      const post = {
+        ...remotePost(g, '<p>Photos at once</p>', 'public'),
+        media: paths.map((p) => image(p)),
+      };
+      g.posts = [post];
+      const olena = await registerUser(t);
+      const wall = () =>
+        http()
+          .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+          .set(olena.auth);
+      expect((await wall().expect(200)).body.items[0].media).toEqual([]);
+      for (const p of paths) a.serveBytes(p, await picture());
+      const answers = await Promise.all([wall(), wall()]);
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      expect(await pictureRows(post.uri)).toEqual([0, 1, 2]);
+    });
+
+    it('copies the pictures of a new post for members once when two pages ask at once', async () => {
+      const g = group();
+      g.posts = [];
+      g.membership = {
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      };
+      const olena = await registerUser(t);
+      await view(g, olena).expect(200);
+      const paths = [1, 2].map((n) => `/media/${g.slug}-members-${n}.png`);
+      for (const p of paths) a.serveBytes(p, await picture());
+      const post = {
+        ...remotePost(g, '<p>For members, with photos</p>', 'members'),
+        media: paths.map((p) => image(p)),
+      };
+      g.posts = [post];
+      const wall = () =>
+        http()
+          .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+          .set(olena.auth);
+      const answers = await Promise.all([wall(), wall()]);
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      expect(await pictureRows(post.uri)).toEqual([0, 1]);
+    });
   });
 
   describe('what the group’s server may not do', () => {
@@ -1114,6 +1227,47 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       }));
       const olena = await registerUser(t);
       await view(g, olena).expect(502);
+    });
+  });
+
+  describe('asking other servers, as often as a person may', () => {
+    let limited: TestApp;
+
+    beforeAll(async () => {
+      limited = await createTestApp({ throttle: true });
+    });
+
+    afterAll(async () => {
+      await limited.app.close();
+    });
+
+    it('asks about 30 addresses of other servers a minute per person, and leaves groups here alone', async () => {
+      const olena = await registerUser(limited);
+      const ask = (n: number) =>
+        limited
+          .http()
+          .get(`/api/v1/groups/${encodeURIComponent(`@nobody${n}@${host()}`)}`)
+          .set(olena.auth);
+      for (let n = 0; n < 30; n++) expect((await ask(n)).status).not.toBe(429);
+      const res = await ask(30).expect(429);
+      expect(res.body.errorCode).toBe('TOO_MANY_REQUESTS');
+      expect(a.gets.some((r) => r.path.includes('nobody30'))).toBe(false);
+      // Another person asks as before.
+      const bohdan = await registerUser(limited);
+      expect((await ask(31).set(bohdan.auth)).status).not.toBe(429);
+      // A group here is not another server's.
+      const slug = `here_${process.pid}`;
+      await limited
+        .http()
+        .post('/api/v1/groups')
+        .set(olena.auth)
+        .send({ slug, name: 'Here' })
+        .expect(201);
+      await limited
+        .http()
+        .get(`/api/v1/groups/${slug}`)
+        .set(olena.auth)
+        .expect(200);
     });
   });
 });

@@ -85,8 +85,10 @@ server says it can in NodeInfo (`metadata.pletyvo.groupMembers`, 1 for now),
 relays what they ask, signed with their key, and this server answers as the
 group's authority (`GroupMembersApiController` in `src/groups/`, answered by
 Nest, outside the client API). Every request carries an HTTP Signature by
-the key of an actor of another server (`401 SIGNATURE_REQUIRED` without
-one); a `POST`, `PUT` or `DELETE` covers its body with `Content-Digest`.
+the key of a person of another server, one with an address
+(`401 SIGNATURE_REQUIRED` without one, and for a group or an actor without
+an address); a `POST`, `PUT` or `DELETE` covers its body with
+`Content-Digest`.
 The person is treated as someone without an account here, by the same
 rules. No answer may be kept by a shared cache.
 

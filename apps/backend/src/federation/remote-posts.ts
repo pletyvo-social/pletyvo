@@ -71,7 +71,8 @@ export class RemotePosts {
    * here follows them, and one for their friends only when a friend of
    * theirs is here; a reply goes under what it replies to (`commented()`).
    * A post that quotes one here they may share is a share of it, as if
-   * made here, and its author is told (`sharedPostOf()`).
+   * made here, and its author is told (`sharedPostOf()`). A group of
+   * another server writes on its own wall as itself, from its own actor.
    * Stored once, however often it comes (`store()`).
    */
   async created(ctx: InboxContext<void>, create: Create): Promise<void> {
@@ -100,7 +101,8 @@ export class RemotePosts {
     if (!group && !(await this.followedHere(actorUri.href)))
       return this.inbox.ignore(create, 'nobody here follows its actor');
 
-    const sender = await this.senderOf(ctx, create);
+    // What the group writes as itself comes from the group.
+    const sender = await this.senderOf(ctx, create, group?.actor.uri);
     if (!sender) return;
     const visibility = group
       ? group.visibility
@@ -343,13 +345,13 @@ export class RemotePosts {
     }
     if (note.inReplyTo || !(await this.sharesWhatItShared(post, note)))
       return null;
-    // On a group's wall: still for the same people there, its members or
-    // everyone (a group's posts never change whom they are for).
-    if (post.wallActorId !== post.authorActorId) {
-      const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
-      if (wall?.type !== 'group') return null;
+    // On a group's wall, what the group wrote as itself too: still for the
+    // same people there, its members or everyone (a group's posts never
+    // change whom they are for).
+    const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+    if (wall?.type === 'group')
       return groupAudienceOf(note, wall) === post.visibility ? 'same' : null;
-    }
+    if (post.wallActorId !== post.authorActorId) return null;
     let audience: PostVisibility | null = 'public';
     if (!note.addressedTo.includes(PUBLIC_COLLECTION.href)) {
       const actor = await update.getActor({
@@ -544,14 +546,16 @@ export class RemotePosts {
   }
 
   /**
-   * Who sent the Create, fetched: a person on another server, or null
-   * (logged). Stored (`upsertRemote()`) once what they sent is taken.
+   * Who sent the Create, fetched: a person on another server, or the group
+   * on whose wall it is (`group`, its id), or null (logged). Stored
+   * (`upsertRemote()`) once what they sent is taken.
    */
   private senderOf(
     ctx: InboxContext<void>,
     create: Create,
+    group?: string,
   ): Promise<{ actor: ApActor; input: RemoteActorInput } | null> {
-    return this.inbox.sender(create, ctx.documentLoader);
+    return this.inbox.sender(create, ctx.documentLoader, group);
   }
 
   /**

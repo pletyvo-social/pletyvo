@@ -509,7 +509,12 @@ export class RemoteGroupsService {
         content,
       }),
     );
-    const kept = await this.keepComment(post, made, new Budget());
+    const kept = await this.keepComment(
+      post,
+      made,
+      new Budget(),
+      viewer.actorId,
+    );
     if (!kept) throw this.unreachable(group);
     return kept;
   }
@@ -620,11 +625,17 @@ export class RemoteGroupsService {
     return group;
   }
 
-  /** Keeps a comment under the post here, by uri, its words read as plain text. */
+  /**
+   * Keeps a comment under the post here, by uri, its words read as plain
+   * text. By someone here only when this server relayed it for them
+   * (`relayedFor`, their actor): the group's server names nobody here as
+   * the author of anything else.
+   */
   private async keepComment(
     post: Post,
     item: RemoteComment,
     budget: Budget,
+    relayedFor?: string,
   ): Promise<Post | null> {
     // A comment kept on the group's server (whoever wrote it).
     const group = await this.wallOf(post);
@@ -659,7 +670,8 @@ export class RemoteGroupsService {
       return this.posts.findOneByOrFail({ id: known.id });
     }
     const author = await this.actorAt(item.author.uri, budget);
-    if (!author) return null;
+    if (!author || (author.domain === null && author.id !== relayedFor))
+      return null;
     await this.posts
       .createQueryBuilder()
       .insert()
@@ -1115,6 +1127,7 @@ export class RemoteGroupsService {
         .orIgnore()
         .returning('id')
         .execute();
+    // Whether this request stored it (one at the same time found it stored).
     let stored: boolean;
     if (visibility === 'followers') {
       const kept = await this.db.transaction(async (manager) => {
@@ -1127,12 +1140,11 @@ export class RemoteGroupsService {
             status: 'active',
           }))
         )
-          return false;
-        await insert(manager);
-        return true;
+          return null;
+        return (await insert(manager)).raw.length > 0;
       });
-      if (!kept) return null;
-      stored = true;
+      if (kept === null) return null;
+      stored = kept;
     } else {
       stored = (await insert(this.db.manager)).raw.length > 0;
     }
@@ -1187,25 +1199,41 @@ export class RemoteGroupsService {
     return post;
   }
 
-  /** Copies a kept post's pictures here, in order, as its own (post_media). */
+  /**
+   * Copies a kept post's pictures here, in order, as its own (post_media),
+   * unless it has some already: once, however many requests copy them at
+   * the same time. The first to write them wins; what the others copied is
+   * left unattached, for the media cleanup.
+   */
   private async keepPictures(
     post: Post,
     author: Actor,
     pictures: RemoteImage[],
     budget: Budget,
   ): Promise<void> {
-    const ids = await inTurns(
+    const copied = await inTurns(
       pictures.slice(0, MAX_POST_MEDIA),
       PICTURES_AT_ONCE,
       (picture) => this.copyPicture(author, picture, 'post_image', budget),
     );
-    let position = 0;
-    for (const id of ids) {
-      if (!id) continue;
-      await this.db
-        .getRepository(PostMedia)
-        .insert({ postId: post.id, mediaId: id, position: position++ });
-    }
+    const ids = copied.filter((id) => id !== null);
+    if (ids.length === 0) return;
+    await this.db.transaction(async (manager) => {
+      // Held until written, so of two requests the second finds them.
+      await manager.query(
+        'SELECT id FROM posts WHERE id = $1 FOR NO KEY UPDATE',
+        [post.id],
+      );
+      if (await manager.existsBy(PostMedia, { postId: post.id })) return;
+      await manager.insert(
+        PostMedia,
+        ids.map((mediaId, position) => ({
+          postId: post.id,
+          mediaId,
+          position,
+        })),
+      );
+    });
   }
 
   /** The actor at `uri`: known here, or read from its server and kept. */

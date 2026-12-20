@@ -1,10 +1,12 @@
-import { Module } from '@nestjs/common';
+import { type ExecutionContext, Module, SetMetadata } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import {
   normalizeIp,
   ThrottlerGuard,
   ThrottlerModule,
+  type ThrottlerOptions,
 } from '@nestjs/throttler';
+import { addressSchema } from '../instance/address.js';
 
 /**
  * The soft limit for every route: per user when signed in, else per client
@@ -48,6 +50,42 @@ export const MEDIA_UPLOAD_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
  */
 export const SEARCH_ADDRESS_THROTTLE = {
   default: { ttl: 60_000, limit: 30 },
+};
+
+/** Where a route reads the address it may ask another server about. */
+type AddressAt = { param: string } | { body: string };
+const ADDRESS_AT = 'pletyvo:address-at';
+
+/**
+ * A route that, given an address (`@name@server`) in a param or a field of
+ * its body, asks that server about it, up to a few seconds (a group there,
+ * someone to invite there): `@ThrottleAddress({ param: 'slug' })`. Those
+ * requests add to the `address` limit too, 30 a minute per user and route,
+ * as SEARCH_ADDRESS_THROTTLE; the same route for a group here, by its
+ * slug, keeps the default limit alone.
+ */
+export const ThrottleAddress = (at: AddressAt) => SetMetadata(ADDRESS_AT, at);
+
+/** Whether the request names an address where its route takes one (`@ThrottleAddress()`). */
+function namesAddress(context: ExecutionContext): boolean {
+  const at = Reflect.getMetadata(ADDRESS_AT, context.getHandler()) as
+    AddressAt | undefined;
+  if (!at) return false;
+  const req = context.switchToHttp().getRequest<{
+    params?: Record<string, unknown>;
+    body?: Record<string, unknown>;
+  }>();
+  return addressSchema.safeParse(
+    'param' in at ? req.params?.[at.param] : req.body?.[at.body],
+  ).success;
+}
+
+/** The limit of `@ThrottleAddress()` routes, for the requests that name an address. */
+export const ADDRESS_THROTTLE: ThrottlerOptions = {
+  name: 'address',
+  ttl: 60_000,
+  limit: 30,
+  skipIf: (context) => !namesAddress(context),
 };
 
 /**
@@ -115,7 +153,7 @@ export function trackerOf(req: {
 @Module({
   imports: [
     ThrottlerModule.forRoot({
-      throttlers: [DEFAULT_THROTTLE],
+      throttlers: [DEFAULT_THROTTLE, ADDRESS_THROTTLE],
       // Runs after authentication (imported after it), so req.user is set.
       getTracker: trackerOf,
     }),

@@ -28,6 +28,7 @@ import {
   wallParamSchema,
 } from './post.schemas.js';
 import { ApiRoute } from '../openapi/api-route.js';
+import { ThrottleAddress } from '../rate-limit/rate-limit.module.js';
 import {
   type CommentPage,
   commentPageSchema,
@@ -88,6 +89,7 @@ export class WallsController {
     errors: WALL_NOT_FOUND,
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'wall' })
   @Get(':wall/posts')
   list(
     @Param('wall', { schema: wallParamSchema }) wall: string,
@@ -322,7 +324,10 @@ export class PostsController {
         CONTENT_REQUIRED:
           'The text is empty, and it is neither a share nor has pictures.',
       },
-      [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN:
+          "The user isn't the author, or it is on a group of another server (kept as that server shows it).",
+      },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
     },
   })

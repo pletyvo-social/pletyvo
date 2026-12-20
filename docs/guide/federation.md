@@ -165,10 +165,10 @@ Say the group is on server A and Olena is on server B. Server A is the group's o
 - **Reading the group.** B asks A for the group's page and its posts in Olena's name, so she sees what a member sees. Every new post on the group's wall, posts for members included, goes from A to the servers of its members, with its edits and deletion. Posts for members are addressed to the group's members collection, never to the public or to the group's followers. B keeps them on the group's wall, where only its members on B read them, so they show in Olena's feed. Likes and comment counts come from A.
 - **Pictures.** B copies the group's avatar and cover, and the pictures of the posts it keeps, and serves them itself: Olena's browser never contacts A.
 - **When she leaves.** Once nobody on B is an active member, B deletes its copies of the group's posts for members.
-- **When A is down.** B shows the group as last known and says so; joining, leaving, liking and commenting answer that A can't be reached.
+- **When A is down.** B shows the group as last known and says so; joining, leaving, liking and commenting answer that A can't be reached. A NodeInfo that answers a server error or "too many requests" is silence too, never a "no": B keeps Olena's membership and takes A's invitations again later.
 - **Hidden groups.** A group can hide from search: it drops out of group search, topic lists and post search for anyone but its members, and asks other servers' directories to skip it (`discoverable: false`). Its address still finds it, so invitations work.
 
-Not yet: writing new posts in a group from another server, personas and roles above member for people of other servers, and notifications on B about replies to their comments.
+Not yet: writing new posts in a group from another server, editing a comment there, personas and roles above member for people of other servers, and notifications on B about replies to their comments.
 
 ## Not built yet
 

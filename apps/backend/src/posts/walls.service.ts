@@ -88,8 +88,9 @@ export class WallsService {
   /**
    * Of these actors (posts' walls), those whose wall the viewer may see, as
    * `byActorId` finds each one, in four queries however many there are: a
-   * group's, a person's whose profile the viewer may see and who isn't
-   * banned, or, for a viewer signed in, a person's on another server.
+   * group's here, a person's whose profile the viewer may see and who isn't
+   * banned, or, for a viewer signed in, a person's or a group's on another
+   * server (`remoteWall()`).
    */
   async visibleOf(
     actorIds: readonly string[],
@@ -97,7 +98,7 @@ export class WallsService {
   ): Promise<Set<string>> {
     const ids = [...new Set(actorIds)];
     if (ids.length === 0) return new Set();
-    const [groups, people, banned, remotePeople] = await Promise.all([
+    const [groups, people, banned, remoteWalls] = await Promise.all([
       this.groupRows.find({
         select: { actorId: true },
         where: { actorId: In(ids) },
@@ -107,13 +108,17 @@ export class WallsService {
       viewer
         ? this.actorRows.find({
             select: { id: true },
-            where: { id: In(ids), type: 'person', domain: Not(IsNull()) },
+            where: {
+              id: In(ids),
+              type: In(['person', 'group']),
+              domain: Not(IsNull()),
+            },
           })
         : [],
     ]);
     const visible = new Set([
       ...groups.map((group) => group.actorId),
-      ...remotePeople.map((actor) => actor.id),
+      ...remoteWalls.map((actor) => actor.id),
     ]);
     for (const settings of people) {
       // A banned person's wall is hidden, as `byActorId` hides it.

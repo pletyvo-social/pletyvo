@@ -183,6 +183,19 @@ describe('GroupPeers.supports', () => {
       expect(await peers().status(host)).toBe('unknown');
     }, 15_000);
 
+    it.each([429, 500, 502, 503])(
+      'says unknown for a server that answers %i for now',
+      async (status) => {
+        discovery = status;
+        expect(await peers().status(host)).toBe('unknown');
+      },
+    );
+
+    it('says no for a server whose NodeInfo is gone', async () => {
+      discovery = 410;
+      expect(await peers().status(host)).toBe('no');
+    });
+
     it('never remembers silence as a no: the next question asks again', async () => {
       const asking = peers();
       discovery = 'slow';

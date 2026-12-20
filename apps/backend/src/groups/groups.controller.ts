@@ -13,7 +13,10 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import { ApiRoute } from '../openapi/api-route.js';
-import { GROUP_CREATE_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import {
+  GROUP_CREATE_THROTTLE,
+  ThrottleAddress,
+} from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import { GroupMembersService } from './group-members.service.js';
 import {
@@ -153,6 +156,7 @@ export class GroupsController {
     errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Get(':slug')
   view(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -224,6 +228,7 @@ export class GroupMembersController {
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Post(':slug/join')
   join(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -253,6 +258,7 @@ export class GroupMembersController {
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Post(':slug/leave')
   leave(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -281,6 +287,7 @@ export class GroupMembersController {
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Get(':slug/members')
   list(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -328,6 +335,7 @@ export class GroupMembersController {
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ body: 'handle' })
   @Post(':slug/invitations')
   invite(
     @Param('slug', { schema: groupParamSchema }) slug: string,

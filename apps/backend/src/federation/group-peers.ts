@@ -20,6 +20,9 @@ const NO_TTL_MS = 5 * 60_000;
 const UNKNOWN_TTL_MS = 30_000;
 /** The most servers kept in mind; the oldest answer goes first. */
 const MAX_KNOWN = 1000;
+/** Statuses that say nothing yet: a timeout, too many requests, a server error (a restart, a proxy). */
+const FOR_NOW = (status: number) =>
+  status === 408 || status === 429 || status >= 500;
 
 /** What a server is: one that takes group members, one that doesn't, or silent. */
 export type PeerStatus = 'yes' | 'no' | 'unknown';
@@ -84,8 +87,9 @@ export class GroupPeers {
 
   /**
    * What the server at `host` is: `yes`, it takes group members; `no`, its
-   * NodeInfo says otherwise (or it has none); `unknown`, it didn't answer.
-   * Silence is never remembered as a no.
+   * NodeInfo says otherwise (or it has none); `unknown`, it didn't answer,
+   * or answered nothing yet (a server error, too many requests). Silence is
+   * never remembered as a no.
    */
   status(host: string): Promise<PeerStatus> {
     const key = host.toLowerCase();
@@ -146,7 +150,10 @@ export class GroupPeers {
     return groupMembersSchema.safeParse(await this.json(href)).success;
   }
 
-  /** The JSON at `url`, or null for anything but a small 200 of JSON. */
+  /**
+   * The JSON at `url`, or null for anything but a small 200 of JSON. An
+   * answer that says nothing yet (`FOR_NOW`) is silence: Unreachable.
+   */
   private async json(url: URL): Promise<unknown> {
     if (url.protocol === 'http:' && !this.settings.allowInsecure) return null;
     if (!this.settings.allowPrivateAddress) {
@@ -170,6 +177,7 @@ export class GroupPeers {
     }
     if (response.status !== 200) {
       await response.body?.cancel();
+      if (FOR_NOW(response.status)) throw new Unreachable(false);
       return null;
     }
     try {

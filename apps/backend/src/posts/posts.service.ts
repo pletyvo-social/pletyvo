@@ -712,6 +712,15 @@ export class PostsService {
     input: UpdatePostInput,
   ): Promise<PostView> {
     const { post, wall } = await this.visible(id, user);
+    // On a group of another server: kept here as its server shows it, so
+    // edited there, if at all (no edit goes there yet).
+    if (await this.remoteGroups.onRemoteWall(post)) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'errors.http.forbidden',
+      );
+    }
     await this.authorization.authorize(
       PostPolicy,
       'edit',

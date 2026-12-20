@@ -127,6 +127,38 @@ describe('The API between servers for group members (e2e)', () => {
       expect(res.headers['cache-control']).toBe('private, no-store');
     });
 
+    it('answers no actor of another server but a person with an address', async () => {
+      const { slug } = await group({ joinPolicy: 'open' });
+      b.serve(
+        '/groups/club',
+        b.personAt('/groups/club', {
+          type: 'Group',
+          preferredUsername: 'club',
+        }),
+      );
+      b.serve(
+        '/nameless',
+        b.personAt('/nameless', { preferredUsername: null }),
+      );
+      for (const keyId of [
+        `${b.origin}/groups/club#main-key`,
+        `${b.origin}/nameless#main-key`,
+      ]) {
+        const res = await signedApi(
+          t,
+          b,
+          'POST',
+          `/group-members-api/groups/${slug}/join`,
+          {},
+          keyId,
+        );
+        expect(res.status).toBe(401);
+        expect(res.body.errorCode).toBe('SIGNATURE_REQUIRED');
+      }
+      const card = await api('GET', `/groups/${slug}`).expect(200);
+      expect((card.body as Card).counts.members).toBe(1);
+    });
+
     it('says when there is no such group', async () => {
       const res = await api('GET', '/groups/no_such_group_here').expect(404);
       expect(res.body.errorCode).toBe('GROUP_NOT_FOUND');

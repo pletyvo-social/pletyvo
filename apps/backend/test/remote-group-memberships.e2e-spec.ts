@@ -464,5 +464,62 @@ describe('Memberships in groups of other servers (e2e)', () => {
       ).toBe(202);
       await until(async () => (await storedId(olena, uri)) === undefined);
     });
+
+    /** What the group writes as itself: from its own actor, signed with its key. */
+    const asGroup = (
+      group: ReturnType<typeof remoteGroup>,
+      to: Person,
+      type: string,
+      object: object,
+    ) =>
+      deliver(
+        t,
+        a,
+        inboxOf(to),
+        activity(type, group.id, { object }),
+        group.keyId,
+      );
+    const groupNote = (
+      id: string,
+      group: ReturnType<typeof remoteGroup>,
+      content: string,
+    ) => ({ ...note(id, group, content, true), attributedTo: group.id });
+
+    it('keeps a post for members the group writes as itself', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await memberOf(group, olena);
+      const uri = `${a.origin}/posts/${newId()}`;
+      expect(
+        await asGroup(group, olena, 'Create', groupNote(uri, group, 'Ours')),
+      ).toBe(202);
+      await until(async () => (await storedId(olena, uri)) !== undefined);
+      const stored = (await feedOf(olena)).find((p) => p.url === uri)!;
+      expect(stored).toMatchObject({
+        visibility: 'followers',
+        wall: { url: group.id },
+      });
+      expect(stored.content).toContain('Ours');
+    });
+
+    it('takes an edit of a post for members the group wrote as itself, keeping it', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await memberOf(group, olena);
+      const uri = `${a.origin}/posts/${newId()}`;
+      await asGroup(group, olena, 'Create', groupNote(uri, group, 'Before'));
+      await until(async () => (await storedId(olena, uri)) !== undefined);
+      expect(
+        await asGroup(group, olena, 'Update', {
+          ...groupNote(uri, group, 'After'),
+          updated: new Date(Date.now() + 1000).toISOString(),
+        }),
+      ).toBe(202);
+      await until(async () =>
+        (
+          (await feedOf(olena)).find((p) => p.url === uri)?.content ?? ''
+        ).includes('After'),
+      );
+    });
   });
 });

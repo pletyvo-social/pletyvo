@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import { SignedRequests } from '../federation/signed-requests.js';
+import { parseAddress } from '../instance/address.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { type PageQuery, pageQuerySchema } from '../posts/post.schemas.js';
 import { GROUP_MEMBERS_API_THROTTLE } from '../rate-limit/rate-limit.module.js';
@@ -61,7 +62,7 @@ const BETWEEN_SERVERS =
 const SIGNED = {
   [HttpStatus.UNAUTHORIZED]: {
     SIGNATURE_REQUIRED:
-      'The request has no valid HTTP Signature by an actor of another server.',
+      'The request has no valid HTTP Signature by a person of another server, with an address.',
   },
 };
 const GROUP_NOT_FOUND = {
@@ -323,11 +324,21 @@ export class GroupMembersApiController {
     await this.api.deleteComment(await this.signer(req, res), query.uri);
   }
 
-  /** Who asks: an actor of another server whose key signed the request; 401 otherwise. */
+  /**
+   * Who asks: a person of another server whose key signed the request; 401
+   * otherwise. One with an address only: moderators here name members by
+   * it, so a group, or someone without one, would be a member nobody here
+   * could remove.
+   */
   private async signer(req: Request, res: Response): Promise<Actor> {
     res.setHeader('Cache-Control', 'private, no-store');
     const signer = await this.signed.signer(req);
-    if (!signer)
+    if (
+      !signer ||
+      signer.type !== 'person' ||
+      !signer.username ||
+      !parseAddress(`@${signer.username}@${signer.domain}`)
+    )
       throw new AppException(
         HttpStatus.UNAUTHORIZED,
         'SIGNATURE_REQUIRED',

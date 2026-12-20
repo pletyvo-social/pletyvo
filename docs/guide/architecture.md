@@ -62,7 +62,7 @@ The diagram shows the domain modules; arrows point from a module to the modules 
 | `DatabaseOutboxModule` | `src/database/outbox.module.ts` | The transactional outbox (`@nestjs/outbox`) in the same database: what other servers must be told, recorded with the change and handed on after the commit ([below](#delivery-through-the-outbox)). |
 | `ActivityLogModule` | `src/common/activity-log.ts` | `ActivityLog.record()`: one log entry per action people take, with ids only. |
 | `AuthenticationModule`, `AuthorizationModule` | `src/auth` | Nest's global guards: the first sets the signed-in user from the access token, the second runs `@Can()` policies. |
-| `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation and uploads. |
+| `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation, uploads and asking other servers about an address (`@ThrottleAddress()`, counted only for requests that name one). |
 | `HealthModule` | `src/health` | `GET /api/v1/health` for load balancers; answers 503 while shutting down. |
 
 Global guards run in import order: authentication sets the user, authorization reads it, and the rate limiter counts per user.
