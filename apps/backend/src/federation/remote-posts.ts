@@ -11,7 +11,13 @@ import {
   PUBLIC_COLLECTION,
   type Update,
 } from '@fedify/vocab';
-import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import {
   ActorsService,
@@ -307,8 +313,17 @@ export class RemotePosts {
     const deleted = await this.db.transaction((manager) =>
       deletePost(manager, post),
     );
-    if (!deleted)
+    if (!deleted) {
+      // Deleted here before, perhaps only forgotten (a group's post for
+      // members, once nobody here was one): deleted by its author now, so a
+      // page of its group asked for before can't bring it back
+      // (RemoteGroupsService.revive()).
+      await this.posts.update(
+        { id: post.id, deletedAt: Not(IsNull()) },
+        { deletedAt: () => 'now()' },
+      );
       return this.inbox.ignore(activity, 'its object is deleted already');
+    }
     this.record('deleted', post);
     // Once committed: notifications about it go (NotificationListeners).
     this.deletedHere(post);

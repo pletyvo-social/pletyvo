@@ -9309,6 +9309,11 @@ components:
     GroupMember:
       type: object
       properties:
+        id:
+          nullable: true
+          description: "The membership: another one when the person leaves and comes back, or asks again. Null in the list of a group of another server, which doesn’t say."
+          type: string
+          format: uuid
         actor:
           $ref: "#/components/schemas/ActorSummary"
         role:
@@ -9330,6 +9335,7 @@ components:
           type: string
           format: date-time
       required:
+        - id
         - actor
         - role
         - status

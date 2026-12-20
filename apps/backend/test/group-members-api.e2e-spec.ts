@@ -340,6 +340,23 @@ describe('The API between servers for group members (e2e)', () => {
     const unlike = (uri: string) =>
       api('DELETE', `/posts/like?uri=${encodeURIComponent(uri)}`);
 
+    it('deletes their own comment on a post whose author hid their profile since', async () => {
+      const g = await member();
+      const made = await api('POST', '/posts/comments', {
+        uri: g.open,
+        content: 'Mine',
+      }).expect(201);
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(g.owner.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      await api(
+        'DELETE',
+        `/comments?uri=${encodeURIComponent(made.body.uri as string)}`,
+      ).expect(204);
+    });
+
     it('takes no comment whose words are only invisible characters', async () => {
       const g = await member();
       const res = await api('POST', '/posts/comments', {

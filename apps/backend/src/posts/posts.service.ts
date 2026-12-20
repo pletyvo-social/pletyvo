@@ -1021,10 +1021,12 @@ export class PostsService {
     ) {
       throw postNotFound();
     }
-    // For someone of another server, nothing of people here who don't
-    // exist for other servers (`whereShownElsewhere()`).
+    // For someone of another server, nothing people here wrote who show
+    // their profile to signed-in people only (`whereShownElsewhere()`),
+    // but their own comment, which they may still delete.
     if (
       viewer?.id === null &&
+      !own &&
       (await this.hiddenElsewhere([post.authorActorId, parent.authorActorId]))
     )
       throw postNotFound();

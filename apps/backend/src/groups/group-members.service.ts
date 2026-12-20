@@ -611,6 +611,7 @@ export class GroupMembersService {
       rows.map((row) => row.memberActorId),
     );
     return rows.map((row) => ({
+      id: row.id,
       actor: actors.get(row.memberActorId)!,
       role: row.role,
       status: row.status,

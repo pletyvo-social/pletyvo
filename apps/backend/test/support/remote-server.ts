@@ -22,6 +22,14 @@ function signerOf(headers: IncomingHttpHeaders): string | null {
  * runs on localhost, which only the test app may reach
  * (`allowPrivateAddress`).
  */
+/** An answer of `serveWith()` with a status of its own and a JSON body. */
+export class Reply {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {}
+}
+
 export class RemoteServer {
   readonly received: Received[] = [];
   /**
@@ -138,6 +146,11 @@ export class RemoteServer {
         void Promise.resolve(compute(asked)).then((answer) => {
           if (typeof answer === 'number') {
             res.writeHead(answer).end();
+          } else if (answer instanceof Reply) {
+            res.writeHead(answer.status, {
+              'Content-Type': 'application/json',
+            });
+            res.end(JSON.stringify(answer.body));
           } else if (answer instanceof Uint8Array) {
             res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
             res.end(answer);

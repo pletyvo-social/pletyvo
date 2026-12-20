@@ -11,7 +11,8 @@ import { GroupMember } from '../src/groups/group-member.entity.js';
 import { GROUP_EVENTS } from '../src/groups/group.events.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { actorUri, until } from './support/remote-friends.js';
-import { RemoteServer } from './support/remote-server.js';
+import { RemoteGroupsService } from '../src/groups/remote-groups.service.js';
+import { RemoteServer, Reply } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -1032,6 +1033,90 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
           [closed.uri],
         ),
       ).toEqual([]);
+    });
+
+    /** Post states as its server answers them: for its public posts alone (`g`'s), or for all. */
+    const statesFor = (g: Group | null) => {
+      const open = new Set(
+        ((g?.posts ?? []) as { uri: string; visibility: string }[])
+          .filter((p) => p.visibility === 'public')
+          .map((p) => p.uri),
+      );
+      a.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+        status: 200,
+        body: {
+          items: (body as { uris: string[] }).uris
+            .filter((uri) => !g || open.has(uri))
+            .map((uri) => ({
+              uri,
+              likes: 5 + (liked.has(uri) ? 1 : 0),
+              comments: (comments.get(uri) ?? []).length,
+              liked: liked.has(uri),
+            })),
+        },
+      }));
+    };
+
+    it('keeps the membership when its server answers a 404 that isn’t its own', async () => {
+      const { g, olena } = await memberWithPosts();
+      // Its card, kept here once seen.
+      await view(g, olena).expect(200);
+      a.serveWith(`/group-members-api/groups/${g.slug}`, () => 404);
+      try {
+        const res = await view(g, olena).expect(200);
+        expect(res.body.unreachable).toBe(true);
+        expect((await copyOf(g, olena))?.status).toBe('active');
+      } finally {
+        a.serveWith(`/group-members-api/groups/${g.slug}`, () => card(g));
+      }
+    });
+
+    it('drops the membership when its server no longer has the group, read again in the background', async () => {
+      const { g, olena } = await memberWithPosts();
+      statesFor(g);
+      a.serveWith(
+        `/group-members-api/groups/${g.slug}`,
+        () =>
+          new Reply(404, {
+            statusCode: 404,
+            errorCode: 'GROUP_NOT_FOUND',
+            message: 'No',
+          }),
+      );
+      try {
+        await http().get('/api/v1/feed').set(olena.auth).expect(200);
+        await until(async () => (await copyOf(g, olena)) === null);
+      } finally {
+        statesFor(null);
+        a.serveWith(`/group-members-api/groups/${g.slug}`, () => card(g));
+      }
+    });
+
+    it('brings back no membership removed while it was read again', async () => {
+      const { g, olena } = await memberWithPosts();
+      statesFor(g);
+      const own = (await copyOf(g, olena))!;
+      a.serveWith(`/group-members-api/groups/${g.slug}`, async () => {
+        // Its Remove comes while the answer, older, is on its way.
+        await memberships().delete({ id: own.id });
+        return card(g);
+      });
+      const recheck = vi.spyOn(
+        t.app.get(RemoteGroupsService) as unknown as {
+          recheck: () => Promise<void>;
+        },
+        'recheck',
+      );
+      try {
+        await http().get('/api/v1/feed').set(olena.auth).expect(200);
+        await until(async () => recheck.mock.results.length > 0);
+        await recheck.mock.results[0].value;
+        expect(await copyOf(g, olena)).toBeNull();
+      } finally {
+        recheck.mockRestore();
+        statesFor(null);
+        a.serveWith(`/group-members-api/groups/${g.slug}`, () => card(g));
+      }
     });
 
     it('shares a public post of the group, showing it under the share', async () => {

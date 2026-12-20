@@ -104,6 +104,9 @@ describe('Group members from other servers (e2e)', () => {
         role: 'member',
         actor: { handle: remoteHandle(pletyvo) },
       });
+      // Its own id: the membership, not the person, who may come back.
+      expect(res.body.id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(res.body.id).not.toBe(res.body.actor.id);
       const got = (await pletyvo.waitFor(
         (a) => a.type === 'Invite' && a.actor === url,
       )) as Received & { object: unknown; target: unknown };

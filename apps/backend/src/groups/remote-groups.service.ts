@@ -312,6 +312,7 @@ export class RemoteGroupsService {
         return summary
           ? [
               {
+                id: null,
                 actor: summary,
                 role: item.role,
                 status: 'active' as const,
@@ -509,9 +510,18 @@ export class RemoteGroupsService {
         `/groups/${this.slugOf(group)}`,
         remoteGroupCardSchema,
       );
-      await this.keepMembership(viewer, group, card.membership);
-    } catch {
-      // Silent, or saying no: as it was.
+      // Never one made anew: a Remove may have come while it was asked.
+      await this.keepMembership(viewer, group, card.membership, {
+        anew: false,
+      });
+    } catch (error) {
+      // No such group there now: as when the person opens it. Silent, or
+      // anything else: as it was.
+      if (
+        error instanceof AppException &&
+        error.errorCode === 'GROUP_NOT_FOUND'
+      )
+        await this.keepMembership(viewer, group, null).catch(() => undefined);
     }
   }
 
@@ -875,7 +885,8 @@ export class RemoteGroupsService {
         : null;
     if (errorCode && key && answer.status >= 400 && answer.status < 500)
       throw new AppException(answer.status, errorCode, key);
-    if (answer.status === 404) throw groupNotFound();
+    // Anything else (a 404 without its error, from a proxy in front of
+    // it) says nothing about the group: silence.
     throw new Unreachable();
   }
 
@@ -977,12 +988,13 @@ export class RemoteGroupsService {
    * Keeps `viewer`'s copy of their membership as its server says it is:
    * none (and the group's posts for members go, once nobody here is one),
    * or its status and role. Once it becomes active, the latest posts are
-   * kept here.
+   * kept here. Without `anew`, a copy that is gone stays gone.
    */
   private async keepMembership(
     viewer: Viewer,
     group: Actor,
     membership: RemoteMembership | null,
+    { anew = true }: { anew?: boolean } = {},
   ): Promise<void> {
     const own = { groupActorId: group.id, memberActorId: viewer.actorId };
     const before = await this.members.findOneBy(own);
@@ -1014,6 +1026,8 @@ export class RemoteGroupsService {
       if (before.status === 'active' && membership.status !== 'active')
         await this.memberships.dropped(before);
     } else {
+      // Gone meanwhile, when it is only read again (`anew` false).
+      if (!anew) return;
       await this.members
         .createQueryBuilder()
         .insert()

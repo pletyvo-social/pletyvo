@@ -2,6 +2,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
+import { RemoteGroupMemberships } from '../src/federation/remote-group-memberships.js';
+import { RemotePosts } from '../src/federation/remote-posts.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { actorUri, deliver, until } from './support/remote-friends.js';
@@ -153,13 +155,37 @@ describe('Memberships in groups of other servers (e2e)', () => {
   const storedId = async (person: Person, uri: string) =>
     (await feedOf(person)).find((p) => p.url === uri)?.id;
   /**
-   * Waits until the inbox took what was sent to `person` before: an
-   * invitation of another group, sent after it, is kept.
+   * Delivers `sent` to `person`'s inbox (signed with `keyId`) and waits
+   * until the inbox handler `method` of `service` is done with it, whatever
+   * it did: Fedify runs queued activities in no set order, so nothing else
+   * says it is done.
    */
-  const settled = async (person: Person) => {
-    const control = remoteGroup();
-    expect(await invite(control, person)).toBe(202);
-    await until(async () => (await copyOf(control, person)) !== null);
+  const handled = async <S extends object>(
+    service: S,
+    method: keyof S & string,
+    person: Person,
+    sent: { id: string },
+    keyId: string,
+    from: RemoteServer = a,
+  ) => {
+    const handler = service[method] as (...args: unknown[]) => Promise<unknown>;
+    let done!: () => void;
+    const finished = new Promise<void>((resolve) => (done = resolve));
+    const spy = vi
+      .spyOn(service as Record<string, typeof handler>, method)
+      .mockImplementation(async (...args: unknown[]) => {
+        try {
+          return await handler.apply(service, args);
+        } finally {
+          if ((args[1] as { id?: URL | null })?.id?.href === sent.id) done();
+        }
+      });
+    try {
+      expect(await deliver(t, from, inboxOf(person), sent, keyId)).toBe(202);
+      await finished;
+    } finally {
+      spy.mockRestore();
+    }
   };
 
   describe('membership', () => {
@@ -184,17 +210,18 @@ describe('Memberships in groups of other servers (e2e)', () => {
     it('takes no invitation that its group did not sign', async () => {
       const group = remoteGroup();
       const olena = await registerUser(t);
-      // Signed by another actor of that server.
-      await deliver(
-        t,
-        a,
-        inboxOf(olena),
-        activity('Invite', group.id, {
-          object: group.id,
-          target: actorUri(t, olena),
-        }),
-      );
-      await settled(olena);
+      // Signed by another actor of that server: refused as it comes.
+      expect(
+        await deliver(
+          t,
+          a,
+          inboxOf(olena),
+          activity('Invite', group.id, {
+            object: group.id,
+            target: actorUri(t, olena),
+          }),
+        ),
+      ).toBe(401);
       expect(await copyOf(group, olena)).toBeNull();
     });
 
@@ -212,19 +239,14 @@ describe('Memberships in groups of other servers (e2e)', () => {
           }),
         );
         const olena = await registerUser(t);
-        expect(
-          await deliver(
-            t,
-            other,
-            inboxOf(olena),
-            activity('Invite', id, { object: id, target: actorUri(t, olena) }),
-            `${id}#main-key`,
-          ),
-        ).toBe(202);
-        // One from a server that does take them, sent after it, arrives.
-        const control = remoteGroup();
-        expect(await invite(control, olena)).toBe(202);
-        await until(async () => (await copyOf(control, olena)) !== null);
+        await handled(
+          t.app.get(RemoteGroupMemberships),
+          'invited',
+          olena,
+          activity('Invite', id, { object: id, target: actorUri(t, olena) }),
+          `${id}#main-key`,
+          other,
+        );
         expect(await copyOf({ id }, olena)).toBeNull();
       } finally {
         await other.stop();
@@ -235,8 +257,16 @@ describe('Memberships in groups of other servers (e2e)', () => {
       const group = remoteGroup();
       const olena = await registerUser(t);
       await memberOf(group, olena);
-      expect(await invite(group, olena)).toBe(202);
-      await settled(olena);
+      await handled(
+        t.app.get(RemoteGroupMemberships),
+        'invited',
+        olena,
+        activity('Invite', group.id, {
+          object: group.id,
+          target: actorUri(t, olena),
+        }),
+        group.keyId,
+      );
       expect((await copyOf(group, olena))?.status).toBe('active');
     });
 
@@ -278,16 +308,15 @@ describe('Memberships in groups of other servers (e2e)', () => {
     it('lets nobody in by an Accept for a request never made', async () => {
       const group = remoteGroup();
       const olena = await registerUser(t);
-      await deliver(
-        t,
-        a,
-        inboxOf(olena),
+      await handled(
+        t.app.get(RemoteGroupMemberships),
+        'accepted',
+        olena,
         activity('Accept', group.id, {
           object: { type: 'Join', actor: actorUri(t, olena), object: group.id },
         }),
         group.keyId,
       );
-      await settled(olena);
       expect(await copyOf(group, olena)).toBeNull();
     });
 
@@ -396,6 +425,34 @@ describe('Memberships in groups of other servers (e2e)', () => {
       await until(async () => (await copyOf(group, olena)) === null);
     });
 
+    it('takes a Delete of a post for members forgotten here as its deletion now', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await memberOf(group, olena);
+      const closed = await post(group, olena, 'Forgotten, then deleted');
+      await until(async () => (await storedId(olena, closed)) !== undefined);
+      expect(await removeOf(group, olena)).toBe(202);
+      await until(async () => (await live(closed)).length === 0);
+      const deletedAt = async () =>
+        (
+          (await memberships().manager.query(
+            `SELECT deleted_at FROM posts WHERE uri = $1`,
+            [closed],
+          )) as { deleted_at: Date }[]
+        )[0].deleted_at.getTime();
+      const forgotten = await deletedAt();
+      expect(
+        await deliver(
+          t,
+          a,
+          inboxOf(olena),
+          activity('Delete', `${a.origin}/users/ivan`, { object: closed }),
+          `${a.origin}/users/ivan#main-key`,
+        ),
+      ).toBe(202);
+      await until(async () => (await deletedAt()) > forgotten);
+    });
+
     it('forgets the posts for members on a Remove of a membership already gone here', async () => {
       const group = remoteGroup();
       const olena = await registerUser(t);
@@ -496,8 +553,16 @@ describe('Memberships in groups of other servers (e2e)', () => {
     it('takes no post of a group nobody here is a member of', async () => {
       const group = remoteGroup();
       const olena = await registerUser(t);
-      const uri = await post(group, olena, 'Nobody here');
-      await settled(olena);
+      const uri = `${a.origin}/posts/${newId()}`;
+      await handled(
+        t.app.get(RemotePosts),
+        'created',
+        olena,
+        activity('Create', `${a.origin}/users/ivan`, {
+          object: note(uri, group, 'Nobody here', true),
+        }),
+        `${a.origin}/users/ivan#main-key`,
+      );
       const rows = await memberships().manager.query(
         `SELECT id FROM posts WHERE uri = $1`,
         [uri],
@@ -515,16 +580,15 @@ describe('Memberships in groups of other servers (e2e)', () => {
         members: 'https://elsewhere.example/groups/kino/members',
       };
       const id = `${a.origin}/posts/${newId()}`;
-      await deliver(
-        t,
-        a,
-        inboxOf(olena),
+      await handled(
+        t.app.get(RemotePosts),
+        'created',
+        olena,
         activity('Create', `${a.origin}/users/ivan`, {
           object: note(id, elsewhere, 'Not theirs', true),
         }),
         `${a.origin}/users/ivan#main-key`,
       );
-      await settled(olena);
       expect(
         await memberships().manager.query(
           `SELECT id FROM posts WHERE uri = $1`,
