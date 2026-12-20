@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClockModule } from '../common/clock.js';
 import type { Env } from '../config/env.schema.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { PendingMediaDeletion } from './pending-media-deletion.entity.js';
 import { MediaCleanup } from './media.cleanup.js';
 import { MediaController, MediaFilesController } from './media.controller.js';
 import { Media } from './media.entity.js';
@@ -14,7 +15,7 @@ import { OpaqueFiles } from './opaque-files.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Media]),
+    TypeOrmModule.forFeature([Media, PendingMediaDeletion]),
     StorageModule.forRootAsync({
       isGlobal: false,
       inject: [ConfigService],
@@ -44,6 +45,6 @@ import { OpaqueFiles } from './opaque-files.js';
   ],
   controllers: [MediaController, MediaFilesController],
   providers: [MediaService, MediaStorage, OpaqueFiles, MediaCleanup],
-  exports: [MediaStorage, MediaService, OpaqueFiles],
+  exports: [MediaCleanup, MediaStorage, MediaService, OpaqueFiles],
 })
 export class MediaModule {}

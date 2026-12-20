@@ -653,6 +653,20 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
     });
   });
 
+  const picture = () =>
+    sharp({
+      create: { width: 40, height: 30, channels: 3, background: '#a33' },
+    })
+      .png()
+      .toBuffer();
+  const image = (path: string) => ({
+    url: `${a.origin}${path}`,
+    smallUrl: `${a.origin}${path}`,
+    width: 40,
+    height: 30,
+    alt: null,
+  });
+
   describe('likes and comments, on the group’s server', () => {
     /** A member of a group on A, with its posts kept here; A answers likes and comments. */
     const memberWithPosts = async () => {
@@ -693,7 +707,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
             type: 'person',
           },
       contentHtml: `<p>${content}</p>`,
-      media: [],
+      media: [] as ReturnType<typeof image>[],
       likes: 1,
       liked: false,
       createdAt: new Date().toISOString(),
@@ -806,6 +820,32 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .set(olena.auth)
         .expect(200);
       expect(back.body).toEqual({ count: 5, liked: false });
+    });
+
+    it('copies a sticker-only comment and removes its local image on a newer revision', async () => {
+      const {
+        olena,
+        kept: [post],
+      } = await memberWithPosts();
+      const path = '/media/' + newId() + '.png';
+      a.serveBytes(path, await picture());
+      const item = comment(post.url, '', false);
+      item.media = [image(path)];
+      comments.set(post.url, [item]);
+      const read = async () =>
+        (
+          await http()
+            .get('/api/v1/posts/' + post.id + '/comments')
+            .set(olena.auth)
+            .expect(200)
+        ).body.items[0].media;
+      expect(await read()).toHaveLength(1);
+      item.media = [];
+      item.editedAt = new Date().toISOString();
+      expect(await read()).toEqual([]);
+      item.editedAt = null;
+      item.media = [image(path)];
+      expect(await read()).toEqual([]);
     });
 
     it('comments on its server, reads everyone’s comments from there, and deletes its own', async () => {
@@ -1220,20 +1260,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
   });
 
   describe('pictures', () => {
-    const picture = () =>
-      sharp({
-        create: { width: 40, height: 30, channels: 3, background: '#a33' },
-      })
-        .png()
-        .toBuffer();
     const base = () => t.app.get(ConfigService).get<string>('INSTANCE_URL')!;
-    const image = (path: string) => ({
-      url: `${a.origin}${path}`,
-      smallUrl: `${a.origin}${path}`,
-      width: 40,
-      height: 30,
-      alt: null,
-    });
     const asked = (path: string) =>
       a.gets.filter((r) => r.path === path).length;
 

@@ -15,7 +15,7 @@ import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
 
 /** One message: what it says once decrypted, or why it says nothing. Never text that didn't decrypt. */
-export function MessageBubble({ shown, thread, otherName, remote }: { shown: Shown; thread: Thread; otherName: string; remote: boolean }) {
+export function MessageBubble({ shown, thread, otherName, remote, accepted }: { accepted:boolean; shown: Shown; thread: Thread; otherName: string; remote: boolean }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const [confirming, setConfirming] = useState(false)
@@ -145,7 +145,7 @@ export function MessageBubble({ shown, thread, otherName, remote }: { shown: Sho
             {notice}
           </p>
         ) : sticker ? (
-          <SentSticker item={sticker} size={140} mine={mine} sender={remote && !mine ? row.senderUri : undefined} />
+          remote && !mine && !accepted ? <small>{t('stickers.one')}</small> : <SentSticker item={sticker} size={140} mine={mine} sender={remote && !mine ? row.senderUri : undefined} />
         ) : said ? (
           <>
             {said.text && <MessageText text={said.text} />}

@@ -20,6 +20,7 @@ const CONVERSATION = 'c0000000-0000-7000-8000-000000000001'
 
 /** What the servers hold, as one: records, marks, the chat's keys and messages. */
 class World {
+  stickers = new Set<string>()
   records = new Map<string, AccountRecordJson[]>()
   marks = new Map<string, TrustMarkJson[]>()
   envelopes: ChatKeyEnvelopeJson[] = []
@@ -73,6 +74,7 @@ class World {
     const other = actor === OLENA ? TARAS : OLENA
     const stale = () => new ApiError(409, 'E2EE_KEY_VERSION_STALE', 'stale')
     return {
+      availableStickerIds: async () => this.stickers,
       keyRecordOf: async (handle) => ({
         record: this.forged ?? this.current(HANDLES[handle]),
         marks: this.marks.get(`${actor}|${HANDLES[handle]}`) ?? [],
@@ -153,6 +155,20 @@ describe('Device', () => {
       world.rows[0].retention = retention
       expect((await readAll(world, taras))[0].status).toBe('unreadable')
     }
+  })
+
+  it('rechecks pack access on each sticker send', async () => {
+    const world = new World()
+    const olena = await world.device(OLENA)
+    await world.device(TARAS)
+    const sticker = { id: crypto.randomUUID(), caption: 'Cat' }
+    const sendSticker = () =>
+      olena.send(world.conversationFor(OLENA), { sticker, text: '', files: [], attachmentIds: [], clientId: crypto.randomUUID() })
+    world.stickers.add(sticker.id)
+    await sendSticker()
+    world.stickers.clear()
+    await expect(sendSticker()).rejects.toMatchObject({ code: 'STICKER_UNAVAILABLE' })
+    expect(world.rows).toHaveLength(1)
   })
 
   it('never reads a text message on a row that says it changed the retention', async () => {

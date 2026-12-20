@@ -15,9 +15,7 @@ import { Media } from '../media/media.entity.js';
   'sticker_packs_visibility_check',
   `"visibility" IN ('public','friends','private','members')`,
 )
-@Index('sticker_packs_owner_idx', ['ownerActorId'], {
-  where: '"deleted_at" IS NULL',
-})
+@Index('sticker_packs_owner_idx', ['ownerActorId'])
 export class StickerPack {
   @PrimaryColumn('uuid', {
     name: 'id',
@@ -71,6 +69,7 @@ export class Sticker {
   removedAt: Date | null;
 }
 @Entity('sticker_collections')
+@Index('sticker_collections_pack_idx', ['packId'])
 export class StickerCollection {
   @PrimaryColumn('uuid', {
     name: 'actor_id',

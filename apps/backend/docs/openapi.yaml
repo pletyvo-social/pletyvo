@@ -117,7 +117,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid multipart/form-data.
             - `FILE_REQUIRED`: No `file` field.
-            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels.
+            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels, or a sticker exceeds 512 × 512.
           content:
             application/json:
               schema:
@@ -129,13 +129,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB."
+          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB or a sticker over 512 KiB."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "415":
-          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. SVG never is."
+          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. Stickers exclude JPEG. SVG never is."
           content:
             application/json:
               schema:
@@ -3698,6 +3698,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/sticker-packs/mine:
     get:
       summary: "Sticker packs: mine"
@@ -3807,7 +3819,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /api/v1/groups/{username}/sticker-packs:
+  /api/v1/groups/{slug}/sticker-packs:
     get:
       summary: "Sticker packs: group"
       operationId: stickersGroup
@@ -3816,13 +3828,14 @@ paths:
       security:
         - bearer: []
       parameters:
-        - name: username
+        - name: slug
           required: true
           in: path
-          description: A username, or `me` for the signed-in user.
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
           schema:
             type: string
-            maxLength: 64
+            minLength: 1
+            maxLength: 320
       responses:
         "200":
           description: packs
@@ -3856,13 +3869,14 @@ paths:
       security:
         - bearer: []
       parameters:
-        - name: username
+        - name: slug
           required: true
           in: path
-          description: A username, or `me` for the signed-in user.
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
           schema:
             type: string
-            maxLength: 64
+            minLength: 1
+            maxLength: 320
       requestBody:
         required: true
         content:
@@ -3874,12 +3888,6 @@ paths:
                   minLength: 1
                   maxLength: 64
                   type: string
-                visibility:
-                  type: string
-                  enum:
-                    - public
-                    - friends
-                    - private
                 stickers:
                   minItems: 1
                   type: array
@@ -3912,12 +3920,27 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -3965,6 +3988,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -4038,12 +4067,27 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -4089,6 +4133,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
           content:
@@ -4126,6 +4182,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -4180,6 +4242,7 @@ paths:
                     additionalProperties: false
               required:
                 - name
+                - visibility
                 - stickers
               additionalProperties: false
       responses:
@@ -4193,12 +4256,27 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -4245,6 +4323,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
           content:
@@ -4276,6 +4366,18 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:
@@ -4316,6 +4418,7 @@ paths:
           description: |-
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
           content:
             application/json:
               schema:
@@ -4382,6 +4485,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: Server administrators only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
@@ -4434,6 +4549,18 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: Server administrators only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
           content:
             application/json:
               schema:

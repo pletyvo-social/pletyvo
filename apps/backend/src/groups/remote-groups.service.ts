@@ -34,6 +34,7 @@ import { SignedFetch } from '../federation/signed-fetch.js';
 import { type Address, parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MAX_UPLOAD_BYTES } from '../media/media-options.js';
+import { removeCopiedPictures } from '../media/media.cleanup.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { deletePost } from '../posts/delete-post.js';
@@ -746,11 +747,14 @@ export class RemoteGroupsService {
             editedAt: notLater(item.editedAt),
           },
         );
-        return affected ? this.posts.findOneByOrFail({ id: known.id }) : null;
+        if (!affected) return null;
+        return this.refreshContent(
+          await this.posts.findOneByOrFail({ id: known.id }),
+          item,
+          budget,
+        );
       }
-      if (known.contentSource !== text)
-        await this.rewrite(known, item.editedAt, text, html);
-      return this.posts.findOneByOrFail({ id: known.id });
+      return this.refreshContent(known, item, budget, text, html);
     }
     const author = await this.actorAt(item.author.uri, budget);
     if (!author || (author.domain === null && author.id !== relayedFor))
@@ -774,7 +778,10 @@ export class RemoteGroupsService {
       .setParameter('published', item.createdAt)
       .orIgnore()
       .execute();
-    return this.posts.findOneBy({ uri: item.uri });
+    const saved = await this.posts.findOneBy({ uri: item.uri });
+    return saved && saved.replyToPostId === post.id
+      ? this.refreshContent(saved, item, budget)
+      : null;
   }
 
   /** Whether `uri` is an address of the group's own server. */
@@ -1202,21 +1209,7 @@ export class RemoteGroupsService {
       // .forget()): back, as its server shows it now.
       if (known.deletedAt)
         return this.revive(group, known, item, text, html, budget, asked);
-      // Pictures a slower request couldn't fetch: fetched now.
-      if (
-        item.media.length > 0 &&
-        !(await this.db.getRepository(PostMedia).existsBy({ postId: known.id }))
-      ) {
-        const author = await this.actorRows.findOneBy({
-          id: known.authorActorId,
-        });
-        if (author) await this.keepPictures(known, author, item.media, budget);
-      }
-      if (known.contentSource !== text) {
-        await this.rewrite(known, item.editedAt, text, html);
-        return this.posts.findOneByOrFail({ id: known.id });
-      }
-      return known;
+      return this.refreshContent(known, item, budget, text, html);
     }
     const author = await this.actorAt(item.author.uri, budget);
     if (!author) return null;
@@ -1329,32 +1322,58 @@ export class RemoteGroupsService {
   }
 
   /**
-   * Writes a post's or comment's words as its server shows them over the
-   * copy here, unless the copy has a later edit: an Update that came while
-   * the answer was on its way.
+   * A newer revision can remove a picture without changing the text.
+   * Keep later Updates and retry missing pictures only for the current revision.
    */
-  private async rewrite(
+  private async refreshContent(
     known: Post,
-    editedAt: Date | null,
-    text: string,
-    html: string,
-  ): Promise<void> {
-    const query = this.posts
-      .createQueryBuilder()
-      .update(Post)
-      .set({
-        contentSource: text,
-        contentHtml: html,
-        editedAt: notLater(editedAt),
-      })
-      .where({ id: known.id, deletedAt: IsNull() });
-    if (editedAt)
-      query.andWhere(
-        '(edited_at IS NULL OR edited_at < LEAST(CAST(:edited AS timestamptz), now()))',
-        { edited: editedAt },
-      );
-    else query.andWhere('edited_at IS NULL');
-    await query.execute();
+    item: RemoteComment | RemoteGroupPost,
+    budget: Budget,
+    text = known.contentSource,
+    html = known.contentHtml,
+  ) {
+    const { editedAt, media } = item;
+    if (known.editedAt && (!editedAt || editedAt < known.editedAt))
+      return known;
+    if (
+      known.contentSource !== text ||
+      (editedAt && (!known.editedAt || editedAt > known.editedAt))
+    ) {
+      await this.db.transaction(async (manager) => {
+        const query = manager
+          .getRepository(Post)
+          .createQueryBuilder()
+          .update(Post)
+          .set({
+            contentSource: text,
+            contentHtml: html,
+            editedAt: notLater(editedAt),
+          })
+          .where({ id: known.id, deletedAt: IsNull() });
+        if (editedAt)
+          query.andWhere(
+            '(edited_at IS NULL OR edited_at < LEAST(CAST(:edited AS timestamptz), now()))',
+            { edited: editedAt },
+          );
+        else query.andWhere('edited_at IS NULL');
+        const result = await query.execute();
+        if (result.affected && !media.length)
+          await removeCopiedPictures(manager, known.id);
+      });
+      known = await this.posts.findOneByOrFail({ id: known.id });
+    }
+    if (
+      media.length &&
+      !known.deletedAt &&
+      !(known.editedAt && (!editedAt || editedAt < known.editedAt)) &&
+      !(await this.db.manager.existsBy(PostMedia, { postId: known.id }))
+    ) {
+      const author = await this.actorRows.findOneBy({
+        id: known.authorActorId,
+      });
+      if (author) await this.keepPictures(known, author, media, budget);
+    }
+    return known;
   }
 
   /**
@@ -1409,10 +1428,12 @@ export class RemoteGroupsService {
     if (ids.length === 0) return;
     await this.db.transaction(async (manager) => {
       // Held until written, so of two requests the second finds them.
-      await manager.query(
-        'SELECT id FROM posts WHERE id = $1 FOR NO KEY UPDATE',
-        [post.id],
-      );
+      const current = await manager.findOne(Post, {
+        where: { id: post.id, deletedAt: IsNull() },
+        lock: { mode: 'for_no_key_update' },
+      });
+      if (!current || current.editedAt?.getTime() !== post.editedAt?.getTime())
+        return;
       if (await manager.existsBy(PostMedia, { postId: post.id })) return;
       await manager.insert(
         PostMedia,

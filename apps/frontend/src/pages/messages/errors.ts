@@ -10,6 +10,7 @@ import type { ConversationState } from '../../lib/messages/api'
  */
 
 const CODES: Record<string, string> = {
+  STICKER_UNAVAILABLE: 'stickers.locked',
   E2EE_SETUP_REQUIRED: 'messages.errors.setupRequired',
   PROFILE_NOT_FOUND: 'messages.errors.nobody',
   ACTOR_NOT_FOUND: 'messages.errors.nobody',

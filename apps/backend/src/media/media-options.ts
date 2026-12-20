@@ -59,7 +59,7 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 /** Largest picture in pixels (per frame), so a small file can't unpack into gigabytes. */
 export const MAX_INPUT_PIXELS = 40_000_000;
 
-/** Frames kept of an animated GIF or WebP (post images only; avatars and covers keep the first). */
+/** Frames kept of an animated GIF or WebP (post images and stickers; avatars and covers keep the first). */
 export const MAX_FRAMES = 200;
 
 /** What everything is stored as. */

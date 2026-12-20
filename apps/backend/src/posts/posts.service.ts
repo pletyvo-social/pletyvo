@@ -460,8 +460,8 @@ export class PostsService {
     const author = await this.db.transaction(async (manager) => {
       // The persona first, as its deletion takes it first, then the post.
       const author = await this.postAs.resolve(manager, user, wall, input.as);
-      await lockLivePost(manager, post.id);
       await this.stickers.checkSend(manager, user, input.stickerId);
+      await lockLivePost(manager, post.id);
       await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
         stickerId: input.stickerId ?? null,

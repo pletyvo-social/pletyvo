@@ -105,6 +105,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
         }}
       />
 
+      {sticker && warnSticker && <small>{t('stickers.warning')}</small>}
       {sticker && (
         <div>
           <SentSticker item={sticker} mine />

@@ -1,4 +1,6 @@
 import { ConfigService } from '@nestjs/config';
+import { MediaCleanup } from '../src/media/media.cleanup.js';
+import { MediaStorage } from '../src/media/media-storage.js';
 import sharp from 'sharp';
 import { DataSource } from 'typeorm';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -99,9 +101,22 @@ describe('Sticker packs', () => {
     await t.app
       .get(DataSource)
       .query("UPDATE users SET role='admin' WHERE email=$1", [account.email]);
+    const storage = t.app.get(MediaStorage);
+    const failure = vi
+      .spyOn(storage, 'delete')
+      .mockRejectedValueOnce(new Error('temporarily offline'));
     await t.http().delete(take).set(auth).send({}).expect(204);
     await t.http().get(image).expect(404);
+    expect(failure).toHaveBeenCalled();
+    failure.mockRestore();
+    await t.app.get(MediaCleanup).retry();
     await t.http().get(file).expect(404);
+    const changed = await t.app
+      .get(DataSource)
+      .query('SELECT edited_at,sticker_id FROM posts WHERE id=$1', [post.id]);
+    expect(changed).toEqual([
+      { edited_at: expect.any(Date), sticker_id: null },
+    ]);
     expect(
       (
         await t
@@ -228,6 +243,28 @@ describe('Sticker packs', () => {
         .put(base + '/' + second.id + '/collection')
         .set(b.auth)
         .expect(204);
+      for (const alias of ['me', a.account.username.toUpperCase()]) {
+        const response = await t
+          .http()
+          .get('/api/v1/profiles/' + alias + '/sticker-packs')
+          .set(a.auth)
+          .expect(200);
+        expect(
+          response.body.packs.map((pack: { id: string }) => pack.id),
+        ).toEqual([second.id]);
+      }
+      for (const packIds of [
+        [second.id],
+        [second.id, second.id],
+        [second.id, crypto.randomUUID()],
+      ]) {
+        await t
+          .http()
+          .put(base + '/collection/order')
+          .set(b.auth)
+          .send({ packIds })
+          .expect(400);
+      }
       await t
         .http()
         .put(base + '/collection/order')
@@ -296,11 +333,18 @@ describe('Sticker packs', () => {
       .expect(403);
     const { body } = await t
       .http()
-      .post(base + '/sticker-packs')
+      .post('/api/v1/groups/CATS/sticker-packs')
       .set(moderator.auth)
       .send(data)
       .expect(201);
     expect(body.visibility).toBe('members');
+    for (const path of [
+      '/api/v1/groups/CATS/sticker-packs',
+      '/api/v1/stickers/picker?group=Cats',
+    ]) {
+      const response = await t.http().get(path).set(other).expect(200);
+      expect(response.body.packs).toHaveLength(1);
+    }
     const url = '/api/v1/sticker-packs/' + body.id;
     await t
       .http()

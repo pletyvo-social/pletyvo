@@ -240,6 +240,7 @@
 }
 
 /* What has its own action stays above the stretched link. */
+.embed > button,
 .embedHead button,
 .embedText a,
 .embedGallery {

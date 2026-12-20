@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { PendingMediaDeletion } from './pending-media-deletion.entity.js';
+import { DataSource, In, MoreThan, type EntityManager } from 'typeorm';
 import { Clock } from '../common/clock.js';
 import { UNATTACHED_TTL_MS } from './media-options.js';
 import { Media } from './media.entity.js';
@@ -29,6 +30,24 @@ const UNATTACHED = `
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."cover_media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "remote_groups" "rg" WHERE "rg"."avatar_media_id" = "media"."id" OR "rg"."cover_media_id" = "media"."id")`;
 
+// The caller holds the remote post lock. Only retire copies with no
+// remaining reference, including outside post_media.
+export async function removeCopiedPictures(
+  manager: EntityManager,
+  postId: string,
+) {
+  const removed: { media_id: string }[] = await manager.query(
+    'WITH gone AS (DELETE FROM post_media WHERE post_id=$1 RETURNING media_id) SELECT media_id FROM gone',
+    [postId],
+  );
+  if (!removed.length) return;
+  await manager.query(
+    `WITH gone AS (DELETE FROM media WHERE id=ANY($1::uuid[]) AND storage_key IS NOT NULL AND ${UNATTACHED} RETURNING storage_key)
+  INSERT INTO pending_media_deletions(storage_key) SELECT storage_key FROM gone`,
+    [removed.map((row) => row.media_id)],
+  );
+}
+
 /**
  * Every hour, deletes uploads older than a day that are attached nowhere:
  * ones never used, and ones a deleted post or album or a new avatar left
@@ -49,6 +68,45 @@ export class MediaCleanup {
     private readonly storage: MediaStorage,
     private readonly clock: Clock,
   ) {}
+
+  async queue(manager: EntityManager, keys: string[]) {
+    if (keys.length)
+      await manager.insert(
+        PendingMediaDeletion,
+        keys.map((storageKey) => ({ storageKey })),
+      );
+  }
+
+  // Files are removed only after commit. A crash or storage outage leaves
+  // the keys for another pass. Deleting a missing object is idempotent.
+  async flush(keys: string[]) {
+    if (!keys.length) return;
+    try {
+      await this.storage.delete(keys);
+      await this.db.manager.delete(PendingMediaDeletion, {
+        storageKey: In(keys),
+      });
+    } catch (error) {
+      this.logger.error(
+        'Media deletion pending retry',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+  @Cron('*/5 * * * *', { name: 'retry-media-deletions' })
+  async retry() {
+    let after = '';
+    for (;;) {
+      const batch = await this.db.manager.find(PendingMediaDeletion, {
+        where: { storageKey: MoreThan(after) },
+        order: { storageKey: 'ASC' },
+        take: BATCH,
+      });
+      if (!batch.length) return;
+      await this.flush(batch.map((row) => row.storageKey));
+      after = batch[batch.length - 1].storageKey;
+    }
+  }
 
   @Cron('23 * * * *', { name: 'media-cleanup' })
   async run(): Promise<number> {

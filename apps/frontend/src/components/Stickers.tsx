@@ -16,7 +16,11 @@ export function Sheet({ children, close, anchor, title }: { children: ReactNode;
     const el = dialog.current!
     el.showModal()
     const position = () => {
-      if (!anchor || window.innerWidth < 600) return
+      if (!anchor) return
+      if (window.innerWidth < 600) {
+        el.style.left = el.style.top = el.style.margin = ''
+        return
+      }
       const rect = el.getBoundingClientRect()
       el.style.margin = '0'
       el.style.left = Math.max(8, Math.min(anchor.left, window.innerWidth - rect.width - 12)) + 'px'
@@ -27,10 +31,12 @@ export function Sheet({ children, close, anchor, title }: { children: ReactNode;
         ) + 'px'
     }
     position()
+    window.addEventListener('resize', position)
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(position) : null
     observer?.observe(el)
     return () => {
       observer?.disconnect()
+      window.removeEventListener('resize', position)
       el.close()
     }
   }, [anchor])
@@ -64,6 +70,7 @@ export function Sheet({ children, close, anchor, title }: { children: ReactNode;
 export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: boolean; onPick: (s: Sticker) => void; warn?: boolean }) {
   const { t } = useTranslation()
   const [panel, setPanel] = useState<{ anchor: DOMRect; dock: Element | null }>()
+  if (disabled && panel) setPanel(undefined)
   const { anchor, dock } = panel ?? {}
   const trigger = useRef<HTMLButtonElement>(null)
   const close = () => setPanel(undefined)
@@ -72,7 +79,7 @@ export function StickerPicker({ disabled, onPick, warn = false }: { disabled?: b
       warn={warn}
       choose={(s) => {
         close()
-        onPick(s)
+        if (!disabled) onPick(s)
       }}
     />
   )
@@ -294,6 +301,7 @@ export function PackPopup({
   async function action(url: string, method: 'DELETE' | 'PUT', permanent = false) {
     const reason = permanent ? window.prompt(t('stickers.confirm')) : ''
     if (reason === null) return
+    setError('')
     setBusy(true)
     try {
       await api(url, { method, ...(permanent && { body: { reason } }) })

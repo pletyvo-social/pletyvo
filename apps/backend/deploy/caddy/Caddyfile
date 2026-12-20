@@ -50,7 +50,8 @@
 	# Pictures: behind the bouncer, and not logged at all. Their paths are the
 	# links to the files, private posts' pictures included, and a page with
 	# many of them would look like crawling.
-	handle /media/* {
+	@pictures path /media/* /api/v1/stickers/*/image
+	handle @pictures {
 		log_skip
 		route {
 			crowdsec

@@ -6,16 +6,21 @@ import { Card } from '../components/Card'
 import { PackPopup, Sheet } from '../components/Stickers'
 import { api, ApiError, errorText } from '../lib/api'
 import { useResource } from '../lib/useResource'
+import type { GroupView } from '../lib/views'
 import { move, type Pack, type Packs } from '../lib/stickers'
 import styles from '../components/Stickers.module.css'
 import page from './Page.module.css'
 
+function GroupPacks({ slug }: { slug: string }) {
+  const { loaded } = useResource<GroupView>('/groups/' + encodeURIComponent(slug))
+  const membership = loaded.status === 'ready' ? loaded.data.membership : null
+  return <PackList group={slug} manage={membership?.status === 'active' && membership.role !== 'member'} />
+}
+
 export function StickersPage() {
   const { username, slug } = useParams()
   return (
-    <main className={page.stack}>
-      <PackList key={username ?? slug ?? 'mine'} username={username} group={slug} />
-    </main>
+    <main className={page.stack}>{slug ? <GroupPacks key={slug} slug={slug} /> : <PackList key={username ?? 'mine'} username={username} />}</main>
   )
 }
 function Sortable({
@@ -128,7 +133,7 @@ export function PackList({
         {!own.length && <p>{t('stickers.empty')}</p>}
         {(aside ? own.slice(0, 2) : own).map(card)}
         <div className={styles.actions}>
-          {group && (manage || (!aside && own.some((p) => p.canEdit))) && (
+          {group && manage && (
             <Button size="sm" variant="secondary" onClick={() => create(true)}>
               ＋ {t('stickers.new')}
             </Button>
@@ -270,6 +275,7 @@ function PackForm({ group, pack, limit, done }: { group?: string; pack?: Pack; l
   async function save(remove = false) {
     if (busy || (remove && !window.confirm(t('stickers.deleteConfirm')))) return
     setBusy(true)
+    setError('')
     const path = pack ? '/sticker-packs/' + pack.id : group ? '/groups/' + group + '/sticker-packs' : '/sticker-packs'
     try {
       await api(
@@ -281,8 +287,9 @@ function PackForm({ group, pack, limit, done }: { group?: string; pack?: Pack; l
               body: { name, ...(!group && { visibility }), stickers: items.map(({ id, mediaId, caption }) => ({ id, mediaId, caption })) },
             },
       )
-      done()
+      if (mounted.current) done()
     } catch (err) {
+      if (!mounted.current) return
       setError(errorText(err))
       setBusy(false)
     }
@@ -290,6 +297,14 @@ function PackForm({ group, pack, limit, done }: { group?: string; pack?: Pack; l
   return (
     <form
       className={styles.form}
+      data-unsent={
+        busy ||
+        name !== (pack?.name ?? '') ||
+        visibility !== (pack?.visibility ?? 'public') ||
+        items.length !== (pack?.stickers.length ?? 0) ||
+        items.some((item, i) => item.id !== pack?.stickers[i]?.id || item.caption !== (pack?.stickers[i]?.caption ?? '')) ||
+        undefined
+      }
       onSubmit={(e) => {
         e.preventDefault()
         void save()

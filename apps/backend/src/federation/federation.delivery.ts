@@ -79,8 +79,11 @@ export class FederationDelivery {
   }
 
   @OnOutboxMessage(POST_TOPICS.post.edited, consumer('FederationDelivery'))
-  edited({ postId }: PostEvent, context: OutboxHandlerContext): Promise<void> {
-    return this.deliver(context, postId, 'edited');
+  edited(
+    { postId, stickerRemoved }: PostEvent & { stickerRemoved?: boolean },
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.deliver(context, postId, 'edited', stickerRemoved);
   }
 
   @OnOutboxMessage(POST_TOPICS.post.deleted, consumer('FederationDelivery'))
@@ -98,10 +101,10 @@ export class FederationDelivery {
 
   @OnOutboxMessage(POST_TOPICS.comment.edited, consumer('FederationDelivery'))
   commentEdited(
-    { postId }: PostEvent,
+    { postId, stickerRemoved }: PostEvent & { stickerRemoved?: boolean },
     context: OutboxHandlerContext,
   ): Promise<void> {
-    return this.deliver(context, postId, 'edited');
+    return this.deliver(context, postId, 'edited', stickerRemoved);
   }
 
   @OnOutboxMessage(POST_TOPICS.comment.deleted, consumer('FederationDelivery'))
@@ -116,12 +119,13 @@ export class FederationDelivery {
     context: OutboxHandlerContext,
     postId: string,
     change: 'created' | 'edited' | 'deleted',
+    stickerRemoved = false,
   ): Promise<void> {
     return this.handOffs.run(
       context,
       this.logger,
       `Delivering post ${postId} failed`,
-      (handOff) => this.deliverNow(handOff, postId, change),
+      (handOff) => this.deliverNow(handOff, postId, change, stickerRemoved),
     );
   }
 
@@ -129,17 +133,26 @@ export class FederationDelivery {
     handOff: HandOff,
     postId: string,
     change: 'created' | 'edited' | 'deleted',
+    stickerRemoved: boolean,
   ): Promise<void> {
     // A deletion ends what other servers had: it goes even once its
     // author hid their profile from them.
     const ending = change === 'deleted';
-    const post = await this.posts.find(postId, {
+    let post = await this.posts.find(postId, {
       withHiddenAuthor: ending,
       groupMembers: true,
     });
+    // Withdraw the old copy without publishing a hidden author's current text.
+    if (!post && stickerRemoved) {
+      post = await this.posts.find(postId, {
+        withHiddenAuthor: true,
+        groupMembers: true,
+      });
+      change = 'deleted';
+    }
     if (!post || ending !== (post.deletedAt !== null)) return;
     const author = await this.actors.findById(post.authorActorId, {
-      withHidden: ending,
+      withHidden: change === 'deleted',
     });
     if (!author) return;
     if (post.replyToPostId) {

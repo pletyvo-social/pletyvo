@@ -3,12 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { Outbox } from '@nestjs/outbox';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { newId } from '../common/ids.js';
 import { postChange } from '../federation/federation-outbox.js';
 import { MediaService } from '../media/media.service.js';
-import { MediaStorage } from '../media/media-storage.js';
+import { MediaCleanup } from '../media/media.cleanup.js';
 import { Media } from '../media/media.entity.js';
 import { ModerationAction } from '../moderation/moderation-action.entity.js';
 import { Post } from '../posts/post.entity.js';
@@ -67,8 +68,9 @@ function permissions(row: Row, viewer: Viewer | undefined) {
 export class StickersService {
   constructor(
     private readonly db: DataSource,
+    private readonly actors: ActorsService,
     private readonly media: MediaService,
-    private readonly storage: MediaStorage,
+    private readonly cleanup: MediaCleanup,
     private readonly config: ConfigService<Env, true>,
     private readonly activity: ActivityLog,
     private readonly outbox: Outbox<EntityManager>,
@@ -94,7 +96,7 @@ export class StickersService {
  LEFT JOIN profile_settings ps ON ps.actor_id=a.id
  LEFT JOIN sticker_collections c ON c.actor_id=$1 AND c.pack_id=p.id
  LEFT JOIN group_members gm ON gm.group_actor_id=a.id AND gm.member_actor_id=$1 AND gm.status='active'
- WHERE ${where} ORDER BY coalesce(p.visibility='members' AND a.username=$2::text,false) DESC, c.position NULLS FIRST,p.created_at,p.id`,
+ WHERE ${where} ORDER BY coalesce(p.visibility='members' AND p.owner_actor_id::text=$2::text,false) DESC, c.position NULLS FIRST,p.created_at,p.id`,
       [user?.actorId ?? null, value],
     );
     return rows.map((row) => {
@@ -146,12 +148,18 @@ export class StickersService {
     scope: 'profile' | 'group' | 'mine' | 'picker' | 'one',
     value?: string,
   ) {
+    if (scope !== 'one' && value) {
+      value =
+        scope === 'profile' && value.toLowerCase() === 'me'
+          ? user?.actorId
+          : (await this.actors.findLocal(value))?.id;
+    }
     const filters = {
-      profile: "a.username=$2 AND p.visibility='public'",
-      group: "a.username=$2 AND p.visibility='members'",
+      profile: "p.owner_actor_id=$2::text::uuid AND p.visibility='public'",
+      group: "p.owner_actor_id=$2::text::uuid AND p.visibility='members'",
       mine: '(p.owner_actor_id=$1 OR c.pack_id IS NOT NULL)',
       picker:
-        "(p.owner_actor_id=$1 OR c.pack_id IS NOT NULL OR (a.username=$2 AND p.visibility='members'))",
+        "(p.owner_actor_id=$1 OR c.pack_id IS NOT NULL OR (p.owner_actor_id=$2::text::uuid AND p.visibility='members'))",
       one: 'p.id=$2::text::uuid',
     };
     const rows = (
@@ -221,7 +229,7 @@ export class StickersService {
         }
       } else if (group) {
         const [member]: { id: string }[] = await m.query(
-          `SELECT a.id FROM actors a JOIN group_members gm ON gm.group_actor_id=a.id WHERE a.username=$1 AND a.domain IS NULL AND gm.member_actor_id=$2 AND gm.status='active' AND gm.role IN ('owner','admin','moderator')`,
+          `SELECT a.id FROM actors a JOIN group_members gm ON gm.group_actor_id=a.id WHERE lower(a.username)=lower($1) AND coalesce(a.domain,'')='' AND gm.member_actor_id=$2 AND gm.status='active' AND gm.role IN ('owner','admin','moderator')`,
           [group, user.actorId],
         );
         if (!member) throw denied();
@@ -316,10 +324,25 @@ export class StickersService {
   }
   async reorder(user: User, ids: string[]) {
     if (new Set(ids).size !== ids.length) throw invalid();
-    await this.db.query(
-      'UPDATE sticker_collections c SET position=i.pos-1 FROM unnest($2::uuid[]) WITH ORDINALITY i(id,pos) WHERE c.actor_id=$1 AND c.pack_id=i.id',
-      [user.actorId, ids],
-    );
+    await this.db.transaction(async (m) => {
+      await m.query('SELECT id FROM actors WHERE id=$1 FOR UPDATE', [
+        user.actorId,
+      ]);
+      const current: { pack_id: string }[] = await m.query(
+        'SELECT c.pack_id FROM sticker_collections c JOIN sticker_packs p ON p.id=c.pack_id WHERE c.actor_id=$1 AND p.deleted_at IS NULL FOR SHARE OF p',
+        [user.actorId],
+      );
+      const requested = new Set(ids);
+      if (
+        current.length !== ids.length ||
+        current.some((row) => !requested.has(row.pack_id))
+      )
+        throw invalid();
+      await m.query(
+        'UPDATE sticker_collections c SET position=i.pos-1 FROM unnest($2::uuid[]) WITH ORDINALITY i(id,pos) WHERE c.actor_id=$1 AND c.pack_id=i.id',
+        [user.actorId, ids],
+      );
+    });
     this.activity.record('sticker_pack.reordered', { actorId: user.actorId });
   }
   async takedown(
@@ -342,16 +365,25 @@ export class StickersService {
         lock: { mode: 'pessimistic_write', tables: ['stickers'] },
       });
       if (single && !items.length) throw missing();
-      const posts = await m.findBy(Post, {
-        stickerId: In(items.map((s) => s.id)),
-        deletedAt: IsNull(),
-      });
+      const posts: Pick<Post, 'id' | 'replyToPostId'>[] = await m.query(
+        `
+        WITH changed AS (
+          UPDATE posts SET sticker_id=NULL,
+            edited_at=greatest(clock_timestamp(), coalesce(edited_at,created_at)+interval '1 millisecond')
+          WHERE sticker_id=ANY($1::uuid[]) AND deleted_at IS NULL
+          RETURNING id,reply_to_post_id
+        )
+        SELECT id,reply_to_post_id AS "replyToPostId" FROM changed
+        ORDER BY coalesce(reply_to_post_id,id),id`,
+        [items.map((s) => s.id)],
+      );
+      // The outbox locks one key per parent. Always visit those keys in order.
       if (single) await m.delete(Sticker, id);
       else await m.delete(StickerPack, packId);
       if (items.length)
         await m.delete(Media, { id: In(items.map((s) => s.mediaId)) });
       for (const post of posts)
-        await this.outbox.add(m, postChange(post, 'edited'));
+        await this.outbox.add(m, postChange(post, 'sticker_removed'));
       await m.insert(ModerationAction, {
         id: newId(),
         targetActorId: pack.ownerActorId,
@@ -359,18 +391,17 @@ export class StickersService {
         action: single ? 'takedown_sticker' : 'takedown_sticker_pack',
         reason: reason ?? null,
       });
-      return {
-        keys: items.flatMap((s) =>
-          s.media?.storageKey ? [s.media.storageKey] : [],
-        ),
-        packId,
-      };
+      const keys = items.flatMap((s) =>
+        s.media?.storageKey ? [s.media.storageKey] : [],
+      );
+      await this.cleanup.queue(m, keys);
+      return { keys, packId };
     });
     this.outbox.notify();
     this.activity.record(
       single ? 'sticker.taken_down' : 'sticker_pack.taken_down',
       { actorId: user.actorId, packId, stickerId: single ? id : undefined },
     );
-    if (keys.length) await this.storage.delete(keys);
+    await this.cleanup.flush(keys);
   }
 }

@@ -1,4 +1,5 @@
 import type { AccountRecordJson, ChatKeyEnvelopeJson } from '@pletyvo/e2ee'
+import type { Packs } from '../stickers'
 import { api } from '../api'
 import { pageOf } from '../usePaged'
 import type { ActorSummary, Page } from '../views'
@@ -125,6 +126,12 @@ export const chatKeysOf = (id: string) => api<ChatKeyList>(`/conversations/${id}
 
 export const postChatKey = (id: string, envelope: ChatKeyEnvelopeJson) =>
   api<unknown>(`/conversations/${id}/keys`, { method: 'POST', body: { envelope } })
+
+// Refresh the full picker without telling the server which sticker was chosen.
+export async function availableStickerIds() {
+  const { packs } = await api<Packs>('/stickers/picker')
+  return new Set(packs.filter((pack) => pack.available).flatMap((pack) => pack.stickers.map((item) => item.id)))
+}
 
 export const postMessage = (id: string, body: SendBody) =>
   api<MessageRow>(`/conversations/${id}/messages`, { method: 'POST', body })
