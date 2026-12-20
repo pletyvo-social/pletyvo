@@ -62,6 +62,14 @@ export {
   encryptMessage,
 } from './message.js';
 export {
+  type ReactionContext,
+  type ReactionPayload,
+  REACTION_CIPHERTEXT_BYTES,
+  decryptReaction,
+  encryptReaction,
+  isReactionEmoji,
+} from './reaction.js';
+export {
   decryptFile,
   decryptFileStream,
   encryptFile,
