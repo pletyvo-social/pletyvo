@@ -100,6 +100,7 @@ describe('GroupSettingsMembers: inviting', () => {
   it('keeps an address typed while the one before it is invited', async () => {
     let invited!: (response: Response) => void
     const member = {
+      id: 'm-olena',
       actor: { id: 'a1', type: 'person', username: 'olena', handle: '@olena@pletyvo.test', displayName: null, url: '', avatar: null },
       role: 'member',
       status: 'invited',
@@ -115,5 +116,41 @@ describe('GroupSettingsMembers: inviting', () => {
     type(field, 'taras')
     await act(async () => invited(answer(member, 201)))
     expect(field.value).toBe('taras')
+  })
+})
+
+describe('GroupSettingsMembers: a request refused, then made again', () => {
+  it('shows the new request of someone whose earlier one was refused here', async () => {
+    const request = (id: string) => ({
+      id,
+      actor: {
+        id: 'a2',
+        type: 'person',
+        username: 'petro',
+        handle: '@petro@pletyvo.test',
+        displayName: null,
+        url: '',
+        avatar: null,
+      },
+      role: 'member',
+      status: 'pending',
+      joinedAt: null,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+        if (url.includes('status=pending') && url.includes('cursor=')) return answer({ items: [request('m2')], nextCursor: null })
+        if (url.includes('status=pending')) return answer({ items: [request('m1')], nextCursor: 'next' })
+        return answer({ items: [], nextCursor: null })
+      }),
+    )
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(GroupSettingsMembers, { group }))))
+    const press = (label: string) =>
+      act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+    await press('Refuse')
+    expect(container.textContent).not.toContain('@petro@pletyvo.test')
+    await press('Show more')
+    expect(container.textContent).toContain('@petro@pletyvo.test')
   })
 })

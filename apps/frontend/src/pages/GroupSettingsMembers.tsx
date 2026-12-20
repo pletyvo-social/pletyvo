@@ -33,10 +33,10 @@ const CHANGED_MEANWHILE = new Set(['MEMBERSHIP_CHANGED', 'MEMBER_STATUS_CONFLICT
 const addressOf = (m: MemberView) => m.actor.handle ?? m.actor.username ?? m.actor.id
 
 /**
- * One membership: a person can leave or be removed and come back, and
- * that's another one, which must not be hidden with the first.
+ * One membership: a person can leave, be removed or be refused and come
+ * back, and that's another one, which must not be hidden with the first.
  */
-const keyOf = (m: MemberView) => `${m.actor.id}|${m.status}|${m.joinedAt ?? ''}`
+const keyOf = (m: MemberView) => m.id ?? `${m.actor.id}|${m.status}|${m.joinedAt ?? ''}`
 
 /**
  * One of the group's lists (its requests, invitations, members or bans),

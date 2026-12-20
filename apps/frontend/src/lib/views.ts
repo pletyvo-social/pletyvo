@@ -167,6 +167,8 @@ export type GroupView = GroupBase & {
 
 /** `GroupMember`. */
 export type MemberView = {
+  /** The membership; null in the list of a group of another server. */
+  id: string | null
   actor: ActorSummary
   role: GroupRole
   status: Membership['status']

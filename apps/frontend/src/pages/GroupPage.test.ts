@@ -61,6 +61,7 @@ function groupView(
 
 function member(n: number, role: MemberView['role'] = 'member'): MemberView {
   return {
+    id: `membership-${n}`,
     actor: {
       id: `actor-${n}`,
       type: 'person',
@@ -626,9 +627,10 @@ describe('hidden members', () => {
 })
 
 /** Someone who asked to join. */
-const asking = (): MemberView => ({ ...member(5), status: 'pending', joinedAt: null })
+const asking = (): MemberView => ({ ...member(5), id: 'membership-5-asking', status: 'pending', joinedAt: null })
 /** Someone of another Pletyvo server, invited. */
 const remoteInvited = (): MemberView => ({
+  id: 'membership-remote-6',
   actor: { ...member(6).actor, username: 'taras', handle: '@taras@b.example', displayName: 'Тарас', url: 'https://b.example/users/taras' },
   role: 'member',
   status: 'invited',
@@ -904,7 +906,7 @@ describe('GroupSettingsPage: members tab', () => {
 
   it('shows a kicked member who came back, on a later page', async () => {
     view = moderator()
-    const back = { ...member(3), joinedAt: '2026-12-15T12:00:00.000Z' }
+    const back = { ...member(3), id: 'membership-3-back', joinedAt: '2026-12-15T12:00:00.000Z' }
     const base = vi.mocked(api).getMockImplementation()!
     vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
       if (path.startsWith('/groups/kino/members?status=active')) {
