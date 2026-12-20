@@ -66,7 +66,8 @@ export class MessageReactionsService {
    * `reactor` reacts to the message, or changes their reaction: in a chat
    * both people took up, under a chat key of it wrapped to both people's
    * keys of now. Someone the other person blocked still sees their own
-   * reaction; the other person never does.
+   * reaction; the other person never does. One they saw before the block,
+   * changed during it, is taken back for them.
    */
   async react(
     conversationId: string,
@@ -115,6 +116,13 @@ export class MessageReactionsService {
         message.undelivered ||
         blocks.some((block) => block.blockerActorId === otherId);
 
+      // The reaction it replaces, if the other person saw that one.
+      const replaced = await manager.findOne(MessageReaction, {
+        select: { uri: true, undelivered: true },
+        where: { messageId, actorId: reactor.id },
+      });
+      const takenFromThem = undelivered && replaced?.undelivered === false;
+
       const id = newId();
       await manager
         .createQueryBuilder()
@@ -143,9 +151,26 @@ export class MessageReactionsService {
         );
         recorded = true;
       }
-      return [reactor.id, ...(undelivered ? [] : [otherId])].filter((actorId) =>
-        local.has(actorId),
-      );
+      // Changed while the other person blocks the reactor: the one they saw
+      // is taken back for them, as a message deleted then would be, and
+      // the new one is the reactor's alone.
+      if (takenFromThem && !local.has(otherId)) {
+        await this.outbox.add(
+          manager,
+          messageUnreacted({
+            conversationId,
+            messageUri: message.uri,
+            actorId: reactor.id,
+            uri: replaced.uri,
+            at: new Date(this.clock.now()).toISOString(),
+          }),
+        );
+        recorded = true;
+      }
+      return [
+        reactor.id,
+        ...(!undelivered || takenFromThem ? [otherId] : []),
+      ].filter((actorId) => local.has(actorId));
     });
     if (recorded) this.outbox.notify();
     this.activity.record('message.reacted', {

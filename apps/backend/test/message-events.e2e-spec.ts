@@ -321,6 +321,39 @@ describe('Live events and push for messages (e2e)', () => {
     });
   });
 
+  it('tells who blocked the reactor that the reaction they saw was taken back, when it is changed', async () => {
+    const { alice, bob, id } = await friends();
+    const sent = await alice.send(id, 'реагуй');
+    const reactAs = (ciphertext: string) =>
+      http()
+        .put(`/api/v1/conversations/${id}/messages/${sent.id}/reaction`)
+        .set(bob.person.auth)
+        .send({ keyId: sent.keyId, ciphertext })
+        .expect(200);
+    await reactAs(toBase64Url(randomBytes(284)));
+    await http()
+      .put(`/api/v1/blocks/${name(bob.person)}`)
+      .set(alice.person.auth)
+      .expect(204);
+    const hers = await tab(alice);
+
+    // Changed while she blocks him: the one she saw goes, the new one is his alone.
+    await reactAs(toBase64Url(randomBytes(284)));
+    expect(await next(hers, 'message_reaction')).toEqual({
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: sent.id },
+    });
+    const of = async (who: Device) =>
+      (
+        await http()
+          .get(`/api/v1/conversations/${id}/messages/${sent.id}/reactions`)
+          .set(who.person.auth)
+          .expect(200)
+      ).body.items as { mine: boolean }[];
+    expect(await of(alice)).toEqual([]);
+    expect(await of(bob)).toEqual([expect.objectContaining({ mine: true })]);
+  });
+
   it('the push names who wrote and where to read it, in the receiver`s language, and nothing of the message', async () => {
     const { alice, bob, id } = await friends('uk');
     await http()
