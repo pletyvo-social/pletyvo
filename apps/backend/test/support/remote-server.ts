@@ -46,6 +46,8 @@ export class RemoteServer {
     string,
     (url: URL) => number | object | Uint8Array
   >();
+  /** Paths that never answer (`hang()`), until `unhang()`. */
+  private readonly hanging = new Set<string>();
   /** Names WebFinger answers besides `remote`, and their actor ids (`webFinger()`). */
   private readonly names = new Map<string, string>();
   /** What a POST, PUT or DELETE of a path answers (`answer()`). */
@@ -76,6 +78,8 @@ export class RemoteServer {
     remote.server = createServer((req, res) => {
       if (req.method === 'GET')
         remote.gets.push({ path: req.url!, signedBy: signerOf(req.headers) });
+      // Never answered: the asking side's time limits decide.
+      if (remote.hanging.has(new URL(req.url!, 'http://x').pathname)) return;
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
         res.end(JSON.stringify(remote.actorDocument()));
@@ -331,6 +335,15 @@ export class RemoteServer {
       usage: { users: {}, localPosts: 0 },
       metadata: groupMembers ? { pletyvo: { groupMembers: 1 } } : {},
     }));
+  }
+
+  /** GETs of `path` get no answer at all until `unhang(path)`. */
+  hang(path: string): void {
+    this.hanging.add(path);
+  }
+
+  unhang(path: string): void {
+    this.hanging.delete(path);
   }
 
   /** WebFinger answers `acct:{name}@{this server}` with `actorId`. */

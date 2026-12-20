@@ -2549,13 +2549,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
               schema:
@@ -2685,7 +2693,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
           content:
             application/json:
               schema:
@@ -2748,13 +2756,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `REMOTE_GROUPS_UNSUPPORTED`: A group of another Pletyvo server whose server doesn't take members from this one."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
               schema:
@@ -2804,7 +2826,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).
             - `NOT_A_MEMBER`: The user has no membership, request or invitation in the group (a ban stays).
           content:
             application/json:
@@ -2820,6 +2842,14 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
               schema:
@@ -2898,13 +2928,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
               schema:
@@ -2971,7 +3009,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).
             - `PROFILE_NOT_FOUND`: Nobody by that name, here or on that server, or the handle is no address.
           content:
             application/json:
@@ -3086,7 +3124,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
           content:
             application/json:
@@ -3102,6 +3140,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `REMOTE_MEMBER_ROLE`: A role above member for someone of another server: for people here alone, for now."
           content:
             application/json:
               schema:
@@ -3173,7 +3217,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `GROUP_NOT_FOUND`: No local group by that name.
+            - `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).
             - `MEMBER_NOT_FOUND`: No local person by that name, or they have no member, request, invitation or ban in the group.
           content:
             application/json:
@@ -4190,7 +4234,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The person isn't an active member of the group."
+          description: "- `NOT_A_MEMBER`: The person isn't an active member of the group."
           content:
             application/json:
               schema:
@@ -4318,13 +4362,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          description: |-
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server of a group of another Pletyvo server didn't answer, and the group isn't known here (one known shows what is kept here instead)."
           content:
             application/json:
               schema:
@@ -4416,7 +4468,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only."
+          description: |-
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
               schema:
@@ -4429,6 +4483,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server of a group of another Pletyvo server didn't answer, and the group isn't known here (one known shows what is kept here instead)."
           content:
             application/json:
               schema:
@@ -4477,6 +4537,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
           content:
             application/json:
               schema:
@@ -4608,6 +4674,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/posts/{id}/comments:
     get:
       summary: A post's comments
@@ -4673,6 +4745,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       summary: Comment on a post
       description: Plain text, up to 2000 characters, links made clickable, and up to 10 pictures; one of the two at least. On a person's wall, anyone signed in who may read the post; on a group's, its active members. The comment has the post's visibility. Edit (its text) and delete it as a post (`/posts/{id}`).
@@ -4726,6 +4804,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid JSON.
             - `INVALID_MEDIA`: One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.
+            - `CONTENT_REQUIRED`: On the wall of a group of another Pletyvo server: words only, no pictures or `as` (for now).
           content:
             application/json:
               schema:
@@ -4738,7 +4817,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "403":
           description: |-
-            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member.
+            - `NOT_A_MEMBER`: The post is on a group's wall and the user isn't an active member (there, for a group of another server).
             - `CANNOT_POST_AS`: `as` is neither the user, nor a live persona of theirs in this wall's group, nor the group they moderate; or the wall is no group's.
           content:
             application/json:
@@ -4758,6 +4837,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
           content:
             application/json:
               schema:
@@ -4810,6 +4895,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       summary: Take a like back
       description: Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.
@@ -4853,6 +4944,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: On the wall of a group of another Pletyvo server, whose server didn't answer."
           content:
             application/json:
               schema:
@@ -9426,24 +9523,33 @@ components:
       properties:
         slug:
           type: string
+          maxLength: 30
         handle:
           type: string
+          maxLength: 320
         uri:
           type: string
+          maxLength: 2048
           format: uri
           description: The group's ActivityPub id.
         name:
           type: string
+          minLength: 1
+          maxLength: 80
         description:
           nullable: true
           type: string
+          maxLength: 2000
         rules:
           nullable: true
           type: string
+          maxLength: 5000
         topics:
+          maxItems: 5
           type: array
           items:
             type: string
+            maxLength: 30
         joinPolicy:
           type: string
           enum:
@@ -9530,9 +9636,11 @@ components:
       properties:
         url:
           type: string
+          maxLength: 2048
           format: uri
         smallUrl:
           type: string
+          maxLength: 2048
           format: uri
         width:
           type: integer
@@ -9541,6 +9649,7 @@ components:
         alt:
           nullable: true
           type: string
+          maxLength: 1500
       required:
         - url
         - smallUrl
@@ -9595,12 +9704,14 @@ components:
       properties:
         uri:
           type: string
+          maxLength: 2048
           format: uri
           description: The post's ActivityPub id.
         author:
           $ref: "#/components/schemas/RemoteActor"
         contentHtml:
           type: string
+          maxLength: 100000
           description: Safe HTML.
         media:
           type: array
@@ -9637,15 +9748,18 @@ components:
       properties:
         uri:
           type: string
+          maxLength: 2048
           format: uri
           description: The actor's ActivityPub id.
         handle:
           type: string
+          maxLength: 320
           description: "`@name@server`."
         name:
           nullable: true
           description: The display name.
           type: string
+          maxLength: 200
         type:
           type: string
           enum:
@@ -9709,6 +9823,7 @@ components:
       properties:
         uri:
           type: string
+          maxLength: 2048
           format: uri
         likes:
           type: integer
@@ -9758,14 +9873,17 @@ components:
       properties:
         uri:
           type: string
+          maxLength: 2048
           format: uri
         postUri:
           type: string
+          maxLength: 2048
           format: uri
         author:
           $ref: "#/components/schemas/RemoteActor"
         contentHtml:
           type: string
+          maxLength: 100000
           description: Safe HTML.
         media:
           type: array

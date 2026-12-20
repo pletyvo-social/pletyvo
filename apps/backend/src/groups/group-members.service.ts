@@ -21,7 +21,10 @@ import {
   GROUP_MEMBER_TOPICS,
 } from '../federation/federation-outbox.js';
 import { GroupPeers } from '../federation/group-peers.js';
-import { RemoteActors } from '../federation/remote-actors.js';
+import {
+  RemoteActors,
+  serverUnreachable,
+} from '../federation/remote-actors.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
@@ -362,6 +365,15 @@ export class GroupMembersService {
 
       if (input.role && input.role !== target.role) {
         if (target.status !== 'active') throw statusConflict();
+        // Roles above member are for people here, for now (their servers
+        // have no part in running the group).
+        if (person.domain !== null && input.role !== 'member') {
+          throw new AppException(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            'REMOTE_MEMBER_ROLE',
+            'errors.groups.remoteMemberRole',
+          );
+        }
         await this.authorization.authorize(
           GroupPolicy,
           'setRole',
@@ -554,7 +566,9 @@ export class GroupMembersService {
     }
     const address = parseAddress(handle);
     if (!address) throw notFound();
-    if (!(await this.peers.supports(address.host))) {
+    const peer = await this.peers.status(address.host);
+    if (peer === 'unknown') throw serverUnreachable();
+    if (peer === 'no') {
       throw new AppException(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'REMOTE_GROUPS_UNSUPPORTED',

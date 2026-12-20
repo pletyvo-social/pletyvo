@@ -288,6 +288,18 @@ describe('Group members from other servers (e2e)', () => {
       expect(remove.target).toBe(url);
     });
 
+    it('gives a member of another server no role above member, for now', async () => {
+      const owner = await registerUser(t);
+      const { slug } = await createGroup(owner, 'open');
+      await remoteRow(pletyvo, slug, 'active');
+      const res = await http()
+        .patch(member(slug, remoteHandle(pletyvo)))
+        .set(owner.auth)
+        .send({ role: 'moderator' })
+        .expect(422);
+      expect(res.body.errorCode).toBe('REMOTE_MEMBER_ROLE');
+    });
+
     it('tells other servers nothing about people here', async () => {
       const owner = await registerUser(t);
       const local = await registerUser(t);

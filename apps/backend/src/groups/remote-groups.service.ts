@@ -96,6 +96,42 @@ export interface RemotePostState {
 /** The group's server didn't answer, or not with anything usable. */
 class Unreachable extends Error {}
 
+/** The time one request here may spend fetching pictures and people from other servers. */
+const REQUEST_BUDGET_MS = 8_000;
+/** Pictures of one post fetched at once. */
+const PICTURES_AT_ONCE = 4;
+/** People looked up at once, for a list of members. */
+const LOOKUPS_AT_ONCE = 5;
+
+/**
+ * What is left of a request's time for fetching from other servers: what
+ * isn't fetched in it is fetched by a later one (a picture, someone in a
+ * list), so a slow server holds no request for long.
+ */
+class Budget {
+  private readonly until = Date.now() + REQUEST_BUDGET_MS;
+
+  left(): number {
+    return this.until - Date.now();
+  }
+
+  spent(): boolean {
+    return this.left() < 250;
+  }
+}
+
+/** `work` for each of `items`, `atOnce` at a time, in order. */
+async function inTurns<T, R>(
+  items: T[],
+  atOnce: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += atOnce)
+    results.push(...(await Promise.all(items.slice(i, i + atOnce).map(work))));
+  return results;
+}
+
 /**
  * What the group's server answers with an error, and how this server says
  * it to its own person (its own words for the same code).
@@ -108,6 +144,7 @@ const RELAYED_ERRORS: Record<string, I18nKey> = {
   MEMBERS_HIDDEN: 'errors.groups.membersHidden',
   POST_NOT_FOUND: 'errors.posts.notFound',
   REMOTE_GROUPS_UNSUPPORTED: 'errors.groups.remoteUnsupported',
+  NOT_A_MEMBER: 'errors.groups.notAMember',
   FORBIDDEN: 'errors.http.forbidden',
 };
 
@@ -176,7 +213,7 @@ export class RemoteGroupsService {
         remoteGroupCardSchema,
       );
       await this.keepMembership(viewer, group, card.membership);
-      const kept = await this.keepCard(group, card);
+      const kept = await this.keepCard(group, card, new Budget());
       return this.viewOf(group, card, false, await this.pictures(kept));
     } catch (error) {
       if (error instanceof Unreachable) return this.lastKnown(viewer, group);
@@ -216,8 +253,9 @@ export class RemoteGroupsService {
         remoteGroupPostPageSchema,
       );
       const posts: Post[] = [];
+      const budget = new Budget();
       for (const item of page.items) {
-        const kept = await this.keepPost(group, item);
+        const kept = await this.keepPost(group, item, budget);
         if (kept) posts.push(kept);
       }
       return { group, posts, nextCursor: page.nextCursor, unreachable: false };
@@ -245,10 +283,11 @@ export class RemoteGroupsService {
       ),
     );
     const actors = new Map<string, Actor>();
-    for (const item of page.items) {
-      const actor = await this.actorAt(item.actor.uri);
+    const budget = new Budget();
+    await inTurns(page.items, LOOKUPS_AT_ONCE, async (item) => {
+      const actor = await this.actorAt(item.actor.uri, budget);
       if (actor) actors.set(item.actor.uri, actor);
-    }
+    });
     const summaries = await this.profiles.summaries(
       [...actors.values()].map((actor) => actor.id),
     );
@@ -305,7 +344,20 @@ export class RemoteGroupsService {
     name: string,
     expect?: 'active' | 'pending' | 'invited',
   ): Promise<void> {
-    const group = await this.group(viewer, name);
+    let group: Actor;
+    try {
+      group = await this.group(viewer, name);
+    } catch (error) {
+      // A group its server no longer has for people here (or that takes
+      // no group members now): what is kept of it here goes all the same.
+      if (
+        error instanceof AppException &&
+        error.errorCode === 'GROUP_NOT_FOUND' &&
+        (await this.dropHere(viewer, name))
+      )
+        return;
+      throw error;
+    }
     const query = expect ? `?expect=${expect}` : '';
     await this.act(viewer, group, () =>
       this.call(
@@ -438,8 +490,9 @@ export class RemoteGroupsService {
     );
     const comments: Post[] = [];
     const likes = new Map<string, { count: number; liked: boolean }>();
+    const budget = new Budget();
     for (const item of page.items) {
-      const kept = await this.keepComment(post, item);
+      const kept = await this.keepComment(post, item, budget);
       if (!kept) continue;
       comments.push(kept);
       likes.set(kept.id, { count: item.likes, liked: item.liked });
@@ -456,7 +509,7 @@ export class RemoteGroupsService {
         content,
       }),
     );
-    const kept = await this.keepComment(post, made);
+    const kept = await this.keepComment(post, made, new Budget());
     if (!kept) throw this.unreachable(group);
     return kept;
   }
@@ -474,6 +527,16 @@ export class RemoteGroupsService {
       ),
     );
     await this.db.transaction((manager) => deletePost(manager, comment));
+  }
+
+  /** Deletes `viewer`'s copy of their membership in the group `name` names; whether there was one. */
+  private async dropHere(viewer: Viewer, name: string): Promise<boolean> {
+    const address = this.address(name);
+    const group =
+      address && (await this.remoteActors.known(address.name, address.host));
+    if (!group) return false;
+    await this.keepMembership(viewer, group, null);
+    return true;
   }
 
   /** Cards of groups on other servers, among `groupActorIds`, for lists of groups (GroupsService.mine()). */
@@ -527,7 +590,9 @@ export class RemoteGroupsService {
   private async group(viewer: Viewer | null, name: string): Promise<Actor> {
     const address = this.address(name);
     if (!address || !viewer?.id) throw groupNotFound();
-    if (!(await this.peers.supports(address.host))) throw groupNotFound();
+    // A server that says it takes no group members has none for people
+    // here; a silent one is asked all the same (its silence shows then).
+    if ((await this.peers.status(address.host)) === 'no') throw groupNotFound();
     let actor = await this.remoteActors.known(address.name, address.host);
     if (actor?.type !== 'group') {
       const user = { id: viewer.id, actorId: viewer.actorId };
@@ -559,12 +624,33 @@ export class RemoteGroupsService {
   private async keepComment(
     post: Post,
     item: RemoteComment,
+    budget: Budget,
   ): Promise<Post | null> {
+    // A comment kept on the group's server (whoever wrote it).
+    const group = await this.wallOf(post);
+    if (!this.ofServer(group, item.uri)) return null;
     const text = htmlToPlainText(item.contentHtml, MAX_COMMENT_LENGTH);
     const html = renderPlainText(text);
     const known = await this.posts.findOneBy({ uri: item.uri });
     if (known) {
-      if (known.deletedAt || known.replyToPostId !== post.id) return null;
+      if (
+        known.replyToPostId !== post.id ||
+        known.wallActorId !== post.wallActorId
+      )
+        return null;
+      // Forgotten with its post: back with it.
+      if (known.deletedAt) {
+        await this.posts.update(
+          { id: known.id },
+          {
+            deletedAt: null,
+            contentSource: text,
+            contentHtml: html,
+            editedAt: item.editedAt,
+          },
+        );
+        return this.posts.findOneByOrFail({ id: known.id });
+      }
       if (known.contentSource !== text)
         await this.posts.update(
           { id: known.id },
@@ -572,7 +658,7 @@ export class RemoteGroupsService {
         );
       return this.posts.findOneByOrFail({ id: known.id });
     }
-    const author = await this.actorAt(item.author.uri);
+    const author = await this.actorAt(item.author.uri, budget);
     if (!author) return null;
     await this.posts
       .createQueryBuilder()
@@ -595,13 +681,27 @@ export class RemoteGroupsService {
     return this.posts.findOneBy({ uri: item.uri });
   }
 
+  /** Whether `uri` is an address of the group's own server. */
+  private ofServer(group: Actor, uri: string): boolean {
+    try {
+      return new URL(uri).origin === new URL(group.uri).origin;
+    } catch {
+      return false;
+    }
+  }
+
   private slugOf(group: Actor): string {
     return encodeURIComponent(group.username!);
   }
 
-  /** Runs what changes something there; its silence is a 502. */
+  /**
+   * Runs what asks or changes something there; its silence is a 502. When
+   * its server says the person is no longer in the group (or there is no
+   * group), their copy here goes; when a post is gone for them, their
+   * membership is read again.
+   */
   private async act<T>(
-    _viewer: Viewer,
+    viewer: Viewer,
     group: Actor,
     work: () => Promise<T>,
   ): Promise<T> {
@@ -609,6 +709,20 @@ export class RemoteGroupsService {
       return await work();
     } catch (error) {
       if (error instanceof Unreachable) throw this.unreachable(group);
+      if (error instanceof AppException) {
+        if (['NOT_A_MEMBER', 'GROUP_NOT_FOUND'].includes(error.errorCode))
+          await this.keepMembership(viewer, group, null);
+        else if (error.errorCode === 'POST_NOT_FOUND')
+          await this.call(
+            viewer,
+            group,
+            'GET',
+            `/groups/${this.slugOf(group)}`,
+            remoteGroupCardSchema,
+          )
+            .then((card) => this.keepMembership(viewer, group, card.membership))
+            .catch(() => undefined);
+      }
       throw error;
     }
   }
@@ -734,9 +848,10 @@ export class RemoteGroupsService {
   ): GroupView {
     return {
       id: group.id,
-      // Its address is its name here: `/g/@slug@server`.
-      slug: card.handle,
-      handle: card.handle,
+      // Its address is its name here: `/g/@slug@server`, from what is
+      // known of its actor, whatever its server says.
+      slug: `@${group.username}@${group.domain}`,
+      handle: `@${group.username}@${group.domain}`,
       url: group.uri,
       name: card.name,
       description: card.description,
@@ -780,27 +895,22 @@ export class RemoteGroupsService {
   ): Promise<void> {
     const own = { groupActorId: group.id, memberActorId: viewer.actorId };
     const before = await this.members.findOneBy(own);
-    if (!membership) {
+    // None, or a ban (not kept: its server answers it whenever asked).
+    if (!membership || membership.status === 'banned') {
       if (before) {
         await this.members.delete({ id: before.id });
-        await this.memberships.forget(group.id);
+        await this.memberships.dropped(before);
       }
       return;
     }
-    // A ban isn't kept: its server answers it whenever asked.
-    if (membership.status === 'banned') {
-      if (before) {
-        await this.members.delete({ id: before.id });
-        await this.memberships.forget(group.id);
-      }
-      return;
-    }
+    // Kept as a member whatever its server says: a role above it would
+    // give powers over what this server keeps (deleting its copies).
     if (before) {
       await this.members.update(
         { id: before.id },
         {
           status: membership.status,
-          role: membership.role,
+          role: 'member',
           joinedAt:
             membership.status === 'active'
               ? (membership.joinedAt ?? before.joinedAt ?? new Date())
@@ -814,7 +924,7 @@ export class RemoteGroupsService {
         .values({
           id: newId(),
           ...own,
-          role: membership.role,
+          role: 'member',
           status: membership.status,
           joinedAt:
             membership.status === 'active'
@@ -838,6 +948,7 @@ export class RemoteGroupsService {
   private async keepCard(
     group: Actor,
     card: RemoteGroupCard,
+    budget: Budget,
   ): Promise<RemoteGroup | null> {
     await this.actorRows.update(
       { id: group.id },
@@ -856,7 +967,7 @@ export class RemoteGroupsService {
     ) => {
       if (!picture) return { id: null, source: null };
       if (picture.url === source) return { id: mediaId ?? null, source };
-      const id = await this.copyPicture(group, picture, kind);
+      const id = await this.copyPicture(group, picture, kind, budget);
       return { id, source: id ? picture.url : null };
     };
     const [avatar, cover] = await Promise.all([
@@ -895,7 +1006,9 @@ export class RemoteGroupsService {
     owner: Actor,
     picture: RemoteImage,
     kind: 'avatar' | 'cover' | 'post_image',
+    budget: Budget,
   ): Promise<string | null> {
+    if (budget.spent()) return null;
     try {
       const url = new URL(picture.url);
       if (url.protocol !== 'https:' && !this.settings.allowInsecure)
@@ -903,7 +1016,9 @@ export class RemoteGroupsService {
       if (!this.settings.allowPrivateAddress) await validatePublicUrl(url.href);
       const response = await fetch(url, {
         redirect: 'manual',
-        signal: AbortSignal.timeout(PICTURE_TIMEOUT_MS),
+        signal: AbortSignal.timeout(
+          Math.min(PICTURE_TIMEOUT_MS, budget.left()),
+        ),
       });
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -937,12 +1052,36 @@ export class RemoteGroupsService {
   private async keepPost(
     group: Actor,
     item: RemoteGroupPost,
+    budget: Budget,
   ): Promise<Post | null> {
+    // Only a post of the group's own server, written there (phase 1: its
+    // people write there): never one of this server or a third one.
+    if (
+      !this.ofServer(group, item.uri) ||
+      !this.ofServer(group, item.author.uri)
+    )
+      return null;
     const text = htmlToPlainText(item.contentHtml, MAX_POST_LENGTH);
     const html = renderPlainText(text);
     const known = await this.posts.findOneBy({ uri: item.uri });
     if (known) {
-      if (known.deletedAt) return null;
+      // Kept for this group's wall alone.
+      if (known.wallActorId !== group.id || known.replyToPostId !== null)
+        return null;
+      // Forgotten when nobody here was a member (RemoteGroupMemberships
+      // .forget()): back, as its server shows it now.
+      if (known.deletedAt)
+        return this.revive(group, known, item, text, html, budget);
+      // Pictures a slower request couldn't fetch: fetched now.
+      if (
+        item.media.length > 0 &&
+        !(await this.db.getRepository(PostMedia).existsBy({ postId: known.id }))
+      ) {
+        const author = await this.actorRows.findOneBy({
+          id: known.authorActorId,
+        });
+        if (author) await this.keepPictures(known, author, item.media, budget);
+      }
       if (known.contentSource !== text) {
         await this.posts.update(
           { id: known.id },
@@ -952,7 +1091,7 @@ export class RemoteGroupsService {
       }
       return known;
     }
-    const author = await this.actorAt(item.author.uri);
+    const author = await this.actorAt(item.author.uri, budget);
     if (!author) return null;
     const visibility =
       item.visibility === 'members' ? 'followers' : item.visibility;
@@ -998,7 +1137,53 @@ export class RemoteGroupsService {
       stored = (await insert(this.db.manager)).raw.length > 0;
     }
     const post = await this.posts.findOneBy({ uri: item.uri });
-    if (post && stored) await this.keepPictures(post, author, item.media);
+    if (post && stored)
+      await this.keepPictures(post, author, item.media, budget);
+    return post;
+  }
+
+  /**
+   * A post forgotten here (deleted when nobody here was a member) brought
+   * back as its server shows it: words, pictures, its place. One for
+   * members only while someone here is one. Null when it can't be.
+   */
+  private async revive(
+    group: Actor,
+    known: Post,
+    item: RemoteGroupPost,
+    text: string,
+    html: string,
+    budget: Budget,
+  ): Promise<Post | null> {
+    const revived = await this.db.transaction(async (manager) => {
+      if (known.visibility === 'followers') {
+        await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+          group.id,
+        ]);
+        if (
+          !(await manager.existsBy(GroupMember, {
+            groupActorId: group.id,
+            status: 'active',
+          }))
+        )
+          return false;
+      }
+      const { affected } = await manager.update(
+        Post,
+        { id: known.id, deletedAt: Not(IsNull()) },
+        {
+          deletedAt: null,
+          contentSource: text,
+          contentHtml: html,
+          editedAt: item.editedAt,
+        },
+      );
+      return !!affected;
+    });
+    if (!revived) return null;
+    const post = await this.posts.findOneByOrFail({ id: known.id });
+    const author = await this.actorRows.findOneBy({ id: post.authorActorId });
+    if (author) await this.keepPictures(post, author, item.media, budget);
     return post;
   }
 
@@ -1007,10 +1192,15 @@ export class RemoteGroupsService {
     post: Post,
     author: Actor,
     pictures: RemoteImage[],
+    budget: Budget,
   ): Promise<void> {
+    const ids = await inTurns(
+      pictures.slice(0, MAX_POST_MEDIA),
+      PICTURES_AT_ONCE,
+      (picture) => this.copyPicture(author, picture, 'post_image', budget),
+    );
     let position = 0;
-    for (const picture of pictures.slice(0, MAX_POST_MEDIA)) {
-      const id = await this.copyPicture(author, picture, 'post_image');
+    for (const id of ids) {
       if (!id) continue;
       await this.db
         .getRepository(PostMedia)
@@ -1019,15 +1209,22 @@ export class RemoteGroupsService {
   }
 
   /** The actor at `uri`: known here, or read from its server and kept. */
-  private async actorAt(uri: string): Promise<Actor | null> {
+  private async actorAt(uri: string, budget: Budget): Promise<Actor | null> {
     // Someone here (a comment of theirs, relayed back), or known already.
     const known =
       (await this.actorRows.findOneBy({ uri })) ??
       (await this.actors.findRemote(uri));
     if (known) return known;
+    if (budget.spent()) return null;
     try {
       const ctx = this.federation.context();
-      const object = await ctx.lookupObject(uri);
+      let timer: NodeJS.Timeout | undefined;
+      const object = await Promise.race([
+        ctx.lookupObject(uri),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(resolve, budget.left(), null);
+        }),
+      ]).finally(() => clearTimeout(timer));
       if (!isActor(object)) return null;
       const input = await toRemoteActor(
         object,

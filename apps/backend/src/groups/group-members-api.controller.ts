@@ -284,7 +284,7 @@ export class GroupMembersApiController {
       ...SIGNED,
       ...POST_NOT_FOUND,
       [HttpStatus.FORBIDDEN]: {
-        FORBIDDEN: "The person isn't an active member of the group.",
+        NOT_A_MEMBER: "The person isn't an active member of the group.",
       },
     },
   })

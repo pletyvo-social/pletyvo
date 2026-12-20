@@ -4,9 +4,11 @@ import sharp from 'sharp';
 import type { Repository } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { GroupMember } from '../src/groups/group-member.entity.js';
+import { GROUP_EVENTS } from '../src/groups/group.events.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
-import { actorUri } from './support/remote-friends.js';
+import { actorUri, until } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -156,6 +158,15 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
     return g;
   };
   const path = (g: Group) => `/api/v1/groups/${encodeURIComponent(g.handle)}`;
+  /** Signs `person` in again: after the clock moved past their access token. */
+  const signInAgain = async (person: Person) => {
+    const res = await http()
+      .post('/api/v1/auth/login')
+      .set('Origin', t.origin)
+      .send({ email: person.account.email, password: person.account.password })
+      .expect(200);
+    return { Authorization: `Bearer ${res.body.accessToken as string}` };
+  };
   const view = (g: Group, person: Person) =>
     http().get(path(g)).set(person.auth);
   const copyOf = async (g: Group, person: Person) => {
@@ -249,6 +260,18 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       ]);
     });
 
+    it('keeps no role above member for people here, whatever its server says', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.membership = {
+        role: 'moderator',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      };
+      await view(g, olena).expect(200);
+      expect((await copyOf(g, olena))?.role).toBe('member');
+    });
+
     it('drops its copy when the group’s server says the person is no longer in it', async () => {
       const g = group();
       const olena = await registerUser(t);
@@ -321,6 +344,95 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(await copyOf(g, olena)).toBeNull();
     });
 
+    it('forgets the invitation and its notification once turned down through the group’s server', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.membership = { role: 'member', status: 'invited', joinedAt: null };
+      await view(g, olena).expect(200);
+      // As its server would have told this one.
+      const copy = (await copyOf(g, olena))!;
+      const groupActor = await t.app.get(ActorsService).findRemote(g.id);
+      t.app.get(EventEmitter2).emit(GROUP_EVENTS.invited, {
+        groupId: groupActor!.id,
+        membershipId: copy.id,
+        actorId: groupActor!.id,
+        memberActorId: copy.memberActorId,
+      });
+      const invites = async () =>
+        (
+          (
+            await http()
+              .get('/api/v1/notifications')
+              .set(olena.auth)
+              .expect(200)
+          ).body as {
+            items: { type: string }[];
+          }
+        ).items.filter((n) => n.type === 'group_invite').length;
+      await until(async () => (await invites()) === 1);
+      await http()
+        .post(`${path(g)}/leave`)
+        .query({ expect: 'invited' })
+        .set(olena.auth)
+        .expect(204);
+      expect(await copyOf(g, olena)).toBeNull();
+      await until(async () => (await invites()) === 0);
+    });
+
+    it('turns down an invitation of a server that no longer takes group members, here at least', async () => {
+      const old = await RemoteServer.start();
+      try {
+        old.speaksPletyvo();
+        const slug = 'stara';
+        const id = `${old.origin}/groups/${slug}`;
+        const where = new URL(old.origin).host;
+        old.webFinger(slug, id);
+        old.serve(
+          `/groups/${slug}`,
+          old.personAt(`/groups/${slug}`, {
+            type: 'Group',
+            preferredUsername: slug,
+            name: 'Стара',
+          }),
+        );
+        old.serveWith(`/group-members-api/groups/${slug}`, () => ({
+          ...card({
+            slug,
+            id,
+            handle: `@${slug}@${where}`,
+            membership: null,
+            posts: [],
+            joinAnswer: { status: 200 },
+          }),
+          handle: `@${slug}@${where}`,
+          uri: id,
+          membership: { role: 'member', status: 'invited', joinedAt: null },
+        }));
+        const olena = await registerUser(t);
+        const handle = encodeURIComponent(`@${slug}@${where}`);
+        await http()
+          .get(`/api/v1/groups/${handle}`)
+          .set(olena.auth)
+          .expect(200);
+        old.speaksPletyvo({ groupMembers: false });
+        t.clock.advance(61 * 60_000);
+        const auth = await signInAgain(olena);
+        await http()
+          .post(`/api/v1/groups/${handle}/leave`)
+          .query({ expect: 'invited' })
+          .set(auth)
+          .expect(204);
+        const mine = await http()
+          .get('/api/v1/groups/mine')
+          .query({ status: 'invited' })
+          .set(auth)
+          .expect(200);
+        expect(mine.body.items).toEqual([]);
+      } finally {
+        await old.stop();
+      }
+    });
+
     it('asks to join, keeping the request', async () => {
       const g = group();
       const olena = await registerUser(t);
@@ -333,6 +445,40 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .set(olena.auth)
         .expect(200);
       expect((await copyOf(g, olena))?.status).toBe('pending');
+    });
+
+    it('shows the posts for members again once the person comes back', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const active = {
+        status: 200,
+        body: {
+          role: 'member',
+          status: 'active',
+          joinedAt: new Date().toISOString(),
+        },
+      };
+      g.joinAnswer = active;
+      await http()
+        .post(`${path(g)}/join`)
+        .set(olena.auth)
+        .expect(200);
+      await http()
+        .post(`${path(g)}/leave`)
+        .query({ expect: 'active' })
+        .set(olena.auth)
+        .expect(204);
+      expect(
+        (await feedOf(olena)).some((p) => p.content.includes('For members')),
+      ).toBe(false);
+      g.joinAnswer = active;
+      await http()
+        .post(`${path(g)}/join`)
+        .set(olena.auth)
+        .expect(200);
+      expect(
+        (await feedOf(olena)).some((p) => p.content.includes('For members')),
+      ).toBe(true);
     });
 
     it('leaves through the group’s server, and forgets its posts for members', async () => {
@@ -443,6 +589,22 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .set(olena.auth)
         .expect(502);
       expect(join.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+      // Still so once this server no longer remembers it takes group members.
+      t.clock.advance(61 * 60_000);
+      const auth = await signInAgain(olena);
+      const later = await http()
+        .get(`/api/v1/groups/${handle}`)
+        .set(auth)
+        .expect(200);
+      expect(later.body).toMatchObject({
+        name: 'Тиха група',
+        unreachable: true,
+      });
+      const joinLater = await http()
+        .post(`/api/v1/groups/${handle}/join`)
+        .set(auth)
+        .expect(502);
+      expect(joinLater.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
     });
   });
 
@@ -455,7 +617,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(res.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
     });
 
-    it('finds no group on a server that never answered', async () => {
+    it('says a server that never answered is silent', async () => {
       const gone = await RemoteServer.start();
       const where = new URL(gone.origin).host;
       await gone.stop();
@@ -463,7 +625,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       await http()
         .get(`/api/v1/groups/${encodeURIComponent(`@kino@${where}`)}`)
         .set(olena.auth)
-        .expect(404);
+        .expect(502);
     });
 
     it('shows no requests or bans of a group of another server', async () => {
@@ -698,6 +860,41 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       }
     });
 
+    it('forgets the membership when the group’s server says the person is no longer a member', async () => {
+      const { g, olena, kept } = await memberWithPosts();
+      a.answer('POST', '/group-members-api/posts/comments', () => ({
+        status: 403,
+        body: { statusCode: 403, errorCode: 'NOT_A_MEMBER', message: 'No' },
+      }));
+      try {
+        const res = await http()
+          .post(`/api/v1/posts/${kept[0].id}/comments`)
+          .set(olena.auth)
+          .send({ content: 'Still here?' })
+          .expect(403);
+        expect(res.body.errorCode).toBe('NOT_A_MEMBER');
+        expect(await copyOf(g, olena)).toBeNull();
+        expect(
+          (await feedOf(olena)).some((p) => p.content.includes('For members')),
+        ).toBe(false);
+      } finally {
+        a.answer(
+          'POST',
+          '/group-members-api/posts/comments',
+          (_url, body, signedBy) => {
+            const { uri, content } = body as { uri: string; content: string };
+            const made = comment(
+              uri,
+              content,
+              signedBy!.replace('#main-key', ''),
+            );
+            comments.set(uri, [...(comments.get(uri) ?? []), made]);
+            return { status: 201, body: made };
+          },
+        );
+      }
+    });
+
     it('finds the group’s posts in post search for its members here alone', async () => {
       const { olena } = await memberWithPosts();
       const stranger = await registerUser(t);
@@ -788,6 +985,37 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(res.body.appearance.avatar).toBeNull();
     });
 
+    it('answers in time when pictures don’t come, and copies them once they do', async () => {
+      const g = group();
+      const paths = [1, 2, 3].map((n) => `/media/${g.slug}-slow-${n}.png`);
+      for (const p of paths) {
+        a.hang(p);
+        a.serveBytes(p, await picture());
+      }
+      g.posts = [
+        {
+          ...(remotePost(g, '<p>Slow photos</p>', 'public') as object),
+          media: paths.map((p) => image(p)),
+        },
+      ];
+      const olena = await registerUser(t);
+      const started = Date.now();
+      const first = await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      expect(Date.now() - started).toBeLessThan(12_000);
+      expect(first.body.items[0].content).toContain('Slow photos');
+      expect(first.body.items[0].media).toEqual([]);
+
+      for (const p of paths) a.unhang(p);
+      const later = await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      expect(later.body.items[0].media).toHaveLength(3);
+    }, 30_000);
+
     it('copies the pictures of the group’s posts it keeps', async () => {
       const g = group();
       a.serveBytes(`/media/${g.slug}-photo.png`, await picture());
@@ -810,6 +1038,82 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .set(olena.auth)
         .expect(200);
       expect(asked(`/media/${g.slug}-photo.png`)).toBe(1);
+    });
+  });
+
+  describe('what the group’s server may not do', () => {
+    it('changes and shows no post of this server, or of another, through a page of its posts', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const own = (
+        await http()
+          .post(`/api/v1/walls/${olena.account.username}/posts`)
+          .set(olena.auth)
+          .send({ content: 'My own words' })
+          .expect(201)
+      ).body as { id: string; url: string };
+      const elsewhere = `https://elsewhere.example/posts/${newId()}`;
+      g.posts = [
+        {
+          ...(remotePost(g, '<p>Hacked</p>', 'public') as object),
+          uri: own.url,
+        },
+        {
+          ...(remotePost(g, '<p>Not theirs</p>', 'public') as object),
+          uri: elsewhere,
+        },
+        {
+          ...(remotePost(g, '<p>By someone else</p>', 'public') as object),
+          author: {
+            uri: 'https://elsewhere.example/users/zed',
+            handle: '@zed@elsewhere.example',
+            name: 'Zed',
+            type: 'person',
+          },
+        },
+        remotePost(g, '<p>Fine</p>', 'public'),
+      ];
+      const res = await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      expect(
+        (res.body.items as { content: string }[]).map((p) => p.content),
+      ).toEqual([expect.stringContaining('Fine')]);
+      const mine = await http()
+        .get(`/api/v1/posts/${own.id}`)
+        .set(olena.auth)
+        .expect(200);
+      expect(mine.body.content).toContain('My own words');
+      expect(
+        await memberships().manager.query(
+          `SELECT 1 FROM posts WHERE uri = $1`,
+          [elsewhere],
+        ),
+      ).toEqual([]);
+    });
+
+    it('names the group by its address, not by what its server says', async () => {
+      const g = group();
+      a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({
+        ...card(g),
+        slug: 'kyiv_cats',
+        handle: 'kyiv_cats',
+      }));
+      const olena = await registerUser(t);
+      const res = await view(g, olena).expect(200);
+      expect(res.body.slug).toBe(g.handle);
+      expect(res.body.handle).toBe(g.handle);
+    });
+
+    it('takes no card past the limits of a group here', async () => {
+      const g = group();
+      a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({
+        ...card(g),
+        name: 'x'.repeat(81),
+      }));
+      const olena = await registerUser(t);
+      await view(g, olena).expect(502);
     });
   });
 });

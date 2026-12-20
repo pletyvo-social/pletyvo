@@ -4,11 +4,17 @@ import {
   GROUP_POST_POLICIES,
   GROUP_ROLES,
   JOIN_POLICIES,
+  MAX_GROUP_NAME_LENGTH,
+  MAX_GROUP_TOPICS,
   MEMBER_STATUSES,
 } from './group-options.js';
 
 /** A time, as JSON carries it: read back into a Date by the asking server. */
 const time = () => z.coerce.date();
+/** An address on the web: http(s) only, whatever else a URL may be. */
+const webUrl = () => z.url({ protocol: /^https?$/ }).max(2048);
+/** Safe HTML, as long as the asking server reads (it reads it as text). */
+const html = () => z.string().max(100_000);
 
 /** The asking person's membership: a member, a request, an invitation or a ban. */
 export const remoteMembershipSchema = z
@@ -30,9 +36,9 @@ export type RemoteMembership = z.infer<typeof remoteMembershipSchema>;
 /** Someone as another server stores them: their actor id and address. */
 export const remoteActorSchema = z
   .object({
-    uri: z.url().describe("The actor's ActivityPub id."),
-    handle: z.string().describe('`@name@server`.'),
-    name: z.string().nullable().describe('The display name.'),
+    uri: webUrl().describe("The actor's ActivityPub id."),
+    handle: z.string().max(320).describe('`@name@server`.'),
+    name: z.string().max(200).nullable().describe('The display name.'),
     type: z.enum(['person', 'group', 'persona']),
   })
   .meta({ id: 'RemoteActor' });
@@ -41,24 +47,25 @@ export type RemoteActor = z.infer<typeof remoteActorSchema>;
 /** A picture, at this server's address for it: the asking server copies it. */
 export const remoteImageSchema = z
   .object({
-    url: z.url(),
-    smallUrl: z.url(),
+    url: webUrl(),
+    smallUrl: webUrl(),
     width: z.int(),
     height: z.int(),
-    alt: z.string().nullable(),
+    alt: z.string().max(1500).nullable(),
   })
   .meta({ id: 'RemoteImage' });
 export type RemoteImage = z.infer<typeof remoteImageSchema>;
 
 export const remoteGroupCardSchema = z
   .object({
-    slug: z.string(),
-    handle: z.string(),
-    uri: z.url().describe("The group's ActivityPub id."),
-    name: z.string(),
-    description: z.string().nullable(),
-    rules: z.string().nullable(),
-    topics: z.array(z.string()),
+    slug: z.string().max(30),
+    handle: z.string().max(320),
+    uri: webUrl().describe("The group's ActivityPub id."),
+    // As a group here may have them (group.schemas.ts).
+    name: z.string().min(1).max(MAX_GROUP_NAME_LENGTH),
+    description: z.string().max(2000).nullable(),
+    rules: z.string().max(5000).nullable(),
+    topics: z.array(z.string().max(30)).max(MAX_GROUP_TOPICS),
     joinPolicy: z.enum(JOIN_POLICIES),
     postPolicy: z.enum(GROUP_POST_POLICIES),
     accent: z.enum(ACCENTS),
@@ -84,9 +91,9 @@ export type RemoteGroupCard = z.infer<typeof remoteGroupCardSchema>;
 
 export const remoteGroupPostSchema = z
   .object({
-    uri: z.url().describe("The post's ActivityPub id."),
+    uri: webUrl().describe("The post's ActivityPub id."),
     author: remoteActorSchema,
-    contentHtml: z.string().describe('Safe HTML.'),
+    contentHtml: html().describe('Safe HTML.'),
     media: z.array(remoteImageSchema),
     visibility: z
       .enum(['public', 'members', 'wall_only'])
@@ -128,7 +135,7 @@ export type RemoteMemberPage = z.infer<typeof remoteMemberPageSchema>;
 
 export const remotePostStateSchema = z
   .object({
-    uri: z.url(),
+    uri: webUrl(),
     likes: z.int().min(0),
     comments: z.int().min(0),
     liked: z.boolean().describe('Whether the asking person likes it.'),
@@ -154,10 +161,10 @@ export type RemoteLikes = z.infer<typeof remoteLikesSchema>;
 
 export const remoteCommentSchema = z
   .object({
-    uri: z.url(),
-    postUri: z.url(),
+    uri: webUrl(),
+    postUri: webUrl(),
     author: remoteActorSchema,
-    contentHtml: z.string().describe('Safe HTML.'),
+    contentHtml: html().describe('Safe HTML.'),
     media: z.array(remoteImageSchema),
     likes: z.int().min(0),
     liked: z.boolean(),

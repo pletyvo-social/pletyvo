@@ -189,6 +189,39 @@ describe('Memberships in groups of other servers (e2e)', () => {
       expect(await copyOf(group, olena)).toBeNull();
     });
 
+    it('takes no invitation from a server that takes no group members', async () => {
+      const other = await RemoteServer.start();
+      try {
+        other.speaksPletyvo({ groupMembers: false });
+        const path = '/groups/elsewhere';
+        const id = `${other.origin}${path}`;
+        other.serve(
+          path,
+          other.personAt(path, {
+            type: 'Group',
+            preferredUsername: 'elsewhere',
+          }),
+        );
+        const olena = await registerUser(t);
+        expect(
+          await deliver(
+            t,
+            other,
+            inboxOf(olena),
+            activity('Invite', id, { object: id, target: actorUri(t, olena) }),
+            `${id}#main-key`,
+          ),
+        ).toBe(202);
+        // One from a server that does take them, sent after it, arrives.
+        const control = remoteGroup();
+        expect(await invite(control, olena)).toBe(202);
+        await until(async () => (await copyOf(control, olena)) !== null);
+        expect(await copyOf({ id }, olena)).toBeNull();
+      } finally {
+        await other.stop();
+      }
+    });
+
     it('changes nothing for someone already a member', async () => {
       const group = remoteGroup();
       const olena = await registerUser(t);

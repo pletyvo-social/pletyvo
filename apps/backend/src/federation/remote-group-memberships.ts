@@ -28,6 +28,7 @@ import {
   FEDERATION_SETTINGS,
   type FederationSettings,
 } from './federation.service.js';
+import { GroupPeers } from './group-peers.js';
 import { InboxHandlers } from './inbox.handlers.js';
 import { toRemoteActor } from './remote-actor.js';
 
@@ -53,6 +54,7 @@ export class RemoteGroupMemberships {
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
     private readonly urls: InstanceUrls,
+    private readonly peers: GroupPeers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
     @InjectDataSource() private readonly db: DataSource,
@@ -63,6 +65,12 @@ export class RemoteGroupMemberships {
   async invited(ctx: InboxContext<void>, invite: Invite): Promise<void> {
     const group = await this.groupOf(ctx, invite);
     if (!group) return;
+    // Only from a server that says it takes members of its groups from
+    // here (else nobody here could answer it); asked again later when silent.
+    const peer = await this.peers.status(group.domain!);
+    if (peer === 'no')
+      return this.inbox.ignore(invite, 'its server takes no group members');
+    if (peer === 'unknown') throw new Error('The group’s server is silent');
     if (invite.objectId?.href !== group.uri)
       return this.inbox.ignore(invite, 'it invites to something else');
     const person = await this.localPerson(ctx, invite.targetId);
@@ -196,6 +204,22 @@ export class RemoteGroupMemberships {
     for (const postId of gone)
       this.events.emit(POST_EVENTS.deleted, { postId } satisfies PostEvent);
     return gone;
+  }
+
+  /**
+   * A copy of a membership this server deleted itself (RemoteGroupsService,
+   * as the group's server answered): who it told is told it ended, and
+   * the group's posts for members go when it was the last member here.
+   */
+  async dropped(row: GroupMember): Promise<void> {
+    const group = await this.actors.findById(row.groupActorId);
+    const person = await this.actors.findById(row.memberActorId);
+    if (group && person) {
+      if (row.status === 'pending' || row.status === 'invited')
+        this.emit(GROUP_EVENTS.withdrawn, group, person, row.id);
+      this.emit(GROUP_EVENTS.accessChanged, group, person, row.id);
+    }
+    await this.forget(row.groupActorId);
   }
 
   /** Deletes the person's row if it has one of `statuses`, tells who it told, and forgets the group's posts when it was the last member here. */

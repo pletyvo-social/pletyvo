@@ -173,4 +173,36 @@ describe('GroupPeers.supports', () => {
     ).toEqual([true, true]);
     expect(asked).toHaveLength(2);
   });
+
+  describe('status', () => {
+    it('tells a server that says no from one that is silent', async () => {
+      expect(await peers().status(host)).toBe('yes');
+      nodeInfo = pletyvo({});
+      expect(await peers().status(host)).toBe('no');
+      discovery = 'slow';
+      expect(await peers().status(host)).toBe('unknown');
+    }, 15_000);
+
+    it('never remembers silence as a no: the next question asks again', async () => {
+      const asking = peers();
+      discovery = 'slow';
+      expect(await asking.status(host)).toBe('unknown');
+      discovery = 200;
+      now += 60_000;
+      expect(await asking.status(host)).toBe('yes');
+    }, 15_000);
+
+    it('says unknown for a server that refuses connections', async () => {
+      const asking = peers();
+      expect(await asking.status('127.0.0.1:1')).toBe('unknown');
+      expect(await asking.status('127.0.0.1:1')).toBe('unknown');
+    });
+
+    it('keeps at most a thousand servers in mind', async () => {
+      const asking = peers({ allowPrivateAddress: false });
+      for (let i = 0; i < 1100; i++)
+        await asking.supports(`127.0.0.${(i % 250) + 1}:${1000 + i}`);
+      expect(asking.remembered()).toBeLessThanOrEqual(1000);
+    });
+  });
 });

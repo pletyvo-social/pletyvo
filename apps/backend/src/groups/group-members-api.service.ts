@@ -121,7 +121,8 @@ export class GroupMembersApiService {
    * policy says; only for a server that takes group members.
    */
   async join(signer: Actor, slug: string): Promise<MembershipView> {
-    if (!signer.domain || !(await this.peers.supports(signer.domain))) {
+    // Only a server that says it can't: a silent one just signed this.
+    if (!signer.domain || (await this.peers.status(signer.domain)) === 'no') {
       throw new AppException(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'REMOTE_GROUPS_UNSUPPORTED',

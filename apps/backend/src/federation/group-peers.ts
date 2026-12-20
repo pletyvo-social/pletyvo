@@ -14,8 +14,15 @@ const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 64 * 1024;
 /** How long a yes is believed: a server rarely stops taking group members. */
 const YES_TTL_MS = 60 * 60_000;
-/** How long a no (or no answer) is believed: an upgraded server says yes soon. */
+/** How long a no is believed: an upgraded server says yes soon. */
 const NO_TTL_MS = 5 * 60_000;
+/** How long silence is believed: not long, and never as a no. */
+const UNKNOWN_TTL_MS = 30_000;
+/** The most servers kept in mind; the oldest answer goes first. */
+const MAX_KNOWN = 1000;
+
+/** What a server is: one that takes group members, one that doesn't, or silent. */
+export type PeerStatus = 'yes' | 'no' | 'unknown';
 const USER_AGENT = getUserAgent({ software: `Pletyvo/${SOFTWARE.version}` });
 
 /** `/.well-known/nodeinfo`: where the NodeInfo document is. */
@@ -39,8 +46,12 @@ const groupMembersSchema = z.object({
   }),
 });
 
-/** A request that never reached the server (refused, no TLS there): try plain http, when allowed. */
-class Unreachable extends Error {}
+/** A request that never reached the server, or got no answer in time. */
+class Unreachable extends Error {
+  constructor(readonly refused: boolean) {
+    super('Unreachable');
+  }
+}
 
 /**
  * Whether another server takes members of groups here, and lets its people
@@ -58,7 +69,7 @@ class Unreachable extends Error {}
 export class GroupPeers {
   private readonly known = new Map<
     string,
-    { until: number; answer: Promise<boolean> }
+    { until: number; answer: Promise<PeerStatus> }
   >();
 
   constructor(
@@ -67,30 +78,58 @@ export class GroupPeers {
   ) {}
 
   /** Whether the server at `host` (a name, with a port in development) takes group members. */
-  supports(host: string): Promise<boolean> {
+  async supports(host: string): Promise<boolean> {
+    return (await this.status(host)) === 'yes';
+  }
+
+  /**
+   * What the server at `host` is: `yes`, it takes group members; `no`, its
+   * NodeInfo says otherwise (or it has none); `unknown`, it didn't answer.
+   * Silence is never remembered as a no.
+   */
+  status(host: string): Promise<PeerStatus> {
     const key = host.toLowerCase();
     const known = this.known.get(key);
     if (known && this.clock.now() < known.until) return known.answer;
     // Kept while it runs, so questions at once share one lookup; its
     // lifetime is set once the answer is in.
     const entry = { until: Infinity, answer: this.ask(key) };
+    this.known.delete(key);
     this.known.set(key, entry);
-    void entry.answer.then((yes) => {
-      entry.until = this.clock.now() + (yes ? YES_TTL_MS : NO_TTL_MS);
+    // The oldest answers go once too many servers are in mind.
+    while (this.known.size > MAX_KNOWN) {
+      const oldest = this.known.keys().next().value!;
+      this.known.delete(oldest);
+    }
+    void entry.answer.then((status) => {
+      entry.until =
+        this.clock.now() +
+        (status === 'yes'
+          ? YES_TTL_MS
+          : status === 'no'
+            ? NO_TTL_MS
+            : UNKNOWN_TTL_MS);
     });
     return entry.answer;
   }
 
-  private async ask(host: string): Promise<boolean> {
+  /** How many servers are in mind now (tests). */
+  remembered(): number {
+    return this.known.size;
+  }
+
+  private async ask(host: string): Promise<PeerStatus> {
     const plain = this.settings.allowInsecure && this.settings.httpLookup;
     for (const scheme of plain ? ['https', 'http'] : ['https']) {
       try {
-        return await this.read(`${scheme}://${host}`);
+        return (await this.read(`${scheme}://${host}`)) ? 'yes' : 'no';
       } catch (error) {
-        if (!(error instanceof Unreachable)) return false;
+        // Refused (no TLS there, in development): plain http next, when allowed.
+        if (!(error instanceof Unreachable)) return 'no';
+        if (!error.refused) return 'unknown';
       }
     }
-    return false;
+    return 'unknown';
   }
 
   /** Whether `origin`'s NodeInfo says it takes group members. */
@@ -125,8 +164,9 @@ export class GroupPeers {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      if (error instanceof Error && error.name === 'TimeoutError') return null;
-      throw new Unreachable();
+      throw new Unreachable(
+        !(error instanceof Error && error.name === 'TimeoutError'),
+      );
     }
     if (response.status !== 200) {
       await response.body?.cancel();

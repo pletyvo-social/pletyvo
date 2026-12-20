@@ -58,7 +58,17 @@ import { RemoteGroupsService } from './remote-groups.service.js';
 import { groupNotFound, GroupsService } from './groups.service.js';
 
 const GROUP_NOT_FOUND = {
-  GROUP_NOT_FOUND: 'No local group by that name.',
+  GROUP_NOT_FOUND:
+    'No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).',
+};
+/** What a group of another Pletyvo server may answer besides: its server's silence. */
+const ELSEWHERE = {
+  [HttpStatus.BAD_GATEWAY]: {
+    REMOTE_SERVER_UNREACHABLE:
+      "The server of the group (another Pletyvo server) didn't answer; nothing changed there.",
+    SERVER_UNREACHABLE:
+      "The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.",
+  },
 };
 const MEMBER_NOT_FOUND = {
   MEMBER_NOT_FOUND:
@@ -140,7 +150,7 @@ export class GroupsController {
       "Open to anyone. `membership` and `permissions` are the viewer's. Its posts are on its wall: `/walls/{slug}/posts`.",
     access: 'optional',
     response: { description: 'The group.', schema: groupViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND },
+    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
   @Get(':slug')
@@ -206,6 +216,11 @@ export class GroupMembersController {
           "The group is by invitation only, and the user isn't invited.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_GROUPS_UNSUPPORTED:
+          "A group of another Pletyvo server whose server doesn't take members from this one.",
+      },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
@@ -234,6 +249,7 @@ export class GroupMembersController {
         MEMBERSHIP_CHANGED:
           'The membership is no longer the one in `expect` (a request approved meanwhile).',
       },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
@@ -261,6 +277,7 @@ export class GroupMembersController {
           "The group hides its members, and the user isn't a moderator.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
@@ -335,6 +352,10 @@ export class GroupMembersController {
       [HttpStatus.CONFLICT]: {
         ...STATUS_CONFLICT,
         LAST_OWNER: 'It would leave the group without an owner.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_MEMBER_ROLE:
+          'A role above member for someone of another server: for people here alone, for now.',
       },
     },
   })
