@@ -11656,7 +11656,7 @@ components:
       type: object
       properties:
         items:
-          maxItems: 20
+          maxItems: 21
           type: array
           items:
             type: object
@@ -11674,7 +11674,7 @@ components:
               - count
               - mine
             additionalProperties: false
-          description: The most given first, then the first given; at most 20.
+          description: The most given first, then the first given; at most 20, and the viewer's own after them when it is not among them.
       required:
         - items
       additionalProperties: false

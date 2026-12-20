@@ -2174,6 +2174,60 @@ describe('Encrypted messages between servers (e2e)', () => {
     );
 
     it(
+      'fetches the chat key a reaction is sealed under, when it is not here',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        // Bo's device made a new chat key, and reacted before writing under it.
+        const made = await createChatKey({
+          creator: bo.holder,
+          members: [bo.record, alice.record],
+        });
+        bo.serveChatKey(made.envelope);
+        const keyId = made.envelope.keyId;
+        await handled(
+          reacted,
+          bo,
+          emojiReact(bo, sealed.uri, alice.actor, keyId),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toEqual([
+          expect.objectContaining({ keyId }),
+        ]);
+        await eventually(async () => {
+          const keys = (
+            await http()
+              .get(`/api/v1/conversations/${id}/keys`)
+              .set(alice.person.auth)
+              .expect(200)
+          ).body.items as { envelope: { keyId: string } }[];
+          expect(keys.map((key) => key.envelope.keyId)).toContain(keyId);
+        });
+      },
+      LONG,
+    );
+
+    it(
+      'keeps a reaction undone when its Undo is handled before it',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        // Its EmojiReact waits to be tried again; the Undo gets in first.
+        const late = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId);
+        await handled(undone, bo, undo(bo, late, alice.actor), inboxOf(alice));
+        await handled(reacted, bo, late, inboxOf(alice));
+        expect(await reactionsOf(alice, id, row.id)).toEqual([]);
+        // Another reaction of theirs still counts.
+        await handled(
+          reacted,
+          bo,
+          emojiReact(bo, sealed.uri, alice.actor, sealed.keyId),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toHaveLength(1);
+      },
+      LONG,
+    );
+
+    it(
       'keeps the newer of two reactions, and none from someone not in the chat or without a time',
       async () => {
         const { alice, id, sealed, row } = await fromBo();

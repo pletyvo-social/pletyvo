@@ -10,7 +10,10 @@ import {
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { Conversation } from '../conversations/conversation.entity.js';
-import { ConversationsService } from '../conversations/conversations.service.js';
+import {
+  ConversationsService,
+  otherOf,
+} from '../conversations/conversations.service.js';
 import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { readChatMessage } from './chat-message.js';
@@ -193,12 +196,31 @@ export class RemoteMessages {
       keyId: content.keyId,
       ciphertext: content.ciphertext,
     });
-    if (outcome !== 'stored')
+    if (outcome !== 'stored') {
       ignore(
         outcome === 'stale'
           ? 'a newer reaction of theirs is here'
           : 'its reaction is not taken',
       );
+      return true;
+    }
+    // Sealed under their device's chat key of now, which may be newer than
+    // any message here names: fetched as a message's would be.
+    if (!(await this.conversations.key(content.keyId))) {
+      const conversation = await this.conversations.byId(
+        message.conversationId,
+      );
+      const local =
+        conversation &&
+        (await this.actors.findById(otherOf(conversation, reactor.id)));
+      if (conversation && local)
+        await this.fetchKey(conversation, local, reactor, content.keyId).catch(
+          (error: unknown) => {
+            // The reaction stays; its key comes with a later message.
+            logFailure(this.logger, 'Fetching a chat key failed', error);
+          },
+        );
+    }
     return true;
   }
 

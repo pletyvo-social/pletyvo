@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hkdf, seal } from './aead.js';
 import {
   concat,
@@ -256,5 +256,56 @@ describe('isReactionEmoji', () => {
   it('refuses what is no text, an emoji in a list too', () => {
     for (const value of [null, undefined, 1, ['👍'], { emoji: '👍' }])
       expect(isReactionEmoji(value), JSON.stringify(value)).toBe(false);
+  });
+});
+
+/**
+ * A RegExp as Safari before 17 and Firefox before 116 have it: no `v`
+ * flag. Regular expression literals elsewhere are not touched.
+ */
+function withoutVFlag() {
+  const Real = RegExp;
+  vi.stubGlobal(
+    'RegExp',
+    new Proxy(Real, {
+      construct: (target, args: [string, string?]) => {
+        if (args[1]?.includes('v'))
+          throw new SyntaxError('Invalid regular expression flags');
+        return new target(...args);
+      },
+    }),
+  );
+}
+
+describe('where RegExp has no v flag', () => {
+  beforeEach(() => {
+    withoutVFlag();
+    vi.resetModules();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('still loads, and tells every kind of emoji from text', async () => {
+    const rough = await import('./reaction.js');
+    for (const emoji of EMOJI)
+      expect(rough.isReactionEmoji(emoji), emoji).toBe(true);
+    // A rougher rule: it lets through any two flag letters and any
+    // ZWJ join, which a device with the exact rule then drops.
+    const loose = ['\u{1F1E6}\u{1F1E6}', '\u{1F44D}\u200d\u{1F44D}'];
+    for (const value of JUNK.filter((junk) => !loose.includes(junk)))
+      expect(
+        rough.isReactionEmoji(value),
+        JSON.stringify(value.slice(0, 20)),
+      ).toBe(false);
+    const ciphertext = await rough.encryptReaction({
+      ...where,
+      emoji: '\u{1F525}',
+      sentAt,
+    });
+    expect((await rough.decryptReaction({ ...where, ciphertext })).emoji).toBe(
+      '\u{1F525}',
+    );
   });
 });

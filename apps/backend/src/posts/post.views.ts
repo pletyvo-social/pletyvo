@@ -32,9 +32,9 @@ export const reactionsViewSchema = z
             .describe("The viewer's reaction; false when signed out."),
         }),
       )
-      .max(MAX_REACTION_KINDS)
+      .max(MAX_REACTION_KINDS + 1)
       .describe(
-        `The most given first, then the first given; at most ${MAX_REACTION_KINDS}.`,
+        `The most given first, then the first given; at most ${MAX_REACTION_KINDS}, and the viewer's own after them when it is not among them.`,
       ),
   })
   .meta({ id: 'Reactions' });

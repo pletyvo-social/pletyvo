@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isReactionEmoji, loadEmoji, QUICK_REACTIONS, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from './emoji'
 
 afterEach(() => localStorage.clear())
@@ -31,6 +31,31 @@ describe('loadEmoji and searchEmoji', () => {
       const offered = (await loadEmoji(language)).flatMap((entry) => [entry.emoji, ...(entry.tones ?? [])])
       expect(offered.length).toBeGreaterThan(1800)
       expect(offered.filter((emoji) => !isReactionEmoji(emoji))).toEqual([])
+    }
+  })
+
+  // Safari 16 and Firefox before 116 have no `v` flag: the rougher rule
+  // there must still take everything the picker offers.
+  it('offers only emoji the rule takes where RegExp has no v flag too', async () => {
+    const offered = (await Promise.all([loadEmoji('en'), loadEmoji('uk')])).flat().flatMap((entry) => [entry.emoji, ...(entry.tones ?? [])])
+    const Real = RegExp
+    vi.stubGlobal(
+      'RegExp',
+      new Proxy(Real, {
+        construct: (target, args: [string, string?]) => {
+          if (args[1]?.includes('v')) throw new SyntaxError('Invalid regular expression flags')
+          return new target(...args)
+        },
+      }),
+    )
+    vi.resetModules()
+    try {
+      const rough = await import('@pletyvo/e2ee')
+      expect(offered.filter((emoji) => !rough.isReactionEmoji(emoji))).toEqual([])
+      expect(['nice', '👍👍', '', ':blob:'].filter(rough.isReactionEmoji)).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
     }
   })
 

@@ -179,6 +179,30 @@ describe('Reactions to comments (e2e)', () => {
     }
   });
 
+  it('shows the viewer their own emoji when a comment has more kinds than it shows', async () => {
+    const { open, reply } = await thread();
+    const kinds = [...'😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏😐😑😒😓'];
+    expect(kinds).toHaveLength(20);
+    for (const emoji of kinds)
+      await react(await registerUser(t), reply.id, emoji).expect(200);
+    const late = await registerUser(t);
+    const answered = await react(late, reply.id, '🔥').expect(200);
+    const mine = { emoji: '🔥', count: 1, mine: true };
+    expect(answered.body.items).toContainEqual(mine);
+    const [shown] = await commentsOf(late, open.id);
+    expect(shown.reactions.items).toContainEqual(mine);
+    // To anyone else, the most given 20 still.
+    const [toOthers] = await commentsOf(await registerUser(t), open.id);
+    expect(toOthers.reactions.items).toHaveLength(20);
+    expect(toOthers.reactions.items.map((item) => item.emoji)).not.toContain(
+      '🔥',
+    );
+    // And taken back with the same emoji.
+    await unreact(late, reply.id).expect(200);
+    const [after] = await commentsOf(late, open.id);
+    expect(after.reactions.items).toHaveLength(20);
+  });
+
   it('refuses a reaction to a post, and to what the user cannot read', async () => {
     const { author, writer, open } = await thread();
     const refused = await react(writer, open.id, '👍').expect(400);

@@ -6,7 +6,8 @@ export const NO_REACTIONS: ReactionsView = { items: [] };
 /**
  * The reactions to each of the comments: each emoji with how many gave it,
  * the most given first, then the first given, at most `MAX_REACTION_KINDS`
- * a comment; and whether the viewer's is that one.
+ * a comment and the viewer's own beyond them; and whether the viewer's is
+ * that one.
  */
 export async function reactionsOfMany(
   manager: EntityManager,
@@ -28,7 +29,7 @@ export async function reactionsOfMany(
         WHERE post_id = ANY($1)
         GROUP BY post_id, emoji
      ) ranked
-     WHERE place <= $3
+     WHERE place <= $3 OR mine
      ORDER BY post_id, place`,
     [[...new Set(ids)], viewerActorId, MAX_REACTION_KINDS],
   );

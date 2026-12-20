@@ -289,6 +289,38 @@ describe('Live events and push for messages (e2e)', () => {
     });
   });
 
+  it('tells nothing of a reaction to a message kept from who blocked its sender, after the block too', async () => {
+    const { alice, bob, id } = await friends();
+    const before = await alice.send(id, 'до');
+    await http()
+      .put(`/api/v1/blocks/${name(alice.person)}`)
+      .set(bob.person.auth)
+      .expect(204);
+    const kept = await alice.send(id, 'ти мене чуєш?');
+    await http()
+      .delete(`/api/v1/blocks/${name(alice.person)}`)
+      .set(bob.person.auth)
+      .expect(204);
+    const his = await tab(bob);
+    const reactTo = (message: { id: string; keyId: string }) =>
+      http()
+        .put(`/api/v1/conversations/${id}/messages/${message.id}/reaction`)
+        .set(alice.person.auth)
+        .send({
+          keyId: message.keyId,
+          ciphertext: toBase64Url(randomBytes(284)),
+        })
+        .expect(200);
+
+    await reactTo(kept);
+    // Then one to a message he has: the first reaction his tab hears.
+    await reactTo(before);
+    expect(await next(his, 'message_reaction')).toEqual({
+      event: 'message_reaction',
+      data: { conversationId: id, messageId: before.id },
+    });
+  });
+
   it('the push names who wrote and where to read it, in the receiver`s language, and nothing of the message', async () => {
     const { alice, bob, id } = await friends('uk');
     await http()

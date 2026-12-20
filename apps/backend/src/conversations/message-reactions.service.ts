@@ -13,6 +13,7 @@ import {
   messageReacted,
   messageUnreacted,
 } from '../federation/federation-outbox.js';
+import { UndoneLike } from '../federation/undone-like.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
@@ -79,7 +80,12 @@ export class MessageReactionsService {
         conversationId,
         reactor.id,
       );
-      await this.visibleMessage(manager, conversationId, messageId, reactor.id);
+      const message = await this.visibleMessage(
+        manager,
+        conversationId,
+        messageId,
+        reactor.id,
+      );
       const otherId = otherOf(conversation, reactor.id);
       const versions = await this.accounts.currentVersions(
         [reactor.id, otherId],
@@ -102,9 +108,11 @@ export class MessageReactionsService {
         blocks.some((block) => block.blockerActorId === reactor.id)
       )
         throw reactionRefused();
-      const undelivered = blocks.some(
-        (block) => block.blockerActorId === otherId,
-      );
+      // Kept from the other person: so is a reaction to it, even after
+      // the block that kept it is lifted.
+      const undelivered =
+        message.undelivered ||
+        blocks.some((block) => block.blockerActorId === otherId);
 
       const id = newId();
       await manager
@@ -280,6 +288,15 @@ export class MessageReactionsService {
     if (publishedAt === null || reactor.domain === null) return 'dropped';
     const outcome = await this.db
       .transaction(async (manager) => {
+        // An Undo of it handled first, while this waited to be tried again.
+        await lockReaction(manager, input.uri);
+        if (
+          await manager.existsBy(UndoneLike, {
+            uri: input.uri,
+            actorUri: reactor.uri,
+          })
+        )
+          return null;
         const message = await manager
           .getRepository(Message)
           .createQueryBuilder('m')
@@ -358,39 +375,53 @@ export class MessageReactionsService {
   }
 
   /**
-   * Another server says `reactor` took back their reaction to `message`:
+   * Another server says `actorUri` took back their reaction to `message`:
    * the one with the id `uri`, or any of theirs given no later than
-   * `before`. Whether there was one to take back.
+   * `before`. The Undo is remembered (`UndoneLike`), so the reaction it
+   * names stays out when it is handled after it. Whether there was one to
+   * take back.
    */
   async removeRemote(input: {
     message: Message;
-    reactor: Actor;
+    actorUri: string;
+    reactor: Actor | null;
     uri: string;
     before: Date | null;
   }): Promise<boolean> {
-    const { message } = input;
-    const builder = this.db
-      .createQueryBuilder()
-      .delete()
-      .from(MessageReaction)
-      .where({ messageId: message.id, actorId: input.reactor.id });
-    if (input.before)
-      builder.andWhere('(uri = :uri OR published_at <= :before)', {
-        uri: input.uri,
-        before: input.before,
-      });
-    else builder.andWhere('uri = :uri', { uri: input.uri });
-    const { affected } = await builder.execute();
-    if (!affected) return false;
+    const { message, reactor } = input;
+    const affected = await this.db.transaction(async (manager) => {
+      await lockReaction(manager, input.uri);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(UndoneLike)
+        .values({ uri: input.uri, actorUri: input.actorUri })
+        .orIgnore()
+        .execute();
+      if (!reactor) return 0;
+      const builder = manager
+        .createQueryBuilder()
+        .delete()
+        .from(MessageReaction)
+        .where({ messageId: message.id, actorId: reactor.id });
+      if (input.before)
+        builder.andWhere('(uri = :uri OR published_at <= :before)', {
+          uri: input.uri,
+          before: input.before,
+        });
+      else builder.andWhere('uri = :uri', { uri: input.uri });
+      return (await builder.execute()).affected ?? 0;
+    });
+    if (!affected || !reactor) return false;
     const conversation = await this.conversations.byId(message.conversationId);
     this.activity.record('federation.message_unreacted', {
-      actorId: input.reactor.id,
+      actorId: reactor.id,
       conversationId: message.conversationId,
       messageId: message.id,
     });
     if (conversation)
       this.tell(
-        [otherOf(conversation, input.reactor.id)],
+        [otherOf(conversation, reactor.id)],
         message.conversationId,
         message.id,
       );
@@ -400,7 +431,8 @@ export class MessageReactionsService {
   /**
    * What federation sends of a local person's reaction when its turn
    * comes: the reaction as stored then, and its message's id between
-   * servers; nothing when it is gone, not delivered, or its message is.
+   * servers; nothing when it is gone, not delivered, or its message is
+   * gone or was not delivered.
    */
   async forDelivery(
     messageId: string,
@@ -413,7 +445,7 @@ export class MessageReactionsService {
     const message = await this.db
       .getRepository(Message)
       .findOneBy({ id: messageId });
-    if (!message || message.deletedAt) return null;
+    if (!message || message.deletedAt || message.undelivered) return null;
     return { reaction, messageUri: message.uri };
   }
 
@@ -453,4 +485,17 @@ export class MessageReactionsService {
         actorId,
       });
   }
+}
+
+/**
+ * Holds a reaction's id until the transaction ends: its EmojiReact and its
+ * Undo, handled at once, take turns (the lock comments' reactions take).
+ */
+async function lockReaction(
+  manager: EntityManager,
+  uri: string,
+): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    uri,
+  ]);
 }

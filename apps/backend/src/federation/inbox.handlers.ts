@@ -429,9 +429,9 @@ export class InboxHandlers {
     if (!message) return this.undoCommentReaction(ctx, undo, react);
     const reactor = await this.actors.findRemote(react.actorId.href);
     if (
-      !reactor ||
       !(await this.reactions.removeRemote({
         message,
+        actorUri: react.actorId.href,
         reactor,
         uri: react.id.href,
         before: undo.published ? toDate(undo.published) : null,

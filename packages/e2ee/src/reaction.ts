@@ -18,15 +18,40 @@ const PADDED_BYTES = 256;
 /** A reaction's ciphertext is always this long: nonce, padded payload, tag. */
 export const REACTION_CIPHERTEXT_BYTES = NONCE_BYTES + PADDED_BYTES + TAG_BYTES;
 
-/** One fully-qualified Unicode emoji, skin tones and joined sequences too. */
-const ONE_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
+/**
+ * One part of an emoji, for engines without the `v` flag (Safari before
+ * 17, Firefox before 116): a flag, a keycap, an emoji with its variation
+ * selector or skin tone and tag letters, or a lone skin tone. It takes
+ * every RGI emoji, and also any two flag letters and any ZWJ join of
+ * parts, which a device with the exact rule drops when it reads them.
+ */
+const ROUGH_PART =
+  '(?:\\p{RI}\\p{RI}|[#*0-9]\\uFE0F\\u20E3|(?!\\p{RI})(?:\\p{Emoji_Presentation}|\\p{Extended_Pictographic}\\uFE0F|\\p{Emoji_Modifier_Base})\\p{Emoji_Modifier}?(?:[\\u{E0020}-\\u{E007E}]+\\u{E007F})?|\\p{Emoji_Modifier})';
+
+let oneEmoji: RegExp | undefined;
+
+/**
+ * One fully-qualified Unicode emoji, skin tones and joined sequences too.
+ * Built on first use: an engine without the `v` flag throws on it, and
+ * the package must still load there.
+ */
+function oneEmojiRule(): RegExp {
+  if (!oneEmoji) {
+    try {
+      oneEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
+    } catch {
+      oneEmoji = new RegExp(`^${ROUGH_PART}(?:\\u200D${ROUGH_PART})*$`, 'u');
+    }
+  }
+  return oneEmoji;
+}
 
 /**
  * Whether `value` is exactly one emoji a reaction may be. Text only: a
  * regular expression would read `['👍']` as the text `'👍'`.
  */
 export function isReactionEmoji(value: unknown): value is string {
-  return typeof value === 'string' && ONE_EMOJI.test(value);
+  return typeof value === 'string' && oneEmojiRule().test(value);
 }
 
 /** What a reaction says, readable only on the two people's devices. */

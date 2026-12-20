@@ -448,7 +448,7 @@ Who may read a post is decided in one place for queries, `whereVisible()` in `sr
 
 ### `post_reactions`
 
-One emoji reaction per person and comment (`post_id` is always a comment: top-level posts take none). `emoji` is one RGI emoji, at most 64 bytes; another replaces it. `uri` is the reaction's `EmojiReact` id between servers: ours for a local person on a comment of another server, theirs for a person of another server, empty otherwise. The comment shows up to 20 emoji with their counts (`post_reactions_post_id_emoji_idx`); who gave which is paged by actor. Deleting a comment deletes its reactions.
+One emoji reaction per person and comment (`post_id` is always a comment: top-level posts take none). `emoji` is one RGI emoji, at most 64 bytes; another replaces it. `uri` is the reaction's `EmojiReact` id between servers: ours for a local person on a comment of another server, theirs for a person of another server, empty otherwise. The comment shows up to 20 emoji with their counts, and the viewer's own beyond them (`post_reactions_post_id_emoji_idx`); who gave which is paged by actor. Deleting a comment deletes its reactions.
 
 ### `photo_albums` and `album_photos`
 

@@ -1,8 +1,8 @@
 import { CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
 
 /**
- * A Like, or an EmojiReact of a comment, another server took back with an
- * Undo, kept for a day (`UndoneLikesCleanup`). The Undo can be processed
+ * A Like, or an EmojiReact of a comment or a message, another server took
+ * back with an Undo, kept for a day (`UndoneLikesCleanup`). The Undo can be processed
  * before its Like is stored: while the Like still fetches who sent it, or
  * waits to be tried again. The Like finds this then, and is dropped.
  */
