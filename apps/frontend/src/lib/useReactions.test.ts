@@ -92,4 +92,44 @@ describe('useReactions', () => {
     expect(state.items).toEqual(initial)
     expect(state.failed).toBe(true)
   })
+
+  it('sends one change at a time, so a pick taken back at once leaves none', async () => {
+    const sent: string[] = []
+    const answers: (() => void)[] = []
+    server(
+      (init) =>
+        new Promise((resolve) => {
+          sent.push(init.method!)
+          answers.push(() => resolve(items(init.method === 'PUT' ? [{ emoji: '🔥', count: 1, mine: true }] : [])))
+        }),
+    )
+    act(() => root.render(createElement(Probe, { initial: [] })))
+    act(() => state.set('🔥'))
+    act(() => state.set('🔥'))
+    expect(state.items).toEqual([])
+    // The DELETE waits for the PUT's answer: it can't pass it on the way.
+    expect(sent).toEqual(['PUT'])
+    await act(async () => answers[0]())
+    await vi.waitFor(() => expect(sent).toEqual(['PUT', 'DELETE']))
+    expect(state.items).toEqual([])
+    await act(async () => answers[1]())
+    expect(state.items).toEqual([])
+    expect(state.mine).toBeNull()
+  })
+
+  it('goes back to what the server last took, not to a pick it never took', async () => {
+    const confirmed = [{ emoji: '👍', count: 1, mine: true }]
+    let calls = 0
+    server(() => {
+      calls += 1
+      return new Response(JSON.stringify({ statusCode: 500, errorCode: 'X', message: 'no' }), { status: 500 })
+    })
+    act(() => root.render(createElement(Probe, { initial: confirmed })))
+    act(() => state.set('😮'))
+    act(() => state.set('🔥'))
+    expect(state.mine).toBe('🔥')
+    await vi.waitFor(() => expect(state.failed).toBe(true))
+    expect(state.items).toEqual(confirmed)
+    expect(calls).toBe(1)
+  })
 })

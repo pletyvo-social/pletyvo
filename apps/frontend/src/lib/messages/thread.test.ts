@@ -583,4 +583,74 @@ describe('Thread: reactions', () => {
     expect(device.react).not.toHaveBeenCalled()
     expect(reactionsOf(thread)).toEqual({ '02': [] })
   })
+
+  it('keeps the newest answer when two reads of reactions cross', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [row('02', false)], hasMore: false })
+    const thread = threadOf('reactions-crossing', reactingDevice(new Set(['k1'])) as unknown as Device)
+    await thread.open()
+    let older: (list: { items: MessageReactionView[] }) => void = () => {}
+    vi.mocked(messageReactions)
+      .mockReturnValueOnce(new Promise((resolve) => (older = resolve)))
+      .mockResolvedValueOnce({ items: [] })
+    emitMessageEvent({ event: 'message_reaction', conversationId: 'reactions-crossing', messageId: '02' })
+    emitMessageEvent({ event: 'message_reaction', conversationId: 'reactions-crossing', messageId: '02' })
+    await vi.waitFor(() => expect(messageReactions).toHaveBeenCalledTimes(2))
+    // The second read says the reaction was taken back; the first, older, comes last.
+    await vi.waitFor(() => expect(reactionsOf(thread)).toEqual({ '02': [] }))
+    older({ items: [reaction('👍', false)] })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(reactionsOf(thread)).toEqual({ '02': [] })
+  })
+
+  it('sends a reaction taken back at once after the reaction itself, so none stays', async () => {
+    vi.mocked(messagesOf).mockResolvedValue({ items: [row('02', false)], hasMore: false })
+    const device = reactingDevice(new Set(['k1']))
+    const thread = threadOf('reactions-order', device as unknown as Device)
+    await thread.open()
+    const order: string[] = []
+    let sealed: () => void = () => {}
+    // Sealing waits for the chat keys: the PUT goes out only then.
+    device.react.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          sealed = () => {
+            order.push('put')
+            resolve({ items: [reaction('🔥', true)] })
+          }
+        }),
+    )
+    vi.mocked(unreactToMessage).mockImplementation(async () => {
+      order.push('delete')
+      return { items: [] }
+    })
+    const giving = thread.react('02', '🔥')
+    const takingBack = thread.react('02', '🔥')
+    expect(reactionsOf(thread)).toEqual({ '02': [] })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(order).toEqual([])
+    sealed()
+    await Promise.all([giving, takingBack])
+    expect(order).toEqual(['put', 'delete'])
+    expect(reactionsOf(thread)).toEqual({ '02': [] })
+  })
+
+  it('reads again the reactions of older rows it holds, once events may have been missed', async () => {
+    const olderRows = (reactions: MessageReactionView[]) => ({
+      items: [{ ...row('01', false), reactions }, row('02', true)],
+      hasMore: false,
+    })
+    let older = olderRows([])
+    vi.mocked(messagesOf).mockImplementation(async (_id, query = {}) =>
+      query.before ? older : query.after ? { items: [], hasMore: false } : { items: [row('03', false), row('04', true)], hasMore: true },
+    )
+    const thread = threadOf('reactions-resync', reactingDevice(new Set(['k1'])) as unknown as Device)
+    await thread.open()
+    await thread.loadOlder()
+    expect(reactionsOf(thread)['01']).toEqual([])
+    // The stream was away: Taras reacted to an older message meanwhile.
+    older = olderRows([reaction('😂', false)])
+    emitMessageEvent({ event: 'resync' } as never)
+    await thread.open()
+    await vi.waitFor(() => expect(reactionsOf(thread)['01']).toEqual(['😂']))
+  })
 })

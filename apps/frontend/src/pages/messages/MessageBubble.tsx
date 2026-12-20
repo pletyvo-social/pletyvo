@@ -198,6 +198,7 @@ export function MessageBubble({
               top={
                 reactable ? (
                   <QuickReactions
+                    inMenu
                     current={myReaction}
                     onPick={react}
                     onExpand={() => {

@@ -487,4 +487,22 @@ describe('Comments: reactions', () => {
     await act(async () => chip.click())
     expect(setReaction).not.toHaveBeenCalled()
   })
+
+  it('lists everyone who reacted, a page at a time', async () => {
+    const [taras, petro] = [actor('taras', 'person', 'Taras'), actor('petro', 'person', 'Petro')]
+    vi.mocked(fetchReactors)
+      .mockResolvedValueOnce({ items: [{ actor: taras, emoji: '👍' }], nextCursor: 'taras' })
+      .mockResolvedValueOnce({ items: [{ actor: petro, emoji: '😂' }], nextCursor: null })
+    await render([comment([{ emoji: '👍', count: 1, mine: false }, { emoji: '😂', count: 1, mine: false }])])
+    const chip = host.querySelector<HTMLButtonElement>('ul[aria-label="Reactions"] button')!
+    await act(async () => chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+    const sheet = () => document.querySelector('dialog[aria-label="Who reacted"]')!
+    const listed = () => [...sheet().querySelectorAll('li')].map((li) => li.textContent)
+    await vi.waitFor(() => expect(listed()).toEqual(['TTaras👍']))
+    const more = () => [...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Show more')
+    await act(async () => more()!.click())
+    expect(fetchReactors).toHaveBeenLastCalledWith('c-1', 'taras')
+    await vi.waitFor(() => expect(listed()).toEqual(['TTaras👍', 'PPetro😂']))
+    expect(more()).toBeUndefined()
+  })
 })

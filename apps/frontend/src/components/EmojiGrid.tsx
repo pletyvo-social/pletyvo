@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { type EmojiEntry, loadEmoji, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '../lib/emoji'
+import { MyProfileContext } from '../lib/myProfile'
 import styles from './EmojiGrid.module.css'
 
-const RECENT_KEY = 'recent-emoji'
+/** Recent emoji are each account's: a browser may be shared, and some were picked for messages. */
+const recentKey = (username: string | undefined) => 'recent-emoji:' + username
 /** Emojibase's groups, each with the emoji its tab shows (2, skin tone parts, is left out). */
 const GROUPS = [
   [0, '😀'],
@@ -30,7 +32,8 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
   const language = i18n.language.startsWith('uk') ? 'uk' : 'en'
   const [lists, setLists] = useState<Lists | 'failed'>()
   const [attempt, setAttempt] = useState(0)
-  const [recent, setRecent] = useState(() => readRecentEmoji(RECENT_KEY))
+  const recentAt = recentKey(useContext(MyProfileContext)?.profile.username)
+  const [recent, setRecent] = useState(() => readRecentEmoji(recentAt))
   const [tab, setTab] = useState<number | 'recent'>(() => (recent.length ? 'recent' : 0))
   const [query, setQuery] = useState('')
   const [tone, setTone] = useState(readTone)
@@ -66,8 +69,8 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
     )
 
   const pick = (emoji: string) => {
-    rememberEmoji(RECENT_KEY, emoji)
-    setRecent(readRecentEmoji(RECENT_KEY))
+    rememberEmoji(recentAt, emoji)
+    setRecent(readRecentEmoji(recentAt))
     onPick(emoji)
   }
   const named = new Map(lists?.list.map((entry) => [entry.emoji, entry.name]))

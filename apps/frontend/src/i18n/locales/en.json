@@ -1482,6 +1482,7 @@
     "chip_other": "{{emoji}}, {{count}} people",
     "andMore": "{{names}} and {{count}} more",
     "who": "Who reacted",
-    "loadFailed": "Couldn't load who reacted."
+    "loadFailed": "Couldn't load who reacted.",
+    "showMore": "Show more"
   }
 }

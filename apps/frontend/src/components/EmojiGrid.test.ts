@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { rememberEmoji, saveTone } from '../lib/emoji'
+import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { EmojiGrid } from './EmojiGrid'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -23,9 +24,11 @@ afterEach(() => {
   localStorage.clear()
 })
 
-/** Renders the grid and waits until its list has loaded. */
-async function draw(onPick = vi.fn()) {
-  await act(async () => root.render(createElement(EmojiGrid, { onPick })))
+const signedIn = (username: string) => ({ profile: { username } }) as unknown as MyProfileStore
+
+/** Renders the grid for `username`, signed in, and waits until its list has loaded. */
+async function draw(onPick = vi.fn(), username = 'olena') {
+  await act(async () => root.render(createElement(MyProfileContext, { value: signedIn(username) }, createElement(EmojiGrid, { onPick }))))
   await vi.waitFor(() => expect(container.querySelector('[data-emoji]')).not.toBeNull())
   return onPick
 }
@@ -33,9 +36,24 @@ const shown = () => [...container.querySelectorAll<HTMLButtonElement>('[data-emo
 const tab = (name: string) => container.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${name}"]`)!
 
 describe('EmojiGrid', () => {
+  // A browser may be shared: what one person picked, for a message too, is theirs.
+  it('keeps the recent emoji of each account apart', async () => {
+    const onPick = await draw()
+    act(() => container.querySelector<HTMLButtonElement>('[data-emoji="😀"]')!.click())
+    expect(onPick).toHaveBeenCalledWith('😀')
+    expect(JSON.parse(localStorage.getItem('recent-emoji:olena')!)).toEqual(['😀'])
+    act(() => root.unmount())
+    root = createRoot(container)
+    await draw(vi.fn(), 'taras')
+    expect(tab('Recent').getAttribute('aria-selected')).toBe('false')
+    expect(shown()[0]).toBe('😀')
+    act(() => tab('Recent').click())
+    expect(shown()).toEqual([])
+  })
+
   it('shows the recent emoji first, then a tab for each group', async () => {
-    rememberEmoji('recent-emoji', '🔥')
-    rememberEmoji('recent-emoji', '👍🏽')
+    rememberEmoji('recent-emoji:olena', '🔥')
+    rememberEmoji('recent-emoji:olena', '👍🏽')
     await draw()
 
     expect(tab('Recent').getAttribute('aria-selected')).toBe('true')

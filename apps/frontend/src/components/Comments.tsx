@@ -324,16 +324,30 @@ const namesOf = (page: ReactorPage) => page.items.map((each) => ({ name: actorNa
 function WhoReacted({ commentId, close }: { commentId: string; close: () => void }) {
   const { t } = useTranslation()
   const [page, setPage] = useState<ReactorPage | 'failed'>()
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const live = useRef(true)
   useEffect(() => {
-    let live = true
+    live.current = true
     fetchReactors(commentId).then(
-      (found) => live && setPage(found),
-      () => live && setPage('failed'),
+      (found) => live.current && setPage(found),
+      () => live.current && setPage('failed'),
     )
     return () => {
-      live = false
+      live.current = false
     }
   }, [commentId])
+  const showMore = () => {
+    if (!page || page === 'failed' || !page.nextCursor || more === 'loading') return
+    setMore('loading')
+    fetchReactors(commentId, page.nextCursor).then(
+      (next) => {
+        if (!live.current) return
+        setPage({ items: [...page.items, ...next.items], nextCursor: next.nextCursor })
+        setMore('idle')
+      },
+      () => live.current && setMore('failed'),
+    )
+  }
   return (
     <Sheet title={t('reactions.who')} close={close}>
       {page === 'failed' ? (
@@ -341,15 +355,23 @@ function WhoReacted({ commentId, close }: { commentId: string; close: () => void
       ) : !page ? (
         <p>…</p>
       ) : (
-        <ul className={styles.reactors}>
-          {page.items.map(({ actor, emoji }) => (
-            <li key={actor.id}>
-              <ActorAvatar actor={actor} size={28} />
-              <span className={styles.reactorName}>{actorName(actor)}</span>
-              <span className={styles.reactorEmoji}>{emoji}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className={styles.reactors}>
+            {page.items.map(({ actor, emoji }) => (
+              <li key={actor.id}>
+                <ActorAvatar actor={actor} size={28} />
+                <span className={styles.reactorName}>{actorName(actor)}</span>
+                <span className={styles.reactorEmoji}>{emoji}</span>
+              </li>
+            ))}
+          </ul>
+          {more === 'failed' && <p role="alert">{t('reactions.loadFailed')}</p>}
+          {page.nextCursor && (
+            <button type="button" className={styles.metaButton} disabled={more === 'loading'} onClick={showMore}>
+              {t('reactions.showMore')}
+            </button>
+          )}
+        </>
       )}
     </Sheet>
   )

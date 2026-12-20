@@ -40,6 +40,7 @@ export function setReaction(commentId: string, emoji: string | null): Promise<Re
 }
 
 /** The newest who reacted, as many as one page holds (50). */
-export function fetchReactors(commentId: string, limit = 50): Promise<ReactorPage> {
-  return api<ReactorPage>(`/posts/${commentId}/reactions?limit=${limit}`)
+export function fetchReactors(commentId: string, cursor?: string, limit = 50): Promise<ReactorPage> {
+  const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+  return api<ReactorPage>(`/posts/${commentId}/reactions?limit=${limit}${after}`)
 }

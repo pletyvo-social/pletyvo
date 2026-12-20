@@ -93,8 +93,9 @@ describe('MessageBubble menu', () => {
 
   const moreButton = () => host.querySelector<HTMLElement>('button[aria-haspopup="menu"]')
   const menu = () => host.querySelector('[role="menu"]')
-  const items = () => [...host.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
-  const item = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === label)!
+  // The menu's items, not the chevron among the quick reactions above them.
+  const items = () => [...host.querySelectorAll('li:not([data-menu-top]) > [role="menuitem"]')].map((item) => item.textContent)
+  const item = (label: string) => [...host.querySelectorAll<HTMLElement>('li:not([data-menu-top]) > [role="menuitem"]')].find((i) => i.textContent === label)!
   const text = () => host.querySelector<HTMLElement>('p')!
 
   /** A finger, pen or mouse going down on `target`. */
@@ -304,6 +305,18 @@ describe('MessageBubble menu', () => {
       expect(items()).toEqual(['Copy'])
       render(shownRow(false, { status: 'deleted' }), false, true, true)
       expect(moreButton()).toBeNull()
+    })
+
+    // In a menu, what is chosen from are its items: one of the emoji, checked, or the chevron.
+    it('gives the quick reactions in the menu the roles of menu items', () => {
+      render(shownRow(false, ok('hi'), [{ emoji: '😂', mine: true }]), false, true, true)
+      act(() => moreButton()!.click())
+      const emoji = quick().slice(0, 6)
+      expect(emoji.map((b) => b.getAttribute('role'))).toEqual(Array(6).fill('menuitemradio'))
+      expect(emoji.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false'])
+      expect(emoji.some((b) => b.hasAttribute('aria-pressed'))).toBe(false)
+      expect(quick()[6].getAttribute('role')).toBe('menuitem')
+      expect(quick()[6].getAttribute('aria-label')).toBe('More emoji')
     })
 
     it('reacts from the quick row, and closes the menu', () => {

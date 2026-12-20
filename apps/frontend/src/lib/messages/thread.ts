@@ -111,6 +111,16 @@ export class Thread {
   /** The person's own pick, shown until the server answers; `turn` tells the latest. */
   private readonly picks = new Map<string, { emoji: string | null; turn: number }>()
   private pickTurn = 0
+  /**
+   * Each message's newest request for its reactions (a read or a change):
+   * the answer of one started before it says less, and is not kept.
+   */
+  private readonly reactionTickets = new Map<string, number>()
+  private reactionTicket = 0
+  /** Each message's changes, one at a time: the last the person picked is the last the server takes. */
+  private readonly reactionWrites = new Map<string, Promise<unknown>>()
+  /** Events may have been missed (the stream was away): the next opening reads the older rows again. */
+  private olderStale = false
   private keys: ChatKeys | null = null
   private loaded = false
   private readUpTo: string | null = null
@@ -261,6 +271,18 @@ export class Thread {
         this.pagedFrom = null
       }
       for (const row of page.items) this.take(row)
+      // Rows held from before the newest page: what changed of them while
+      // the stream was away, reactions above all, has no event to come.
+      if (this.olderStale && !gap) {
+        let before = oldest
+        while (before && this.pagedFrom !== null && before > this.pagedFrom) {
+          const older = await messagesOf(this.id, { before, limit: PAGE })
+          for (const row of older.items) this.take(row)
+          before = older.items.map((row) => row.id).sort()[0]
+          if (!older.hasMore) break
+        }
+      }
+      this.olderStale = false
       const newestPaged = page.items.map((row) => row.id).sort().at(-1)
       if (newestPaged && (this.pagedUpTo === null || newestPaged > this.pagedUpTo)) this.pagedUpTo = newestPaged
       if (oldest && (this.pagedFrom === null || oldest < this.pagedFrom)) this.pagedFrom = oldest
@@ -408,8 +430,10 @@ export class Thread {
   /** A `message_reaction` event: that message's reactions only are read again. */
   async reactionsCame(messageId: string): Promise<void> {
     if (!this.loaded || !this.rows.has(messageId)) return
+    const ticket = this.reactionTicketFor(messageId)
     try {
       const { items } = await messageReactions(this.id, messageId)
+      if (this.reactionTickets.get(messageId) !== ticket) return
       await this.reactionsAre(messageId, items)
       this.publish()
     } catch {
@@ -431,10 +455,20 @@ export class Thread {
     const latest = () => this.picks.get(messageId)?.turn === turn
     this.picks.set(messageId, { emoji: wanted, turn })
     this.publish()
+    // After the changes picked before it: sealing one waits for the chat
+    // keys, and a taking back sent meanwhile would reach the server first.
+    const send = async () => {
+      const ticket = this.reactionTicketFor(messageId)
+      const now = this.rows.get(messageId) ?? row
+      const { items } = wanted ? await this.device.react(this.conversation, now, wanted) : await unreactToMessage(this.id, messageId)
+      // What the server keeps now, though a later pick shows over it until its own answer.
+      if (this.reactionTickets.get(messageId) === ticket) await this.reactionsAre(messageId, items)
+    }
+    const before = this.reactionWrites.get(messageId)
+    const write = before ? before.catch(() => undefined).then(send) : send()
+    this.reactionWrites.set(messageId, write)
     try {
-      const { items } = wanted ? await this.device.react(this.conversation, row, wanted) : await unreactToMessage(this.id, messageId)
-      if (!latest()) return
-      await this.reactionsAre(messageId, items)
+      await write
       if (latest()) this.picks.delete(messageId)
       this.publish()
     } catch (error) {
@@ -445,7 +479,20 @@ export class Thread {
       if (error instanceof KeysChangedError) this.set({ changed: error.record })
       if (error instanceof OwnKeysReplacedError) ownKeysReplaced()
       throw error
+    } finally {
+      if (this.reactionWrites.get(messageId) === write) this.reactionWrites.delete(messageId)
     }
+  }
+
+  private reactionTicketFor(messageId: string): number {
+    const ticket = ++this.reactionTicket
+    this.reactionTickets.set(messageId, ticket)
+    return ticket
+  }
+
+  /** The stream was away: events may have been missed, older rows' among them. */
+  missedEvents(): void {
+    this.olderStale = true
   }
 
   /** Marks read up to the newest row, if it is newer than what was marked. */
@@ -667,9 +714,13 @@ export function threadOf(id: string, device: Device): Thread {
 onMessageEvent((event) => {
   if (event.event === 'resync') {
     // The chat on screen is read again, its newest page with it: a message
-    // taken back while there was no stream is emptied. The others ask for
-    // what is new, and are read again when they are opened.
-    for (const thread of threads.values()) void (thread.id === shownConversation ? thread.open() : thread.loadNewer())
+    // taken back while there was no stream is emptied, and the older rows
+    // it holds are read again for what changed of them (reactions). The
+    // others ask for what is new, and are read again when they are opened.
+    for (const thread of threads.values()) {
+      thread.missedEvents()
+      void (thread.id === shownConversation ? thread.open() : thread.loadNewer())
+    }
     return
   }
   const thread = threads.get(event.conversationId)

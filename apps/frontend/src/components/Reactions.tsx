@@ -31,7 +31,21 @@ export function ReactionChips({
   className?: string
 }) {
   const { t } = useTranslation()
-  const [names, setNames] = useState<Reactors>()
+  // Who reacted, as asked while the reactions were `of`: once they change, it no longer says who gave which.
+  const [asked, setAsked] = useState<{ of: string; names: Reactors }>()
+  const asking = useRef(false)
+  const now = items.map((item) => `${item.emoji}:${item.count}:${item.mine}`).join(' ')
+  const names = asked?.of === now ? asked.names : undefined
+  const ask = () => {
+    if (!who || names || asking.current) return
+    asking.current = true
+    const of = now
+    who().then(
+      (found) => setAsked({ of, names: found }),
+      // Not kept: the next hover asks again.
+      () => {},
+    ).finally(() => (asking.current = false))
+  }
   // A press held this long opens who reacted, and the tap that ends it does nothing.
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false })
   const release = () => clearTimeout(press.current.timer)
@@ -39,6 +53,8 @@ export function ReactionChips({
   const titleOf = (emoji: string) => {
     if (!names) return undefined
     const of = names.filter((each) => each.emoji === emoji).map((each) => each.name)
+    // Only the newest are named: none of them may have given this one.
+    if (!of.length) return undefined
     const count = items.find((item) => item.emoji === emoji)?.count ?? of.length
     const shown = of.slice(0, 10).join(', ')
     return count > of.slice(0, 10).length ? t('reactions.andMore', { names: shown, count: count - of.slice(0, 10).length }) : shown
@@ -54,9 +70,7 @@ export function ReactionChips({
             aria-disabled={onToggle ? undefined : true}
             aria-label={t('reactions.chip', { emoji: item.emoji, count: item.count })}
             title={titleOf(item.emoji)}
-            onPointerEnter={() => {
-              if (who && !names) who().then(setNames, () => setNames([]))
-            }}
+            onPointerEnter={ask}
             onPointerDown={() => {
               release()
               press.current.fired = false
@@ -98,14 +112,31 @@ export function ReactionChips({
  * swaps the row for every emoji, or calls `onExpand` to show them
  * elsewhere. Picking one calls `onPick`.
  */
-export function QuickReactions({ current, onPick, onExpand }: { current: string | null; onPick: (emoji: string) => void; onExpand?: () => void }) {
+/**
+ * The six quick reactions and a chevron to every emoji. `inMenu`, at the
+ * top of a menu: there they are its items, an emoji checked when it is the
+ * person's (`menuitemradio`), and the chevron one that opens a dialog.
+ */
+export function QuickReactions({
+  current,
+  onPick,
+  onExpand,
+  inMenu = false,
+}: {
+  current: string | null
+  onPick: (emoji: string) => void
+  onExpand?: () => void
+  inMenu?: boolean
+}) {
   const { t } = useTranslation()
   const [all, setAll] = useState(false)
   if (all) return <EmojiGrid onPick={onPick} autoFocusSearch />
+  const chosen = (emoji: string) =>
+    inMenu ? { role: 'menuitemradio', 'aria-checked': current === emoji } : { 'aria-pressed': current === emoji }
   return (
     <div className={styles.quick} role="group" aria-label={t('reactions.title')}>
       {QUICK_REACTIONS.map((emoji) => (
-        <button type="button" key={emoji} aria-pressed={current === emoji} onClick={() => onPick(emoji)}>
+        <button type="button" key={emoji} {...chosen(emoji)} onClick={() => onPick(emoji)}>
           {emoji}
         </button>
       ))}
@@ -114,7 +145,7 @@ export function QuickReactions({ current, onPick, onExpand }: { current: string 
         className={styles.more}
         aria-label={t('reactions.more')}
         title={t('reactions.more')}
-        aria-expanded={false}
+        {...(inMenu ? { role: 'menuitem', 'aria-haspopup': 'dialog' as const } : { 'aria-expanded': false })}
         onClick={() => (onExpand ? onExpand() : setAll(true))}
       >
         <Icon name="chevronDown" size={18} />
