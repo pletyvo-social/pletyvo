@@ -1106,5 +1106,32 @@ describe('Groups (e2e)', () => {
         username: mine.slug,
       });
     });
+
+    it('leaves groups out of the feed until the membership is active', async () => {
+      const me = await registerUser(t);
+      const owner = await registerUser(t);
+      const asked = await createGroup(owner, { joinPolicy: 'request' });
+      const inviting = await createGroup(owner, { joinPolicy: 'invite' });
+      const banning = await createGroup(owner);
+      await join(me, asked.slug).expect(200);
+      await http()
+        .post(`/api/v1/groups/${inviting.slug}/invitations`)
+        .set(owner.auth)
+        .send({ handle: me.account.username })
+        .expect(201);
+      await join(me, banning.slug).expect(200);
+      await changeMember(owner, banning.slug, me, { status: 'banned' }).expect(
+        200,
+      );
+
+      await post(owner, asked.slug, 'Asked').expect(201);
+      await post(owner, inviting.slug, 'Invited').expect(201);
+      await post(owner, banning.slug, 'Banned').expect(201);
+      await post(me, 'me', 'My wall').expect(201);
+
+      expect(
+        texts(await http().get('/api/v1/feed').set(me.auth).expect(200)),
+      ).toEqual(['My wall']);
+    });
   });
 });
