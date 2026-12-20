@@ -233,7 +233,7 @@ export class ConversationsController {
   @ApiRoute({
     summary: 'The chat keys of a conversation',
     description:
-      'Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history. With a person on another server, keys their messages name that are not here yet (`missingKeyIds`) are asked of that server first, a few at a time and for 5 seconds at most: ask again while any is listed.',
+      'Every chat key envelope, with its creator’s key record of the version it is signed under, and the user’s trust marks about the other person. A device verifies each envelope under a record it goes by, opens its own wrap, and decrypts the messages that name the key. A conversation gets a new key when either person starts over with new keys; the old ones stay, for the history. With a person on another server, keys their messages or reactions name that are not here yet (`missingKeyIds`) are asked of that server first, a few at a time and for 5 seconds at most: ask again while any is listed.',
     response: { description: 'The keys.', schema: chatKeyListSchema },
     errors: { [HttpStatus.NOT_FOUND]: CONVERSATION_NOT_FOUND },
   })

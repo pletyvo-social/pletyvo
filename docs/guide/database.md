@@ -294,6 +294,8 @@ erDiagram
   messages ||--o{ message_attachments : "message_id"
   messages ||--o{ message_reactions : "message_id"
   actors ||--o{ message_reactions : "actor_id"
+  messages ||--o{ message_reaction_removals : "message_id"
+  actors ||--o{ message_reaction_removals : "actor_id"
   conversation_keys ||..o{ messages : "key_id"
   messages ||..o{ conversation_participants : "last_message_id, last_read_message_id"
   actors {
@@ -382,6 +384,11 @@ erDiagram
     text uri UK
     boolean undelivered
     timestamptz published_at
+  }
+  message_reaction_removals {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    timestamptz removed_before
   }
   blocks {
     uuid id PK
@@ -492,7 +499,7 @@ A conversation is two actors, stored in a fixed order (`actor_low_id < actor_hig
 
 `messages` has one row per message. The `id` gives the order and the paging. `client_id` is the id the sender's device gave it: unique per conversation and sender, so a repeated send answers the same row, while the row is there. `key_id` has no foreign key, because between servers a message may arrive before its chat key. `ciphertext` is at most 32768 bytes; `uri` is the message's permanent id between servers, unique, so a second delivery is dropped. `undelivered` marks a message sent while its receiver had blocked the sender or declined the request: only its sender ever sees it. When a request from another server is declined, its messages are marked so too and emptied (no ciphertext, `deleted_at` set); the rows stay, until their time is up, so that accepting it later can name its first message. A deleted message keeps its row with `deleted_at` set and no ciphertext, so a device that was away learns of the deletion. `expires_at` is set when the row is stored, from its conversation's `message_retention_minutes` (null: kept, also in every conversation from before there was a retention; a new conversation takes `DEFAULT_MESSAGE_RETENTION`). `message_retention_chosen_at` says when someone in the chat chose that value, here or on the other server (null: it is a server's default); between servers the newest choice wins. A job deletes expired rows every minute, tombstones and undelivered ones too, with their files (`messages_expires_at_idx`, partial). A message that changed the retention carries the value it set in `retention_minutes` (0: deleting turned off): its ciphertext says the same to the two people, and this is what servers read and pass on.
 
-`message_reactions` has one row per person and message: an emoji sealed on that person's device, which the server can't read. `key_id` names the chat key it is under, the one in use when it was given (not necessarily the message's); `ciphertext` is always 284 bytes. `uri` is its id between servers, and `published_at` says which of two reactions of one person is the newer: an older one that arrives later is dropped. `undelivered` marks a reaction given while the other person had blocked who reacted: only they see it, as with a message. Rows go with their message.
+`message_reactions` has one row per person and message: an emoji sealed on that person's device, which the server can't read. `key_id` names the chat key it is under, the one in use when it was given (not necessarily the message's); `ciphertext` is always 284 bytes. `uri` is its id between servers, and `published_at` says which of two reactions of one person is the newer: an older one that arrives later is dropped. `undelivered` marks a reaction given while the other person had blocked who reacted: only they see it, as with a message. Rows go with their message. `message_reaction_removals` keeps, per person and message, until when another server said that person's reactions were taken back (an `Undo`'s time): a reaction of theirs from no later than that, handled late because it was tried again, stays out. Rows go with their message.
 
 `message_attachments` has one row per encrypted file: uploaded here, or announced by a message from another server. `message_id` is empty until a message takes the upload, and uploads that none took within a day are deleted every hour. `storage_key` is where this server keeps the ciphertext (`e2ee/` and 64 random hex characters); it is empty for a file still on its sender's server only, which is fetched when someone first opens it (`remote_id` is its id there). `byte_size` is the encrypted size.
 
@@ -522,6 +529,7 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `MuteMessagePushes` | `message` among the pushes a person can turn off (`notification_settings.muted_types`) |
 | `MessageReactions` | `message_reactions` |
 | `CommentReactions` | `post_reactions`; the `reaction` notification, which a person can turn off |
+| `MessageReactionRemovals` | `message_reaction_removals` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

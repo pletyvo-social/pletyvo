@@ -28,6 +28,7 @@ import {
   otherOf,
   wrappedToCurrent,
 } from './conversations.service.js';
+import { MessageReactionRemoval } from './message-reaction-removal.entity.js';
 import { MessageReaction } from './message-reaction.entity.js';
 import { Message } from './message.entity.js';
 
@@ -327,6 +328,13 @@ export class MessageReactionsService {
           ])
         )
           return null;
+        // Taken back by an Undo no earlier than it was given: it stays out.
+        await lockReaction(manager, reactorKey(message.id, reactor.id));
+        const removal = await manager.findOneBy(MessageReactionRemoval, {
+          messageId: message.id,
+          actorId: reactor.id,
+        });
+        if (removal && publishedAt <= removal.removedBefore) return null;
         const rows = (await manager.query(
           `INSERT INTO message_reactions
            (message_id, actor_id, id, key_id, ciphertext, uri, undelivered, published_at)
@@ -399,6 +407,17 @@ export class MessageReactionsService {
         .orIgnore()
         .execute();
       if (!reactor) return 0;
+      await lockReaction(manager, reactorKey(message.id, reactor.id));
+      // Remembered, so a reaction of theirs from before it that comes
+      // late, tried again, stays out too.
+      if (input.before)
+        await manager.query(
+          `INSERT INTO message_reaction_removals (message_id, actor_id, removed_before)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (message_id, actor_id) DO UPDATE SET
+             removed_before = GREATEST(message_reaction_removals.removed_before, EXCLUDED.removed_before)`,
+          [message.id, reactor.id, input.before],
+        );
       const builder = manager
         .createQueryBuilder()
         .delete()
@@ -486,6 +505,10 @@ export class MessageReactionsService {
       });
   }
 }
+
+/** What `lockReaction()` holds for one person's reactions to one message. */
+const reactorKey = (messageId: string, actorId: string) =>
+  `message-reactor:${messageId}:${actorId}`;
 
 /**
  * Holds a reaction's id until the transaction ends: its EmojiReact and its

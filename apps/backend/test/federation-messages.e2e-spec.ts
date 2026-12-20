@@ -2207,6 +2207,72 @@ describe('Encrypted messages between servers (e2e)', () => {
     );
 
     it(
+      'asks again for a reaction`s chat key its server did not give at first',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        const made = await createChatKey({
+          creator: bo.holder,
+          members: [bo.record, alice.record],
+        });
+        const keyId = made.envelope.keyId;
+        // Not served yet: the fetch that comes with the reaction fails.
+        await handled(
+          reacted,
+          bo,
+          emojiReact(bo, sealed.uri, alice.actor, keyId),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toHaveLength(1);
+        const keysOf = async () =>
+          (
+            await http()
+              .get(`/api/v1/conversations/${id}/keys`)
+              .set(alice.person.auth)
+              .expect(200)
+          ).body as {
+            items: { envelope: { keyId: string } }[];
+            missingKeyIds: string[];
+          };
+        expect((await keysOf()).missingKeyIds).toContain(keyId);
+
+        bo.serveChatKey(made.envelope);
+        await eventually(async () => {
+          const keys = await keysOf();
+          expect(keys.items.map((key) => key.envelope.keyId)).toContain(keyId);
+          expect(keys.missingKeyIds).not.toContain(keyId);
+        });
+      },
+      LONG,
+    );
+
+    it(
+      'keeps out a reaction older than one taken back, when it comes late',
+      async () => {
+        const { alice, id, sealed, row } = await fromBo();
+        // Reaction A waits to be tried again; B replaces it and is taken back.
+        const a = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId, {
+          published: new Date(Date.now() - 60_000).toISOString(),
+        });
+        const b = emojiReact(bo, sealed.uri, alice.actor, sealed.keyId);
+        await handled(reacted, bo, b, inboxOf(alice));
+        await handled(undone, bo, undo(bo, b, alice.actor), inboxOf(alice));
+        await handled(reacted, bo, a, inboxOf(alice));
+        expect(await reactionsOf(alice, id, row.id)).toEqual([]);
+        // One given after it still counts.
+        await handled(
+          reacted,
+          bo,
+          emojiReact(bo, sealed.uri, alice.actor, sealed.keyId, {
+            published: new Date(Date.now() + 1_000).toISOString(),
+          }),
+          inboxOf(alice),
+        );
+        expect(await reactionsOf(alice, id, row.id)).toHaveLength(1);
+      },
+      LONG,
+    );
+
+    it(
       'keeps a reaction undone when its Undo is handled before it',
       async () => {
         const { alice, id, sealed, row } = await fromBo();

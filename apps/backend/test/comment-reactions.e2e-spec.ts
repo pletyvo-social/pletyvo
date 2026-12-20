@@ -181,7 +181,10 @@ describe('Reactions to comments (e2e)', () => {
 
   it('shows the viewer their own emoji when a comment has more kinds than it shows', async () => {
     const { open, reply } = await thread();
-    const kinds = [...'😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏😐😑😒😓'];
+    // 20 emoji, one kind each: 😀 to 😓.
+    const kinds = Array.from({ length: 20 }, (_, n) =>
+      String.fromCodePoint(0x1f600 + n),
+    );
     expect(kinds).toHaveLength(20);
     for (const emoji of kinds)
       await react(await registerUser(t), reply.id, emoji).expect(200);

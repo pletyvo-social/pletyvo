@@ -356,9 +356,21 @@ export class MessagesService {
       self,
       { ...rest, retentionMinutes: retention },
     );
-    const files = await this.conversations.attachmentsOf([message.id]);
+    // A send repeated after a lost answer: the message may have reactions by now.
+    const [files, reactions] = await Promise.all([
+      this.conversations.attachmentsOf([message.id]),
+      created
+        ? new Map<string, StoredReaction[]>()
+        : this.reactions.ofMessages([message.id], self.id),
+    ]);
     return {
-      message: this.messageView(message, self, other, files.get(message.id)),
+      message: this.messageView(
+        message,
+        self,
+        other,
+        files.get(message.id),
+        reactions.get(message.id),
+      ),
       created,
     };
   }

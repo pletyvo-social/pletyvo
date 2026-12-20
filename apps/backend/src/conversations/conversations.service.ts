@@ -443,15 +443,23 @@ export class ConversationsService {
   }
 
   /**
-   * Key ids the conversation's messages name that no envelope here has:
-   * from another server a message may arrive before its key.
+   * Key ids the conversation's messages and their reactions name that no
+   * envelope here has: from another server either may arrive before its key.
    */
   async missingKeyIds(conversationId: string): Promise<string[]> {
+    // Messages name keys, and so do reactions: one may be sealed under a
+    // key no message of the chat names yet.
     const rows = await this.db.query<{ key_id: string }[]>(
-      `SELECT DISTINCT m.key_id FROM messages m
-       WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM conversation_keys k WHERE k.id = m.key_id)
-       ORDER BY m.key_id`,
+      `SELECT key_id FROM (
+         SELECT m.key_id FROM messages m
+          WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
+         UNION
+         SELECT r.key_id FROM message_reactions r
+           JOIN messages m ON m.id = r.message_id
+          WHERE m.conversation_id = $1 AND m.deleted_at IS NULL
+       ) named
+       WHERE NOT EXISTS (SELECT 1 FROM conversation_keys k WHERE k.id = named.key_id)
+       ORDER BY key_id`,
       [conversationId],
     );
     return rows.map((row) => row.key_id);

@@ -80,7 +80,7 @@ export const chatKeyListSchema = z
     missingKeyIds: z
       .array(z.uuid())
       .describe(
-        'Key ids that messages here name and no envelope has yet: their keys are still to come from the other person’s server.',
+        'Key ids that messages or reactions here name and no envelope has yet: their keys are still to come from the other person’s server.',
       ),
   })
   .meta({ id: 'ChatKeyList' });

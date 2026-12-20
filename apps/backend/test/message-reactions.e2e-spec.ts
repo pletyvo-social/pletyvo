@@ -3,7 +3,11 @@ import { toBase64Url } from '@pletyvo/e2ee';
 import { DataSource } from 'typeorm';
 import { MessageRetentionCleanup } from '../src/conversations/message-retention.cleanup.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
-import { Device, type Person } from './support/e2ee-device.js';
+import {
+  Device,
+  type MessageView,
+  type Person,
+} from './support/e2ee-device.js';
 
 /** A reaction's ciphertext, as the server sees one: 284 bytes it can't read. */
 const sealed = (bytes = 284) => toBase64Url(randomBytes(bytes));
@@ -107,6 +111,23 @@ describe('Encrypted reactions to messages (e2e)', () => {
     const gone = await unreact(bob, id, message.id).expect(200);
     expect(gone.body.items).toEqual([]);
     expect(await reactionsOf(alice, id, message.id)).toEqual([]);
+  });
+
+  it('answers a send repeated with its clientId with the reactions the message has', async () => {
+    const { alice, bob, id, message } = await chat();
+    const ciphertext = sealed();
+    await react(bob, id, message.id, {
+      keyId: message.keyId,
+      ciphertext,
+    }).expect(200);
+    // Her answer was lost: her device sends the same message again.
+    const again = (await alice.send(id, 'Привіт', {
+      clientId: message.clientId,
+    })) as MessageView & { reactions: ReactionView[] };
+    expect(again.id).toBe(message.id);
+    expect(again.reactions).toEqual([
+      expect.objectContaining({ mine: false, ciphertext }),
+    ]);
   });
 
   it('lets each of the two react once, their own messages too', async () => {
