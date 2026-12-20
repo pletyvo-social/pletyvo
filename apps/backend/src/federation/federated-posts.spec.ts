@@ -99,6 +99,7 @@ describe('FederatedPosts.notes', () => {
       { find: async () => [] } as never,
       { findBy: async () => [local, bob] } as never,
       {} as never,
+      { sent: async () => new Map() } as never,
       { images: async () => new Map() } as never,
       {} as never,
       {} as never,

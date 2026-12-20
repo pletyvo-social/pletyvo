@@ -46,6 +46,10 @@ const baseSchema = z.object({
   NODE_ENV: unsetIfEmpty(
     z.enum(['development', 'production', 'test']).default('development'),
   ),
+  // Live stickers per pack. Zero disables the limit.
+  STICKER_PACK_MAX_STICKERS: unsetIfEmpty(
+    z.coerce.number().int().nonnegative().default(100),
+  ),
   PORT: unsetIfEmpty(port.default(3000)),
   // The least important lines the log keeps, with every level above it:
   // `verbose`, `debug`, `log` (what the app does, each finished background

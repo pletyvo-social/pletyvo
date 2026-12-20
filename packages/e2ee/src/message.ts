@@ -53,7 +53,27 @@ export interface RetentionPayload {
 }
 
 /** What a message can say. */
-export type MessagePayload = TextPayload | RetentionPayload;
+export interface StickerPayload {
+  v: 1;
+  type: 'sticker';
+  sticker: { id: string; caption: string };
+  sentAt: string;
+}
+export type MessagePayload = TextPayload | RetentionPayload | StickerPayload;
+function isStickerPayload(value: Record<string, unknown>): boolean {
+  const s = value.sticker as Partial<StickerPayload['sticker']> | null;
+  return (
+    value.v === E2EE_VERSION &&
+    value.type === 'sticker' &&
+    typeof value.sentAt === 'string' &&
+    typeof s?.id === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+      s.id,
+    ) &&
+    typeof s.caption === 'string' &&
+    s.caption.length <= 100
+  );
+}
 
 /** Where a message sits: its chat key, and what its ciphertext is bound to. */
 export interface MessageContext {
@@ -124,6 +144,13 @@ function isRetentionPayload(value: Record<string, unknown>): boolean {
 
 /** The JSON this code writes for `payload`: its own fields only, in order. */
 function payloadJson(payload: MessagePayload): string {
+  if (payload.type === 'sticker')
+    return JSON.stringify({
+      v: payload.v,
+      type: payload.type,
+      sentAt: payload.sentAt,
+      sticker: { id: payload.sticker.id, caption: payload.sticker.caption },
+    });
   if (payload.type === 'retention')
     return JSON.stringify({
       v: payload.v,
@@ -183,10 +210,14 @@ export async function encryptMessage(
 ): Promise<Bytes> {
   const { payload } = input;
   const fields = payload as unknown as Record<string, unknown>;
-  if (!isTextPayload(fields) && !isRetentionPayload(fields))
+  if (
+    !isStickerPayload(fields) &&
+    !isTextPayload(fields) &&
+    !isRetentionPayload(fields)
+  )
     throw new E2eeError(
       'invalid_input',
-      'expected a text or retention payload',
+      'expected a text, sticker or retention payload',
     );
   const json = utf8(payloadJson(payload));
   if (json.length > LARGEST_BUCKET - LENGTH_BYTES)
@@ -226,9 +257,27 @@ export async function decryptMessage(
   if (
     typeof payload.type === 'string' &&
     payload.type !== 'text' &&
+    payload.type !== 'sticker' &&
     payload.type !== 'retention'
   )
     throw new E2eeError('unsupported_type');
-  if (!isTextPayload(payload) && !isRetentionPayload(payload)) throw failed();
-  return payload as unknown as MessagePayload;
+  if (
+    !isStickerPayload(payload) &&
+    !isTextPayload(payload) &&
+    !isRetentionPayload(payload)
+  )
+    throw failed();
+  const decoded = payload as unknown as MessagePayload;
+  // A different client may include extra fields. In particular, never pass
+  // an image URL supplied by a message on to a renderer.
+  if (decoded.type === 'sticker') {
+    const { id, caption } = decoded.sticker;
+    return {
+      v: decoded.v,
+      type: 'sticker',
+      sticker: { id, caption },
+      sentAt: decoded.sentAt,
+    };
+  }
+  return decoded;
 }

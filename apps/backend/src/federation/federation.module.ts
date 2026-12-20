@@ -18,6 +18,7 @@ import { E2eeModule } from '../e2ee/e2ee.module.js';
 import type { Env } from '../config/env.schema.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { StickersModule } from '../stickers/stickers.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { PostMedia } from '../posts/post-media.entity.js';
@@ -91,6 +92,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     E2eeModule,
     FollowsModule,
     InstanceModule,
+    StickersModule,
     MediaModule,
     ProfilesModule,
   ],

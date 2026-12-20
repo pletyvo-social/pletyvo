@@ -289,3 +289,34 @@ describe('the fixed vector', () => {
     ).toEqual(stored.payload);
   });
 });
+
+it('sends only an id and caption for a sticker', async () => {
+  const sticker = { id: keyId, caption: 'Кіт', url: 'https://invalid.example' };
+  const data = {
+    v: 1,
+    type: 'sticker',
+    sentAt: '2026-12-20T10:00:00Z',
+    sticker,
+  } as const;
+  const ciphertext = await encryptMessage({ ...where, payload: data });
+  const decoded = await decryptMessage({ ...where, ciphertext });
+  expect(decoded).toEqual({ ...data, sticker: { id: keyId, caption: 'Кіт' } });
+  expect(
+    await codeOf(() =>
+      encryptMessage({
+        ...where,
+        payload: { ...data, sticker: { ...sticker, id: '../path' } },
+      }),
+    ),
+  ).toBe('invalid_input');
+  expect(
+    await decryptMessage({ ...where, ciphertext: await sealedByHand(data) }),
+  ).toEqual(decoded);
+  const stored = vectors.stickerMessage;
+  expect(
+    await decryptMessage({
+      ...where,
+      ciphertext: fromBase64Url(stored.ciphertext),
+    }),
+  ).toEqual(stored.payload);
+});

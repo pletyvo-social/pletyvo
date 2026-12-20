@@ -76,6 +76,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `InstanceModule` | `src/instance` | `InstanceUrls`: the only place that builds canonical addresses; the rules for local names | none |
 | `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people, groups and personas, local and remote, and their key pairs | none |
 | `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
+| `StickersModule` | `src/stickers` | Personal and group sticker packs, collections, access and takedowns | `/sticker-packs/*`, `/stickers/*` |
 | `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions | `/auth/*` |
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*` |
 | `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, kicks and bans, a member list only moderators see (`members_hidden`), the pinned post, with `GroupPolicy` | `/groups/*` |
@@ -88,6 +89,8 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: ciphertext, chat requests and blocks, cleanup of unused uploads | none |
 | `MessagesModule` | `src/messages` | Nothing of its own: the client API of encrypted messages | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (a log), and the moderation columns of `users`: this server's administrators block people for a while (with a reason they read at sign-in), ban and unban them, and verify them. Every route sits in one controller behind `AdminGuard`, which lets only accounts with `role = 'admin'` through; a test fails if a route under `/admin` goes without it | `/admin/*` |
+
+The writer’s account determines which stickers they can use, including when writing as a persona or group. Opening a pack shows its owner. Using a personal pack can reveal who is behind a persona.
 
 ## Conventions inside a module
 

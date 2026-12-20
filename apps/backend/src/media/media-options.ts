@@ -3,7 +3,12 @@
  * attached only where it fits: an avatar as an avatar, and so on. Mirrored
  * by media_kind_check.
  */
-export const MEDIA_KINDS = ['avatar', 'cover', 'post_image'] as const;
+export const MEDIA_KINDS = [
+  'avatar',
+  'cover',
+  'post_image',
+  'sticker',
+] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 /**
@@ -30,6 +35,10 @@ export const VARIANTS: Record<MediaKind, Record<MediaVariant, Size>> = {
     full: { width: 1500, height: 500, fit: 'cover' },
     small: { width: 600, height: 200, fit: 'cover' },
   },
+  sticker: {
+    full: { width: 512, height: 512, fit: 'inside' },
+    small: { width: 128, height: 128, fit: 'inside' },
+  },
   post_image: {
     full: { width: 2048, height: 2048, fit: 'inside' },
     small: { width: 640, height: 640, fit: 'inside' },
@@ -50,7 +59,7 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 /** Largest picture in pixels (per frame), so a small file can't unpack into gigabytes. */
 export const MAX_INPUT_PIXELS = 40_000_000;
 
-/** Frames kept of an animated GIF or WebP (post images only; avatars and covers keep the first). */
+/** Frames kept of an animated GIF or WebP (post images and stickers; avatars and covers keep the first). */
 export const MAX_FRAMES = 200;
 
 /** What everything is stored as. */

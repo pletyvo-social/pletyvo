@@ -34,6 +34,7 @@ import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
+import { removeCopiedPictures } from '../media/media.cleanup.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 
 /**
@@ -279,13 +280,16 @@ export class RemotePosts {
       return this.inbox.ignore(update, 'it changes its object’s place');
     // A share keeps its words without the line that names what it shares.
     const words = (post.sharedPostId && note.shareWords) || note;
-    const change =
-      place === 'same'
-        ? (await this.edit(this.db.manager, post, words, note.updated)) &&
-          'updated'
-        : await this.db.transaction((manager) =>
-            this.narrow(manager, post, words, note.updated, place),
-          );
+    const change = await this.db.transaction(async (manager) => {
+      const result =
+        place === 'same'
+          ? (await this.edit(manager, post, words, note.updated)) &&
+            ('updated' as const)
+          : await this.narrow(manager, post, words, note.updated, place);
+      if (result === 'updated' && !note.attached)
+        await removeCopiedPictures(manager, post.id);
+      return result;
+    });
     // Deleted meanwhile, it stays deleted.
     if (!change)
       return this.inbox.ignore(update, 'its object is deleted or edited later');

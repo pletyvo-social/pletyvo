@@ -22,6 +22,7 @@ export type Comment = {
   /** Safe HTML the server made from the text, like a post's `content`; empty for photos alone. */
   content: string
   /** Its pictures, in order. */
+  sticker?: import('./stickers').Sticker | null
   media: Image[]
   createdAt: string
   editedAt: string | null
@@ -36,7 +37,7 @@ export function fetchComments(postId: string, limit: number, cursor?: string | n
 }
 
 /** What the comment form hands over: words, pictures, or both. */
-export type CommentDraft = { text: string; images: DraftImage[] }
+export type CommentDraft = { stickerId?: string; text: string; images: DraftImage[] }
 
 /**
  * Uploads the draft's pictures, then comments on the post; `as`, on a
@@ -46,7 +47,7 @@ export async function postComment(postId: string, draft: CommentDraft, as?: stri
   const mediaIds = await Promise.all(draft.images.map(uploadOnce))
   return api<Comment>(`/posts/${postId}/comments`, {
     method: 'POST',
-    body: { content: draft.text, mediaIds, ...(as && { as }) },
+    body: { ...(draft.stickerId && { stickerId: draft.stickerId }), content: draft.text, mediaIds, ...(as && { as }) },
   })
 }
 

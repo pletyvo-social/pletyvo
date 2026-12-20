@@ -1,3 +1,5 @@
+import { StickerPicker, SentSticker } from './Stickers'
+import type { Sticker } from '../lib/stickers'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
@@ -14,10 +16,12 @@ export type { DraftImage } from '../lib/draftImages'
 export type PostDraft = {
   text: string
   visibility: PostVisibility
+  stickerId?: string
   images: DraftImage[]
 }
 
 type Props = {
+  warnSticker?: boolean
   label: string
   placeholder: string
   /** Sends the post; on a rejection the draft stays, with the error under it. */
@@ -37,22 +41,23 @@ type Props = {
 /** The counter shows once this much of the limit is used. */
 const COUNTER_FROM = 0.9
 
-export function Composer({ label, placeholder, onSubmit, place, top, tools, hint, submitLabel, rows = 2 }: Props) {
+export function Composer({ warnSticker, label, placeholder, onSubmit, place, top, tools, hint, submitLabel, rows = 2 }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const visId = useId()
   const hintId = useId()
+  const [sticker, setSticker] = useState<Sticker>()
   const [text, setText] = useState('')
   const [visibility, setVisibility] = useState<PostVisibility>('public')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const pictures = useDraftImages({ kind: 'post', limit: POST_LIMITS.media, onProblem: setError, locked: busy })
+  const pictures = useDraftImages({ kind: 'post', limit: POST_LIMITS.media, onProblem: setError, locked: busy || !!sticker })
   const { images } = pictures
 
   const length = [...text.trim()].length
   const tooLong = length > POST_LIMITS.text
   // Words, pictures, or both.
-  const canSubmit = (length > 0 || images.length > 0) && !tooLong && !pictures.reading
+  const canSubmit = (length > 0 || images.length > 0 || !!sticker) && !tooLong && !pictures.reading
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -60,12 +65,13 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
     setBusy(true)
     setError('')
     try {
-      await onSubmit({ text: text.trim(), visibility, images: pictures.ready() })
+      await onSubmit({ ...(sticker && { stickerId: sticker.id }), text: text.trim(), visibility, images: pictures.ready() })
     } catch (failure) {
       setError(errorText(failure))
       setBusy(false)
       return
     }
+    setSticker(undefined)
     pictures.clear()
     setText('')
     setVisibility('public')
@@ -78,7 +84,7 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
       onSubmit={(e) => void submit(e)}
       aria-busy={busy || undefined}
       // Pictures and a chosen audience live only here: a hidden tab keeps them (lib/appUpdate.ts).
-      data-unsent={images.length > 0 || pictures.reading || visibility !== 'public' || undefined}
+      data-unsent={!!sticker || images.length > 0 || pictures.reading || visibility !== 'public' || undefined}
     >
       {top}
       <label htmlFor={id} className="visually-hidden">
@@ -93,12 +99,21 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
         aria-invalid={tooLong || undefined}
         aria-describedby={hint || visibility !== 'public' ? hintId : undefined}
         onChange={(e) => setText(e.target.value)}
-        onPaste={pictures.paste}
+        onPaste={sticker ? undefined : pictures.paste}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit(e)
         }}
       />
 
+      {sticker && warnSticker && <small>{t('stickers.warning')}</small>}
+      {sticker && (
+        <div>
+          <SentSticker item={sticker} mine />
+          <Button variant="secondary" size="sm" onClick={() => setSticker(undefined)}>
+            {t('stickers.remove')}
+          </Button>
+        </div>
+      )}
       <DraftImagePreviews draft={pictures} />
 
       <p className={styles.error} role="status">
@@ -107,16 +122,11 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
 
       <div className={styles.bar}>
         {pictures.input}
-        <Button
-          variant="secondary"
-          size="sm"
-          className={styles.tool}
-          disabled={pictures.full}
-          onClick={pictures.open}
-        >
+        <Button variant="secondary" size="sm" className={styles.tool} disabled={pictures.full || !!sticker} onClick={pictures.open}>
           <Icon name="image" size={18} />
           {t('composer.addImage')}
         </Button>
+        <StickerPicker warn={warnSticker} disabled={busy || pictures.reading || !!images.length} onPick={setSticker} />
         {tools}
         <span className={styles.vis}>
           <label htmlFor={visId} className={styles.visLabel}>
@@ -145,6 +155,7 @@ export function Composer({ label, placeholder, onSubmit, place, top, tools, hint
         </Button>
       </div>
 
+      <div data-sticker-dock="" className="sticker-dock" />
       {(hint || visibility !== 'public') && (
         <p id={hintId} className={styles.hint}>
           {visibility !== 'public' && <>{t(`visibility.explain.${place}.${visibility}`)} </>}

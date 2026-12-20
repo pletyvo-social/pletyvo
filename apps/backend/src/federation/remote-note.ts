@@ -48,6 +48,7 @@ const remoteNoteSchema = z.object({
 
 /** A Note from another server, as a post or a comment stores it. */
 export interface RemoteNote {
+  attached: boolean;
   /** Its ActivityPub id: the stored post's `uri`. */
   uri: string;
   /** Whom it is attributed to (the first one, if it names several). */
@@ -132,6 +133,7 @@ export async function readRemoteNote(
   };
   const text = textOf(content ? htmlToPlainText(content, max) : '') || link;
   return {
+    attached,
     uri: fields.uri,
     authorUri: fields.authorUri,
     inReplyTo: fields.inReplyTo,

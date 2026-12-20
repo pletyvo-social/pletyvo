@@ -56,6 +56,7 @@ export {
   type MessageContext,
   type MessagePayload,
   type RetentionPayload,
+  type StickerPayload,
   type TextPayload,
   decryptMessage,
   encryptMessage,

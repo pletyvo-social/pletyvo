@@ -36,6 +36,7 @@ describe('readRemoteNote', () => {
       'post',
     );
     expect(note).toEqual({
+      attached: false,
       uri: `${ORIGIN}/notes/1`,
       authorUri: AUTHOR,
       inReplyTo: null,

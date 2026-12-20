@@ -26,6 +26,7 @@ import {
 import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
 import type { Env } from '../config/env.schema.js';
+import { StickersService } from '../stickers/stickers.service.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { friendIdsSql, whereVisible } from '../posts/post-visibility.js';
@@ -230,6 +231,7 @@ export class FederatedPosts {
     private readonly postMedia: Repository<PostMedia>,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     private readonly federatedActors: FederatedActors,
+    private readonly stickers: StickersService,
     private readonly media: MediaService,
     private readonly i18n: I18nService,
     private readonly config: ConfigService<Env, true>,
@@ -510,6 +512,7 @@ export class FederatedPosts {
     ]);
     const quotes = new Map(shared.map((post) => [post.id, post.uri]));
     const images = await this.media.images(attached.map((m) => m.mediaId));
+    const stickers = await this.stickers.sent(posts);
     // The authors on other servers of the posts that aren't public which
     // comments here are under, with their followers collections.
     const followersElsewhere = new Map(
@@ -617,8 +620,7 @@ export class FederatedPosts {
       // pictures alone has no words: its attachments are what it says.
       const content = quote
         ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
-        : post.contentHtml ||
-          (post.sharedPostId ? this.unavailableHtml() : '');
+        : post.contentHtml || (post.sharedPostId ? this.unavailableHtml() : '');
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
@@ -633,22 +635,24 @@ export class FederatedPosts {
         url: new URL(post.uri),
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,
-        attachments: attached
-          .filter((m) => m.postId === post.id)
-          .flatMap((m) => {
-            const image = images.get(m.mediaId);
-            return image
-              ? [
-                  new Document({
-                    url: new URL(image.url),
-                    mediaType: 'image/webp',
-                    width: image.width,
-                    height: image.height,
-                    name: image.altText,
-                  }),
-                ]
-              : [];
-          }),
+        attachments: [
+          stickers.get(post.stickerId ?? ''),
+          ...attached
+            .filter((m) => m.postId === post.id)
+            .map((m) => images.get(m.mediaId)),
+        ].flatMap((image) => {
+          return image
+            ? [
+                new Document({
+                  url: new URL(image.url),
+                  mediaType: 'image/webp',
+                  width: image.width,
+                  height: image.height,
+                  name: image.altText,
+                }),
+              ]
+            : [];
+        }),
       });
     });
   }

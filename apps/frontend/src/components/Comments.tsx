@@ -1,3 +1,4 @@
+import { SentSticker, StickerPicker } from './Stickers'
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -190,6 +191,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
 function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => void }) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
+  const { profile: mine } = useMyProfile()
   const author = comment.author
   const name = signedName(author)
   const server = author.type === 'person' ? serverOf(author.handle) : undefined
@@ -209,6 +211,8 @@ function CommentItem({ comment, onDelete }: { comment: Comment; onDelete: () => 
           {/* A comment of photos alone has none. */}
           {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
         </div>
+        {comment.sticker && <SentSticker mine={author.handle === mine.handle && !mine.admin} item={comment.sticker} size={120} />}
+        {!comment.sticker && !html && !comment.media.length && <small>{t('stickers.removed')}</small>}
         {comment.media.length > 0 && (
           <Gallery
             size="sm"
@@ -331,13 +335,14 @@ function CommentForm({
   // Words, pictures, or both; not before the pictures just picked are read.
   const canSend = (length > 0 || pictures.images.length > 0) && left >= 0 && !busy && !pictures.reading
 
-  async function send(e?: FormEvent) {
+  async function send(e?: FormEvent, stickerId?: string) {
     e?.preventDefault()
-    if (!canSend) return
+    if (busy || (!stickerId && !canSend)) return
     setBusy(true)
     setError('')
     try {
-      onPosted(await postComment(postId, { text, images: pictures.ready() }, as && asOf(as)))
+      onPosted(await postComment(postId, stickerId ? { text: '', images: [], stickerId } : { text, images: pictures.ready() }, as && asOf(as)))
+      if (stickerId) return
       setText('')
       pictures.clear()
       setProblem('')
@@ -391,6 +396,7 @@ function CommentForm({
             onKeyDown={onKeyDown}
             onPaste={withPictures ? pictures.paste : undefined}
           />
+          {withPictures && <StickerPicker disabled={busy} warn={!!as && as.kind !== 'me'} onPick={(s) => void send(undefined, s.id)} />}
           {withPictures && pictures.input}
           {withPictures && (
             <button
@@ -414,6 +420,7 @@ function CommentForm({
             <Icon name="send" size={18} />
           </button>
         </div>
+        <div data-sticker-dock="" className="sticker-dock" />
         <DraftImagePreviews draft={pictures} size="sm" />
         {/* There before it says anything, so a screen reader reads what comes. */}
         <p className={styles.problem} role="status">

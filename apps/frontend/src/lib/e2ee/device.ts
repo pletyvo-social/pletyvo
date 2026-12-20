@@ -28,6 +28,7 @@ import {
   type AttachmentRef,
   type MessagePayload,
   type RetentionPayload,
+  type StickerPayload,
   type TextPayload,
   toBase64Url,
   type TrustMark,
@@ -48,7 +49,7 @@ export function takenAsWritten(row: MessageRow, payload: MessagePayload): boolea
 }
 
 /** The routes a device calls: the API, or a fake one in tests. */
-export type DeviceServer = Pick<typeof http, 'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage'>
+export type DeviceServer = Pick<typeof http, 'keyRecordOf' | 'putTrustMark' | 'chatKeysOf' | 'postChatKey' | 'postMessage' | 'availableStickerIds'>
 
 /*
  * One device of a person's: what the web app does with encrypted messages,
@@ -401,6 +402,9 @@ export class Device {
   ): Promise<{ row: MessageRow; payload: P }> {
     const attempt = async (fresh: boolean) => {
       const sealed = await this.seal(conversation, payload(), clientId, fresh)
+      // Check every attempt, including a retry after key replacement.
+      if (sealed.payload.type === 'sticker' && !(await this.server.availableStickerIds()).has(sealed.payload.sticker.id))
+        throw new ApiError(403, 'STICKER_UNAVAILABLE', 'Sticker unavailable')
       const row = await this.server.postMessage(conversation.id, { clientId, keyId: sealed.keyId, ciphertext: sealed.ciphertext, ...body })
       return { row, payload: sealed.payload }
     }
@@ -426,8 +430,18 @@ export class Device {
    */
   async send(
     conversation: Conversation,
-    { text, files, attachmentIds, clientId }: { text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
-  ): Promise<{ row: MessageRow; payload: TextPayload }> {
+    {
+      sticker,
+      text,
+      files,
+      attachmentIds,
+      clientId,
+    }: { sticker?: StickerPayload['sticker']; text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
+  ): Promise<{ row: MessageRow; payload: TextPayload | StickerPayload }> {
+    if (sticker)
+      return this.post(conversation, clientId, (): StickerPayload => ({ v: 1, type: 'sticker', sticker, sentAt: new Date().toISOString() }), {
+        attachmentIds: [],
+      })
     return this.post(
       conversation,
       clientId,

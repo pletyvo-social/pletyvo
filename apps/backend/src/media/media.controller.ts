@@ -50,14 +50,14 @@ export class MediaController {
       [HttpStatus.BAD_REQUEST]: {
         FILE_REQUIRED: 'No `file` field.',
         INVALID_IMAGE:
-          "The file can't be decoded, or it has more than 40 million pixels.",
+          "The file can't be decoded, or it has more than 40 million pixels, or a sticker exceeds 512 × 512.",
       },
       [HttpStatus.PAYLOAD_TOO_LARGE]: {
-        PAYLOAD_TOO_LARGE: 'The file is over 10 MiB.',
+        PAYLOAD_TOO_LARGE: 'The file is over 10 MiB or a sticker over 512 KiB.',
       },
       [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: {
         UNSUPPORTED_MEDIA_TYPE:
-          'Not a JPEG, PNG, WebP or GIF, judged by its bytes. SVG never is.',
+          'Not a JPEG, PNG, WebP or GIF, judged by its bytes. Stickers exclude JPEG. SVG never is.',
       },
     },
   })

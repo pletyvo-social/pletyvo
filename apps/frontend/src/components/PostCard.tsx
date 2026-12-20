@@ -1,3 +1,4 @@
+import { SentSticker } from './Stickers'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -218,6 +219,7 @@ export function PostCard({
       {/* A share may come without words of its own. */}
       {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
 
+      {post.sticker && <SentSticker item={post.sticker} mine={mine.handle === author.handle && !mine.admin} />}
       {post.media.length > 0 && (
         <Gallery
           media={post.media}
@@ -386,6 +388,7 @@ function SharedEmbed({ post, preview = false }: { post: SharedPost | null; previ
         </div>
       </div>
       {html && <div className={`${styles.text} ${styles.embedText}`} dangerouslySetInnerHTML={{ __html: html }} />}
+      {post.sticker && <SentSticker item={post.sticker} mine={mine.handle === author.handle && !mine.admin} />}
       {post.media.length > 0 && (
         <Gallery
           size="sm"

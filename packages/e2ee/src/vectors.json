@@ -80,6 +80,22 @@
     "plain": "010203",
     "encrypted": "UExUVgHAwmdGkCyeoQXIw7c_aFgusBmD_OAnuEetCw"
   },
+  "stickerMessage": {
+    "chatKey": "28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+    "keyId": "0193c1a0-0000-7000-8000-000000000001",
+    "clientId": "0193c1a0-1111-7000-8000-000000000001",
+    "sender": "https://a.example/users/alice",
+    "payload": {
+      "v": 1,
+      "type": "sticker",
+      "sentAt": "2026-12-20T10:00:00Z",
+      "sticker": {
+        "id": "0193c1a0-0000-7000-8000-000000000001",
+        "caption": "Кіт"
+      }
+    },
+    "ciphertext": "CpErfp_DRNOGh7I2kgfTKcKZD9scdHuB_UMjUyISRlzfIZFMYgVhw9CuGRySaV6wbkLIY-1tScufCEEmpMMgkaiWxwfWfeEV0bKZOtL5KSRgrCdvFcYC6Ow3UqhIRXzmfn94_QTAHNgDoshFtu93qqii-u-ervNsVHPlMeDlgAwh8pL_l6lf7kUnlYV-6pBwlhmU2ADNSXXU7nh3f9g-f2iX3foV3k42qceySruwW-2xdsSi3KzOH3R10l3s-xV9rt1dChMkU_Hx7TIUzQcMaNAoxOwy7oKSLDWGrzIsLuK_GtBpxF4tsd2vBzMxo2txAQNcqGUhCIL8izbU7M124VtuADKySZjIztlschofN_rTGIEuQrN_E73x0r8"
+  },
   "retentionMessage": {
     "chatKey": "28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
     "keyId": "0193c1a0-0000-7000-8000-000000000001",

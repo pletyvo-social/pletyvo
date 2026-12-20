@@ -1,3 +1,4 @@
+import type { StickerRef } from '../stickers'
 import type { AccountRecord } from '@pletyvo/e2ee'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError } from '../api'
@@ -35,6 +36,7 @@ const PAGE = 30
 export type Outgoing = {
   clientId: string
   text: string
+  sticker?: StickerRef
   files: File[]
   /** Uploaded already: a retry doesn't upload them again. */
   sealed: SealedFile[] | null
@@ -361,9 +363,11 @@ export class Thread {
   }
 
   /** Sends `text` with `files`: shown at once, on its way until the server takes it. */
-  send(text: string, files: File[]): void {
+  send(text: string, files: File[], sticker?: StickerRef): void {
+    if (sticker && (text || files.length)) return
     const outgoing: Outgoing = {
       clientId: crypto.randomUUID(),
+      ...(sticker && { sticker }),
       text,
       files,
       sealed: null,
@@ -434,6 +438,7 @@ export class Thread {
       }
       const files: FileRef[] = sealed?.map((file) => file.ref) ?? []
       return this.device.send(this.conversation, {
+        ...(outgoing.sticker && { sticker: outgoing.sticker }),
         text: outgoing.text,
         files,
         attachmentIds: sealed?.map((file) => file.id) ?? [],

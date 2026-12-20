@@ -70,7 +70,7 @@ export type ProfileView = {
     cover: Image | null
   }
   /** `photos`: in their albums, plus the pictures of their own posts the viewer may read. */
-  counts: { posts: number; groups: number; friends: number; photos: number }
+  counts: { posts: number; groups: number; friends: number; photos: number; stickerPacks?: number }
   isOwner: boolean
   /** Banned on this server: a notice in place of the profile; only the name and handle are filled in. */
   banned: boolean

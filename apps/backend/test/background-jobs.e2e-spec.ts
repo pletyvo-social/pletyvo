@@ -24,6 +24,7 @@ const CLEANUPS = [
   'notifications-cleanup',
   'outbox-dead-letters-cleanup',
   'refresh-token-cleanup',
+  'retry-media-deletions',
   'undone-likes-cleanup',
 ];
 

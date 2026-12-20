@@ -120,6 +120,7 @@ export const profileViewSchema = z
         .number()
         .int()
         .describe('People they follow who follow them back.'),
+      stickerPacks: z.number().int(),
       photos: z
         .number()
         .int()

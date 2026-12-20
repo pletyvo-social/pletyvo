@@ -103,7 +103,7 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
       },
     } as unknown as Repository<Actor>,
   );
-  return { delivery, sent, recipients, release };
+  return { delivery, sent, recipients, release, posts };
 }
 
 /** One try of the hand-off of the message of `postId`'s change. */
@@ -115,6 +115,20 @@ const attempt = (postId: string) =>
 
 describe('FederationDelivery', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('withdraws a hidden post on takedown without sending its current text', async () => {
+    const { delivery, posts, release, sent } = setUp();
+    posts.find
+      .mockReset()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(live);
+    release();
+    await delivery.edited(
+      { postId: live.id, stickerRemoved: true },
+      attempt(live.id),
+    );
+    expect(sent).toEqual([{ type: 'Delete', orderingKey: live.uri }]);
+  });
 
   it("orders a post's activities in Fedify's queue by the post", async () => {
     const { delivery, sent, release } = setUp();

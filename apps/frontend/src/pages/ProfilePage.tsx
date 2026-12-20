@@ -230,6 +230,17 @@ export function ProfilePage() {
             <b className={styles.statValue}>{view.counts.groups}</b>{" "}
             {t("profile.groups", { count: view.counts.groups })}
           </div>
+          {(isMe || !!view.counts.stickerPacks) && (
+            <Link
+              className={styles.statLink}
+              to={isMe ? "/me/stickers" : "/u/" + view.username + "/stickers"}
+            >
+              <b className={styles.statValue}>
+                {view.counts.stickerPacks ?? 0}
+              </b>{" "}
+              {t("stickers.packs", { count: view.counts.stickerPacks ?? 0 })}
+            </Link>
+          )}
           <Link to={photos} className={styles.statLink}>
             <b className={styles.statValue}>{view.counts.photos}</b>{" "}
             {t("profile.photos", { count: view.counts.photos })}

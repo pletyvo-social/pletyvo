@@ -94,7 +94,8 @@ paths:
                     - avatar
                     - cover
                     - post_image
-                  description: "What it is for, which decides its sizes: avatar (up to 1200, uncropped; 96×96 small), cover (1500×500), post_image (up to 2048)."
+                    - sticker
+                  description: "What it is for, which decides its sizes: avatar (up to 1200, uncropped; 96×96 small), cover (1500×500), post_image (up to 2048), sticker (PNG, GIF or WebP up to 512 × 512 and 512 KiB)."
                 altText:
                   description: Describes the picture for people who can’t see it.
                   nullable: true
@@ -116,7 +117,7 @@ paths:
             - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
             - `BAD_REQUEST`: The body isn't valid multipart/form-data.
             - `FILE_REQUIRED`: No `file` field.
-            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels.
+            - `INVALID_IMAGE`: The file can't be decoded, or it has more than 40 million pixels, or a sticker exceeds 512 × 512.
           content:
             application/json:
               schema:
@@ -128,13 +129,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB."
+          description: "- `PAYLOAD_TOO_LARGE`: The file is over 10 MiB or a sticker over 512 KiB."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "415":
-          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. SVG never is."
+          description: "- `UNSUPPORTED_MEDIA_TYPE`: Not a JPEG, PNG, WebP or GIF, judged by its bytes. Stickers exclude JPEG. SVG never is."
           content:
             application/json:
               schema:
@@ -161,7 +162,7 @@ paths:
           schema:
             anyOf:
               - type: string
-                pattern: ^(avatars|covers|post_images)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+                pattern: ^(avatars|covers|post_images|stickers)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
               - type: string
                 pattern: ^e2ee\/[0-9a-f]{64}$
       responses:
@@ -3661,6 +3662,921 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/stickers/{id}/image:
+    get:
+      summary: Sticker image, including previously sent stickers
+      operationId: stickersImage
+      tags:
+        - Stickers
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+        - name: size
+          required: false
+          in: query
+          schema:
+            type: string
+            enum:
+              - full
+              - small
+      responses:
+        "302":
+          description: Stored WebP
+          headers:
+            Location:
+              description: Image URL
+              schema:
+                type: string
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/sticker-packs/mine:
+    get:
+      summary: "Sticker packs: mine"
+      operationId: stickersMine
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: packs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPacks"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/stickers/picker:
+    get:
+      summary: "Sticker packs: picker"
+      operationId: stickersPicker
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: group
+          required: false
+          in: query
+          schema:
+            type: string
+            maxLength: 30
+      responses:
+        "200":
+          description: packs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPacks"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}/sticker-packs:
+    get:
+      summary: "Sticker packs: profile"
+      operationId: stickersProfile
+      tags:
+        - Stickers
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, or `me` for the signed-in user.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: packs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPacks"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/sticker-packs:
+    get:
+      summary: "Sticker packs: group"
+      operationId: stickersGroup
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: packs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPacks"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Create a members-only group sticker pack
+      operationId: stickersCreateGroup
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 64
+                  type: string
+                stickers:
+                  minItems: 1
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      mediaId:
+                        type: string
+                        format: uuid
+                      caption:
+                        nullable: true
+                        maxLength: 100
+                        type: string
+                    additionalProperties: false
+              required:
+                - name
+                - stickers
+              additionalProperties: false
+      responses:
+        "201":
+          description: pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPack"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/sticker-packs/{id}:
+    get:
+      summary: "Sticker packs: pack"
+      operationId: stickersPack
+      tags:
+        - Stickers
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPack"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Edit a pack and replace its ordered sticker list
+      operationId: stickersReplace
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 64
+                  type: string
+                visibility:
+                  type: string
+                  enum:
+                    - public
+                    - friends
+                    - private
+                stickers:
+                  minItems: 1
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      mediaId:
+                        type: string
+                        format: uuid
+                      caption:
+                        nullable: true
+                        maxLength: 100
+                        type: string
+                    additionalProperties: false
+              required:
+                - name
+                - stickers
+              additionalProperties: false
+      responses:
+        "200":
+          description: pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPack"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: "Sticker packs: remove"
+      operationId: stickersRemove
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/stickers/{id}:
+    get:
+      summary: Open the pack of a sent sticker
+      operationId: stickersFromSticker
+      tags:
+        - Stickers
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPack"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/sticker-packs:
+    post:
+      summary: Create a personal sticker pack
+      operationId: stickersCreate
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 64
+                  type: string
+                visibility:
+                  type: string
+                  enum:
+                    - public
+                    - friends
+                    - private
+                stickers:
+                  minItems: 1
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      mediaId:
+                        type: string
+                        format: uuid
+                      caption:
+                        nullable: true
+                        maxLength: 100
+                        type: string
+                    additionalProperties: false
+              required:
+                - name
+                - visibility
+                - stickers
+              additionalProperties: false
+      responses:
+        "201":
+          description: pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPack"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+            - `INVALID_MEDIA`: Upload unavailable or not a sticker.
+            - `PACK_FULL`: Too many stickers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/sticker-packs/{id}/collection:
+    put:
+      summary: "Sticker packs: collect"
+      operationId: stickersCollect
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: "Sticker packs: uncollect"
+      operationId: stickersUncollect
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: No access to this pack."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/sticker-packs/collection/order:
+    put:
+      summary: "Sticker packs: order"
+      operationId: stickersOrder
+      tags:
+        - Stickers
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - packIds
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_PACK`: Invalid pack contents or collection order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/admin/sticker-packs/{id}:
+    delete:
+      summary: Permanently remove a pack and its files as a server admin
+      operationId: stickerModerationTakeDownPack
+      tags:
+        - StickerModeration
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  nullable: true
+                  maxLength: 500
+                  type: string
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: Server administrators only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/admin/stickers/{id}:
+    delete:
+      summary: Permanently remove one sticker as a server admin
+      operationId: stickerModerationTakeDownSticker
+      tags:
+        - StickerModeration
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  nullable: true
+                  maxLength: 500
+                  type: string
+              additionalProperties: false
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: Server administrators only."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `STICKER_NOT_FOUND`: Unknown pack or sticker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /group-members-api/groups/{slug}:
     get:
       summary: A group, for another server
@@ -4418,6 +5334,10 @@ paths:
                     - public
                     - followers
                     - wall_only
+                stickerId:
+                  description: One live sticker, without photos. A sticker comment also omits text.
+                  type: string
+                  format: uuid
                 mediaIds:
                   default: []
                   description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
@@ -4779,6 +5699,10 @@ paths:
                   nullable: true
                   maxLength: 2000
                   type: string
+                stickerId:
+                  description: One live sticker, without photos. A sticker comment also omits text.
+                  type: string
+                  format: uuid
                 mediaIds:
                   default: []
                   description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
@@ -8314,6 +9238,7 @@ components:
             - avatar
             - cover
             - post_image
+            - sticker
         mime:
           type: string
           description: "Of the stored files: `image/webp`."
@@ -8557,6 +9482,8 @@ components:
             friends:
               type: integer
               description: People they follow who follow them back.
+            stickerPacks:
+              type: integer
             photos:
               type: integer
               description: In their albums, plus the pictures of their own posts on their wall that the viewer may read.
@@ -8564,6 +9491,7 @@ components:
             - posts
             - groups
             - friends
+            - stickerPacks
             - photos
           additionalProperties: false
         isOwner:
@@ -9524,6 +10452,104 @@ components:
         - items
         - next
       additionalProperties: false
+    StickerPacks:
+      type: object
+      properties:
+        limit:
+          type: number
+        packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/StickerPack"
+      required:
+        - limit
+        - packs
+      additionalProperties: false
+    StickerPack:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        owner:
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - friends
+            - private
+            - members
+        canEdit:
+          type: boolean
+        mine:
+          type: boolean
+        inCollection:
+          type: boolean
+        available:
+          type: boolean
+        deleted:
+          type: boolean
+        stickers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Sticker"
+      required:
+        - id
+        - name
+        - owner
+        - visibility
+        - canEdit
+        - mine
+        - inCollection
+        - available
+        - deleted
+        - stickers
+      additionalProperties: false
+    Sticker:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+        packId:
+          type: string
+          format: uuid
+        caption:
+          nullable: true
+          type: string
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
+        - packId
+        - caption
+      additionalProperties: false
     RemoteGroupCard:
       type: object
       properties:
@@ -9975,6 +11001,10 @@ components:
             - followers
             - wall_only
           description: Who may read it; see the `visibility` of a new post.
+        sticker:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Sticker"
         media:
           type: array
           items:
@@ -10040,6 +11070,7 @@ components:
         - content
         - text
         - visibility
+        - sticker
         - media
         - share
         - createdAt
@@ -10079,6 +11110,10 @@ components:
         content:
           type: string
           description: Safe HTML, as a post’s `content`.
+        sticker:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Sticker"
         media:
           type: array
           items:
@@ -10096,6 +11131,7 @@ components:
         - author
         - wall
         - content
+        - sticker
         - media
         - createdAt
         - editedAt
@@ -10154,6 +11190,10 @@ components:
           nullable: true
           description: The text as written, for editing.
           type: string
+        sticker:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Sticker"
         media:
           type: array
           items:
@@ -10186,6 +11226,7 @@ components:
         - writtenBy
         - content
         - text
+        - sticker
         - media
         - createdAt
         - editedAt

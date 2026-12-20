@@ -169,12 +169,12 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           <p className={styles.threadEmpty}>{t('messages.thread.empty', { name })}</p>
         )}
         {state.status === 'failed' && <LoadState failed message={messagingErrorText(state.error, { remote })} onRetry={() => void thread.open()} />}
-        <Messages messages={state.messages} thread={thread} name={name} remote={remote} locale={locale} />
+        <Messages accepted={conversation.state === 'accepted'} messages={state.messages} thread={thread} name={name} remote={remote} locale={locale} />
         {state.refreshing && state.messages.length === 0 && <LoadState failed={false} onRetry={() => void thread.open()} />}
       </div>
 
       <MessageComposer
-        onSend={(text, files) => thread.send(text, files)}
+        onSend={(text, files, sticker) => thread.send(text, files, sticker)}
         disabledReason={disabledReason}
         noFilesReason={noFilesText(conversation.state)}
       />
@@ -204,7 +204,7 @@ function recordProblem(error: unknown, remote: boolean): { text: string; blocks:
   return null
 }
 
-function Messages({ messages, thread, name, remote, locale }: { messages: Shown[]; thread: Thread; name: string; remote: boolean; locale: string }) {
+function Messages({ accepted, messages, thread, name, remote, locale }: { accepted: boolean; messages: Shown[]; thread: Thread; name: string; remote: boolean; locale: string }) {
   const dayOf = (shown: Shown) => new Date(shown.kind === 'row' ? shown.row.createdAt : shown.outgoing.startedAt)
   return (
     <div className={styles.messages}>
@@ -217,7 +217,7 @@ function Messages({ messages, thread, name, remote, locale }: { messages: Shown[
             {shown.kind === 'row' && shown.readout.status === 'ok' && shown.readout.payload.type === 'retention' ? (
               <RetentionLine value={shown.readout.payload.value} mine={shown.row.mine} name={name} />
             ) : (
-              <MessageBubble shown={shown} thread={thread} otherName={name} remote={remote} />
+              <MessageBubble accepted={accepted} shown={shown} thread={thread} otherName={name} remote={remote} />
             )}
           </Fragment>
         )

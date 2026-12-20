@@ -17,7 +17,10 @@ import type { MediaKind } from './media-options.js';
  * day are deleted (`MediaCleanup`).
  */
 @Entity('media')
-@Check('media_kind_check', `"kind" IN ('avatar', 'cover', 'post_image')`)
+@Check(
+  'media_kind_check',
+  `"kind" IN ('avatar', 'cover', 'post_image','sticker')`,
+)
 @Check(
   'media_storage_check',
   `("storage_key" IS NULL) <> ("remote_url" IS NULL)`,

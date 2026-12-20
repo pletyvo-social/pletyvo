@@ -129,7 +129,8 @@ function previewText(preview: Preview | undefined, conversation: Conversation, t
   if (readout.status === 'ok' && readout.payload.type === 'text') {
     const files = readout.payload.attachments.filter((file) => previewOf(file) === null).length
     text = messagePlainText(readout.payload.text) || t('messages.list.files', { count: files })
-  } else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
+  } else if (readout.status === 'ok' && readout.payload.type === 'sticker') text = t('stickers.one')
+  else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
   else if (readout.status === 'waiting') text = t('messages.list.encrypted')
   else text = t('messages.list.unreadable')
   return preview.mine ? String(t('messages.list.mine', { text })) : text

@@ -1,6 +1,6 @@
 import { api } from './api'
 
-export type MediaKind = 'avatar' | 'cover' | 'post_image'
+export type MediaKind = 'avatar' | 'cover' | 'post_image' | 'sticker'
 
 /**
  * Uploads a picture to `POST /api/v1/media` and gives its id; the server

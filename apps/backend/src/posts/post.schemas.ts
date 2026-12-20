@@ -16,17 +16,22 @@ const contentSchema = optionalPlainText(MAX_POST_LENGTH, { multiline: true })
   );
 
 /**
- * A post or a comment says something: its words, its pictures, or both.
+ * A post or a comment says something: words, pictures or a sticker.
  * Refused on `content`, where the words would go.
  */
 const TEXT_OR_PHOTO = {
   path: ['content'],
   error: i18nIssueMessage('validation.textOrPhoto'),
 };
-const hasTextOrPhoto = (input: {
+const STICKER_ALONE = {
+  path: ['stickerId'],
+  error: i18nIssueMessage('validation.stickerAlone'),
+};
+const hasContent = (input: {
   content: string | null;
+  stickerId?: string;
   mediaIds: string[];
-}) => input.content !== null || input.mediaIds.length > 0;
+}) => !!input.stickerId || input.content !== null || input.mediaIds.length > 0;
 
 const asSchema = z
   .uuid()
@@ -52,6 +57,12 @@ export const createPostSchema = strictObject({
     .describe(
       "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too).",
     ),
+  stickerId: z
+    .uuid()
+    .optional()
+    .describe(
+      'One live sticker, without photos. A sticker comment also omits text.',
+    ),
   mediaIds: mediaIdsSchema,
   as: asSchema,
   pinned: z
@@ -60,7 +71,9 @@ export const createPostSchema = strictObject({
     .describe(
       "Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.",
     ),
-}).refine(hasTextOrPhoto, TEXT_OR_PHOTO);
+})
+  .refine(hasContent, TEXT_OR_PHOTO)
+  .refine((x) => !x.stickerId || !x.mediaIds.length, STICKER_ALONE);
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 
 /**
@@ -83,9 +96,20 @@ export const createCommentSchema = strictObject({
     .describe(
       'Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.',
     ),
+  stickerId: z
+    .uuid()
+    .optional()
+    .describe(
+      'One live sticker, without photos. A sticker comment also omits text.',
+    ),
   mediaIds: mediaIdsSchema,
   as: asSchema,
-}).refine(hasTextOrPhoto, TEXT_OR_PHOTO);
+})
+  .refine(hasContent, TEXT_OR_PHOTO)
+  .refine(
+    (x) => !x.stickerId || (!x.content && !x.mediaIds.length),
+    STICKER_ALONE,
+  );
 export type CreateCommentInput = z.infer<typeof createCommentSchema>;
 
 /**

@@ -60,3 +60,7 @@ Your device encrypts the root secret under the recovery key and stores the resul
 - **One setting.** `DEFAULT_MESSAGE_RETENTION` is how long a new chat keeps its messages: `90d` unless you set it, `0` to keep them. People change it per chat; changing the setting changes no chat that exists. Push notifications for messages use the same VAPID keys as the others and say who wrote, never what.
 
 How the servers pass messages to each other is in [How two servers talk](./federation#private-messages).
+
+## Stickers
+
+An encrypted `sticker` message contains a sticker ID and caption. The browser loads the image separately from `/api/v1/stickers/{id}/image` on the sender’s server. That server can see which image was requested, when and from which IP address, including the recipient’s IP address. Recent stickers stay on the device.

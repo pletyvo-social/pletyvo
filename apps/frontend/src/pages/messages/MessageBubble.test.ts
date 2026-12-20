@@ -64,13 +64,25 @@ describe('MessageBubble menu', () => {
     vi.restoreAllMocks()
   })
 
-  function render(shown: Shown) {
+  function render(shown: Shown, remote = false, accepted = true) {
     act(() =>
       root.render(
-        createElement(MemoryRouter, null, createElement(MessageBubble, { shown, thread, otherName: 'Olena', remote: false })),
+        createElement(MemoryRouter, null, createElement(MessageBubble, { shown, thread, otherName: 'Olena', remote, accepted })),
       ),
     )
   }
+
+  it('waits for acceptance before contacting the remote sticker server', () => {
+    const id = '00000000-0000-4000-8000-000000000001'
+    const shown = shownRow(false, {
+      status: 'ok',
+      payload: { v: 1, type: 'sticker', sticker: { id, caption: 'Cat' }, sentAt: '2026-12-17T10:00:00.000Z' },
+    })
+    render(shown, true, false)
+    expect(host.querySelector('img')).toBeNull()
+    render(shown, true, true)
+    expect(host.querySelector('img')?.src).toBe(`https://example.org/api/v1/stickers/${id}/image`)
+  })
 
   const moreButton = () => host.querySelector<HTMLElement>('button[aria-haspopup="menu"]')
   const menu = () => host.querySelector('[role="menu"]')

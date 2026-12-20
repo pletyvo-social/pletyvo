@@ -172,6 +172,7 @@ Not yet: writing new posts in a group from another server, editing a comment the
 
 ## Not built yet
 
+- Sticker packs across servers. A person on server B will be able to collect a pack owned by someone on server A. B will copy the pack and A will send updates to B. For now, federated posts and comments carry stickers as images. In messages the browser loads the image from the sender’s server.
 - Photo albums and profile pages across servers; the parts of groups across servers listed above under "Not yet". (Software that isn't Pletyvo can follow a public group here and get its posts.)
 - Private messages with other fediverse software. They go between Pletyvo servers only, on purpose.
 - Passing replies on to the other servers that have the post.

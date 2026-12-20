@@ -12,6 +12,7 @@ import {
 import { Actor } from '../actors/actor.entity.js';
 import { Persona } from '../personas/persona.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
+import { StickerPack } from '../stickers/sticker.entity.js';
 import { AlbumPhoto } from '../albums/album-photo.entity.js';
 import { postPhotos } from '../albums/post-photos.js';
 import { ActivityLog } from '../common/activity-log.js';
@@ -304,6 +305,7 @@ export class ProfilesService {
       groups,
       friends,
       posts,
+      stickerPacks,
       albumPhotos,
       postPhotoCount,
       friendship,
@@ -325,6 +327,11 @@ export class ProfilesService {
         'post',
         viewer?.actorId ?? null,
       ).getCount(),
+      this.db.manager.countBy(StickerPack, {
+        ownerActorId: actor.id,
+        visibility: 'public',
+        deletedAt: IsNull(),
+      }),
       this.db
         .getRepository(AlbumPhoto)
         .createQueryBuilder('photo')
@@ -374,6 +381,7 @@ export class ProfilesService {
         posts,
         groups,
         friends,
+        stickerPacks,
         photos: albumPhotos + postPhotoCount,
       },
       isOwner,
@@ -421,7 +429,7 @@ export class ProfilesService {
         avatar: null,
         cover: null,
       },
-      counts: { posts: 0, groups: 0, friends: 0, photos: 0 },
+      counts: { posts: 0, groups: 0, friends: 0, stickerPacks: 0, photos: 0 },
       isOwner: false,
       banned: true,
       permissions: { post: false },

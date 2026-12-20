@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { detectContentType } from '@nestjs/storage';
+import { z } from 'zod';
 import { encode } from 'blurhash';
 import sharp, { type Metadata } from 'sharp';
 import { AppException } from '../common/app.exception.js';
@@ -12,6 +13,10 @@ import {
   UPLOAD_TYPES,
   VARIANTS,
 } from './media-options.js';
+
+const stickerBytes = z.int().max(512 * 1024);
+const stickerType = z.enum(['image/png', 'image/webp', 'image/gif']);
+const stickerDimension = z.int().positive().max(512);
 
 export interface ProcessedVariant {
   data: Buffer;
@@ -67,7 +72,19 @@ export async function processImage(
   input: Buffer,
   kind: MediaKind,
 ): Promise<ProcessedImage> {
+  if (kind === 'sticker' && !stickerBytes.safeParse(input.length).success)
+    throw new AppException(
+      HttpStatus.PAYLOAD_TOO_LARGE,
+      'PAYLOAD_TOO_LARGE',
+      'errors.media.stickerSize',
+    );
   const type = uploadTypeOf(input);
+  if (kind === 'sticker' && !stickerType.safeParse(type).success)
+    throw new AppException(
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'errors.media.stickerType',
+    );
   const options = {
     limitInputPixels: MAX_INPUT_PIXELS,
     failOn: 'error' as const,
@@ -80,8 +97,18 @@ export async function processImage(
   }
   // The decoder must agree with the signature: a PNG header on a GIF body is refused.
   if (meta.format !== SHARP_FORMATS[type]) throw unsupported();
-  const animated = kind === 'post_image' && (meta.pages ?? 1) > 1;
+  if (
+    kind === 'sticker' &&
+    (!stickerDimension.safeParse(meta.width).success ||
+      !stickerDimension.safeParse(meta.pageHeight ?? meta.height).success)
+  )
+    throw new AppException(400, 'INVALID_IMAGE', 'errors.media.stickerSize');
+  const animated =
+    (kind === 'post_image' || kind === 'sticker') && (meta.pages ?? 1) > 1;
   const pages = animated ? Math.min(meta.pages ?? 1, MAX_FRAMES) : 1;
+  // Sharp checks the entire decoded stack. Sticker frames are individually
+  // bounded above, so allow at most 512 × 512 pixels per selected frame.
+  if (kind === 'sticker') options.limitInputPixels = 512 * 512 * pages;
 
   const variants = {} as Record<MediaVariant, ProcessedVariant>;
   try {

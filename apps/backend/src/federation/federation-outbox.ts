@@ -101,12 +101,17 @@ export const POST_TOPICS = {
  */
 export function postChange(
   post: Pick<Post, 'id' | 'replyToPostId'>,
-  change: 'created' | 'edited' | 'deleted',
-): NewOutboxMessage<{ postId: string }> {
+  change: 'created' | 'edited' | 'deleted' | 'sticker_removed',
+): NewOutboxMessage<{ postId: string; stickerRemoved?: boolean }> {
   const topics = post.replyToPostId ? POST_TOPICS.comment : POST_TOPICS.post;
-  return message(topics[change], postKey(post.replyToPostId ?? post.id), {
-    postId: post.id,
-  });
+  return message(
+    topics[change === 'sticker_removed' ? 'edited' : change],
+    postKey(post.replyToPostId ?? post.id),
+    {
+      postId: post.id,
+      ...(change === 'sticker_removed' ? { stickerRemoved: true } : {}),
+    },
+  );
 }
 
 /** A local person's like given or taken back, with its Like's id (LikeFederation). */

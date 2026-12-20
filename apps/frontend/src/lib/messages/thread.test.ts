@@ -88,7 +88,9 @@ const texts = (state: ReturnType<ReturnType<typeof threadOf>['snapshot']>) =>
       ? m.readout.status === 'ok'
         ? m.readout.payload.type === 'text'
           ? m.readout.payload.text
-          : `retention:${m.readout.payload.value}`
+          : m.readout.payload.type === 'sticker'
+            ? m.readout.payload.sticker.id
+            : `retention:${m.readout.payload.value}`
         : m.readout.status
       : `outgoing:${m.outgoing.state}`,
   )
