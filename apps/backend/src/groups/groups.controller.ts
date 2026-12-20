@@ -68,7 +68,7 @@ const GROUP_NOT_FOUND = {
 const ELSEWHERE = {
   [HttpStatus.BAD_GATEWAY]: {
     REMOTE_SERVER_UNREACHABLE:
-      "The server of the group (another Pletyvo server) didn't answer; nothing changed there.",
+      "The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.",
     SERVER_UNREACHABLE:
       "The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.",
   },

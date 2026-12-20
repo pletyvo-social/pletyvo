@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { newId, newIdAfter } from './ids.js';
+import { newId, newIdAfter, newIdAt } from './ids.js';
 
 describe('newIdAfter', () => {
   const uuidV7 = z.uuid({ version: 'v7' });
@@ -31,5 +31,26 @@ describe('newIdAfter', () => {
     expect(parseInt(next.replace('-', '').slice(0, 12), 16)).toBe(
       parseInt(ahead, 16) + 1,
     );
+  });
+});
+
+describe('newIdAt', () => {
+  const timeOf = (id: string) => parseInt(id.replace('-', '').slice(0, 12), 16);
+
+  it('makes an id of the time given, sorting where that time does', () => {
+    const then = new Date(Date.now() - 3_600_000);
+    const id = newIdAt(then);
+    expect(timeOf(id)).toBe(then.getTime());
+    expect(id < newId()).toBe(true);
+    expect(id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it('makes no id of a time to come', () => {
+    const before = Date.now();
+    const id = newIdAt(new Date(Date.now() + 3_600_000));
+    expect(timeOf(id)).toBeGreaterThanOrEqual(before);
+    expect(timeOf(id)).toBeLessThanOrEqual(Date.now());
   });
 });

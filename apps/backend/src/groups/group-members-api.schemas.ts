@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { plainText } from '../common/plain-text.js';
 import { MAX_COMMENT_LENGTH } from '../posts/post-options.js';
 
 /*
@@ -26,13 +27,8 @@ export type PostStatesInput = z.infer<typeof postStatesSchema>;
 /** `POST /group-members-api/posts/comments`. */
 export const remoteCommentInputSchema = z.strictObject({
   uri: z.url().max(2048).describe('The post, by ActivityPub id.'),
-  content: z
-    .string()
-    .trim()
-    .min(1)
-    .max(MAX_COMMENT_LENGTH)
-    .describe(
-      'Plain text; line breaks are kept and http(s) addresses become links.',
-    ),
+  content: plainText(MAX_COMMENT_LENGTH, { multiline: true }).describe(
+    'Plain text; line breaks are kept and http(s) addresses become links.',
+  ),
 });
 export type RemoteCommentInput = z.infer<typeof remoteCommentInputSchema>;

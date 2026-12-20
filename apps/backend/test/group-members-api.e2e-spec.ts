@@ -340,6 +340,70 @@ describe('The API between servers for group members (e2e)', () => {
     const unlike = (uri: string) =>
       api('DELETE', `/posts/like?uri=${encodeURIComponent(uri)}`);
 
+    it('takes no comment whose words are only invisible characters', async () => {
+      const g = await member();
+      const res = await api('POST', '/posts/comments', {
+        uri: g.open,
+        content: '\u200B',
+      }).expect(400);
+      expect(res.body.errorCode).toBe('VALIDATION_FAILED');
+    });
+
+    it('shows nothing of people here who show their profile to people here only', async () => {
+      const g = await member();
+      const hidden = await registerUser(t);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/invitations`)
+        .set(g.owner.auth)
+        .send({ handle: hidden.account.username })
+        .expect(201);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/join`)
+        .set(hidden.auth)
+        .expect(200);
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(hidden.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      const theirs = (
+        await http()
+          .post(`/api/v1/walls/${g.slug}/posts`)
+          .set(hidden.auth)
+          .send({ content: 'Hidden words', visibility: 'public' })
+          .expect(201)
+      ).body.url as string;
+      const openId = (
+        await http().get(`/api/v1/walls/${g.slug}/posts`).set(g.owner.auth)
+      ).body.items.find((p: { url: string }) => p.url === g.open).id as string;
+      await http()
+        .post(`/api/v1/posts/${openId}/comments`)
+        .set(hidden.auth)
+        .send({ content: 'Hidden comment' })
+        .expect(201);
+
+      const wall = await api('GET', `/groups/${g.slug}/posts`).expect(200);
+      expect(uris(wall)).not.toContain(theirs);
+      expect(uris(wall)).toContain(g.open);
+      const comments = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(g.open)}`,
+      ).expect(200);
+      expect(
+        (comments.body.items as { contentHtml: string }[]).map(
+          (c) => c.contentHtml,
+        ),
+      ).not.toContainEqual(expect.stringContaining('Hidden comment'));
+      const members = await api('GET', `/groups/${g.slug}/members`).expect(200);
+      expect(
+        (members.body.items as { actor: { handle: string } }[]).map(
+          (m) => m.actor.handle,
+        ),
+      ).not.toContainEqual(expect.stringContaining(hidden.account.username));
+      expect((await state([theirs])).map((p) => p.uri)).toEqual([]);
+      await like(theirs).expect(404);
+    });
+
     it('likes and unlikes as a member, counted with everyone else', async () => {
       const { owner, closed } = await member();
       const id = closed.split('/').pop()!;

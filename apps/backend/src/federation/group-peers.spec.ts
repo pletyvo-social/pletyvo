@@ -10,7 +10,7 @@ let nodeInfo: unknown;
 /** What its `/.well-known/nodeinfo` links to, per test (`{origin}` is filled in). */
 let link: string;
 /** How its discovery document answers: normally, or with another status. */
-let discovery: number | 'redirect' | 'slow';
+let discovery: number | 'redirect' | 'slow' | 'cut';
 const asked: string[] = [];
 
 describe('GroupPeers.supports', () => {
@@ -37,6 +37,11 @@ describe('GroupPeers.supports', () => {
       asked.push(req.url!);
       if (req.url === '/.well-known/nodeinfo') {
         if (discovery === 'slow') return;
+        if (discovery === 'cut') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.write('{"links": [');
+          return void setTimeout(() => res.destroy(), 50);
+        }
         if (discovery === 'redirect') {
           return void res.writeHead(302, { Location: '/elsewhere' }).end();
         }
@@ -190,6 +195,11 @@ describe('GroupPeers.supports', () => {
         expect(await peers().status(host)).toBe('unknown');
       },
     );
+
+    it('says unknown for a server whose answer breaks off', async () => {
+      discovery = 'cut';
+      expect(await peers().status(host)).toBe('unknown');
+    });
 
     it('says no for a server whose NodeInfo is gone', async () => {
       discovery = 410;

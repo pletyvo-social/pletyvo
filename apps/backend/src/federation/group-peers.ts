@@ -152,7 +152,8 @@ export class GroupPeers {
 
   /**
    * The JSON at `url`, or null for anything but a small 200 of JSON. An
-   * answer that says nothing yet (`FOR_NOW`) is silence: Unreachable.
+   * answer that says nothing yet (`FOR_NOW`), or one that breaks off, is
+   * silence: Unreachable.
    */
   private async json(url: URL): Promise<unknown> {
     if (url.protocol === 'http:' && !this.settings.allowInsecure) return null;
@@ -180,14 +181,19 @@ export class GroupPeers {
       if (FOR_NOW(response.status)) throw new Unreachable(false);
       return null;
     }
+    const chunks: Uint8Array[] = [];
     try {
-      const chunks: Uint8Array[] = [];
       let size = 0;
       for await (const chunk of response.body ?? []) {
         size += chunk.byteLength;
         if (size > MAX_BYTES) return null;
         chunks.push(chunk);
       }
+    } catch {
+      // Broken off, or too slow: silence, as a server that never answered.
+      throw new Unreachable(false);
+    }
+    try {
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       return null;

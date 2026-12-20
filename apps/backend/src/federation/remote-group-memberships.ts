@@ -112,7 +112,9 @@ export class RemoteGroupMemberships {
     if (!join) return false;
     const group = await this.groupOf(ctx, accept);
     if (!group || join.objectId?.href !== group.uri) return true;
-    const person = await this.localPerson(ctx, join.actorId);
+    const person = await this.localPerson(ctx, join.actorId, {
+      withHidden: true,
+    });
     if (!person) return true;
     const row = await this.db.manager.findOneBy(GroupMember, {
       groupActorId: group.id,
@@ -155,7 +157,9 @@ export class RemoteGroupMemberships {
         ? [object.actorId, 'pending' as const]
         : [object.targetId, 'invited' as const];
     if (object.objectId?.href !== group.uri) return true;
-    const person = await this.localPerson(ctx, personUri);
+    const person = await this.localPerson(ctx, personUri, {
+      withHidden: true,
+    });
     if (!person) return true;
     await this.end(group, person, [status]);
     return true;
@@ -167,7 +171,9 @@ export class RemoteGroupMemberships {
     if (!group) return;
     if (remove.targetId?.href !== group.uri)
       return this.inbox.ignore(remove, 'it removes from something else');
-    const person = await this.localPerson(ctx, remove.objectId);
+    const person = await this.localPerson(ctx, remove.objectId, {
+      withHidden: true,
+    });
     if (!person) return this.inbox.ignore(remove, 'it is about nobody here');
     await this.end(group, person, ['active', 'pending', 'invited']);
   }
@@ -207,9 +213,10 @@ export class RemoteGroupMemberships {
   }
 
   /**
-   * A copy of a membership this server deleted itself (RemoteGroupsService,
-   * as the group's server answered): who it told is told it ended, and
-   * the group's posts for members go when it was the last member here.
+   * A copy of a membership this server deleted itself, or one no longer
+   * active (RemoteGroupsService, as the group's server answered), as `row`
+   * was: who it told is told it ended, and the group's posts for members go
+   * when it was the last member here.
    */
   async dropped(row: GroupMember): Promise<void> {
     const group = await this.actors.findById(row.groupActorId);
@@ -222,7 +229,11 @@ export class RemoteGroupMemberships {
     await this.forget(row.groupActorId);
   }
 
-  /** Deletes the person's row if it has one of `statuses`, tells who it told, and forgets the group's posts when it was the last member here. */
+  /**
+   * Deletes the person's row if it has one of `statuses`, tells who it
+   * told, and forgets the group's posts when it was the last member here;
+   * forgets them too when the row is gone already (a Remove sent again).
+   */
   private async end(
     group: Actor,
     person: Actor,
@@ -232,7 +243,13 @@ export class RemoteGroupMemberships {
       groupActorId: group.id,
       memberActorId: person.id,
     });
-    if (!row || !statuses.includes(row.status)) return;
+    // Gone already (a retry, or stopped before what followed): what it
+    // left behind goes all the same.
+    if (!row) {
+      await this.forget(group.id);
+      return;
+    }
+    if (!statuses.includes(row.status)) return;
     await this.db.manager.delete(GroupMember, {
       id: row.id,
       status: row.status,
@@ -281,14 +298,22 @@ export class RemoteGroupMemberships {
     return this.actors.upsertRemote(input);
   }
 
-  /** A person here whom `uri` names, if other servers may see them. */
+  /**
+   * A person here whom `uri` names, if other servers may see them; with
+   * `withHidden`, one who hid their profile too: what answers or ends
+   * something they started there (their request, their membership) still
+   * reaches them.
+   */
   private async localPerson(
     ctx: InboxContext<void>,
     uri: URL | null,
+    { withHidden = false }: { withHidden?: boolean } = {},
   ): Promise<Actor | null> {
     const parsed = uri && ctx.parseUri(uri);
     if (parsed?.type !== 'actor') return null;
-    const found = await this.federated.find(parsed.identifier);
+    const found = await this.federated.find(parsed.identifier, {
+      withHidden,
+    });
     return found?.actor.type === 'person' ? found.actor : null;
   }
 

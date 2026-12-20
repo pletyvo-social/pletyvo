@@ -44,7 +44,9 @@ export class RemoteServer {
   /** What GETs of a path answer whatever their query (`serveWith()`, `serveBytes()`). */
   private readonly computed = new Map<
     string,
-    (url: URL) => number | object | Uint8Array
+    (
+      url: URL,
+    ) => number | object | Uint8Array | Promise<number | object | Uint8Array>
   >();
   /** Paths that never answer (`hang()`), until `unhang()`. */
   private readonly hanging = new Set<string>();
@@ -133,16 +135,17 @@ export class RemoteServer {
       const compute =
         req.method === 'GET' && remote.computed.get(asked.pathname);
       if (compute) {
-        const answer = compute(asked);
-        if (typeof answer === 'number') {
-          res.writeHead(answer).end();
-        } else if (answer instanceof Uint8Array) {
-          res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-          res.end(answer);
-        } else {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(answer));
-        }
+        void Promise.resolve(compute(asked)).then((answer) => {
+          if (typeof answer === 'number') {
+            res.writeHead(answer).end();
+          } else if (answer instanceof Uint8Array) {
+            res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+            res.end(answer);
+          } else {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(answer));
+          }
+        });
         return;
       }
       const answer =
@@ -224,9 +227,13 @@ export class RemoteServer {
 
   /**
    * GETs of `path`, whatever their query, answer what `answer` makes of
-   * the address asked: a status code, or JSON (200).
+   * the address asked: a status code, or JSON (200); once it resolves, when
+   * it is a promise (something done while this server answers).
    */
-  serveWith(path: string, answer: (url: URL) => number | object): void {
+  serveWith(
+    path: string,
+    answer: (url: URL) => number | object | Promise<number | object>,
+  ): void {
     this.computed.set(path, answer);
   }
 

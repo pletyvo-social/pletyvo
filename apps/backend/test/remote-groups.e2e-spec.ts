@@ -3,6 +3,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import sharp from 'sharp';
 import type { Repository } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
+import { ActivityLog } from '../src/common/activity-log.js';
+import { Post } from '../src/posts/post.entity.js';
 import { newId } from '../src/common/ids.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { GroupMember } from '../src/groups/group-member.entity.js';
@@ -617,6 +619,17 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(res.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
     });
 
+    it('takes an error of the group’s server without a body as its silence', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.joinAnswer = { status: 500, body: null };
+      const res = await http()
+        .post(`${path(g)}/join`)
+        .set(olena.auth)
+        .expect(502);
+      expect(res.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+    });
+
     it('says a server that never answered is silent', async () => {
       const gone = await RemoteServer.start();
       const where = new URL(gone.origin).host;
@@ -683,7 +696,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       likes: 1,
       liked: false,
       createdAt: new Date().toISOString(),
-      editedAt: null,
+      editedAt: null as string | null,
       mine: mine !== false,
     });
     let liked = new Set<string>();
@@ -868,6 +881,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .set(olena.auth)
         .send({ content: 'Привіт' })
         .expect(201);
+      expect(made.body.permissions.edit).toBe(false);
       const res = await http()
         .patch(`/api/v1/posts/${made.body.id}`)
         .set(olena.auth)
@@ -879,6 +893,145 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         [made.body.id],
       );
       expect(stored).toEqual([{ content_source: 'Привіт' }]);
+    });
+
+    it('logs what people here do on the group’s server', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+      try {
+        await http()
+          .put(`/api/v1/posts/${post.id}/like`)
+          .set(olena.auth)
+          .expect(200);
+        await http()
+          .delete(`/api/v1/posts/${post.id}/like`)
+          .set(olena.auth)
+          .expect(200);
+        const made = await http()
+          .post(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .send({ content: 'Привіт' })
+          .expect(201);
+        await http()
+          .delete(`/api/v1/posts/${made.body.id}`)
+          .set(olena.auth)
+          .expect(204);
+        expect(record.mock.calls.map(([event]) => event)).toEqual(
+          expect.arrayContaining([
+            'post.liked',
+            'post.unliked',
+            'comment.created',
+            'comment.deleted',
+          ]),
+        );
+      } finally {
+        record.mockRestore();
+      }
+    });
+
+    it('takes back a like there for someone who may no longer read the post', async () => {
+      const { g, olena, kept } = await memberWithPosts();
+      const closed = (await feedOf(olena)).find((p) =>
+        p.content.includes('For members'),
+      ) as unknown as { id: string; url: string };
+      expect(kept.some((p) => p.id === closed.id)).toBe(true);
+      await http()
+        .put(`/api/v1/posts/${closed.id}/like`)
+        .set(olena.auth)
+        .expect(200);
+      // Someone else here keeps the post; Olena's copy of her membership goes.
+      const bohdan = await registerUser(t);
+      const own = (await copyOf(g, olena))!;
+      const actors = t.app.get(ActorsService);
+      await memberships().insert({
+        id: newId(),
+        groupActorId: own.groupActorId,
+        memberActorId: (await actors.findLocal(bohdan.account.username))!.id,
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date(),
+      });
+      await memberships().delete({ id: own.id });
+      await http()
+        .delete(`/api/v1/posts/${closed.id}/like`)
+        .set(olena.auth)
+        .expect(404);
+      expect(
+        a.sent.some(
+          (r) =>
+            r.method === 'DELETE' &&
+            r.path ===
+              `/group-members-api/posts/like?uri=${encodeURIComponent(closed.url)}`,
+        ),
+      ).toBe(true);
+      expect(liked.has(closed.url)).toBe(false);
+    });
+
+    it('keeps when a comment was edited there', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      const editedAt = new Date(Date.now() - 30_000).toISOString();
+      comments.set(post.url, [
+        { ...comment(post.url, 'Змінений', false), editedAt },
+      ]);
+      const list = await http()
+        .get(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .expect(200);
+      expect(list.body.items[0].editedAt).toBe(editedAt);
+    });
+
+    it('reads the membership again when its server leaves out posts for members', async () => {
+      const { g, olena } = await memberWithPosts();
+      // Removed there; the Remove never came.
+      g.membership = null;
+      const open = new Set(
+        (g.posts as { uri: string; visibility: string }[])
+          .filter((p) => p.visibility === 'public')
+          .map((p) => p.uri),
+      );
+      a.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+        status: 200,
+        body: {
+          items: (body as { uris: string[] }).uris
+            .filter((uri) => open.has(uri))
+            .map((uri) => ({ uri, likes: 0, comments: 0, liked: false })),
+        },
+      }));
+      try {
+        await http().get('/api/v1/feed').set(olena.auth).expect(200);
+        await until(async () => (await copyOf(g, olena)) === null);
+        expect(
+          (await feedOf(olena)).some((p) => p.content.includes('For members')),
+        ).toBe(false);
+      } finally {
+        a.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+          status: 200,
+          body: {
+            items: (body as { uris: string[] }).uris.map((uri) => ({
+              uri,
+              likes: 5 + (liked.has(uri) ? 1 : 0),
+              comments: (comments.get(uri) ?? []).length,
+              liked: liked.has(uri),
+            })),
+          },
+        }));
+      }
+    });
+
+    it('forgets the posts for members when its server says the person only asks to join now', async () => {
+      const { g, olena } = await memberWithPosts();
+      g.membership = { role: 'member', status: 'pending', joinedAt: null };
+      await view(g, olena).expect(200);
+      expect((await copyOf(g, olena))?.status).toBe('pending');
+      const [closed] = g.posts as { uri: string }[];
+      expect(
+        await memberships().manager.query(
+          `SELECT 1 FROM posts WHERE uri = $1 AND deleted_at IS NULL`,
+          [closed.uri],
+        ),
+      ).toEqual([]);
     });
 
     it('shares a public post of the group, showing it under the share', async () => {
@@ -1097,6 +1250,29 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(asked(`/media/${g.slug}-photo.png`)).toBe(1);
     });
 
+    it('copies the pictures of a post once it can have them all', async () => {
+      const g = group();
+      const ok = `/media/${g.slug}-ok.png`;
+      const slow = `/media/${g.slug}-later.png`;
+      a.serveBytes(ok, await picture());
+      a.serveBytes(slow, await picture());
+      a.hang(slow);
+      g.posts = [
+        {
+          ...remotePost(g, '<p>Two photos</p>', 'public'),
+          media: [image(ok), image(slow)],
+        },
+      ];
+      const olena = await registerUser(t);
+      const wall = () =>
+        http()
+          .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+          .set(olena.auth);
+      expect((await wall().expect(200)).body.items[0].media).toEqual([]);
+      a.unhang(slow);
+      expect((await wall().expect(200)).body.items[0].media).toHaveLength(2);
+    }, 30_000);
+
     const pictureRows = async (uri: string) =>
       (
         await memberships().manager.query(
@@ -1152,6 +1328,159 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(answers.map((res) => res.status)).toEqual([200, 200]);
       expect(await pictureRows(post.uri)).toEqual([0, 1]);
     });
+  });
+
+  describe('what it keeps of the group’s posts', () => {
+    const wallOf = (g: Group, person: Person) =>
+      http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(person.auth);
+    const rowOf = async (uri: string) =>
+      (
+        (await memberships().manager.query(
+          `SELECT id, wall_actor_id, deleted_at, edited_at FROM posts WHERE uri = $1`,
+          [uri],
+        )) as {
+          id: string;
+          wall_actor_id: string;
+          deleted_at: Date | null;
+          edited_at: Date | null;
+        }[]
+      )[0];
+
+    it('orders the posts it keeps by when they were written', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const hoursAgo = (hours: number) =>
+        new Date(Date.now() - hours * 3_600_000).toISOString();
+      const older = {
+        ...remotePost(g, '<p>Older</p>', 'public'),
+        createdAt: hoursAgo(2),
+      };
+      const newer = {
+        ...remotePost(g, '<p>Newer</p>', 'public'),
+        createdAt: hoursAgo(1),
+      };
+      g.posts = [newer, older];
+      await wallOf(g, olena).expect(200);
+      const own = await http()
+        .post(`/api/v1/walls/${olena.account.username}/posts`)
+        .set(olena.auth)
+        .send({ content: 'Now' })
+        .expect(201);
+      const [o, n] = [await rowOf(older.uri), await rowOf(newer.uri)];
+      expect(o.id < n.id).toBe(true);
+      expect(n.id < (own.body.id as string)).toBe(true);
+    });
+
+    it('keeps when a post was edited there', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const editedAt = new Date(Date.now() - 30_000).toISOString();
+      g.posts = [{ ...remotePost(g, '<p>Edited</p>', 'public'), editedAt }];
+      const res = await wallOf(g, olena).expect(200);
+      expect(res.body.items[0].editedAt).toBe(editedAt);
+    });
+
+    it('keeps a newer edit over an older page of its server', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const post = remotePost(g, '<p>Old words</p>', 'public');
+      g.posts = [post];
+      await wallOf(g, olena).expect(200);
+      // An Update that came while the page was on its way.
+      await memberships().manager.query(
+        `UPDATE posts SET content_source = 'Newer words',
+           content_html = '<p>Newer words</p>', edited_at = now() WHERE uri = $1`,
+        [post.uri],
+      );
+      const res = await wallOf(g, olena).expect(200);
+      expect(res.body.items[0].content).toContain('Newer words');
+    });
+
+    it('brings back no post deleted while its server was answering', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const post = remotePost(g, '<p>Deleted soon</p>', 'public');
+      g.posts = [post];
+      await wallOf(g, olena).expect(200);
+      a.serveWith(`/group-members-api/groups/${g.slug}/posts`, async () => {
+        // Its Delete comes while the page is on its way.
+        await memberships().manager.query(
+          `UPDATE posts SET deleted_at = now() WHERE uri = $1`,
+          [post.uri],
+        );
+        return { items: [post], nextCursor: null };
+      });
+      const res = await wallOf(g, olena).expect(200);
+      expect(res.body.items).toEqual([]);
+      expect((await rowOf(post.uri)).deleted_at).not.toBeNull();
+    });
+
+    it('moves to the group’s wall a post of it kept on its author’s wall', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      const ivan = await t.app.get(ActorsService).upsertRemote({
+        type: 'person',
+        uri: `${a.origin}/users/ivan`,
+        username: 'ivan',
+        domain: host(),
+        inboxUrl: `${a.origin}/users/ivan/inbox`,
+        sharedInboxUrl: null,
+        displayName: 'Іван',
+        publicKeyPem: null,
+      });
+      // Kept before anyone here was a member, for someone following Ivan.
+      const post = remotePost(g, '<p>Before anyone joined</p>', 'public');
+      await t.app.get<Repository<Post>>(getRepositoryToken(Post)).insert({
+        id: newId(),
+        uri: post.uri,
+        authorActorId: ivan.id,
+        wallActorId: ivan.id,
+        visibility: 'public',
+        replyToPostId: null,
+        contentSource: 'Before anyone joined',
+        contentHtml: '<p>Before anyone joined</p>',
+      });
+      g.posts = [post];
+      const res = await wallOf(g, olena).expect(200);
+      expect(res.body.items).toHaveLength(1);
+      expect(res.body.items[0].wall.url).toBe(g.id);
+    });
+
+    it('answers in time when the key of a member’s actor doesn’t come', async () => {
+      const g = group();
+      a.hang('/keys/slowkey');
+      a.serve(
+        '/users/slowkey',
+        a.personAt('/users/slowkey', {
+          preferredUsername: 'slowkey',
+          publicKey: `${a.origin}/keys/slowkey`,
+        }),
+      );
+      a.serveWith(`/group-members-api/groups/${g.slug}/members`, () => ({
+        items: [
+          {
+            actor: {
+              uri: `${a.origin}/users/slowkey`,
+              handle: `@slowkey@${host()}`,
+              name: null,
+              type: 'person',
+            },
+            role: 'member',
+            joinedAt: new Date().toISOString(),
+          },
+        ],
+        nextCursor: null,
+      }));
+      const olena = await registerUser(t);
+      const started = Date.now();
+      await http()
+        .get(`${path(g)}/members`)
+        .set(olena.auth)
+        .expect(200);
+      expect(Date.now() - started).toBeLessThan(12_000);
+    }, 30_000);
   });
 
   describe('what the group’s server may not do', () => {

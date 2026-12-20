@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
-import type { Actor } from '../actors/actor.entity.js';
+import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import type { Viewer } from '../common/viewer.js';
@@ -140,28 +140,43 @@ export class GroupMembersApiService {
     return this.members.leave(viewerOf(signer), slug, expect);
   }
 
-  /** Counts and the asking person's like, of the posts among `uris` they may read. */
+  /**
+   * Counts and the asking person's like, of the posts among `uris` they may
+   * read: those on a group's wall here, in a few queries for all of them.
+   */
   async states(signer: Actor, uris: string[]): Promise<RemotePostStates> {
     const found = await this.rows.find({
       where: { uri: In(uris), replyToPostId: IsNull(), deletedAt: IsNull() },
     });
-    const items: RemotePostStates['items'] = [];
-    for (const row of found) {
-      if (!(await this.onGroupWall(row))) continue;
-      try {
-        const view = await this.posts.get(row.id, viewerOf(signer));
-        items.push({
-          uri: view.url,
-          likes: view.likes.count,
-          comments: view.comments,
-          liked: view.likes.liked,
-        });
-      } catch (error) {
-        // One they may not read is left out, as if there were none.
-        if (!(error instanceof AppException)) throw error;
-      }
-    }
-    return { items };
+    const groups = new Set(
+      (
+        await this.rows.manager.findBy(Actor, {
+          id: In([...new Set(found.map((row) => row.wallActorId))]),
+          type: 'group',
+          domain: IsNull(),
+        })
+      ).map((actor) => actor.id),
+    );
+    const onGroups = found.filter((row) => groups.has(row.wallActorId));
+    const states = await this.posts.statesOf(
+      viewerOf(signer),
+      onGroups.map((row) => row.id),
+    );
+    return {
+      items: onGroups.flatMap((row) => {
+        const state = states.get(row.id);
+        return state
+          ? [
+              {
+                uri: row.uri,
+                likes: state.likes.count,
+                comments: state.comments,
+                liked: state.likes.liked,
+              },
+            ]
+          : [];
+      }),
+    };
   }
 
   async like(signer: Actor, uri: string): Promise<RemoteLikes> {

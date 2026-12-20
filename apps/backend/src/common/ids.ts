@@ -25,3 +25,15 @@ export function newIdAfter(previous: string | null): string {
   // `tttttttt-tttt-7…`: the time, then the new id's version and random bits.
   return `${time.slice(0, 8)}-${time.slice(8)}${id.slice(13)}`;
 }
+
+/**
+ * A new id as if made at `time` (never later than now): for what another
+ * server wrote earlier and is kept here only now, so that it sorts where it
+ * was written, among the rest.
+ */
+export function newIdAt(time: Date): string {
+  const at = Math.max(0, Math.min(time.getTime(), Date.now()));
+  const hex = at.toString(16).padStart(12, '0');
+  // `tttttttt-tttt-7…`: the time, then the new id's version and random bits.
+  return `${hex.slice(0, 8)}-${hex.slice(8)}${newId().slice(13)}`;
+}

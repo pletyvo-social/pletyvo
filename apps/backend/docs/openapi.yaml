@@ -2562,7 +2562,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "502":
           description: |-
-            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.
             - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
@@ -2775,7 +2775,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "502":
           description: |-
-            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.
             - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
@@ -2848,7 +2848,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "502":
           description: |-
-            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.
             - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
@@ -2941,7 +2941,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "502":
           description: |-
-            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer; nothing changed there.
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.
             - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
           content:
             application/json:
@@ -4204,10 +4204,10 @@ paths:
                   format: uri
                   description: The post, by ActivityPub id.
                 content:
-                  type: string
                   minLength: 1
                   maxLength: 2000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
               required:
                 - uri
                 - content
