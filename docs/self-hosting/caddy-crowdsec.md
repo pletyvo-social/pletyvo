@@ -81,7 +81,7 @@ docker compose build caddy
 
 Other servers deliver activities and fetch profiles and posts in bursts, and they ask for objects that were deleted here, which answer `404` or `410`. To CrowdSec that looks like crawling and probing. If such a server were banned, every delivery from it would be refused, and its people would stop seeing yours. So:
 
-- Requests for ActivityPub, WebFinger and NodeInfo (`/inbox`, `/users/*`, `/groups/*`, `/personas/*`, `/posts/*`, `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*`) go straight to the backend, without the bouncer. They are answered whatever list an address is on.
+- Requests for ActivityPub, WebFinger and NodeInfo (`/inbox`, `/users/*`, `/groups/*`, `/personas/*`, `/posts/*`, `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*`), and what other Pletyvo servers ask for encrypted messages and for their people in groups here (`/e2ee/*`, `/group-members-api/*`), go straight to the backend, without the bouncer. They are answered whatever list an address is on.
 - CrowdSec leaves those requests out of its detection (`crowdsec/federation-whitelist.yaml`), and Caddy doesn't log requests for pictures (`/media/*`) at all: their paths are the links to the files. Fetching many of either never gets anyone banned.
 - Everything else (the web app, `/api/*`, `/media/*`) goes through the bouncer.
 

@@ -1,4 +1,5 @@
 import { Brackets, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
+import type { Viewer } from '../common/viewer.js';
 import { OPEN_VISIBILITIES } from './post-options.js';
 
 /**
@@ -65,4 +66,30 @@ export function whereTopLevel<T extends ObjectLiteral>(
   alias: string,
 ): SelectQueryBuilder<T> {
   return query.andWhere(`${alias}.replyToPostId IS NULL`);
+}
+
+/**
+ * SQL that is true when the actor `column` names is a person here who
+ * shows their profile to signed-in people only: other servers see their
+ * name and a small avatar, and nothing they wrote (FederatedActors).
+ * People of other servers, groups and personas have no such profile here.
+ */
+export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>
+  `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
+    WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" <> 'everyone')`;
+
+/**
+ * For a person of another server (a Viewer without an account here: the
+ * API between servers), leaves out of a query on posts (`alias`) what
+ * people here wrote who show their profile to signed-in people only, as
+ * federation leaves out what they write (`whereFederable`). Anyone else
+ * reads as before.
+ */
+export function whereShownElsewhere<T extends ObjectLiteral>(
+  query: SelectQueryBuilder<T>,
+  alias: string,
+  viewer: Viewer | null,
+): SelectQueryBuilder<T> {
+  if (viewer?.id !== null) return query;
+  return query.andWhere(`NOT ${hiddenElsewhereSql(`${alias}.authorActorId`)}`);
 }

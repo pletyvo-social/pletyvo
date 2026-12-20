@@ -98,6 +98,12 @@ export const updateGroupSchema = updateObject({
     .describe(
       'Whether only moderators and up see who is in the group. Everyone else sees how many there are.',
     ),
+  hiddenFromSearch: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the group stays out of group search, the topic lists and post search (for anyone but its members). Its page, address and invitations work as before.',
+    ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
   avatarMediaId: attachMediaSchema(

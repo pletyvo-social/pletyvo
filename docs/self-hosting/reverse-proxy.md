@@ -23,6 +23,7 @@ The reverse proxy terminates HTTPS and sends each request either to the backend 
 | `/.well-known/webfinger`, `/.well-known/nodeinfo`, `/nodeinfo/*` | How other servers find people and learn about the instance |
 | `/users/*`, `/groups/*`, `/personas/*`, `/posts/*`, `/inbox` | ActivityPub: profiles, groups, group profiles (personas), posts and inboxes |
 | `/e2ee/*` | What other Pletyvo servers ask for encrypted messages: key records, chat keys, files, and what was sent |
+| `/group-members-api/*` | What other Pletyvo servers ask for their people in groups here: a group, its posts and members, joining, leaving, likes and comments |
 
 Everything else goes to the web app. When a browser opens `/users/olena`, the backend redirects it to the web app's page for her (`/u/olena`). Other servers asking for ActivityPub get her profile as JSON instead.
 
@@ -39,7 +40,7 @@ Caddy gets and renews TLS certificates on its own, and it keeps `Host` by defaul
 
 ```caddy
 social.example.org {
-	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /personas/* /posts/* /e2ee/* /inbox
+	@backend path /api/* /media/* /.well-known/webfinger /.well-known/nodeinfo /nodeinfo/* /users/* /groups/* /personas/* /posts/* /e2ee/* /group-members-api/* /inbox
 	handle @backend {
 		reverse_proxy 127.0.0.1:3000
 	}
@@ -62,7 +63,7 @@ server {
     server_name social.example.org;
     # ssl_certificate and ssl_certificate_key here
 
-    location ~ ^/(api|media|nodeinfo|users|groups|personas|posts|e2ee)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
+    location ~ ^/(api|media|nodeinfo|users|groups|personas|posts|e2ee|group-members-api)/|^/inbox$|^/\.well-known/(webfinger|nodeinfo)$ {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;

@@ -12,7 +12,6 @@ import {
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import type { GroupRole, MemberStatus } from './group-options.js';
-import { Group } from './group.entity.js';
 
 /**
  * Someone's standing with a group: a member, a request, an invitation or a
@@ -54,13 +53,17 @@ export class GroupMember {
   @Column('uuid', { name: 'group_actor_id' })
   groupActorId: string;
 
-  @ManyToOne(() => Group, { onDelete: 'CASCADE' })
+  /**
+   * The group's actor: a group here, or one on another Pletyvo server whose
+   * members here this server keeps its copy of the membership for
+   * (RemoteGroupMemberships).
+   */
+  @ManyToOne(() => Actor, { onDelete: 'CASCADE' })
   @JoinColumn({
     name: 'group_actor_id',
-    referencedColumnName: 'actorId',
     foreignKeyConstraintName: 'group_members_group_actor_id_fkey',
   })
-  group?: Group;
+  groupActor?: Actor;
 
   @Column('uuid', { name: 'member_actor_id' })
   memberActorId: string;

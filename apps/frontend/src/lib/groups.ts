@@ -50,6 +50,8 @@ export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules
   membersWriteAsGroup?: boolean
   /** Whether only moderators and up see who is in the group. */
   membersHidden?: boolean
+  /** Whether the group stays out of group search, topics and post search (for anyone but its members). */
+  hiddenFromSearch?: boolean
 }
 
 export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {
@@ -93,6 +95,19 @@ export function removeMember(slug: string, username: string, expect: MemberView[
 /** Bans a member: they leave and can't join again until the ban is lifted. */
 export function banMember(slug: string, username: string): Promise<MemberView> {
   return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { status: 'banned' } })
+}
+
+/**
+ * Invites someone: a username here, or `@name@server` for a person on
+ * another Pletyvo server. Moderators and up. They join by accepting.
+ */
+export function inviteMember(slug: string, handle: string): Promise<MemberView> {
+  return api<MemberView>(`/groups/${encodeURIComponent(slug)}/invitations`, { method: 'POST', body: { handle } })
+}
+
+/** Approves a request to join: the person becomes a member. Moderators and up. */
+export function approveMember(slug: string, username: string): Promise<MemberView> {
+  return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { status: 'active' } })
 }
 
 const ROLE_RANK: Record<GroupRole, number> = { member: 0, moderator: 1, admin: 2, owner: 3 }

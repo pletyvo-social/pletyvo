@@ -1,5 +1,5 @@
 import { Policy } from '@nestjs/authorization';
-import type { User } from '../users/user.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import {
   atLeast,
   type GroupRole,
@@ -24,12 +24,12 @@ interface Target {
 @Policy()
 export class GroupPolicy {
   /** Name, description, topics, policies and look: admins and owners. */
-  edit(_user: User, role: GroupRole | null): boolean {
+  edit(_user: Viewer, role: GroupRole | null): boolean {
     return atLeast(role, 'admin');
   }
 
   /** Approving requests, inviting, and seeing requests, invitations and bans. */
-  moderate(_user: User, role: GroupRole | null): boolean {
+  moderate(_user: Viewer, role: GroupRole | null): boolean {
     return atLeast(role, 'moderator');
   }
 
@@ -38,7 +38,7 @@ export class GroupPolicy {
    * its members, its moderators and up alone.
    */
   seeMembers(
-    _user: User,
+    _user: Viewer,
     role: GroupRole | null,
     group: { membersHidden: boolean },
   ): boolean {
@@ -46,7 +46,7 @@ export class GroupPolicy {
   }
 
   /** Banning someone: a moderator or higher, above the target's rank. */
-  ban(user: User, role: GroupRole | null, target: Target): boolean {
+  ban(user: Viewer, role: GroupRole | null, target: Target): boolean {
     return (
       target.memberActorId !== user.actorId &&
       atLeast(role, 'moderator') &&
@@ -58,7 +58,7 @@ export class GroupPolicy {
    * Removing someone's row: kicking a member, refusing a request, taking
    * back an invitation, lifting a ban. Leaving is `leave`, not this.
    */
-  remove(user: User, role: GroupRole | null, target: Target): boolean {
+  remove(user: Viewer, role: GroupRole | null, target: Target): boolean {
     return this.ban(user, role, target);
   }
 
@@ -68,7 +68,7 @@ export class GroupPolicy {
    * down to a lower role (the last owner is held back elsewhere).
    */
   setRole(
-    user: User,
+    user: Viewer,
     role: GroupRole | null,
     target: Target,
     next: GroupRole,

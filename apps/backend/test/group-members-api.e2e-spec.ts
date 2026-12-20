@@ -1,0 +1,579 @@
+import { getRepositoryToken } from '@nestjs/typeorm';
+import type { Repository } from 'typeorm';
+import { PostLike } from '../src/posts/post-like.entity.js';
+import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { remoteHandle, signedApi } from './support/remote-friends.js';
+import { RemoteServer } from './support/remote-server.js';
+
+type Person = Awaited<ReturnType<typeof registerUser>>;
+type Card = {
+  slug: string;
+  name: string;
+  joinPolicy: string;
+  counts: { members: number; posts: number };
+  membership: { status: string; role: string } | null;
+  permissions: { comment: boolean; seeMembers: boolean };
+};
+type RemotePost = { uri: string; visibility: string; contentHtml: string };
+
+/**
+ * The API between Pletyvo servers, as a group's server (A) answers it: a
+ * person of another server (the remote server's actor, Olena on B) reads,
+ * joins, leaves, likes and comments, their server signing each request.
+ */
+describe('The API between servers for group members (e2e)', () => {
+  let t: TestApp;
+  let b: RemoteServer;
+  let older: RemoteServer;
+  let slugs = 0;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    [b, older] = await Promise.all([
+      RemoteServer.start(),
+      RemoteServer.start(),
+    ]);
+    b.speaksPletyvo();
+    older.speaksPletyvo({ groupMembers: false });
+  });
+
+  afterAll(async () => {
+    await Promise.all([b.stop(), older.stop()]);
+    await t.app.close();
+  });
+
+  const http = () => t.http();
+  /** A signed request of the API; `.expect(status)` checks its status, as supertest's does. */
+  const api = (
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    body?: object,
+    server: RemoteServer = b,
+  ) => ({
+    expect: async (status: number) => {
+      const res = await signedApi(
+        t,
+        server,
+        method,
+        `/group-members-api${path}`,
+        body,
+      );
+      if (res.status !== status) {
+        throw new Error(
+          `${method} ${path}: expected ${status}, got ${res.status} ${JSON.stringify(res.body)}`,
+        );
+      }
+      return res;
+    },
+  });
+
+  /** A group, with a public and a members-only post by its owner. */
+  const group = async (
+    fields: Record<string, unknown> = {},
+  ): Promise<{ owner: Person; slug: string; open: string; closed: string }> => {
+    const owner = await registerUser(t);
+    const slug = `api_${process.pid}_${++slugs}`;
+    await http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: `Group ${slug}`, joinPolicy: 'invite', ...fields })
+      .expect(201);
+    const write = async (content: string, visibility: string) =>
+      (
+        await http()
+          .post(`/api/v1/walls/${slug}/posts`)
+          .set(owner.auth)
+          .send({ content, visibility })
+          .expect(201)
+      ).body.url as string;
+    return {
+      owner,
+      slug,
+      open: await write('For everyone', 'public'),
+      closed: await write('For members', 'followers'),
+    };
+  };
+  const invite = (owner: Person, slug: string, server: RemoteServer = b) =>
+    http()
+      .post(`/api/v1/groups/${slug}/invitations`)
+      .set(owner.auth)
+      .send({ handle: remoteHandle(server) })
+      .expect(201);
+  const member = async (fields: Record<string, unknown> = {}) => {
+    const g = await group(fields);
+    await invite(g.owner, g.slug);
+    await api('POST', `/groups/${g.slug}/join`).expect(200);
+    return g;
+  };
+  const uris = (res: { body: { items: RemotePost[] } }) =>
+    res.body.items.map((p) => p.uri);
+
+  describe('who may ask', () => {
+    it('answers nobody whose server did not sign', async () => {
+      const { slug } = await group();
+      const res = await http()
+        .get(`/group-members-api/groups/${slug}`)
+        .expect(401);
+      expect(res.body.errorCode).toBe('SIGNATURE_REQUIRED');
+      await http()
+        .post(`/group-members-api/groups/${slug}/join`)
+        .send({})
+        .expect(401);
+    });
+
+    it('keeps its answers out of shared caches', async () => {
+      const { slug } = await group();
+      const res = await api('GET', `/groups/${slug}`).expect(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('answers no actor of another server but a person with an address', async () => {
+      const { slug } = await group({ joinPolicy: 'open' });
+      b.serve(
+        '/groups/club',
+        b.personAt('/groups/club', {
+          type: 'Group',
+          preferredUsername: 'club',
+        }),
+      );
+      b.serve(
+        '/nameless',
+        b.personAt('/nameless', { preferredUsername: null }),
+      );
+      for (const keyId of [
+        `${b.origin}/groups/club#main-key`,
+        `${b.origin}/nameless#main-key`,
+      ]) {
+        const res = await signedApi(
+          t,
+          b,
+          'POST',
+          `/group-members-api/groups/${slug}/join`,
+          {},
+          keyId,
+        );
+        expect(res.status).toBe(401);
+        expect(res.body.errorCode).toBe('SIGNATURE_REQUIRED');
+      }
+      const card = await api('GET', `/groups/${slug}`).expect(200);
+      expect((card.body as Card).counts.members).toBe(1);
+    });
+
+    it('says when there is no such group', async () => {
+      const res = await api('GET', '/groups/no_such_group_here').expect(404);
+      expect(res.body.errorCode).toBe('GROUP_NOT_FOUND');
+    });
+  });
+
+  describe('reading a group', () => {
+    it('shows someone not in it the group, and its public posts only', async () => {
+      const { slug, open, closed } = await group();
+      const card = (await api('GET', `/groups/${slug}`).expect(200))
+        .body as Card;
+      expect(card).toMatchObject({
+        slug,
+        joinPolicy: 'invite',
+        membership: null,
+        permissions: { comment: false },
+      });
+      const posts = await api('GET', `/groups/${slug}/posts`).expect(200);
+      expect(uris(posts)).toEqual([open]);
+      expect(uris(posts)).not.toContain(closed);
+    });
+
+    it('shows a member the posts for members too, newest first, in pages', async () => {
+      const { slug, open, closed } = await member();
+      const card = (await api('GET', `/groups/${slug}`).expect(200))
+        .body as Card;
+      expect(card).toMatchObject({
+        membership: { status: 'active', role: 'member' },
+        permissions: { comment: true, seeMembers: true },
+        counts: { members: 2, posts: 2 },
+      });
+      const page = await api('GET', `/groups/${slug}/posts?limit=1`).expect(
+        200,
+      );
+      expect(uris(page)).toEqual([closed]);
+      expect(page.body.items[0].visibility).toBe('members');
+      const next = await api(
+        'GET',
+        `/groups/${slug}/posts?limit=1&cursor=${page.body.nextCursor}`,
+      ).expect(200);
+      expect(uris(next)).toEqual([open]);
+      expect(next.body.items[0].visibility).toBe('public');
+      expect(next.body.nextCursor).toBeNull();
+    });
+
+    it('still opens a group hidden from search', async () => {
+      const { owner, slug } = await group();
+      await http()
+        .patch(`/api/v1/groups/${slug}`)
+        .set(owner.auth)
+        .send({ hiddenFromSearch: true })
+        .expect(200);
+      await api('GET', `/groups/${slug}`).expect(200);
+    });
+
+    it('lists the members, unless the group hides them', async () => {
+      const { owner, slug } = await member();
+      const list = await api('GET', `/groups/${slug}/members`).expect(200);
+      expect(
+        (list.body.items as { actor: { handle: string } }[]).map(
+          (m) => m.actor.handle,
+        ),
+      ).toEqual(expect.arrayContaining([remoteHandle(b)]));
+      await http()
+        .patch(`/api/v1/groups/${slug}`)
+        .set(owner.auth)
+        .send({ membersHidden: true })
+        .expect(200);
+      const hidden = await api('GET', `/groups/${slug}/members`).expect(403);
+      expect(hidden.body.errorCode).toBe('MEMBERS_HIDDEN');
+    });
+  });
+
+  describe('joining and leaving', () => {
+    it('accepts an invitation by joining', async () => {
+      const { owner, slug } = await group();
+      await invite(owner, slug);
+      const res = await api('POST', `/groups/${slug}/join`).expect(200);
+      expect(res.body).toMatchObject({ status: 'active', role: 'member' });
+      const members = await http()
+        .get(`/api/v1/groups/${slug}/members`)
+        .set(owner.auth)
+        .expect(200);
+      expect(
+        (members.body.items as { actor: { handle: string } }[]).map(
+          (m) => m.actor.handle,
+        ),
+      ).toContain(remoteHandle(b));
+    });
+
+    it('keeps out who has no invitation to a group one joins by invitation', async () => {
+      const { slug } = await group();
+      const res = await api('POST', `/groups/${slug}/join`).expect(403);
+      expect(res.body.errorCode).toBe('INVITE_ONLY');
+    });
+
+    it('asks to join a group that approves each request, and tells its moderators', async () => {
+      const { owner, slug } = await group({ joinPolicy: 'request' });
+      const res = await api('POST', `/groups/${slug}/join`).expect(200);
+      expect(res.body.status).toBe('pending');
+      const pending = await http()
+        .get(`/api/v1/groups/${slug}/members`)
+        .query({ status: 'pending' })
+        .set(owner.auth)
+        .expect(200);
+      expect(pending.body.items).toHaveLength(1);
+    });
+
+    it('joins an open group at once', async () => {
+      const { slug } = await group({ joinPolicy: 'open' });
+      expect(
+        (await api('POST', `/groups/${slug}/join`).expect(200)).body.status,
+      ).toBe('active');
+    });
+
+    it('keeps a banned person out', async () => {
+      const { owner, slug } = await member({ joinPolicy: 'open' });
+      await http()
+        .patch(
+          `/api/v1/groups/${slug}/members/${encodeURIComponent(remoteHandle(b))}`,
+        )
+        .set(owner.auth)
+        .send({ status: 'banned' })
+        .expect(200);
+      const res = await api('POST', `/groups/${slug}/join`).expect(403);
+      expect(res.body.errorCode).toBe('BANNED_FROM_GROUP');
+      await api('GET', `/groups/${slug}/posts`).expect(200);
+    });
+
+    it('refuses someone of a server that does not take group members', async () => {
+      const { slug } = await group({ joinPolicy: 'open' });
+      const res = await api('POST', `/groups/${slug}/join`, {}, older).expect(
+        422,
+      );
+      expect(res.body.errorCode).toBe('REMOTE_GROUPS_UNSUPPORTED');
+    });
+
+    it('leaves, and then reads the public posts only', async () => {
+      const { slug, open } = await member();
+      await api('POST', `/groups/${slug}/leave?expect=active`).expect(204);
+      expect(
+        uris(await api('GET', `/groups/${slug}/posts`).expect(200)),
+      ).toEqual([open]);
+    });
+
+    it('leaves nothing when the membership changed meanwhile', async () => {
+      const { slug } = await member();
+      const res = await api(
+        'POST',
+        `/groups/${slug}/leave?expect=invited`,
+      ).expect(409);
+      expect(res.body.errorCode).toBe('MEMBERSHIP_CHANGED');
+    });
+
+    it('turns an invitation down', async () => {
+      const { owner, slug } = await group();
+      await invite(owner, slug);
+      await api('POST', `/groups/${slug}/leave?expect=invited`).expect(204);
+      const invited = await http()
+        .get(`/api/v1/groups/${slug}/members`)
+        .query({ status: 'invited' })
+        .set(owner.auth)
+        .expect(200);
+      expect(invited.body.items).toEqual([]);
+    });
+  });
+
+  describe('likes and comments', () => {
+    const state = async (postUris: string[]) =>
+      (await api('POST', '/posts/state', { uris: postUris }).expect(200)).body
+        .items as {
+        uri: string;
+        likes: number;
+        comments: number;
+        liked: boolean;
+      }[];
+    const like = (uri: string) =>
+      api('PUT', `/posts/like?uri=${encodeURIComponent(uri)}`);
+    const unlike = (uri: string) =>
+      api('DELETE', `/posts/like?uri=${encodeURIComponent(uri)}`);
+
+    it('deletes their own comment on a post whose author hid their profile since', async () => {
+      const g = await member();
+      const made = await api('POST', '/posts/comments', {
+        uri: g.open,
+        content: 'Mine',
+      }).expect(201);
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(g.owner.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      await api(
+        'DELETE',
+        `/comments?uri=${encodeURIComponent(made.body.uri as string)}`,
+      ).expect(204);
+    });
+
+    it('takes no comment whose words are only invisible characters', async () => {
+      const g = await member();
+      const res = await api('POST', '/posts/comments', {
+        uri: g.open,
+        content: '\u200B',
+      }).expect(400);
+      expect(res.body.errorCode).toBe('VALIDATION_FAILED');
+    });
+
+    it('shows only the name of people here who show their profile to people here only', async () => {
+      const g = await member();
+      const hidden = await registerUser(t);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/invitations`)
+        .set(g.owner.auth)
+        .send({ handle: hidden.account.username })
+        .expect(201);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/join`)
+        .set(hidden.auth)
+        .expect(200);
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(hidden.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      const theirs = (
+        await http()
+          .post(`/api/v1/walls/${g.slug}/posts`)
+          .set(hidden.auth)
+          .send({ content: 'Hidden words', visibility: 'public' })
+          .expect(201)
+      ).body.url as string;
+      const openId = (
+        await http().get(`/api/v1/walls/${g.slug}/posts`).set(g.owner.auth)
+      ).body.items.find((p: { url: string }) => p.url === g.open).id as string;
+      await http()
+        .post(`/api/v1/posts/${openId}/comments`)
+        .set(hidden.auth)
+        .send({ content: 'Hidden comment' })
+        .expect(201);
+
+      const wall = await api('GET', `/groups/${g.slug}/posts`).expect(200);
+      expect(uris(wall)).not.toContain(theirs);
+      expect(uris(wall)).toContain(g.open);
+      const comments = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(g.open)}`,
+      ).expect(200);
+      expect(
+        (comments.body.items as { contentHtml: string }[]).map(
+          (c) => c.contentHtml,
+        ),
+      ).not.toContainEqual(expect.stringContaining('Hidden comment'));
+      const members = await api('GET', `/groups/${g.slug}/members`).expect(200);
+      // Their name, as their actor document shows other servers.
+      expect(
+        (members.body.items as { actor: { handle: string } }[]).map(
+          (m) => m.actor.handle,
+        ),
+      ).toContainEqual(expect.stringContaining(hidden.account.username));
+      expect((await state([theirs])).map((p) => p.uri)).toEqual([]);
+      await like(theirs).expect(404);
+    });
+
+    it('likes and unlikes as a member, counted with everyone else', async () => {
+      const { owner, closed } = await member();
+      const id = closed.split('/').pop()!;
+      await http().put(`/api/v1/posts/${id}/like`).set(owner.auth).expect(200);
+      expect((await like(closed).expect(200)).body).toMatchObject({
+        likes: 2,
+        liked: true,
+      });
+      expect(await state([closed])).toEqual([
+        { uri: closed, likes: 2, comments: 0, liked: true },
+      ]);
+      // Liking twice is still one like.
+      await like(closed).expect(200);
+      expect((await unlike(closed).expect(200)).body).toMatchObject({
+        likes: 1,
+        liked: false,
+      });
+    });
+
+    it('says nothing of a post the person may not read', async () => {
+      const { closed } = await group();
+      await like(closed).expect(404);
+      expect(await state([closed])).toEqual([]);
+    });
+
+    it('answers the state of many posts at once, leaving out what it may not show', async () => {
+      const { open, closed } = await member();
+      const other = await group();
+      const items = await state([
+        open,
+        closed,
+        other.closed,
+        'https://x.example/p/1',
+      ]);
+      expect(items.map((i) => i.uri).sort()).toEqual([open, closed].sort());
+    });
+
+    it('takes no more than 50 posts at a time', async () => {
+      await api('POST', '/posts/state', {
+        uris: Array.from({ length: 51 }, (_, i) => `https://x.example/p/${i}`),
+      }).expect(400);
+    });
+
+    it('comments as a member; the post’s author is told; everyone reads it', async () => {
+      const { owner, closed } = await member();
+      const made = await api('POST', '/posts/comments', {
+        uri: closed,
+        content: 'Привіт з іншого сервера',
+      }).expect(201);
+      expect(made.body).toMatchObject({
+        postUri: closed,
+        mine: true,
+        author: { handle: remoteHandle(b) },
+      });
+      expect(made.body.contentHtml).toContain('Привіт з іншого сервера');
+
+      const listed = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(closed)}`,
+      ).expect(200);
+      expect(listed.body.items.map((c: { uri: string }) => c.uri)).toEqual([
+        made.body.uri,
+      ]);
+      expect((await state([closed]))[0].comments).toBe(1);
+
+      const notifications = await http()
+        .get('/api/v1/notifications')
+        .set(owner.auth)
+        .expect(200);
+      expect(
+        (notifications.body.items as { type: string }[]).map((n) => n.type),
+      ).toContain('comment');
+    });
+
+    it('comments on no group post as someone not in the group', async () => {
+      const { open } = await group();
+      const res = await api('POST', '/posts/comments', {
+        uri: open,
+        content: 'Hello',
+      }).expect(403);
+      expect(res.body.errorCode).toBeDefined();
+    });
+
+    it('deletes their own comment, not someone else’s', async () => {
+      const { owner, closed } = await member();
+      const mine = await api('POST', '/posts/comments', {
+        uri: closed,
+        content: 'Mine',
+      }).expect(201);
+      const id = closed.split('/').pop()!;
+      await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(owner.auth)
+        .send({ content: 'Theirs' })
+        .expect(201);
+      const both = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(closed)}`,
+      ).expect(200);
+      const theirs = (both.body.items as { uri: string; mine: boolean }[]).find(
+        (c) => !c.mine,
+      )!;
+      await api(
+        'DELETE',
+        `/comments?uri=${encodeURIComponent(theirs.uri)}`,
+      ).expect(403);
+      await api(
+        'DELETE',
+        `/comments?uri=${encodeURIComponent(mine.body.uri)}`,
+      ).expect(204);
+      const listed = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(closed)}`,
+      ).expect(200);
+      expect(listed.body.items).toHaveLength(1);
+    });
+
+    it('answers only for posts on a group’s wall', async () => {
+      const someone = await registerUser(t);
+      const own = await http()
+        .post(`/api/v1/walls/${someone.account.username}/posts`)
+        .set(someone.auth)
+        .send({ content: 'On my wall' })
+        .expect(201);
+      await like(own.body.url).expect(404);
+      await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(own.body.url)}`,
+      ).expect(404);
+    });
+
+    it('sends nothing to other servers in the name of a person of another server', async () => {
+      const { closed } = await member();
+      await like(closed).expect(200);
+      const comment = await api('POST', '/posts/comments', {
+        uri: closed,
+        content: 'A comment to like',
+      }).expect(201);
+      // Another person of the same server likes it: no Like is made here for them.
+      await api(
+        'PUT',
+        `/posts/like?uri=${encodeURIComponent(comment.body.uri)}`,
+        undefined,
+      ).expect(200);
+      const likes = t.app.get<Repository<PostLike>>(
+        getRepositoryToken(PostLike),
+      );
+      const rows = await likes.find({ where: {} });
+      const remoteLikes = rows.filter((row) => row.uri !== null);
+      expect(
+        remoteLikes.filter((row) => row.uri!.includes('/users/remote')),
+      ).toEqual([]);
+    });
+  });
+});

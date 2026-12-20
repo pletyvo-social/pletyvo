@@ -62,6 +62,9 @@
     "lastOwner": "The group needs an owner. Make someone else an owner first.",
     "banned": "You've been banned from this group.",
     "inviteOnly": "This group is by invitation only.",
+    "remoteUnreachable": "Can't reach {{server}} right now.",
+    "remoteMemberRole": "Roles above member are for people of this server, for now.",
+    "remoteUnsupported": "This server can't join groups here yet.",
     "membershipExists": "This person is already a member, has asked to join, is invited or is banned.",
     "membershipChanged": "Your membership in this group has changed. Refresh the page.",
     "statusConflict": "This doesn't apply to the member's current status."

@@ -121,6 +121,17 @@ describe('notificationPath', () => {
   it('leads to the person, the group, or the post', () => {
     expect(notificationPath(view({ type: 'friend_request' }), me.handle!)).toBe('/u/olena')
     expect(notificationPath(view({ type: 'group_invite', group: cats }), me.handle!)).toBe('/g/kyiv_cats')
+    expect(notificationPath(view({ type: 'group_join_request', group: cats }), me.handle!)).toBe(
+      '/g/kyiv_cats/settings/members',
+    )
+    // A group of another server opens in this app, by its full address.
+    const elsewhere = { ...cats, handle: '@kyiv_cats@b.example', url: 'https://b.example/groups/kyiv_cats' }
+    expect(notificationPath(view({ type: 'group_invite', group: elsewhere }), me.handle!)).toBe(
+      '/g/@kyiv_cats@b.example',
+    )
+    expect(notificationPath(view({ type: 'group_join_approved', group: elsewhere }), me.handle!)).toBe(
+      '/g/@kyiv_cats@b.example',
+    )
     expect(
       notificationPath(view({ type: 'wall_post', post: { id: 'p', excerpt: '', wall: me } }), me.handle!),
     ).toBe('/p/p')

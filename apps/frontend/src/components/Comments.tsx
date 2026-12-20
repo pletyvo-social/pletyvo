@@ -10,7 +10,7 @@ import { cleanPostHtml, postPlainText } from '../lib/postHtml'
 import { POST_LIMITS, type Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
-import { actorName, avatarColorOf, serverOf, signedName } from '../lib/views'
+import { actorName, actorPath, avatarColorOf, serverOf, signedName } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities'
 import { ActorAvatar } from './ActorAvatar'
@@ -56,6 +56,8 @@ type State = {
  */
 export function Comments({ post, id, count, onCountChange, autoFocus = false, hidden = false }: Props) {
   const { t } = useTranslation()
+  const { profile: mine } = useMyProfile()
+  const elsewhere = post.wall.type === 'group' && serverOf(post.wall.handle) !== serverOf(mine.handle)
   const waiting = useCommentsWaiting(post.wall.id)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
@@ -153,6 +155,8 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
         <CommentForm
           postId={post.id}
           wallId={post.wall.id}
+          // A group of another server takes words alone from here, for now.
+          pictures={!elsewhere}
           autoFocus={autoFocus}
           onPosted={(comment) => {
             setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
@@ -163,7 +167,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
         post.wall.type === 'group' &&
         post.wall.username && (
           <p className={styles.note}>
-            {t('comments.membersOnly')} <Link to={`/g/${post.wall.username}`}>{t('comments.join')}</Link>
+            {t('comments.membersOnly')} <Link to={actorPath(post.wall, mine.handle)}>{t('comments.join')}</Link>
           </p>
         )
       )}
@@ -277,11 +281,14 @@ const isApple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navig
 function CommentForm({
   postId,
   wallId,
+  pictures: withPictures,
   autoFocus,
   onPosted,
 }: {
   postId: string
   wallId: string
+  /** Whether pictures go with comments here. */
+  pictures: boolean
   autoFocus: boolean
   onPosted: (comment: Comment) => void
 }) {
@@ -382,19 +389,21 @@ function CommentForm({
             aria-describedby={describedBy}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
-            onPaste={pictures.paste}
+            onPaste={withPictures ? pictures.paste : undefined}
           />
-          {pictures.input}
-          <button
-            type="button"
-            className={styles.attach}
-            aria-label={t('comments.addImage')}
-            title={t('comments.addImage')}
-            disabled={pictures.full || busy}
-            onClick={pictures.open}
-          >
-            <Icon name="image" size={18} />
-          </button>
+          {withPictures && pictures.input}
+          {withPictures && (
+            <button
+              type="button"
+              className={styles.attach}
+              aria-label={t('comments.addImage')}
+              title={t('comments.addImage')}
+              disabled={pictures.full || busy}
+              onClick={pictures.open}
+            >
+              <Icon name="image" size={18} />
+            </button>
+          )}
           <button
             type="submit"
             className={styles.send}

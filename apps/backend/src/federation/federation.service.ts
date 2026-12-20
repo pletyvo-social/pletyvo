@@ -170,18 +170,23 @@ export class FederationService
 
   /**
    * A context for a request Nest answers (a path outside the middleware's),
-   * to tell who signed it: the request's method, path, query and headers,
-   * at the address INSTANCE_URL gives it, which is what the other server
-   * signed whatever proxy passed it on. Its body is not read.
+   * to tell who signed it: the request's method, path, query, headers and
+   * body as it came (`rawBody`, which the signature's digest covers), at the
+   * address INSTANCE_URL gives it, which is what the other server signed
+   * whatever proxy passed it on.
    */
-  requestContext(req: ExpressRequest): RequestContext<void> {
+  requestContext(
+    req: ExpressRequest & { rawBody?: Buffer },
+  ): RequestContext<void> {
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers))
       for (const each of [value ?? []].flat()) headers.append(name, each);
+    const bodyless = req.method === 'GET' || req.method === 'HEAD';
     return this.federation.createContext(
       new Request(new URL(req.originalUrl, this.base), {
         method: req.method,
         headers,
+        body: bodyless ? undefined : new Uint8Array(req.rawBody ?? []),
       }),
       undefined,
     );

@@ -123,6 +123,10 @@ describe('CreateGroupPage', () => {
     expect(container.querySelectorAll('[aria-label^="Прибрати тему"]')).toHaveLength(1)
   })
 
+  it('offers no search setting to a group not yet made: it shows in search until its admins hide it', () => {
+    expect(container.textContent).not.toContain('Не показувати в пошуку')
+  })
+
   it('checks the name and address before sending', async () => {
     await submit()
     expect(createGroup).not.toHaveBeenCalled()
@@ -276,6 +280,7 @@ describe('GroupForm in settings', () => {
     personasAllowed: true,
     membersWriteAsGroup: false,
     membersHidden: false,
+    hiddenFromSearch: false,
     appearance: { accent: 'oak', coverPattern: 'weave', avatar: null, cover: null },
     counts: { members: 3, posts: 1 },
   } as unknown as GroupView

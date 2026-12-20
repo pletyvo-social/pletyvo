@@ -1,3 +1,4 @@
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import {
   canPostInGroup,
@@ -102,6 +103,25 @@ describe('GroupPolicy.seeMembers', () => {
     );
     expect(policy.seeMembers(user, 'moderator', { membersHidden: true })).toBe(
       true,
+    );
+  });
+});
+
+describe('GroupPolicy, for a person of another server', () => {
+  const policy = new GroupPolicy();
+  const remote: Viewer = { id: null, actorId: 'remote' };
+
+  it('gives a member of another server no say over the group', () => {
+    expect(policy.edit(remote, 'member')).toBe(false);
+    expect(policy.moderate(remote, 'member')).toBe(false);
+  });
+
+  it('shows them the members unless the group hides them', () => {
+    expect(policy.seeMembers(remote, 'member', { membersHidden: false })).toBe(
+      true,
+    );
+    expect(policy.seeMembers(remote, 'member', { membersHidden: true })).toBe(
+      false,
     );
   });
 });

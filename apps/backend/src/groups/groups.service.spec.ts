@@ -25,6 +25,7 @@ describe('GroupsService.topics', () => {
       unused,
       unused,
       { now: () => 0 } as Clock,
+      unused,
     );
 
     const first = service.topics({ limit: 2 });

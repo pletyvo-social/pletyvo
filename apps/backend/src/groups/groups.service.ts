@@ -21,6 +21,7 @@ import { MediaService } from '../media/media.service.js';
 import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GroupMember } from './group-member.entity.js';
@@ -53,6 +54,7 @@ import type {
  * once a minute, however many ask.
  */
 export const TOPIC_COUNTS_TTL_MS = 60_000;
+import { RemoteGroupsService } from './remote-groups.service.js';
 
 /** A local group: its actor (slug, name, description) and its settings. */
 export interface GroupRecord {
@@ -104,6 +106,7 @@ export class GroupsService {
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
     private readonly clock: Clock,
+    private readonly remoteGroups: RemoteGroupsService,
   ) {}
 
   /** A local group by slug or handle, any case; a 404 otherwise. */
@@ -199,7 +202,7 @@ export class GroupsService {
   }
 
   /** A group's page as the viewer (null: signed out) sees it. */
-  async view(name: string, viewer: User | null): Promise<GroupView> {
+  async view(name: string, viewer: Viewer | null): Promise<GroupView> {
     const { actor, group } = await this.find(name);
     const [appearance, membership, counts, posts] = await Promise.all([
       this.appearances.findOneByOrFail({ actorId: actor.id }),
@@ -242,6 +245,7 @@ export class GroupsService {
       personasAllowed: group.personasAllowed,
       membersWriteAsGroup: group.membersWriteAsGroup,
       membersHidden: group.membersHidden,
+      hiddenFromSearch: group.hiddenFromSearch,
       appearance: {
         accent: appearance.accent,
         coverPattern: appearance.coverPattern,
@@ -295,6 +299,7 @@ export class GroupsService {
     const { name: displayName, description: summary } = input;
     const { topics, joinPolicy, postPolicy, rules } = input;
     const { personasAllowed, membersWriteAsGroup, membersHidden } = input;
+    const { hiddenFromSearch } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
     await this.db.transaction(async (manager) => {
@@ -329,6 +334,7 @@ export class GroupsService {
           personasAllowed,
           membersWriteAsGroup,
           membersHidden,
+          hiddenFromSearch,
         },
       );
       await updateIfAny(
@@ -348,7 +354,8 @@ export class GroupsService {
 
   /**
    * Groups whose name or slug contains `query` (case ignored) and that have
-   * `topic`, newest first.
+   * `topic`, newest first. Never one hidden from search, even for its
+   * members: they have it among theirs (`mine()`).
    */
   async search(
     { query, topic, cursor, limit }: GroupSearch,
@@ -356,7 +363,8 @@ export class GroupsService {
   ): Promise<GroupPage> {
     const builder = this.groups
       .createQueryBuilder('g')
-      .innerJoinAndSelect('g.actor', 'actor');
+      .innerJoinAndSelect('g.actor', 'actor')
+      .where('g.hiddenFromSearch = false');
     if (query) {
       builder.andWhere(
         new Brackets((match) =>
@@ -407,11 +415,27 @@ export class GroupsService {
       relations: { actor: true },
     });
     const byId = new Map(groups.map((group) => [group.actorId, group]));
-    return {
-      items: await this.summaries(
-        page.map((row) => byId.get(row.groupActorId)!),
+    // The rest are groups of other Pletyvo servers, from their cards here.
+    const local = page.filter((row) => byId.has(row.groupActorId));
+    const [here, elsewhere] = await Promise.all([
+      this.summaries(
+        local.map((row) => byId.get(row.groupActorId)!),
         page,
       ),
+      this.remoteGroups.summaries(
+        page
+          .filter((row) => !byId.has(row.groupActorId))
+          .map((row) => row.groupActorId),
+        page,
+      ),
+    ]);
+    const hereOf = new Map(local.map((row, i) => [row.groupActorId, here[i]]));
+    return {
+      items: page.flatMap((row) => {
+        const summary =
+          hereOf.get(row.groupActorId) ?? elsewhere.get(row.groupActorId);
+        return summary ? [summary] : [];
+      }),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     };
   }
@@ -434,11 +458,12 @@ export class GroupsService {
     return { items: (await this.topicCounts.items).slice(0, limit) };
   }
 
-  /** The MAX_TOPICS_LISTED topics groups use most. */
+  /** The MAX_TOPICS_LISTED topics groups use most, groups hidden from search left out. */
   private async countTopics(): Promise<TopicList['items']> {
     const rows: { topic: string; count: number }[] = await this.groups.query(
       `SELECT t.topic, count(*)::int AS count
          FROM "groups" g CROSS JOIN LATERAL unnest(g."topics") AS t(topic)
+        WHERE NOT g."hidden_from_search"
         GROUP BY t.topic
         ORDER BY count DESC, t.topic ASC
         LIMIT $1`,

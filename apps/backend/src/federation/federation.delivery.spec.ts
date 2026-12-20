@@ -89,7 +89,19 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
     follows as unknown as FollowsService,
     // Read for comments only, which these posts aren't.
     {} as Repository<Post>,
-    {} as Repository<Actor>,
+    // A person's wall, and a group with no members on other servers.
+    {
+      existsBy: () => Promise.resolve(false),
+      createQueryBuilder: () => {
+        const query = {
+          where: () => query,
+          andWhere: () => query,
+          orderBy: () => query,
+          getMany: () => Promise.resolve([]),
+        };
+        return query;
+      },
+    } as unknown as Repository<Actor>,
   );
   return { delivery, sent, recipients, release };
 }

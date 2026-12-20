@@ -12,7 +12,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
-import { configureApp } from '../../src/app.setup.js';
+import { APP_OPTIONS, configureApp } from '../../src/app.setup.js';
 import { RefreshCookie } from '../../src/auth/refresh-cookie.js';
 import {
   SIGNUP_SETTINGS,
@@ -167,7 +167,7 @@ export async function createTestApp({
     .useValue(registration ?? ({ open: true } satisfies FakeRegistration));
   const moduleRef = await builder.compile();
   const app: INestApplication<App> = configureApp(
-    moduleRef.createNestApplication({ logger: false }),
+    moduleRef.createNestApplication({ ...APP_OPTIONS, logger: false }),
   );
   await app.init();
   const config: ConfigService<Env, true> = app.get(ConfigService);

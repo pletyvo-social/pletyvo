@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -14,8 +15,20 @@ import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
+import {
+  type GroupMemberChange,
+  groupMemberChange,
+  GROUP_MEMBER_TOPICS,
+} from '../federation/federation-outbox.js';
+import { GroupPeers } from '../federation/group-peers.js';
+import {
+  RemoteActors,
+  serverUnreachable,
+} from '../federation/remote-actors.js';
+import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
@@ -61,6 +74,9 @@ export class GroupMembersService {
     private readonly profiles: ProfilesService,
     private readonly urls: InstanceUrls,
     private readonly authorization: AuthorizationService,
+    private readonly peers: GroupPeers,
+    private readonly remoteActors: RemoteActors,
+    private readonly outbox: Outbox<EntityManager>,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
   ) {}
@@ -70,7 +86,7 @@ export class GroupMembersService {
    * request; invite, only with an invitation, which joining accepts. Joining
    * again changes nothing; a ban is a 403.
    */
-  async join(user: User, name: string): Promise<MembershipView> {
+  async join(user: Viewer, name: string): Promise<MembershipView> {
     const { actor } = await this.groups.find(name);
     const { row, event } = await this.inGroup(actor, async (manager, group) => {
       const own = { groupActorId: actor.id, memberActorId: user.actorId };
@@ -138,7 +154,7 @@ export class GroupMembersService {
    * The last owner can't leave: they make someone else owner first.
    */
   async leave(
-    user: User,
+    user: Viewer,
     name: string,
     expect?: 'active' | 'pending' | 'invited',
   ): Promise<void> {
@@ -181,7 +197,7 @@ export class GroupMembersService {
    */
   async list(
     name: string,
-    viewer: User,
+    viewer: Viewer,
     { status, cursor, limit }: MembersQuery,
   ): Promise<MemberPage> {
     const { actor, group } = await this.groups.find(name);
@@ -210,8 +226,12 @@ export class GroupMembersService {
   }
 
   /**
-   * Invites a local person; they join by accepting (`join`). Anyone already
-   * in touch with the group (a member, a request, an invitation, a ban) is a 409.
+   * Invites a person here, or of another Pletyvo server that takes group
+   * members (GroupPeers; else 422 REMOTE_GROUPS_UNSUPPORTED), whose server
+   * is told (an Invite); they join by accepting (`join`). Anyone already in
+   * touch with the group (a member, a request, an invitation, a ban) is a
+   * 409. Only moderators may, and others learn nothing of other servers:
+   * their role is checked before anyone is looked up there.
    */
   async invite(
     user: User,
@@ -219,15 +239,15 @@ export class GroupMembersService {
     { handle }: InviteInput,
   ): Promise<MemberView> {
     const { actor } = await this.groups.find(name);
-    const person = await this.person(handle);
-    if (!person) {
-      throw new AppException(
-        HttpStatus.NOT_FOUND,
-        'PROFILE_NOT_FOUND',
-        'errors.profiles.notFound',
-      );
-    }
+    await this.authorization.authorize(
+      GroupPolicy,
+      'moderate',
+      user,
+      await this.groups.roleOf(actor.id, user.actorId),
+    );
+    const person = await this.invitee(user, handle);
     const row = await this.inGroup(actor, async (manager) => {
+      // Again, held: a demotion that came first holds.
       const role = await this.groups.roleOf(actor.id, user.actorId, manager);
       await this.authorization.authorize(GroupPolicy, 'moderate', user, role);
       const id = newId();
@@ -255,8 +275,14 @@ export class GroupMembersService {
         }
         throw error;
       }
+      await this.tellServer(manager, person, 'invited', {
+        groupActorId: actor.id,
+        memberActorId: person.id,
+        membershipId: id,
+      });
       return manager.findOneByOrFail(GroupMember, { id });
     });
+    this.outbox.notify();
     this.record('group.member_invited', user, actor.id, person.id);
     this.emit(GROUP_EVENTS.invited, {
       groupId: actor.id,
@@ -310,17 +336,44 @@ export class GroupMembersService {
           role,
           target,
         );
+        const was = target.status;
         await set({ status: 'banned', role: 'member' });
         events.push('group.member_banned');
+        // A request or an invitation ends as refused; a membership, removed.
+        await this.tellServer(
+          manager,
+          person,
+          was === 'active' ? 'removed' : 'refused',
+          {
+            groupActorId: actor.id,
+            memberActorId: person.id,
+            membershipId: target.id,
+            ...(was === 'active' ? {} : { was }),
+          },
+        );
       } else if (input.status === 'active' && target.status !== 'active') {
         // Only a request is approved: an invitation waits for its invitee, a ban is lifted by removing it.
         if (target.status !== 'pending') throw statusConflict();
         await set({ status: 'active', joinedAt: () => 'now()' });
         events.push('group.member_approved');
+        await this.tellServer(manager, person, 'approved', {
+          groupActorId: actor.id,
+          memberActorId: person.id,
+          membershipId: target.id,
+        });
       }
 
       if (input.role && input.role !== target.role) {
         if (target.status !== 'active') throw statusConflict();
+        // Roles above member are for people here, for now (their servers
+        // have no part in running the group).
+        if (person.domain !== null && input.role !== 'member') {
+          throw new AppException(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            'REMOTE_MEMBER_ROLE',
+            'errors.groups.remoteMemberRole',
+          );
+        }
         await this.authorization.authorize(
           GroupPolicy,
           'setRole',
@@ -335,6 +388,7 @@ export class GroupMembersService {
       }
       return target;
     });
+    this.outbox.notify();
     for (const event of events) this.record(event, user, actor.id, person.id);
     if (events.includes('group.member_approved')) {
       this.emit(GROUP_EVENTS.approved, {
@@ -387,8 +441,23 @@ export class GroupMembersService {
         );
       }
       await manager.delete(GroupMember, { id: target.id });
+      // Nothing to tell when a ban is lifted: their server kept no copy.
+      if (target.status !== 'banned' && person.id !== user.actorId) {
+        await this.tellServer(
+          manager,
+          person,
+          target.status === 'active' ? 'removed' : 'refused',
+          {
+            groupActorId: actor.id,
+            memberActorId: person.id,
+            membershipId: target.id,
+            ...(target.status === 'active' ? {} : { was: target.status }),
+          },
+        );
+      }
       return target;
     });
+    this.outbox.notify();
     this.record('group.member_removed', user, actor.id, person.id);
     this.emitWithdrawn(removed, user.actorId);
     this.emitAccessChanged(removed, null, user.actorId);
@@ -396,7 +465,7 @@ export class GroupMembersService {
 
   /** 403 MEMBERS_HIDDEN unless `user` may see who is in `group`. */
   private async mustSeeMembers(
-    user: User,
+    user: Viewer,
     role: GroupRole | null,
     group: Group,
   ): Promise<void> {
@@ -461,11 +530,80 @@ export class GroupMembersService {
     return row;
   }
 
-  /** A local person by name or handle. (Remote members come with federation.) */
+  /**
+   * A person in the group's lists, by name or handle: one here, or one of
+   * another server already known here. Never looked up there.
+   */
   private async person(handle: string): Promise<Actor | null> {
     const local = this.urls.localName(handle);
-    const actor = local ? await this.actors.findLocal(local) : null;
+    const address = local ? null : parseAddress(handle);
+    const actor = local
+      ? await this.actors.findLocal(local)
+      : address
+        ? await this.remoteActors.known(address.name, address.host)
+        : null;
     return actor?.type === 'person' ? actor : null;
+  }
+
+  /**
+   * Who an invitation is for: a person here, or of another Pletyvo server
+   * that takes group members, looked up there (and stored). 404 when
+   * nobody has the name; 422 for a server that can't have members of
+   * groups here (an older Pletyvo, other software).
+   */
+  private async invitee(user: User, handle: string): Promise<Actor> {
+    const notFound = () =>
+      new AppException(
+        HttpStatus.NOT_FOUND,
+        'PROFILE_NOT_FOUND',
+        'errors.profiles.notFound',
+      );
+    const local = this.urls.localName(handle);
+    if (local) {
+      const actor = await this.actors.findLocal(local);
+      if (actor?.type !== 'person') throw notFound();
+      return actor;
+    }
+    const address = parseAddress(handle);
+    if (!address) throw notFound();
+    const peer = await this.peers.status(address.host);
+    if (peer === 'unknown') throw serverUnreachable();
+    if (peer === 'no') {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'REMOTE_GROUPS_UNSUPPORTED',
+        'errors.groups.remoteUnsupported',
+      );
+    }
+    let actor: Actor;
+    try {
+      actor = await this.remoteActors.resolve(user, address.name, address.host);
+    } catch (error) {
+      // As for someone here: the same answer, whichever server it is.
+      if (
+        error instanceof AppException &&
+        error.errorCode === 'ACTOR_NOT_FOUND'
+      )
+        throw notFound();
+      throw error;
+    }
+    if (actor.type !== 'person') throw notFound();
+    return actor;
+  }
+
+  /**
+   * Records, in the transaction of the change, what a remote person's
+   * server is to be told of it (GroupMembershipFederation). People here
+   * need nothing sent.
+   */
+  private async tellServer(
+    manager: EntityManager,
+    person: Actor,
+    kind: keyof typeof GROUP_MEMBER_TOPICS,
+    change: GroupMemberChange,
+  ): Promise<void> {
+    if (person.domain === null) return;
+    await this.outbox.add(manager, groupMemberChange(kind, change));
   }
 
   private async views(rows: GroupMember[]): Promise<MemberView[]> {
@@ -473,6 +611,7 @@ export class GroupMembersService {
       rows.map((row) => row.memberActorId),
     );
     return rows.map((row) => ({
+      id: row.id,
       actor: actors.get(row.memberActorId)!,
       role: row.role,
       status: row.status,
@@ -520,12 +659,12 @@ export class GroupMembersService {
 
   private record(
     event: ActivityEvent,
-    user: User,
+    user: Viewer,
     groupId: string,
     targetActorId?: string,
   ): void {
     this.activity.record(event, {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId,
       targetActorId,

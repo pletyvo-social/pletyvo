@@ -768,6 +768,152 @@ describe('Groups (e2e)', () => {
     ]);
     vi.restoreAllMocks();
   });
+  describe('hidden from search', () => {
+    const hide = (by: Person, slug: string, hiddenFromSearch = true) =>
+      http()
+        .patch(`/api/v1/groups/${slug}`)
+        .set(by.auth)
+        .send({ hiddenFromSearch });
+    const found = async (by: Person | null, query: Record<string, string>) => {
+      const req = http()
+        .get('/api/v1/groups')
+        .query({ limit: 50, ...query });
+      const res = await (by ? req.set(by.auth) : req).expect(200);
+      return (res.body as { items: { slug: string }[] }).items.map(
+        (g) => g.slug,
+      );
+    };
+    const topicCount = async (topic: string) => {
+      t.clock.advance(TOPIC_COUNTS_TTL_MS);
+      const res = await http()
+        .get('/api/v1/group-topics')
+        .query({ limit: 50 })
+        .expect(200);
+      return (
+        (res.body as { items: { topic: string; groups: number }[] }).items.find(
+          (item) => item.topic === topic,
+        )?.groups ?? 0
+      );
+    };
+
+    it('is off for a new group, and only admins and owners turn it on', async () => {
+      const owner = await registerUser(t);
+      const moderator = await registerUser(t);
+      const { slug } = await createGroup(owner);
+      await join(moderator, slug).expect(200);
+      await changeMember(owner, slug, moderator, { role: 'moderator' }).expect(
+        200,
+      );
+      const view = async () =>
+        (await http().get(`/api/v1/groups/${slug}`).set(owner.auth).expect(200))
+          .body as { hiddenFromSearch: boolean };
+      expect((await view()).hiddenFromSearch).toBe(false);
+      await hide(moderator, slug).expect(403);
+      expect((await hide(owner, slug).expect(200)).body.hiddenFromSearch).toBe(
+        true,
+      );
+      expect((await view()).hiddenFromSearch).toBe(true);
+      await hide(owner, slug, false).expect(200);
+      expect((await view()).hiddenFromSearch).toBe(false);
+    });
+
+    it('takes a hidden group out of every listing, for its members too', async () => {
+      const owner = await registerUser(t);
+      const member = await registerUser(t);
+      const stranger = await registerUser(t);
+      const topic = `h${process.pid}x`;
+      const { slug } = await createGroup(owner, {
+        name: `Hidden ${topic}`,
+        topics: [topic],
+      });
+      await join(member, slug).expect(200);
+      expect(await found(stranger, { query: topic })).toEqual([slug]);
+      expect(await topicCount(topic)).toBe(1);
+
+      await hide(owner, slug).expect(200);
+      for (const by of [owner, member, stranger, null]) {
+        expect(await found(by, {})).not.toContain(slug);
+        expect(await found(by, { query: topic })).toEqual([]);
+        expect(await found(by, { query: slug })).toEqual([]);
+        expect(await found(by, { topic })).toEqual([]);
+      }
+      expect(await topicCount(topic)).toBe(0);
+
+      // Its members still have it among theirs.
+      const mine = await http()
+        .get('/api/v1/groups/mine')
+        .set(member.auth)
+        .expect(200);
+      expect(
+        (mine.body as { items: { slug: string }[] }).items.map((g) => g.slug),
+      ).toContain(slug);
+
+      // Shown again once it stops hiding.
+      await hide(owner, slug, false).expect(200);
+      expect(await found(stranger, { topic })).toEqual([slug]);
+      expect(await topicCount(topic)).toBe(1);
+    });
+
+    it('still opens by its address, and takes requests and invitations', async () => {
+      const owner = await registerUser(t);
+      const asker = await registerUser(t);
+      const guest = await registerUser(t);
+      const { slug, handle } = await createGroup(owner, {
+        joinPolicy: 'request',
+      });
+      await hide(owner, slug).expect(200);
+      await http().get(`/api/v1/groups/${slug}`).set(asker.auth).expect(200);
+      await http().get(`/api/v1/groups/${slug}`).expect(200);
+      const byAddress = await http()
+        .get('/api/v1/search/address')
+        .query({ address: handle })
+        .set(asker.auth)
+        .expect(200);
+      expect(byAddress.body.actor.username).toBe(slug);
+      expect((await join(asker, slug).expect(200)).body.status).toBe('pending');
+      await http()
+        .post(`/api/v1/groups/${slug}/invitations`)
+        .set(owner.auth)
+        .send({ handle: guest.account.username })
+        .expect(201);
+    });
+
+    it('keeps its posts out of post search for anyone but its members', async () => {
+      const owner = await registerUser(t);
+      const member = await registerUser(t);
+      const stranger = await registerUser(t);
+      const word = `hiddenword${process.pid}`;
+      const { slug } = await createGroup(owner);
+      await join(member, slug).expect(200);
+      await http()
+        .post(`/api/v1/walls/${slug}/posts`)
+        .set(owner.auth)
+        .send({ content: `A public ${word}` })
+        .expect(201);
+      const search = async (by: Person) =>
+        (
+          (
+            await http()
+              .get('/api/v1/search/posts')
+              .query({ q: word })
+              .set(by.auth)
+              .expect(200)
+          ).body as { items: unknown[] }
+        ).items.length;
+      expect(await search(stranger)).toBe(1);
+
+      await hide(owner, slug).expect(200);
+      expect(await search(stranger)).toBe(0);
+      expect(await search(member)).toBe(1);
+      expect(await search(owner)).toBe(1);
+      // The post itself still opens for whoever may read it.
+      await http()
+        .get(`/api/v1/walls/${slug}/posts`)
+        .set(stranger.auth)
+        .expect(200);
+    });
+  });
+
   describe('walls', () => {
     const post = (
       by: Person | null,

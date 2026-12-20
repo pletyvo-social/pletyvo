@@ -28,6 +28,7 @@ import {
   wallParamSchema,
 } from './post.schemas.js';
 import { ApiRoute } from '../openapi/api-route.js';
+import { ThrottleAddress } from '../rate-limit/rate-limit.module.js';
 import {
   type CommentPage,
   commentPageSchema,
@@ -45,10 +46,23 @@ const WALL_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
     WALL_NOT_FOUND:
       'No local person or group by that name, or the person shows their wall to signed-in people only.',
+    GROUP_NOT_FOUND:
+      'A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.',
+  },
+  [HttpStatus.BAD_GATEWAY]: {
+    SERVER_UNREACHABLE:
+      "The server of a group of another Pletyvo server didn't answer, and the group isn't known here (one known shows what is kept here instead).",
   },
 };
 const POST_NOT_FOUND = {
   POST_NOT_FOUND: 'No such post, it was deleted, or the viewer may not see it.',
+};
+/** What a post of a group of another Pletyvo server may answer: its server's silence. */
+const ELSEWHERE = {
+  [HttpStatus.BAD_GATEWAY]: {
+    REMOTE_SERVER_UNREACHABLE:
+      "On the wall of a group of another Pletyvo server, whose server didn't answer.",
+  },
 };
 import { PostsService } from './posts.service.js';
 
@@ -75,6 +89,7 @@ export class WallsController {
     errors: WALL_NOT_FOUND,
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'wall' })
   @Get(':wall/posts')
   list(
     @Param('wall', { schema: wallParamSchema }) wall: string,
@@ -128,7 +143,7 @@ export class PostsController {
     summary: 'A post',
     access: 'optional',
     response: { description: 'The post.', schema: postViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
   @Get(':id')
@@ -149,6 +164,7 @@ export class PostsController {
       [HttpStatus.NOT_FOUND]: {
         POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments have none.`,
       },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
@@ -174,15 +190,18 @@ export class PostsController {
       [HttpStatus.BAD_REQUEST]: {
         INVALID_MEDIA:
           'One of `mediaIds` is not a `post_image` picture the user uploaded, or it is in an album.',
+        CONTENT_REQUIRED:
+          'On the wall of a group of another Pletyvo server: words only, no pictures or `as` (for now).',
       },
       [HttpStatus.FORBIDDEN]: {
         NOT_A_MEMBER:
-          "The post is on a group's wall and the user isn't an active member.",
+          "The post is on a group's wall and the user isn't an active member (there, for a group of another server).",
         ...CANNOT_POST_AS,
       },
       [HttpStatus.NOT_FOUND]: {
         POST_NOT_FOUND: `${POST_NOT_FOUND.POST_NOT_FOUND} Or it is a comment: comments take none.`,
       },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
@@ -200,7 +219,7 @@ export class PostsController {
     description:
       'Whoever signed in may read it. Liking it again changes nothing. A comment is liked here too.',
     response: { description: 'Its likes now.', schema: likesViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
   @Put(':id/like')
@@ -216,7 +235,7 @@ export class PostsController {
     description:
       'Not liking it already changes nothing. The like is taken back even from a post or comment the user may no longer read; that is still answered 404, without its likes.',
     response: { description: 'Its likes now.', schema: likesViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND },
+    errors: { [HttpStatus.NOT_FOUND]: POST_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
   @Delete(':id/like')
@@ -305,7 +324,10 @@ export class PostsController {
         CONTENT_REQUIRED:
           'The text is empty, and it is neither a share nor has pictures.',
       },
-      [HttpStatus.FORBIDDEN]: { FORBIDDEN: "The user isn't the author." },
+      [HttpStatus.FORBIDDEN]: {
+        FORBIDDEN:
+          "The user isn't the author, or it is on a group of another server (kept as that server shows it).",
+      },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
     },
   })
@@ -330,6 +352,7 @@ export class PostsController {
           "The user is neither the author, the wall's owner, nor a moderator of the wall's group.",
       },
       [HttpStatus.NOT_FOUND]: POST_NOT_FOUND,
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()

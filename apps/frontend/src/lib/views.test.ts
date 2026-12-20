@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { signedName, type ActorSummary } from './views'
+import { actorPath, signedName, type ActorSummary } from './views'
 
 const torvald: ActorSummary = {
   id: 'p9',
@@ -29,5 +29,17 @@ describe('signedName', () => {
 
   it('says "Deleted profile" for a persona deleted with what it wrote, whose name is gone', () => {
     expect(signedName({ ...torvald, displayName: null, persona: { accent: 'oak', deleted: true } })).toBe('Deleted profile')
+  })
+})
+
+describe('actorPath', () => {
+  const group = (handle: string): ActorSummary => ({ ...torvald, type: 'group', username: 'kino', handle })
+
+  it('opens a group here by its slug', () => {
+    expect(actorPath(group('@kino@example.org'), '@olena@example.org')).toBe('/g/kino')
+  })
+
+  it('opens a group of another server by its full address, in this app', () => {
+    expect(actorPath(group('@kino@b.example'), '@olena@example.org')).toBe('/g/@kino@b.example')
   })
 })

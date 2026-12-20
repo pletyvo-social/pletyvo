@@ -1,3 +1,9 @@
+import { Group as GroupSettings } from '../groups/group.entity.js';
+import { GroupPeers } from './group-peers.js';
+import { GroupMembershipFederation } from './group-membership-federation.js';
+import { RemoteGroupMemberships } from './remote-group-memberships.js';
+import { GroupMember } from '../groups/group-member.entity.js';
+import { RemoteGroup } from '../groups/remote-group.entity.js';
 import { Persona } from '../personas/persona.entity.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -67,6 +73,9 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     TypeOrmModule.forFeature([
       Actor,
       ActorKey,
+      GroupSettings,
+      GroupMember,
+      RemoteGroup,
       Post,
       PostLike,
       PostMedia,
@@ -119,7 +128,20 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteE2ee,
     MessageFederation,
     RemoteMessages,
+    GroupPeers,
+    GroupMembershipFederation,
+    RemoteGroupMemberships,
   ],
-  exports: [FederationService, RemoteActors, RemoteE2ee, RemoteMessages],
+  exports: [
+    FEDERATION_SETTINGS,
+    FederationService,
+    RemoteActors,
+    RemoteE2ee,
+    RemoteMessages,
+    GroupPeers,
+    RemoteGroupMemberships,
+    SignedRequests,
+    SignedFetch,
+  ],
 })
 export class FederationModule {}

@@ -372,12 +372,14 @@ export class InboxHandlers {
 
   /**
    * Who sent the activity, fetched with `documentLoader`: a person on
-   * another server, or null (logged). Stored (`upsertRemote()`) by the
-   * caller, once what they sent is taken.
+   * another server, or the group `group` names (its id) when it may send
+   * it, or null (logged). Stored (`upsertRemote()`) by the caller, once
+   * what they sent is taken.
    */
   async sender(
     activity: Activity,
     documentLoader: Context<void>['documentLoader'],
+    group?: string,
   ): Promise<{ actor: ApActor; input: RemoteActorInput } | null> {
     const actor = await activity.getActor({ documentLoader });
     if (!isActor(actor) || actor.id?.href !== activity.actorId?.href) {
@@ -392,7 +394,10 @@ export class InboxHandlers {
     if (
       !input ||
       input.domain === this.urls.domain ||
-      input.type !== 'person'
+      !(
+        input.type === 'person' ||
+        (input.type === 'group' && input.uri === group)
+      )
     ) {
       this.ignore(activity, 'its actor is unusable');
       return null;

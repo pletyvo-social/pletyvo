@@ -188,7 +188,7 @@
       },
       "signed_in": {
         "label": "Only people on this server",
-        "hint": "Other servers don't see even your name or picture."
+        "hint": "Other servers see only your name and a small picture."
       }
     },
     "wallPolicy": "Who can post on your wall",
@@ -343,6 +343,10 @@
     "empty": "Nothing here yet."
   },
   "group": {
+    "elsewhere": "This group is on {{server}}, whose groups people here can’t join yet.",
+    "openElsewhere": "Open it on {{server}}",
+    "unreachable": "Can't reach {{server}} right now. Shown as last known here.",
+    "writeElsewhere": "Posts in this group are written on {{server}}.",
     "members_one": "{{count}} member",
     "members_other": "{{count}} members",
     "joined": "You're a member",
@@ -392,6 +396,8 @@
     "membersHidden": "Only the group’s moderators see who’s in it."
   },
   "groupList": {
+    "openElsewhere": "Open {{address}}",
+    "openElsewhereHint": "A group on another Pletyvo server.",
     "title": "Groups",
     "membershipChanged": "Your membership changed meanwhile. The group is shown as it is now.",
     "tabsLabel": "Which groups to show",
@@ -510,6 +516,9 @@
     "asGroup": "Posting as the group",
     "membersWriteAsGroup": "Let members post as the group",
     "membersWriteAsGroupHint": "Members can comment with the group’s name and avatar, and post with it when “Who can post” lets them. Other members don’t see who wrote it; moderators always do. Moderators and up can always post as the group.",
+    "search": "Search",
+    "hiddenFromSearch": "Hide in search",
+    "hiddenFromSearchHint": "The group won't show in group search, topics or post search. People with its address or an invitation still find it.",
     "membersList": "Member list",
     "membersHidden": "Hide the member list",
     "membersHiddenHint": "Only moderators and up see the list, moderators and admins included. Everyone else sees just how many members there are.",
@@ -519,6 +528,16 @@
       "members": "Members"
     },
     "membersTab": {
+      "requests": "Requests to join",
+      "noRequests": "No requests.",
+      "invitations": "Invitations",
+      "noInvitations": "No invitations waiting.",
+      "approve": "Approve",
+      "refuse": "Refuse",
+      "takeBack": "Take back",
+      "inviteLabel": "Invite someone",
+      "inviteHint": "A username here, or @name@server for someone on another Pletyvo server.",
+      "invite": "Invite",
       "members": "Members",
       "banned": "Banned",
       "noMembers": "No members yet.",

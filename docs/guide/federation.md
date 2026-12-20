@@ -153,9 +153,26 @@ What is not healed:
 - **What was sent during a block or a declined request.** After Bob unblocks Alice, or writes to her after declining, server B first moves past everything she sent meanwhile without storing it. Those messages never arrive. A message she sends right after the unblock is lost with them if its delivery fails before that first pass.
 - **Order.** Messages of one chat leave in the order they were sent. If a delivery is retried, a later one may arrive first, and the receiving server orders by arrival. The real time is inside the encrypted message.
 
+## Groups across Pletyvo servers
+
+A person on another Pletyvo server can be a member of a group here, and people here can be members of groups there. Software that isn't Pletyvo keeps the old way: following a public group and getting its public posts.
+
+Say the group is on server A and Olena is on server B. Server A is the group's only authority: it decides who is in the group and what each person may see or do. Server B relays what Olena asks and keeps only what she needs.
+
+- **Can they?** A server says it takes members of groups elsewhere in its NodeInfo (`metadata.pletyvo.groupMembers`). A invites people of such servers only; B relays only to such servers. Anyone else gets "this server can't join groups here yet".
+- **Invitations and decisions.** A moderator invites `@olena@b.example` from the group's Members tab. A sends B an `Invite`, signed by the group. Approving her request sends an `Accept` of her `Join`; refusing it or taking the invitation back sends a `Reject`; removing or banning her sends a `Remove`. B keeps her copy of the membership by these and tells her.
+- **What Olena does herself.** Joining, asking to join, accepting, leaving, liking, commenting and deleting her comment go from B to A as requests signed with her key, through a small API between servers ([URLs](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#members-of-groups-on-other-servers)). A answers at once, by the same rules as for its own people; B shows the answer.
+- **Reading the group.** B asks A for the group's page and its posts in Olena's name, so she sees what a member sees. Every new post on the group's wall, posts for members included, goes from A to the servers of its members, with its edits and deletion. Posts for members are addressed to the group's members collection, never to the public or to the group's followers. B keeps them on the group's wall, where only its members on B read them, so they show in Olena's feed. Likes and comment counts come from A. When A's counts leave out a post for members that B still shows Olena, B asks A for her membership again, in the background: a removal whose `Remove` never arrived takes effect once A answers it. While A doesn't answer, B keeps her copy as it was. People on A who show their profile to signed-in people only show other servers just their name and a small avatar: B gets their name in the members list, never their posts or comments.
+- **Pictures.** B copies the group's avatar and cover, and the pictures of the posts it keeps, and serves them itself: Olena's browser never contacts A.
+- **When she leaves.** Once nobody on B is an active member, B deletes its copies of the group's posts for members.
+- **When A is down.** B shows the group as last known and says so; joining, leaving, liking and commenting answer that A can't be reached. A NodeInfo that answers a server error or "too many requests" is silence too, never a "no": B keeps Olena's membership and takes A's invitations again later.
+- **Hidden groups.** A group can hide from search: it drops out of group search, topic lists and post search for anyone but its members, and asks other servers' directories to skip it (`discoverable: false`). Its address still finds it, so invitations work.
+
+Not yet: writing new posts in a group from another server, editing a comment there, personas and roles above member for people of other servers, notifications on B about replies to their comments, and telling a late membership message from a newer one (a `Remove` delivered again after Olena rejoined an open group still ends her new membership on B until she opens the group).
+
 ## Not built yet
 
-- Groups on other servers, photo albums and profile pages across servers. (People elsewhere can already follow a public group here and get its posts.)
+- Photo albums and profile pages across servers; the parts of groups across servers listed above under "Not yet". (Software that isn't Pletyvo can follow a public group here and get its posts.)
 - Private messages with other fediverse software. They go between Pletyvo servers only, on purpose.
 - Passing replies on to the other servers that have the post.
 - A limit or block list for replies from other servers under public posts.

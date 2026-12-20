@@ -114,6 +114,12 @@ export type ActivityEvent =
   // A person on another server sent a post, an edit of it, or its deletion
   // (`actorId` theirs, `postId` the stored post).
   | 'federation.post_received'
+  | 'federation.group_invited'
+  | 'group.remote_joined'
+  | 'group.remote_join_requested'
+  | 'group.remote_left'
+  | 'federation.group_approved'
+  | 'federation.group_membership_ended'
   | 'federation.post_updated'
   | 'federation.post_deleted'
   // A person on another server shared a post here, quoting it (`actorId`

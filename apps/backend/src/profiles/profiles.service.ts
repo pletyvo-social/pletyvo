@@ -23,6 +23,7 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
 import { canPostOnWall } from './profile-options.js';
@@ -105,7 +106,7 @@ export class ProfilesService {
    */
   async settingsIfShown(
     actorId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     manager?: EntityManager,
   ): Promise<ProfileSettings | null> {
     const [settings, banned] = await Promise.all([
@@ -123,7 +124,7 @@ export class ProfilesService {
    */
   async settingsIfVisible(
     actorId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     manager?: EntityManager,
   ): Promise<ProfileSettings | null> {
     const rows = manager?.getRepository(ProfileSettings) ?? this.settingsRows;

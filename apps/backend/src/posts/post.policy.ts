@@ -7,7 +7,7 @@ import {
   type GroupRole,
 } from '../groups/group-options.js';
 import { canPostOnWall, type WallPolicy } from '../profiles/profile-options.js';
-import type { User } from '../users/user.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import { OPEN_VISIBILITIES, type PostVisibility } from './post-options.js';
 
 export interface PostRecord {
@@ -45,7 +45,7 @@ export class PostPolicy {
    * owner; `signed_in`, anyone signed in; `nobody_else`, nobody, the owner
    * neither. On a group's wall: its members, or its admins and owners.
    */
-  writeOnWall(user: User, wall: WallRules): boolean {
+  writeOnWall(user: Viewer, wall: WallRules): boolean {
     if (wall.type === 'group')
       return canPostInGroup(wall.role, wall.postPolicy);
     return canPostOnWall(wall.wallPolicy, user.actorId === wall.actorId);
@@ -59,7 +59,7 @@ export class PostPolicy {
    * group. The SQL twin is `whereVisible()`.
    */
   view(
-    viewer: User | null,
+    viewer: Viewer | null,
     post: PostRecord,
     role: GroupRole | null,
     friend = false,
@@ -79,7 +79,7 @@ export class PostPolicy {
    * signed in; on a group's, its active members (`role`).
    */
   comment(
-    _user: User,
+    _user: Viewer,
     wallType: 'person' | 'group',
     role: GroupRole | null,
   ): boolean {
@@ -90,7 +90,7 @@ export class PostPolicy {
    * Sharing a post on one's own wall: only a public post, which anyone who
    * sees the sharer's wall may read too; never a comment.
    */
-  share(_user: User, post: PostRecord): boolean {
+  share(_user: Viewer, post: PostRecord): boolean {
     return post.visibility === 'public' && !post.replyToPostId;
   }
 
@@ -100,7 +100,7 @@ export class PostPolicy {
    * change (`role` in the group whose wall it's on): who wrote it too, but
    * only while they may still write as the group.
    */
-  edit(user: User, post: PostRecord, role: GroupRole | null): boolean {
+  edit(user: Viewer, post: PostRecord, role: GroupRole | null): boolean {
     if (writtenAsGroup(post)) return groupVoiceChanges(user, post, role);
     return isWriter(user, post);
   }
@@ -110,7 +110,7 @@ export class PostPolicy {
    * written as the group, not a comment, by the group's moderators and up.
    */
   pin(
-    _user: User,
+    _user: Viewer,
     post: PostRecord,
     wallType: 'person' | 'group',
     role: GroupRole | null,
@@ -127,7 +127,7 @@ export class PostPolicy {
    * Who wrote it, the owner of the wall it's on, or the group's moderators
    * and up. The same for a comment: it sits on its post's wall.
    */
-  delete(user: User, post: PostRecord, role: GroupRole | null): boolean {
+  delete(user: Viewer, post: PostRecord, role: GroupRole | null): boolean {
     if (writtenAsGroup(post)) return groupVoiceChanges(user, post, role);
     return isAuthorOrWallOwner(user, post) || atLeast(role, 'moderator');
   }
@@ -143,7 +143,7 @@ function writtenAsGroup(post: PostRecord): boolean {
  * while they may still write as the group.
  */
 function groupVoiceChanges(
-  user: User,
+  user: Viewer,
   post: PostRecord,
   role: GroupRole | null,
 ): boolean {
@@ -158,7 +158,7 @@ function groupVoiceChanges(
  * The author, or the person who wrote it as a persona or as the group; for
  * a persona they deleted, nobody.
  */
-function isWriter(user: User, post: PostRecord): boolean {
+function isWriter(user: Viewer, post: PostRecord): boolean {
   return (
     user.actorId === post.authorActorId ||
     (!!post.postedByActorId &&
@@ -167,6 +167,6 @@ function isWriter(user: User, post: PostRecord): boolean {
   );
 }
 
-function isAuthorOrWallOwner(user: User, post: PostRecord): boolean {
+function isAuthorOrWallOwner(user: Viewer, post: PostRecord): boolean {
   return isWriter(user, post) || user.actorId === post.wallActorId;
 }

@@ -78,6 +78,44 @@ blocked; the rest is for the other person of the conversation alone. Other
 software has none of these addresses, which is what keeps encrypted
 messages between Pletyvo servers: without a key record nothing is ever sent.
 
+## Members of groups on other servers
+
+A person of another Pletyvo server can be a member of a group here. Their
+server says it can in NodeInfo (`metadata.pletyvo.groupMembers`, 1 for now),
+relays what they ask, signed with their key, and this server answers as the
+group's authority (`GroupMembersApiController` in `src/groups/`, answered by
+Nest, outside the client API). Every request carries an HTTP Signature by
+the key of a person of another server, one with an address
+(`401 SIGNATURE_REQUIRED` without one, and for a group or an actor without
+an address); a `POST`, `PUT` or `DELETE` covers its body with
+`Content-Digest`.
+The person is treated as someone without an account here, by the same
+rules. No answer may be kept by a shared cache.
+
+| What | Address |
+| --- | --- |
+| The group, as the person may see it | `GET {base}/group-members-api/groups/{slug}` |
+| Its posts the person may read | `GET {base}/group-members-api/groups/{slug}/posts` (`?cursor=`, `?limit=`) |
+| Its members, unless it hides them | `GET {base}/group-members-api/groups/{slug}/members` (`?cursor=`, `?limit=`) |
+| Join, ask to join, accept an invitation | `POST {base}/group-members-api/groups/{slug}/join` |
+| Leave, take back a request, turn down an invitation | `POST {base}/group-members-api/groups/{slug}/leave` (`?expect=`) |
+| Likes and comments of up to 50 posts | `POST {base}/group-members-api/posts/state`, `{"uris": [...]}` |
+| Like, take back a like | `PUT`, `DELETE {base}/group-members-api/posts/like?uri=` |
+| A post's comments | `GET {base}/group-members-api/posts/comments?uri=` |
+| Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content"}` |
+| Delete one's own comment | `DELETE {base}/group-members-api/comments?uri=` |
+
+Posts and comments are named by their ActivityPub id (`uri`). What the
+group's moderators decide goes the other way, from the group's actor to the
+person's inbox, through the outbox (`GroupMembershipFederation`):
+
+| Decision | Activity | Its id |
+| --- | --- | --- |
+| Invited | `Invite` (object: the group, target: the person) | `{group}#invitations/{membership id}` |
+| A request approved | `Accept` of the person's `Join` of the group | `{group}#accepts/{outbox message id}` |
+| A request refused, an invitation taken back | `Reject` of the `Join`, or of the `Invite` | `{group}#rejects/{outbox message id}` |
+| Kicked or banned | `Remove` (object: the person, target: the group) | `{group}#removes/{outbox message id}` |
+
 ## Keys
 
 Each local actor has two key pairs (`actor_keys`), RSA-2048 first and

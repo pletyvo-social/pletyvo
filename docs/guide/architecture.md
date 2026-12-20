@@ -9,7 +9,7 @@ The same process answers two kinds of clients:
 | | Client API | Federation |
 | --- | --- | --- |
 | Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
-| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*` |
+| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*` |
 | Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
 | Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
 | Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
@@ -62,7 +62,7 @@ The diagram shows the domain modules; arrows point from a module to the modules 
 | `DatabaseOutboxModule` | `src/database/outbox.module.ts` | The transactional outbox (`@nestjs/outbox`) in the same database: what other servers must be told, recorded with the change and handed on after the commit ([below](#delivery-through-the-outbox)). |
 | `ActivityLogModule` | `src/common/activity-log.ts` | `ActivityLog.record()`: one log entry per action people take, with ids only. |
 | `AuthenticationModule`, `AuthorizationModule` | `src/auth` | Nest's global guards: the first sets the signed-in user from the access token, the second runs `@Can()` policies. |
-| `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation and uploads. |
+| `RateLimitModule` | `src/rate-limit` | `@nestjs/throttler`: a soft limit per user or per IP, and stricter ones for sign-in, group creation, uploads and asking other servers about an address (`@ThrottleAddress()`, counted only for requests that name one). |
 | `HealthModule` | `src/health` | `GET /api/v1/health` for load balancers; answers 503 while shutting down. |
 
 Global guards run in import order: authentication sets the user, authorization reads it, and the rate limiter counts per user.
@@ -162,6 +162,13 @@ A persona is someone's profile in one group, with its own name, avatar and bio: 
 A post or comment has one author: a person, a persona or the group itself. The group is for its moderators and up, and for its other members too when the group turns on `members_write_as_group`: off by default, and only admins turn it on. Turned off, members neither write as the group nor change what they wrote as it. `PostAs` decides it from the request's `as`, in the transaction that writes. When the author isn't the person who wrote it, `posts.posted_by_actor_id` keeps who did. It never leaves the server: the API shows it as `writtenBy` only to who may know (`PersonaPolicy.seeOwner`, or a group's moderators for what the group wrote), and notifications for what is done to such a post go to that person. A persona has no wall, profile or friends, and needs its owner's active membership to write: a ban covers it, leaving hides it until they're back. Deleting one ends it for its owner (nobody writes as it again) and keeps what it wrote under its name, or, with `withPosts`, deletes all of that too, its name and avatar with it.
 
 A group's `pinned_post_id` is one post written as the group: its wall leads its first page with it. Only moderators and up pin, whoever wrote the post.
+
+## Groups across Pletyvo servers
+
+Members of a group here may live on other Pletyvo servers, and people here may be members of groups there (the whole story: [Federation](./federation#groups-across-pletyvo-servers)).
+
+- **On the group's server.** `GroupPeers` reads another server's NodeInfo to tell whether it takes group members. `GroupMembersService` invites people there (looked up by address) and records what its moderators decide about them in the outbox; `GroupMembershipFederation` sends it as `Invite`, `Accept`, `Reject` or `Remove`, signed by the group. `GroupMembersApiController` (`/group-members-api/*`, requests signed by a person of another server with an address only, checked by `SignedRequests` with the body's digest) answers what their servers relay in their name, through `GroupMembersApiService`, which calls the same services with a `Viewer` whose `id` is null: rules go by `actorId`. `FederationDelivery` sends posts on a group's wall to the servers of its members too, those for members to them alone.
+- **On a member's server.** `RemoteGroupMemberships` takes the group's activities and keeps the person's copy of their membership in `group_members` (whose group may be any group's actor) and tells them; it forgets the group's posts for members once nobody here is one. `RemotePosts` keeps the group's posts on its wall. `RemoteGroupsService` relays what people here ask (`/groups/@slug@server`, its wall, likes, comments) with `SignedFetch`, keeps a card of the group (`remote_groups`) and copies its pictures; `GroupsController`, `GroupMembersController` and `PostsService` hand it the requests for groups of other servers.
 
 ## Encrypted messages
 

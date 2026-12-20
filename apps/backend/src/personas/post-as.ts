@@ -10,7 +10,7 @@ import {
   type GroupRole,
 } from '../groups/group-options.js';
 import { activeRole } from '../groups/groups.service.js';
-import type { User } from '../users/user.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import { Persona } from './persona.entity.js';
 
 /** Whose name a post or comment goes out in, and who wrote it then. */
@@ -59,7 +59,7 @@ export class PostAs {
    */
   async resolve(
     manager: EntityManager,
-    user: User,
+    user: Viewer,
     wall: PostAsWall,
     as: string | undefined,
     { post = false }: { post?: boolean } = {},

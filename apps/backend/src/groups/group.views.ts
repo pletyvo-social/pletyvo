@@ -82,6 +82,17 @@ export const groupViewSchema = z
     membersHidden: z
       .boolean()
       .describe('Whether only moderators and up see who is in the group.'),
+    hiddenFromSearch: z
+      .boolean()
+      .describe(
+        'Whether the group stays out of group search, the topic lists and post search for anyone but its members.',
+      ),
+    unreachable: z
+      .boolean()
+      .optional()
+      .describe(
+        "A group on another Pletyvo server whose server didn't answer: shown as last known here.",
+      ),
     appearance: z.object({
       accent: z.enum(ACCENTS),
       coverPattern: z.enum(COVER_PATTERNS),
@@ -133,6 +144,12 @@ export type GroupPage = z.infer<typeof groupPageSchema>;
 /** Someone in a group's lists: a member, a request, an invitation or a ban. */
 export const memberViewSchema = z
   .object({
+    id: z
+      .uuid()
+      .nullable()
+      .describe(
+        'The membership: another one when the person leaves and comes back, or asks again. Null in the list of a group of another server, which doesn’t say.',
+      ),
     actor: actorSummarySchema,
     role: z.enum(GROUP_ROLES),
     status: z.enum(MEMBER_STATUSES),

@@ -291,3 +291,25 @@ describe('GroupsPage: finding groups', () => {
     expect(button('Показати ще')).toBeDefined()
   })
 })
+
+describe('GroupsPage: a group of another server', () => {
+  it('offers to open a group by the address of another server', async () => {
+    await render('/groups?tab=find&q=%40kino%40b.example')
+    const link = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/g/@kino@b.example')
+    expect(link?.textContent).toContain('@kino@b.example')
+  })
+
+  it('offers nothing to open for an address of this server: it is searched', async () => {
+    await render('/groups?tab=find&q=%40kino%40pletyvo.net.ua')
+    expect([...container.querySelectorAll('a')].some((a) => a.getAttribute('href')?.startsWith('/g/@'))).toBe(false)
+  })
+
+  it('shows a group of another server among mine, opening it here', async () => {
+    answers['/groups/mine?status=active&limit=50'] = page([
+      group('@kino@b.example', { handle: '@kino@b.example' }, { role: 'member', status: 'active' }),
+    ])
+    await render('/groups')
+    const link = [...container.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/g/@kino@b.example')
+    expect(link).toBeDefined()
+  })
+})

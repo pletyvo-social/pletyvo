@@ -79,6 +79,13 @@ export class Group {
   membersHidden: boolean;
 
   /**
+   * Whether the group stays out of group search, the topic lists and post
+   * search (for anyone but its members). Its address still finds it.
+   */
+  @Column('boolean', { name: 'hidden_from_search', default: false })
+  hiddenFromSearch: boolean;
+
+  /**
    * The post at the top of the wall: one made as the group. A deleted
    * post's row stays, so the pin is read with the post live only.
    */

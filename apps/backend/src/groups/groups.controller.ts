@@ -13,7 +13,10 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import { ApiRoute } from '../openapi/api-route.js';
-import { GROUP_CREATE_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import {
+  GROUP_CREATE_THROTTLE,
+  ThrottleAddress,
+} from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import { GroupMembersService } from './group-members.service.js';
 import {
@@ -54,10 +57,21 @@ import {
   type TopicList,
   topicListSchema,
 } from './group.views.js';
-import { GroupsService } from './groups.service.js';
+import { RemoteGroupsService } from './remote-groups.service.js';
+import { groupNotFound, GroupsService } from './groups.service.js';
 
 const GROUP_NOT_FOUND = {
-  GROUP_NOT_FOUND: 'No local group by that name.',
+  GROUP_NOT_FOUND:
+    'No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone).',
+};
+/** What a group of another Pletyvo server may answer besides: its server's silence. */
+const ELSEWHERE = {
+  [HttpStatus.BAD_GATEWAY]: {
+    REMOTE_SERVER_UNREACHABLE:
+      "The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.",
+    SERVER_UNREACHABLE:
+      "The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.",
+  },
 };
 const MEMBER_NOT_FOUND = {
   MEMBER_NOT_FOUND:
@@ -71,7 +85,10 @@ const STATUS_CONFLICT = {
 /** Groups: `:slug` is a group's slug or handle. */
 @Controller('groups')
 export class GroupsController {
-  constructor(private readonly groups: GroupsService) {}
+  constructor(
+    private readonly groups: GroupsService,
+    private readonly remote: RemoteGroupsService,
+  ) {}
 
   @ApiRoute({
     summary: 'Create a group',
@@ -136,14 +153,20 @@ export class GroupsController {
       "Open to anyone. `membership` and `permissions` are the viewer's. Its posts are on its wall: `/walls/{slug}/posts`.",
     access: 'optional',
     response: { description: 'The group.', schema: groupViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND },
+    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Get(':slug')
   view(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @CurrentUser() viewer: User | undefined,
   ): Promise<GroupView> {
+    // `@slug@server` of another Pletyvo server: asked there, in the viewer's name.
+    if (this.remote.address(slug)) {
+      if (!viewer) throw groupNotFound();
+      return this.remote.view(viewer, slug);
+    }
     return this.groups.view(slug, viewer ?? null);
   }
 
@@ -177,7 +200,10 @@ export class GroupsController {
 /** Joining, leaving, and the members of a group. */
 @Controller('groups')
 export class GroupMembersController {
-  constructor(private readonly members: GroupMembersService) {}
+  constructor(
+    private readonly members: GroupMembersService,
+    private readonly remote: RemoteGroupsService,
+  ) {}
 
   @ApiRoute({
     summary: 'Join a group',
@@ -194,14 +220,21 @@ export class GroupMembersController {
           "The group is by invitation only, and the user isn't invited.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_GROUPS_UNSUPPORTED:
+          "A group of another Pletyvo server whose server doesn't take members from this one.",
+      },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Post(':slug/join')
   join(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @CurrentUser() user: User,
   ): Promise<MembershipView> {
+    if (this.remote.address(slug)) return this.remote.join(user, slug);
     return this.members.join(user, slug);
   }
 
@@ -221,15 +254,19 @@ export class GroupMembersController {
         MEMBERSHIP_CHANGED:
           'The membership is no longer the one in `expect` (a request approved meanwhile).',
       },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Post(':slug/leave')
   leave(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Query({ schema: leaveQuerySchema }) query: LeaveQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
+    if (this.remote.address(slug))
+      return this.remote.leave(user, slug, query.expect);
     return this.members.leave(user, slug, query.expect);
   }
 
@@ -246,22 +283,29 @@ export class GroupMembersController {
           "The group hides its members, and the user isn't a moderator.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Get(':slug/members')
   list(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Query({ schema: membersQuerySchema }) query: MembersQuery,
     @CurrentUser() user: User,
   ): Promise<MemberPage> {
+    if (this.remote.address(slug)) {
+      // Another server shows its members only.
+      if (query.status !== 'active') throw groupNotFound();
+      return this.remote.memberList(user, slug, query);
+    }
     return this.members.list(slug, user, query);
   }
 
   @ApiRoute({
     summary: 'Invite someone to a group',
     description:
-      'Moderators and up. The person joins by accepting (`POST /api/v1/groups/{slug}/join`), or turns it down by leaving.',
+      'Moderators and up. Someone here (a username or handle), or of another Pletyvo server that takes group members (`@name@server`, looked up there), whose server is told. The person joins by accepting (`POST /api/v1/groups/{slug}/join`, or through their own server), or turns it down by leaving.',
     response: {
       status: HttpStatus.CREATED,
       description: 'The invitation.',
@@ -273,15 +317,25 @@ export class GroupMembersController {
       },
       [HttpStatus.NOT_FOUND]: {
         ...GROUP_NOT_FOUND,
-        PROFILE_NOT_FOUND: 'No local person by that name.',
+        PROFILE_NOT_FOUND:
+          'Nobody by that name, here or on that server, or the handle is no address.',
       },
       [HttpStatus.CONFLICT]: {
         MEMBERSHIP_EXISTS:
           'The person is already a member, has asked to join, is invited or is banned.',
       },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_GROUPS_UNSUPPORTED:
+          "The person's server can't have members of groups here: an older Pletyvo, or other software.",
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE:
+          "The person's server didn't answer, and nobody of that name is known here.",
+      },
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ body: 'handle' })
   @Post(':slug/invitations')
   invite(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -306,6 +360,10 @@ export class GroupMembersController {
       [HttpStatus.CONFLICT]: {
         ...STATUS_CONFLICT,
         LAST_OWNER: 'It would leave the group without an owner.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        REMOTE_MEMBER_ROLE:
+          'A role above member for someone of another server: for people here alone, for now.',
       },
     },
   })

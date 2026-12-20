@@ -13,6 +13,7 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfileSettings } from '../profiles/profile-settings.entity.js';
 import { ProfilePolicy } from '../profiles/profile.policy.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import type { WallRules } from './post.policy.js';
 
@@ -54,10 +55,12 @@ export class WallsService {
    * The wall of a local person or group by name or handle (`me`: the
    * viewer's own), if the viewer may see it; a 404 otherwise.
    */
-  async byName(name: string, viewer: User | null): Promise<Wall> {
+  async byName(name: string, viewer: Viewer | null): Promise<Wall> {
     let actor: Actor | null = null;
     if (name === 'me') {
-      actor = viewer?.actor ?? null;
+      // Only someone signed in here has a wall of their own here.
+      actor =
+        viewer && 'actor' in viewer ? ((viewer as User).actor ?? null) : null;
     } else {
       const local = this.urls.localName(name);
       actor = local ? await this.actors.findLocal(local) : null;
@@ -74,7 +77,10 @@ export class WallsService {
   }
 
   /** The wall of `actorId` (a post's), if the viewer may see it. */
-  async byActorId(actorId: string, viewer: User | null): Promise<Wall | null> {
+  async byActorId(
+    actorId: string,
+    viewer: Viewer | null,
+  ): Promise<Wall | null> {
     const actor = await this.actors.findById(actorId);
     return actor && this.of(actor, viewer);
   }
@@ -82,16 +88,17 @@ export class WallsService {
   /**
    * Of these actors (posts' walls), those whose wall the viewer may see, as
    * `byActorId` finds each one, in four queries however many there are: a
-   * group's, a person's whose profile the viewer may see and who isn't
-   * banned, or, for a viewer signed in, a person's on another server.
+   * group's here, a person's whose profile the viewer may see and who isn't
+   * banned, or, for a viewer signed in, a person's or a group's on another
+   * server (`remoteWall()`).
    */
   async visibleOf(
     actorIds: readonly string[],
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Set<string>> {
     const ids = [...new Set(actorIds)];
     if (ids.length === 0) return new Set();
-    const [groups, people, banned, remotePeople] = await Promise.all([
+    const [groups, people, banned, remoteWalls] = await Promise.all([
       this.groupRows.find({
         select: { actorId: true },
         where: { actorId: In(ids) },
@@ -101,13 +108,17 @@ export class WallsService {
       viewer
         ? this.actorRows.find({
             select: { id: true },
-            where: { id: In(ids), type: 'person', domain: Not(IsNull()) },
+            where: {
+              id: In(ids),
+              type: In(['person', 'group']),
+              domain: Not(IsNull()),
+            },
           })
         : [],
     ]);
     const visible = new Set([
       ...groups.map((group) => group.actorId),
-      ...remotePeople.map((actor) => actor.id),
+      ...remoteWalls.map((actor) => actor.id),
     ]);
     for (const settings of people) {
       // A banned person's wall is hidden, as `byActorId` hides it.
@@ -121,11 +132,11 @@ export class WallsService {
     return visible;
   }
 
-  private async of(actor: Actor, viewer: User | null): Promise<Wall | null> {
+  private async of(actor: Actor, viewer: Viewer | null): Promise<Wall | null> {
     // A persona writes on its group's wall, and has none of its own.
     if (actor.type === 'persona') return null;
-    // Groups on other servers have no wall here yet (LATER).
-    if (actor.type === 'group') {
+    // A group on another server: remoteWall(), for its members here.
+    if (actor.type === 'group' && actor.domain === null) {
       const [group, role] = await Promise.all([
         this.groups.findSettings(actor.id),
         this.groups.roleOf(actor.id, viewer?.actorId ?? null),
@@ -164,9 +175,21 @@ export class WallsService {
    */
   private async remoteWall(
     actor: Actor,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Wall | null> {
     if (!viewer) return null;
+    // A group's on another server, whose posts people here who are its
+    // members read here (kept by RemotePosts): their role is their copy of
+    // their membership's. Nobody here writes on it.
+    if (actor.type === 'group') {
+      const role = await this.groups.roleOf(actor.id, viewer.actorId);
+      return {
+        actor,
+        role,
+        friend: false,
+        rules: { type: 'group', postPolicy: 'admins', role: null },
+      };
+    }
     const friendship = await this.follows.friendship(viewer.actorId, actor.id);
     return {
       actor,

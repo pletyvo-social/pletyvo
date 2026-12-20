@@ -84,12 +84,15 @@ export function notificationMessage(view: NotificationView): {
 }
 
 /**
- * Where a line leads: the post itself, the group, or the person. A person
+ * Where a line leads: the post itself, the group (its requests, for a
+ * request to join), or the person. A person
  * on another server has no page in the app: their line (a friend request,
  * or one accepted) leads to the friends page, where those are.
  */
 export function notificationPath(view: NotificationView, myHandle: string): string {
   if (view.post) return `/p/${view.post.id}`
+  // A request to join is answered in the group's settings, where requests are.
+  if (view.group && view.type === 'group_join_request') return `${actorPath(view.group, myHandle)}/settings/members`
   if (view.group) return actorPath(view.group, myHandle)
   const [first] = view.actors
   if (!first) return '/notifications'

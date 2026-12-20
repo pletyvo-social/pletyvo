@@ -9,7 +9,7 @@ import {
   rememberedKey,
   rememberIdentity,
 } from './personas'
-import type { GroupView } from './views'
+import { type GroupView, serverOf } from './views'
 
 /** Whom the user may write as in one group, and whom they chose. */
 export type GroupIdentities = {
@@ -41,7 +41,9 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Loade
   const request = `${slug}#${attempt}`
   const [loaded, setLoaded] = useState<{ request: string; personas: Persona[] | null } | null>(null)
   const [key, setKey] = useState<string | null>(null)
-  const active = group?.membership?.status === 'active'
+  // In a group of another server, people here write as themselves alone (for now).
+  const elsewhere = !!group && serverOf(group.handle) !== serverOf(profile.handle)
+  const active = group?.membership?.status === 'active' && !elsewhere
 
   useEffect(() => {
     if (!active) return

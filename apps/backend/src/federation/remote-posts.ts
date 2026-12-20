@@ -11,7 +11,13 @@ import {
   PUBLIC_COLLECTION,
   type Update,
 } from '@fedify/vocab';
-import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import {
   ActorsService,
@@ -22,6 +28,7 @@ import { newId } from '../common/ids.js';
 import { deletePost } from '../posts/delete-post.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import type { PostVisibility } from '../posts/post-options.js';
+import { GroupMember } from '../groups/group-member.entity.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
@@ -70,7 +77,8 @@ export class RemotePosts {
    * here follows them, and one for their friends only when a friend of
    * theirs is here; a reply goes under what it replies to (`commented()`).
    * A post that quotes one here they may share is a share of it, as if
-   * made here, and its author is told (`sharedPostOf()`).
+   * made here, and its author is told (`sharedPostOf()`). A group of
+   * another server writes on its own wall as itself, from its own actor.
    * Stored once, however often it comes (`store()`).
    */
   async created(ctx: InboxContext<void>, create: Create): Promise<void> {
@@ -93,19 +101,25 @@ export class RemotePosts {
       return this.inbox.ignore(create, 'its object is not its actor’s');
     if (note.inReplyTo)
       return this.commented(ctx, create, note, note.inReplyTo);
-    if (!(await this.followedHere(actorUri.href)))
+    // On the wall of a group of its own server that people here are
+    // members of: kept for them, whoever follows its author.
+    const group = await this.groupWallOf(note);
+    if (!group && !(await this.followedHere(actorUri.href)))
       return this.inbox.ignore(create, 'nobody here follows its actor');
 
-    const sender = await this.senderOf(ctx, create);
+    // What the group writes as itself comes from the group.
+    const sender = await this.senderOf(ctx, create, group?.actor.uri);
     if (!sender) return;
-    const visibility = audienceOf(note, sender.actor.followersId);
+    const visibility = group
+      ? group.visibility
+      : audienceOf(note, sender.actor.followersId);
     if (!visibility) return this.inbox.ignore(create, 'it is no post');
     // A `followers` post on its author's wall is read by the author's
     // friends here (PostPolicy.view, whereVisible), as local ones: kept
     // only when one of them is here.
     const unfriended = () =>
       this.inbox.ignore(create, 'nobody here is its actor’s friend');
-    if (visibility === 'followers') {
+    if (visibility === 'followers' && !group) {
       const known = await this.actors.findRemote(actorUri.href);
       if (!known || !(await befriendedHere(this.db.manager, known.id)))
         return unfriended();
@@ -123,7 +137,7 @@ export class RemotePosts {
         {
           id,
           authorActorId: author.id,
-          wallActorId: author.id,
+          wallActorId: group ? group.actor.id : author.id,
           visibility,
           replyToPostId: null,
           sharedPostId: shared ? shared.id : null,
@@ -132,14 +146,26 @@ export class RemotePosts {
     // For friends: checked again as it is stored, held so a friendship
     // that ends meanwhile either comes first, and it isn't stored, or
     // waits, and takes it with the rest (`lockBefriendedHere()`).
+    // For a group's members: checked again as it is stored, the group's
+    // row held, so the last member here leaving meanwhile comes first, and
+    // it isn't stored, or waits, and takes it with the rest
+    // (RemoteGroupMemberships.forget()).
     const stored =
-      visibility === 'followers'
+      visibility === 'followers' && group
         ? await this.db.transaction(async (manager) =>
-            (await lockBefriendedHere(manager, author.id))
+            (await lockMemberHere(manager, group.actor.id))
               ? store(manager)
               : null,
           )
-        : await store(this.db.manager);
+        : visibility === 'followers'
+          ? await this.db.transaction(async (manager) =>
+              (await lockBefriendedHere(manager, author.id))
+                ? store(manager)
+                : null,
+            )
+          : await store(this.db.manager);
+    if (stored === null && group)
+      return this.inbox.ignore(create, 'nobody here is a member of its group');
     if (stored === null) return unfriended();
     if (!stored)
       return this.inbox.ignore(create, 'its object is stored already');
@@ -287,8 +313,17 @@ export class RemotePosts {
     const deleted = await this.db.transaction((manager) =>
       deletePost(manager, post),
     );
-    if (!deleted)
+    if (!deleted) {
+      // Deleted here before, perhaps only forgotten (a group's post for
+      // members, once nobody here was one): deleted by its author now, so a
+      // page of its group asked for before can't bring it back
+      // (RemoteGroupsService.revive()).
+      await this.posts.update(
+        { id: post.id, deletedAt: Not(IsNull()) },
+        { deletedAt: () => 'now()' },
+      );
       return this.inbox.ignore(activity, 'its object is deleted already');
+    }
     this.record('deleted', post);
     // Once committed: notifications about it go (NotificationListeners).
     this.deletedHere(post);
@@ -325,6 +360,13 @@ export class RemotePosts {
     }
     if (note.inReplyTo || !(await this.sharesWhatItShared(post, note)))
       return null;
+    // On a group's wall, what the group wrote as itself too: still for the
+    // same people there, its members or everyone (a group's posts never
+    // change whom they are for).
+    const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+    if (wall?.type === 'group')
+      return groupAudienceOf(note, wall) === post.visibility ? 'same' : null;
+    if (post.wallActorId !== post.authorActorId) return null;
     let audience: PostVisibility | null = 'public';
     if (!note.addressedTo.includes(PUBLIC_COLLECTION.href)) {
       const actor = await update.getActor({
@@ -494,14 +536,41 @@ export class RemotePosts {
   }
 
   /**
-   * Who sent the Create, fetched: a person on another server, or null
-   * (logged). Stored (`upsertRemote()`) once what they sent is taken.
+   * The group on whose wall the Note is, and for whom there: a group of
+   * the Note's own server named in its `to` or `cc`, that people here are
+   * active members of; for its members (its members collection) or for
+   * everyone. Null for anything else.
+   */
+  private async groupWallOf(
+    note: RemoteNote,
+  ): Promise<{ actor: Actor; visibility: PostVisibility } | null> {
+    const host = new URL(note.uri).host;
+    for (const uri of note.addressedTo) {
+      if (uri === PUBLIC_COLLECTION.href) continue;
+      const actor = await this.actors.findRemote(uri);
+      if (actor?.type !== 'group' || actor.domain !== host) continue;
+      const visibility = groupAudienceOf(note, actor);
+      if (!visibility) continue;
+      const members = await this.db.manager.existsBy(GroupMember, {
+        groupActorId: actor.id,
+        status: 'active',
+      });
+      return members ? { actor, visibility } : null;
+    }
+    return null;
+  }
+
+  /**
+   * Who sent the Create, fetched: a person on another server, or the group
+   * on whose wall it is (`group`, its id), or null (logged). Stored
+   * (`upsertRemote()`) once what they sent is taken.
    */
   private senderOf(
     ctx: InboxContext<void>,
     create: Create,
+    group?: string,
   ): Promise<{ actor: ApActor; input: RemoteActorInput } | null> {
-    return this.inbox.sender(create, ctx.documentLoader);
+    return this.inbox.sender(create, ctx.documentLoader, group);
   }
 
   /**
@@ -651,6 +720,31 @@ function isTheirs(note: RemoteNote, actorUri: URL): boolean {
  * their friends for a person here). Neither named, it is for the people it
  * names alone, a direct message: no post (null).
  */
+/** For whom a Note on `group`'s wall is: everyone, or its members (its members collection). */
+function groupAudienceOf(
+  note: RemoteNote,
+  group: Actor,
+): PostVisibility | null {
+  if (note.addressedTo.includes(PUBLIC_COLLECTION.href)) return 'public';
+  if (note.addressedTo.includes(`${group.uri}/members`)) return 'followers';
+  return null;
+}
+
+/**
+ * Whether a person here is an active member of the group `groupActorId`,
+ * its actor row held until the caller's transaction ends (FOR SHARE), so
+ * RemoteGroupMemberships.forget(), which takes it FOR UPDATE, waits.
+ */
+async function lockMemberHere(
+  manager: EntityManager,
+  groupActorId: string,
+): Promise<boolean> {
+  await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+    groupActorId,
+  ]);
+  return manager.existsBy(GroupMember, { groupActorId, status: 'active' });
+}
+
 function audienceOf(
   note: RemoteNote,
   followers: URL | null,

@@ -230,6 +230,43 @@ export function conversationAccepted(
   );
 }
 
+/**
+ * What a group's moderators decided about a member of another Pletyvo
+ * server, told to that server (GroupMembershipFederation): invited,
+ * approved, a request refused or an invitation taken back (`was` says
+ * which), removed (kicked or banned).
+ */
+export const GROUP_MEMBER_TOPICS = {
+  invited: 'group_member.invited',
+  approved: 'group_member.approved',
+  refused: 'group_member.refused',
+  removed: 'group_member.removed',
+} as const;
+
+export interface GroupMemberChange {
+  groupActorId: string;
+  memberActorId: string;
+  /** The membership row the change was about (deleted by now for refused and removed). */
+  membershipId: string;
+  /** What a refused row was: a request, or an invitation. */
+  was?: 'pending' | 'invited';
+}
+
+/**
+ * A change of a remote person's membership, recorded in the transaction
+ * that makes it; one group and person's changes go out in order.
+ */
+export function groupMemberChange(
+  kind: keyof typeof GROUP_MEMBER_TOPICS,
+  change: GroupMemberChange,
+): NewOutboxMessage<GroupMemberChange> {
+  return message(
+    GROUP_MEMBER_TOPICS[kind],
+    pairKey(change.groupActorId, change.memberActorId),
+    change,
+  );
+}
+
 /** Friendship activities between two actors, either way round. */
 export function pairKey(actorId: string, otherActorId: string): string {
   return `pair:${[actorId, otherActorId].sort().join(' ')}`;

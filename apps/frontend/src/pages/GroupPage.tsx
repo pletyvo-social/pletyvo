@@ -3,7 +3,7 @@ import { IdentityProvider } from '../components/IdentityProvider'
 import { useGroupIdentities } from '../lib/groupIdentities'
 import { PostAsPicker } from '../components/PostAsPicker'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
 import { ActorAvatar } from '../components/ActorAvatar'
 import { Avatar } from '../components/Avatar'
@@ -25,6 +25,7 @@ import { asOf } from '../lib/personas'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
+import { useMyProfile } from '../lib/myProfile'
 import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupPage.module.css'
@@ -35,7 +36,9 @@ const MEMBERS_SHOWN = 12
 export function GroupPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const { profile } = useMyProfile()
   const { slug = '' } = useParams()
+  const { state } = useLocation()
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
   const members = useResource<Page<MemberView>>(`/groups/${path}/members?limit=50`)
@@ -49,9 +52,21 @@ export function GroupPage() {
 
   const { loaded } = group
   if (loaded.status === 'failed' && loaded.error instanceof ApiError && loaded.error.status === 404) {
+    // A group of a server that takes no members of its groups from here
+    // (other software): its own page, when the link that led here gave it.
+    const server = slug.includes('@') ? serverOf(slug) : undefined
+    const own = pageOn(server, state)
     return (
       <Card>
         <p>{t('group.notFound')}</p>
+        {server && own && (
+          <p>
+            {t('group.elsewhere', { server })}{' '}
+            <a href={own} target="_blank" rel="noopener noreferrer">
+              {t('group.openElsewhere', { server })}
+            </a>
+          </p>
+        )}
       </Card>
     )
   }
@@ -67,6 +82,8 @@ export function GroupPage() {
 
   const view = loaded.data
   const status = view.membership?.status
+  // A group of another Pletyvo server: read and joined through this one.
+  const elsewhere = serverOf(view.handle) !== serverOf(profile.handle)
   // Hidden from the viewer: only the count shows (signed out, the list isn't read either way).
   const membersHidden = view.membersHidden && !view.permissions.seeMembers
   const memberList = members.loaded.status === 'ready' ? members.loaded.data.items : []
@@ -179,7 +196,7 @@ export function GroupPage() {
                           },
                         ]
                       : []),
-                    ...(status === 'active'
+                    ...(status === 'active' && !elsewhere
                       ? [
                           {
                             id: 'personas',
@@ -230,6 +247,11 @@ export function GroupPage() {
           {joinError && (
             <p role="alert" className={styles.joinError}>
               {joinError}
+            </p>
+          )}
+          {view.unreachable && (
+            <p role="status" className={page.mutedText}>
+              {t('group.unreachable', { server: serverOf(view.handle) })}
             </p>
           )}
         </Card>
@@ -298,6 +320,8 @@ export function GroupPage() {
                     </p>
                   </div>
                 </div>
+              ) : elsewhere && status === 'active' ? (
+                <p className={page.mutedText}>{t('group.writeElsewhere', { server: serverOf(view.handle) })}</p>
               ) : (
                 <p className={page.mutedText}>
                   {status === 'active' ? t('group.adminsPost') : t(`group.state.${status ?? 'open'}`)}
@@ -389,4 +413,19 @@ export function GroupPage() {
       </aside>
     </div>
   )
+}
+
+/**
+ * The address of a group's own page that the link which led here passed on
+ * (ActorLink), if it is on the group's server `server`.
+ */
+function pageOn(server: string | undefined, state: unknown): string | null {
+  const url = (state as { url?: unknown } | null)?.url
+  if (!server || typeof url !== 'string') return null
+  try {
+    const page = new URL(url)
+    return (page.protocol === 'https:' || page.protocol === 'http:') && page.host === server ? page.href : null
+  } catch {
+    return null
+  }
 }
