@@ -349,7 +349,7 @@ describe('The API between servers for group members (e2e)', () => {
       expect(res.body.errorCode).toBe('VALIDATION_FAILED');
     });
 
-    it('shows nothing of people here who show their profile to people here only', async () => {
+    it('shows only the name of people here who show their profile to people here only', async () => {
       const g = await member();
       const hidden = await registerUser(t);
       await http()
@@ -395,11 +395,12 @@ describe('The API between servers for group members (e2e)', () => {
         ),
       ).not.toContainEqual(expect.stringContaining('Hidden comment'));
       const members = await api('GET', `/groups/${g.slug}/members`).expect(200);
+      // Their name, as their actor document shows other servers.
       expect(
         (members.body.items as { actor: { handle: string } }[]).map(
           (m) => m.actor.handle,
         ),
-      ).not.toContainEqual(expect.stringContaining(hidden.account.username));
+      ).toContainEqual(expect.stringContaining(hidden.account.username));
       expect((await state([theirs])).map((p) => p.uri)).toEqual([]);
       await like(theirs).expect(404);
     });

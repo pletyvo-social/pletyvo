@@ -188,7 +188,7 @@
       },
       "signed_in": {
         "label": "Only people on this server",
-        "hint": "Other servers don't see even your name or picture."
+        "hint": "Other servers see only your name and a small picture."
       }
     },
     "wallPolicy": "Who can post on your wall",

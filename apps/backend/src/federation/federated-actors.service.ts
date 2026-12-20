@@ -65,11 +65,12 @@ const WEB_CRYPTO: Record<KeyAlgorithm, RsaHashedImportParams | Algorithm> = {
  * Local people and groups as other servers see them. They see what an
  * anonymous visitor of the web app sees: every group, and the people whose
  * profile is open to everyone. A person who shows their profile to signed-in
- * people only doesn't exist for other servers: no WebFinger, outbox,
+ * people only can't be found from other servers: no WebFinger, outbox,
  * followers or posts, and follows and likes sent to them are ignored. Only
- * their actor document stays, with nothing of them but their inbox and
- * keys: other servers check with those what still ends what they started
- * (`FindOptions`), and send there what ends it from their side.
+ * their actor document stays, with their inbox and keys (other servers
+ * check with those what still ends what they started, `FindOptions`, and
+ * send there what ends it from their side), and their name and a small
+ * avatar, for the people of other servers they meet in a group there.
  */
 @Injectable()
 export class FederatedActors {
@@ -115,8 +116,10 @@ export class FederatedActors {
   /**
    * The actor document: a Person or a Group. A hidden person's has their
    * address, inbox, the address of their followers collection (which isn't
-   * served to anyone) and keys alone: enough for other servers to check what
-   * they still send, and to send them what ends something from there.
+   * served to anyone) and keys: enough for other servers to check what they
+   * still send, and to send them what ends something from there; and who
+   * they are, their name and a small avatar (never the full picture), so
+   * people of other servers they meet (in a group there) see who it is.
    */
   async document(
     ctx: RequestContext<void>,
@@ -124,7 +127,7 @@ export class FederatedActors {
   ): Promise<Person | Group> {
     const [keys, appearance, settings] = await Promise.all([
       ctx.getActorKeyPairs(identifier),
-      hidden ? null : this.appearances.findOneBy({ actorId: actor.id }),
+      this.appearances.findOneBy({ actorId: actor.id }),
       !hidden && actor.type === 'group'
         ? this.groups.findOneBy({ actorId: actor.id })
         : null,
@@ -142,7 +145,23 @@ export class FederatedActors {
       publicKey: keys[0]?.cryptographicKey ?? null,
       assertionMethods: keys.map((key) => key.multikey),
     };
-    if (hidden) return new Person(essentials);
+    if (hidden) {
+      const [avatar] = await this.media
+        .images([appearance?.avatarMediaId ?? null])
+        .then((found) => [...found.values()]);
+      return new Person({
+        ...essentials,
+        preferredUsername: actor.username,
+        name: actor.displayName,
+        icon: avatar
+          ? new Image({
+              url: new URL(avatar.smallUrl),
+              mediaType: 'image/webp',
+              name: avatar.altText,
+            })
+          : null,
+      });
+    }
     const images = await this.media.images([
       appearance?.avatarMediaId ?? null,
       appearance?.coverMediaId ?? null,

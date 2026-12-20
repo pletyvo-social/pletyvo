@@ -70,9 +70,9 @@ export function whereTopLevel<T extends ObjectLiteral>(
 
 /**
  * SQL that is true when the actor `column` names is a person here who
- * shows their profile to signed-in people only: for other servers, they
- * don't exist (FederatedActors). People of other servers, groups and
- * personas have no such profile here.
+ * shows their profile to signed-in people only: other servers see their
+ * name and a small avatar, and nothing they wrote (FederatedActors).
+ * People of other servers, groups and personas have no such profile here.
  */
 export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>
   `EXISTS (SELECT 1 FROM "profile_settings" "${as}"
@@ -82,8 +82,8 @@ export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>
  * For a person of another server (a Viewer without an account here: the
  * API between servers), leaves out of a query on posts (`alias`) what
  * people here wrote who show their profile to signed-in people only, as
- * federation leaves them out (`whereFederable`). Anyone else reads as
- * before.
+ * federation leaves out what they write (`whereFederable`). Anyone else
+ * reads as before.
  */
 export function whereShownElsewhere<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,

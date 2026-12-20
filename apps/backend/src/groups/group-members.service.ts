@@ -43,7 +43,6 @@ import type {
 } from './group.schemas.js';
 import type { MemberPage, MemberView, MembershipView } from './group.views.js';
 import { GroupsService, membershipView } from './groups.service.js';
-import { hiddenElsewhereSql } from '../posts/post-visibility.js';
 
 const memberNotFound = () =>
   new AppException(
@@ -213,10 +212,6 @@ export class GroupMembersService {
       .createQueryBuilder('m')
       .where('m.groupActorId = :group', { group: actor.id })
       .andWhere('m.status = :status', { status });
-    // For someone of another server, nobody here who doesn't exist for
-    // other servers (as posts leave them out: whereShownElsewhere()).
-    if (viewer.id === null)
-      builder.andWhere(`NOT ${hiddenElsewhereSql('m.memberActorId')}`);
     if (cursor) builder.andWhere('m.id > :cursor', { cursor });
     // One extra row says whether there is a next page.
     const rows = await builder

@@ -13,21 +13,65 @@ const ctx = {
 } as unknown as RequestContext<void>;
 
 describe('FederatedActors.document', () => {
-  const actors = new FederatedActors(
-    ...([] as unknown as ConstructorParameters<typeof FederatedActors>),
-  );
-  const olena = { id: 'a1', type: 'person', username: 'olena' } as Actor;
+  const olena = {
+    id: 'a1',
+    type: 'person',
+    username: 'olena',
+    displayName: 'Олена',
+    summary: 'Hi',
+  } as Actor;
 
-  it("names a hidden person's followers collection, and nothing else about them", async () => {
-    const person = await actors.document(ctx, {
+  it("names a hidden person's followers collection, their name and a small avatar, and nothing else about them", async () => {
+    const withAvatar = new FederatedActors(
+      ...([
+        undefined,
+        undefined,
+        undefined,
+        {
+          images: async () =>
+            new Map([
+              [
+                'm1',
+                {
+                  id: 'm1',
+                  url: 'https://here.example/media/full.webp',
+                  smallUrl: 'https://here.example/media/small.webp',
+                  width: 800,
+                  height: 800,
+                  blurhash: null,
+                  altText: null,
+                },
+              ],
+            ]),
+        },
+        undefined,
+        {
+          findOneBy: async () => ({
+            actorId: 'a1',
+            avatarMediaId: 'm1',
+            coverMediaId: 'm2',
+          }),
+        },
+      ] as unknown as ConstructorParameters<typeof FederatedActors>),
+    );
+    const person = await withAvatar.document(ctx, {
       actor: olena,
       ref: { type: 'person', name: 'olena' },
       identifier: 'olena',
       hidden: true,
     });
     expect(person.followersId?.href).toBe(followers.href);
+    expect(person.preferredUsername?.toString()).toBe('olena');
+    expect(person.name?.toString()).toBe('Олена');
+    const icon = await person.getIcon();
+    expect(icon?.url instanceof URL ? icon.url.href : null).toBe(
+      'https://here.example/media/small.webp',
+    );
     expect(person.outboxId).toBeNull();
-    expect(person.preferredUsername).toBeNull();
+    expect(person.summary).toBeNull();
+    expect(person.url).toBeNull();
+    expect(person.imageId).toBeNull();
+    expect(await person.getImage()).toBeNull();
   });
 
   describe('a group', () => {

@@ -252,14 +252,27 @@ describe('Federation (e2e)', () => {
         .expect('Location', `${t.origin}/u/${name}`);
     });
 
-    it('shows nothing of a person whose profile is for signed-in people only, but their keys', async () => {
+    it('shows of a person whose profile is for signed-in people only their name, a small avatar and their keys', async () => {
       const person = await registerUser(t);
       const name = person.account.username;
+      const avatar = (
+        await t
+          .http()
+          .post('/api/v1/media')
+          .set(person.auth)
+          .field('kind', 'avatar')
+          .attach('file', await geotaggedJpeg(), 'photo.jpg')
+          .expect(201)
+      ).body as { id: string; url: string; smallUrl: string };
       await t
         .http()
         .patch('/api/v1/profiles/me')
         .set(person.auth)
-        .send({ displayName: 'Олена', summary: 'Hello' })
+        .send({
+          displayName: 'Олена',
+          summary: 'Hello',
+          avatarMediaId: avatar.id,
+        })
         .expect(200);
       const { id } = await post(person, 'me', 'Before hiding');
       const before = (await get(`/users/${name}`).expect(200)).body;
@@ -271,8 +284,10 @@ describe('Federation (e2e)', () => {
         .query({ resource: `acct:${name}@${domain}` })
         .expect(404);
       // Their actor keeps what checks what they still send (the Undo or
-      // Delete of what they started), and nothing else: the address of
-      // their followers collection is named, and not served (404 below).
+      // Delete of what they started), and who they are: their name and a
+      // small avatar, so the people of other servers they meet (in a group
+      // there) see who it is. Nothing else: the address of their followers
+      // collection is named, and not served (404 below).
       const actorId = `${base}/users/${name}`;
       const res = await get(`/users/${name}`).expect(200);
       expect(Object.keys(res.body).sort()).toEqual([
@@ -280,11 +295,19 @@ describe('Federation (e2e)', () => {
         'assertionMethod',
         'endpoints',
         'followers',
+        'icon',
         'id',
         'inbox',
+        'name',
+        'preferredUsername',
         'publicKey',
         'type',
       ]);
+      expect(res.body).toMatchObject({
+        preferredUsername: name,
+        name: 'Олена',
+        icon: { type: 'Image', url: avatar.smallUrl },
+      });
       const actor = await Person.fromJsonLd(res.body);
       expect(actor.id?.href).toBe(actorId);
       expect(actor.followersId?.href).toBe(`${actorId}/followers`);
@@ -1190,7 +1213,9 @@ describe('Federation (e2e)', () => {
         ).body.id as string;
         const { url } = await writeAs(owner, slug, groupId, 'Від групи');
         // Its audience is its group, as for any post on the group's wall.
-        const note = await Note.fromJsonLd((await get(pathOf(url)).expect(200)).body);
+        const note = await Note.fromJsonLd(
+          (await get(pathOf(url)).expect(200)).body,
+        );
         expect(note.audienceId?.href).toBe(`${base}/groups/${slug}`);
         const outbox = await get(`/groups/${slug}/outbox?cursor=`).expect(200);
         expect(outbox.body.orderedItems[0]).toMatchObject({
