@@ -190,8 +190,14 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
       {label}
     </Button>
   )
-  // An open group has no requests, unless some came while it was closed.
-  const showRequests = group.joinPolicy !== 'open' || (pending.loaded.status === 'ready' && pending.items.length > 0)
+  // An open group has no requests, unless some came while it was closed:
+  // shown while some are left (on this page or the next), and when they
+  // couldn't be read, to try again.
+  const showRequests =
+    group.joinPolicy !== 'open' ||
+    pending.loaded.status === 'failed' ||
+    pending.items.length > 0 ||
+    pending.cursor !== null
 
   const name = action ? actorName(action.member.actor) : ''
 
@@ -283,9 +289,11 @@ function InviteForm({ slug, onInvited }: { slug: string; onInvited: (member: Mem
     sendingNow.current = true
     setSending(true)
     setError('')
+    const sent = typed
     try {
-      onInvited(await inviteMember(slug, typed))
-      setHandle('')
+      onInvited(await inviteMember(slug, sent))
+      // Unless another address was typed meanwhile.
+      setHandle((now) => (now.trim() === sent ? '' : now))
     } catch (failure) {
       setError(errorText(failure))
     } finally {

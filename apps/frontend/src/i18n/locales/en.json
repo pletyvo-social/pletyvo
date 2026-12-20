@@ -343,6 +343,8 @@
     "empty": "Nothing here yet."
   },
   "group": {
+    "elsewhere": "This group is on {{server}}, whose groups people here can’t join yet.",
+    "openElsewhere": "Open it on {{server}}",
     "unreachable": "Can't reach {{server}} right now. Shown as last known here.",
     "writeElsewhere": "Posts in this group are written on {{server}}.",
     "members_one": "{{count}} member",

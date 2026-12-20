@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { type InitialEntry, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { api, ApiError } from '../lib/api'
@@ -82,7 +82,7 @@ let view: GroupView
 let container: HTMLDivElement
 let root: Root
 
-async function render(entry: string) {
+async function render(entry: InitialEntry) {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -979,5 +979,31 @@ describe('GroupPage: a group of another server', () => {
     view = elsewhere({ unreachable: true })
     await render('/g/@kino@b.example')
     expect(container.querySelector('[role="status"]')?.textContent).toContain('b.example')
+  })
+})
+
+describe('GroupPage: a group whose server takes no members of its groups from here', () => {
+  const elsewhere = (href: string) => container.querySelector(`a[href="${href}"]`)
+
+  beforeEach(() => {
+    vi.mocked(api).mockImplementation(async () => {
+      throw new ApiError(404, 'GROUP_NOT_FOUND', 'Не знайдено')
+    })
+  })
+
+  it('links to its own page, from where a link to it was', async () => {
+    await render({ pathname: '/g/@club@lemmy.example', state: { url: 'https://lemmy.example/c/club' } })
+    expect(elsewhere('https://lemmy.example/c/club')).not.toBeNull()
+    expect(text()).toContain('lemmy.example')
+  })
+
+  it('links nowhere when nothing told it where the group is', async () => {
+    await render('/g/@club@lemmy.example')
+    expect(container.querySelector('a[href^="https://"]')).toBeNull()
+  })
+
+  it('links to no other server than the group’s', async () => {
+    await render({ pathname: '/g/@club@lemmy.example', state: { url: 'https://elsewhere.example/c/club' } })
+    expect(elsewhere('https://elsewhere.example/c/club')).toBeNull()
   })
 })
