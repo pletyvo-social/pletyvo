@@ -71,7 +71,8 @@ export function whereTopLevel<T extends ObjectLiteral>(
 /**
  * SQL that is true when the actor `column` names is a person here who
  * shows their profile to signed-in people only: other servers see their
- * name and a small avatar, and nothing they wrote (FederatedActors).
+ * name and a small avatar, and nothing they wrote, but their friends there,
+ * who count as signed in (FederatedActors, `whereFederable`).
  * People of other servers, groups and personas have no such profile here.
  */
 export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>

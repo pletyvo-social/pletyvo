@@ -74,8 +74,7 @@
   "friends": {
     "notFriends": "You and this person aren't friends.",
     "requestNotFound": "There's no friend request between you.",
-    "self": "That's your own address.",
-    "profileNotFederated": "Other servers can't see your profile, because it is visible only to people signed in here. Make it visible to everyone to add friends from other servers."
+    "self": "That's your own address."
   },
   "notifications": {
     "notFound": "This notification doesn't exist.",
@@ -133,7 +132,7 @@
     "chatKeyInvalid": "This chat key isn't yours, or isn't for this conversation.",
     "messageNotFound": "This message doesn't exist.",
     "reactionRefused": "You can't react in this chat.",
-    "profileNotFederated": "Your profile is hidden from other servers, so you can't write to people there.",
+    "profileNotFederated": "Your profile is hidden from other servers, so of the people there you can write only to your friends.",
     "attachmentInvalid": "Some of these files don't exist, aren't yours, or are already in a message.",
     "uploadInvalid": "This file wasn't encrypted the way messages need. Try sending it again.",
     "fileRequired": "Attach the encrypted file in the \"file\" field.",

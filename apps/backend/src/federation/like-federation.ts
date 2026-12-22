@@ -5,6 +5,7 @@ import { type Activity, Like, Undo } from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { ActorsService } from '../actors/actors.service.js';
 import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
+import { Actor } from '../actors/actor.entity.js';
 import { Post } from '../posts/post.entity.js';
 import {
   FederatedActors,
@@ -23,9 +24,11 @@ import { secureRecipients } from './secure-recipients.js';
  * local person, of something whose author is on another server, which
  * PostsService records in the outbox with the like (`likeChange()`). Likes
  * that came from other servers have none, and are never sent back. A
- * person other servers can't see sends no Like, but still takes back one
- * they gave while servers could see them: their actor keeps the keys that
- * check the Undo (FederatedActors).
+ * person other servers can't see sends no Like, unless the post, or the
+ * post a liked comment is under, or the comment, is by a friend of theirs
+ * there (`friendsToReach()`), who counts as signed in; they still take back
+ * one they gave while servers could see them: their actor keeps the keys
+ * that check the Undo (FederatedActors).
  *
  * A person's likes of one post go out in the order they were given and
  * taken back: handed to Fedify one at a time (the outbox's `likeKey()`: a
@@ -72,7 +75,7 @@ export class LikeFederation {
   /**
    * Hands what `build` makes of the like's Like to Fedify, in the try of the
    * message `context` is of. Not from a person other servers can't see,
-   * unless `withHidden`.
+   * unless `withHidden`, or what they like is a friend's (`friendsToReach()`).
    */
   private send(
     context: OutboxHandlerContext,
@@ -99,13 +102,16 @@ export class LikeFederation {
     build: (like: Like, actorUri: URL) => Activity,
     options: FindOptions,
   ): Promise<void> {
-    const liker = await this.federated.findById(event.actorId, options);
-    if (!liker) return;
     // Deleted there, and so here: there's nothing left to like.
     const post = await this.posts.findOneBy({ id: event.postId });
     if (!post || post.deletedAt) return;
     const author = await this.actors.findById(post.authorActorId);
     if (!author || author.domain === null) return;
+    const liker = await this.federated.findById(event.actorId, {
+      ...options,
+      friends: await friendsToReach(this.posts, post),
+    });
+    if (!liker) return;
     const actorUri = handOff.ctx.getActorUri(liker.identifier);
     const like = new Like({
       id: new URL(uri),
@@ -128,4 +134,33 @@ export class LikeFederation {
       },
     );
   }
+}
+
+/**
+ * Who of what a person here likes or reacts to elsewhere counts as signed
+ * in for a person who shows their profile to signed-in people only
+ * (`FindOptions.friends`): the author of the post or comment, to whose
+ * server it goes, and of the post a comment is under, when that is the
+ * same server: it shows it to the post's readers. Never someone on yet
+ * another server, which would get it.
+ */
+export async function friendsToReach(
+  posts: Repository<Post>,
+  post: Post,
+): Promise<string[]> {
+  const parent = post.replyToPostId
+    ? await posts.findOneBy({ id: post.replyToPostId })
+    : null;
+  if (!parent) return [post.authorActorId];
+  const actors = posts.manager.getRepository(Actor);
+  const [author, parentAuthor] = await Promise.all([
+    actors.findOneBy({ id: post.authorActorId }),
+    actors.findOneBy({ id: parent.authorActorId }),
+  ]);
+  return [
+    post.authorActorId,
+    ...(author?.domain != null && parentAuthor?.domain === author.domain
+      ? [parent.authorActorId]
+      : []),
+  ];
 }

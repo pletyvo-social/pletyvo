@@ -9,6 +9,7 @@ import {
 import { RemoteActors } from '../federation/remote-actors.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
+import { FollowsService } from '../follows/follows.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 
@@ -30,6 +31,7 @@ export class MessagePeople {
     private readonly profiles: ProfilesService,
     private readonly remote: RemoteActors,
     private readonly urls: InstanceUrls,
+    private readonly follows: FollowsService,
   ) {}
 
   /**
@@ -66,9 +68,10 @@ export class MessagePeople {
 
   /**
    * Refuses `self`, a person of this server, what would reach `other`'s
-   * server when `self` shows their profile to people signed in here only:
-   * other servers see nothing of them, so nobody there could tell who
-   * writes, or answer. Between two people of this server nothing is asked.
+   * server when `self` shows their profile to people signed in here only
+   * and `other` isn't their friend: other servers see nothing of them, so
+   * nobody there could tell who writes, or answer. A friend there counts
+   * as signed in. Between two people of this server nothing is asked.
    */
   async mayReach(self: Actor, other: Actor): Promise<void> {
     if (!(await this.reaches(self, other))) throw profileNotFederated();
@@ -76,14 +79,16 @@ export class MessagePeople {
 
   /**
    * Whether `self`, a person of this server, is someone `other`'s server
-   * can see: what `mayReach()` refuses without, and what nothing is asked
-   * of that server without, since a request signed by someone it can't
-   * look up proves nothing to it.
+   * can see, or `other` is their friend (FederatedActors finds them for
+   * their friends): what `mayReach()` refuses without, and what nothing is
+   * asked of that server without, since a request signed by someone it
+   * can't look up proves nothing to it.
    */
   async reaches(self: Actor, other: Actor): Promise<boolean> {
     return (
       other.domain === null ||
-      (await this.profiles.settingsIfVisible(self.id, null)) !== null
+      (await this.profiles.settingsIfVisible(self.id, null)) !== null ||
+      (await this.follows.friendship(self.id, other.id)) === 'friends'
     );
   }
 }

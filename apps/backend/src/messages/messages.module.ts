@@ -11,6 +11,7 @@ import { BlocksController } from './blocks.controller.js';
 import { CatchUp } from './catch-up.js';
 import { ConversationsController } from './conversations.controller.js';
 import { E2eeKeysController } from './e2ee-keys.controller.js';
+import { FollowsModule } from '../follows/follows.module.js';
 import { MessagePeople } from './message-people.js';
 import { MessagesService } from './messages.service.js';
 
@@ -29,6 +30,7 @@ import { MessagesService } from './messages.service.js';
     ClockModule,
     InstanceModule,
     MediaModule,
+    FollowsModule,
   ],
   controllers: [E2eeKeysController, ConversationsController, BlocksController],
   providers: [MessagePeople, CatchUp, MessagesService],

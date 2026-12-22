@@ -505,7 +505,8 @@ export class MessagesService {
     other: Actor,
   ): Promise<void> {
     try {
-      // Nothing is asked in the name of someone other servers can't see.
+      // Nothing is asked in the name of someone other servers can't see,
+      // unless of a friend of theirs (`reaches()`).
       if (!(await this.people.reaches(self, other))) return;
       const missing = await this.conversations.missingKeyIds(conversation.id);
       for (const keyId of someOf(missing, MISSING_KEYS_ASKED))

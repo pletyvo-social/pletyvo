@@ -27,6 +27,7 @@ import { reactionEmojiSchema } from '../common/emoji.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { MessageReactionsService } from '../conversations/message-reactions.service.js';
 import { isUniqueViolation } from '../common/database-errors.js';
+import { Follow as FollowEntity } from '../follows/follow.entity.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -92,7 +93,9 @@ export class InboxHandlers {
    * outbox with the follow, and sent once committed (FollowActivities). A
    * follow of a person other servers can't see is dropped without an
    * answer: they take no new requests from there (their actor shows only
-   * the keys that check what ends what they started, FederatedActors). A
+   * their name, a small avatar and their keys, FederatedActors); unless it
+   * answers their own request, a follow of someone they follow or asked,
+   * which makes them friends. A
    * person whose address (`@name@server`) the friends API could not take
    * is turned down with a Reject, and nothing is stored: the person here
    * could never answer the request.
@@ -100,7 +103,8 @@ export class InboxHandlers {
   async follow(ctx: InboxContext<void>, follow: Follow): Promise<void> {
     if (!follow.id || !follow.actorId) return;
     const target = await this.localTarget(ctx, follow.objectId);
-    if (!target) return this.ignore(follow, 'its object is no actor here');
+    if (!target || (target.hidden && !(await this.answers(follow, target))))
+      return this.ignore(follow, 'its object is no actor here');
     const documentLoader = await ctx.getDocumentLoader({
       identifier: target.identifier,
     });
@@ -131,7 +135,11 @@ export class InboxHandlers {
         return this.ignore(follow, 'its actor has no usable address');
       }
       const remote = await this.actors.upsertRemote(input);
-      return this.friendships.followed(follow, remote, target);
+      // Checked again once the follows are locked: their request may be
+      // withdrawn by now.
+      if (!(await this.friendships.followed(follow, remote, target)))
+        return this.ignore(follow, 'its object is no actor here');
+      return;
     }
     const remote = await this.actors.upsertRemote(input);
     const followUri = follow.id.href;
@@ -199,7 +207,10 @@ export class InboxHandlers {
     const actorUri = like.actorId.href;
     const post = await this.localPost(ctx, like.objectId);
     if (!post) return this.ignore(like, 'its object is no post here');
-    const author = await this.federated.findById(post.authorActorId);
+    // Hidden from other servers or not: who may read it is checked below.
+    const author = await this.federated.findById(post.authorActorId, {
+      withHidden: true,
+    });
     if (!author) return this.ignore(like, 'its object is no post here');
     const documentLoader = await ctx.getDocumentLoader({
       identifier: author.identifier,
@@ -286,7 +297,10 @@ export class InboxHandlers {
     if (!comment) return this.ignore(react, 'its object is no post here');
     if (!comment.replyToPostId)
       return this.ignore(react, 'its object is no comment');
-    const author = await this.federated.findById(comment.authorActorId);
+    // Hidden from other servers or not: who may read it is checked below.
+    const author = await this.federated.findById(comment.authorActorId, {
+      withHidden: true,
+    });
     if (!author) return this.ignore(react, 'its object is no post here');
     const documentLoader = await ctx.getDocumentLoader({
       identifier: author.identifier,
@@ -600,14 +614,33 @@ export class InboxHandlers {
   }
 
   /** The local actor `uri` names, if other servers may see it. */
+  /** The local actor `uri` names, hidden from other servers or not (`follow()` checks). */
   private async localTarget(
     ctx: InboxContext<void>,
     uri: URL | null,
   ): Promise<FederatedActor | null> {
     const parsed = uri && ctx.parseUri(uri);
     return parsed?.type === 'actor'
-      ? this.federated.find(parsed.identifier)
+      ? this.federated.find(parsed.identifier, { withHidden: true })
       : null;
+  }
+
+  /**
+   * Whether `follow` of the person `target` comes from someone they follow
+   * or asked to be friends: known here, by the follow they made.
+   */
+  private async answers(
+    follow: Follow,
+    target: FederatedActor,
+  ): Promise<boolean> {
+    const follower = await this.actors.findRemote(follow.actorId!.href);
+    return (
+      !!follower &&
+      this.db.manager.existsBy(FollowEntity, {
+        followerActorId: target.actor.id,
+        followedActorId: follower.id,
+      })
+    );
   }
 
   /** The live local post or comment `uri` names, if other servers may see it. */

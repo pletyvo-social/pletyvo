@@ -14,10 +14,7 @@ import {
   type FriendRemovedEvent,
 } from '../friends/friend.events.js';
 import { renderPlainText } from '../posts/render-post.js';
-import {
-  FederatedActors,
-  type FindOptions,
-} from './federated-actors.service.js';
+import { FederatedActors } from './federated-actors.service.js';
 import { consumer } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
 import { FederationHandOffs } from './hand-offs.js';
@@ -41,11 +38,10 @@ interface Sides {
  * back a request, or ended the friendship. Only a local person's own change
  * goes out: FriendsService records it in the outbox, with the change, as
  * the friend event it emits (`friendChange()`); what came from another
- * server records nothing for this, and is never sent back. A person other
- * servers can't see asks and accepts nothing there (FriendsService
- * refuses), but still ends what they started while servers could: a
- * request taken back or turned down, a friendship ended. Their actor keeps
- * the keys that check it (FederatedActors).
+ * server records nothing for this, and is never sent back. A person who
+ * shows their profile to signed-in people only sends all of them too: whom
+ * they ask or accept sees them, as their friends there count as signed in;
+ * their actor keeps the keys that check it (FederatedActors).
  *
  * Activities between two people are handed to Fedify in the order their
  * changes were committed: one at a time per pair, with what
@@ -163,7 +159,6 @@ export class FriendFederation {
         event.followUri
           ? [rejectOf(actorUri, remote.uri, event.followUri, id)]
           : [],
-      { withHidden: true },
     );
   }
 
@@ -179,7 +174,6 @@ export class FriendFederation {
         event.followUri
           ? [undoOf(actorUri, remote.uri, event.followUri, id)]
           : [],
-      { withHidden: true },
     );
   }
 
@@ -207,23 +201,21 @@ export class FriendFederation {
           ? [rejectOf(actorUri, remote.uri, event.incomingUri, id)]
           : []),
       ],
-      { withHidden: true },
     );
   }
 
   /**
    * Hands what `build` makes, from the local person `localId` to the remote
    * one `remoteId`, to Fedify, one activity after the other, in the try of
-   * the message `context` is of. Nothing when the one isn't local and seen
-   * by other servers (hidden from them too, with `withHidden`, for what
-   * ends something), or the other isn't remote.
+   * the message `context` is of. Nothing when the one isn't local, or the
+   * other isn't remote. Hidden from other servers or not: a person's own
+   * friendship changes reach the one they are about.
    */
   private send(
     context: OutboxHandlerContext,
     localId: string,
     remoteId: string,
     build: (sides: Sides) => Promise<Activity[]>,
-    options: FindOptions = {},
   ): Promise<void> {
     return this.handOffs.run(
       context,
@@ -233,7 +225,9 @@ export class FriendFederation {
         // The remote side first: most friendships are between people here.
         const remote = await this.actors.findById(remoteId);
         if (!remote || remote.domain === null) return;
-        const local = await this.federated.findById(localId, options);
+        const local = await this.federated.findById(localId, {
+          withHidden: true,
+        });
         if (!local) return;
         const actorUri = handOff.ctx.getActorUri(local.identifier);
         for (const activity of await build({ remote, actorUri })) {

@@ -48,6 +48,13 @@ export interface FederatedActor {
  */
 export interface FindOptions {
   withHidden?: boolean;
+  /**
+   * People on other servers, by id: a person whose profile is for
+   * signed-in people only is found too (`FederatedActor.hidden`) when one
+   * of them is their friend (both follows accepted), who counts as signed
+   * in. For what they do that reaches that friend's server.
+   */
+  friends?: readonly string[];
 }
 
 /**
@@ -65,9 +72,12 @@ const WEB_CRYPTO: Record<KeyAlgorithm, RsaHashedImportParams | Algorithm> = {
  * Local people and groups as other servers see them. They see what an
  * anonymous visitor of the web app sees: every group, and the people whose
  * profile is open to everyone. A person who shows their profile to signed-in
- * people only can't be found from other servers: no WebFinger, outbox,
- * followers or posts, and follows and likes sent to them are ignored. Only
- * their actor document stays, with their inbox and keys (other servers
+ * people only can't be found from other servers: no WebFinger, outbox or
+ * followers, and follows sent to them are ignored, unless they answer the
+ * person's own request (InboxHandlers). Their friends there count as
+ * signed in: they get the person's posts, likes and messages
+ * (`FindOptions.friends`, `whereFederable`), and theirs are taken. Only
+ * their actor document stays for everyone, with their inbox and keys (other servers
  * check with those what still ends what they started, `FindOptions`, and
  * send there what ends it from their side), and their name and a small
  * avatar, for the people of other servers they meet in a group there.
@@ -236,7 +246,7 @@ export class FederatedActors {
 
   private async federated(
     actor: Actor,
-    { withHidden = false }: FindOptions = {},
+    { withHidden = false, friends = [] }: FindOptions = {},
   ): Promise<FederatedActor | null> {
     if (actor.domain !== null || !actor.username) return null;
     // A person's profile as an anonymous visitor may see it (ProfilePolicy);
@@ -247,9 +257,31 @@ export class FederatedActors {
         ? !(await this.profiles.settingsIfVisible(actor.id, null))
         : actor.type === 'persona' &&
           !(await this.personas.existsBy({ actorId: actor.id }));
-    if (hidden && !withHidden) return null;
+    if (
+      hidden &&
+      !withHidden &&
+      !(actor.type === 'person' && (await this.hasFriendAmong(actor, friends)))
+    )
+      return null;
     const ref = { type: actor.type, name: actor.username };
     return { actor, ref, identifier: actorIdentifier(ref), hidden };
+  }
+
+  /** Whether one of `ids`, people on other servers, is `actor`'s friend. */
+  private async hasFriendAmong(
+    actor: Actor,
+    ids: readonly string[],
+  ): Promise<boolean> {
+    for (const id of new Set(ids)) {
+      if (id === actor.id) continue;
+      const other = await this.actors.findById(id);
+      if (
+        other?.domain != null &&
+        (await this.follows.friendship(actor.id, id)) === 'friends'
+      )
+        return true;
+    }
+    return false;
   }
 }
 
