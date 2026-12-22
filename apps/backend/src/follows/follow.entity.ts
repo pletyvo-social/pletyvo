@@ -41,7 +41,10 @@ export type FollowStatus = (typeof FOLLOW_STATUSES)[number];
 @Index('follows_followed_actor_id_status_idx', ['followedActorId', 'status'])
 export class Follow {
   /** UUIDv7: the order of follower lists, and their cursor. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'follows_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'follows_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'follower_actor_id' })

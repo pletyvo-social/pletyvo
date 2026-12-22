@@ -219,10 +219,23 @@ export class MessagesService {
 
   /**
    * Blocks someone, also someone the user never talked to: a person on
-   * another server is asked of it once, to know who they are.
+   * another server is asked of it once, to know who they are. On a server
+   * this one blocks, nothing is asked: someone known here is blocked as
+   * known, so the block holds once that server is unblocked.
    */
   async block(user: User, handle: string): Promise<void> {
-    const person = await this.people.find(user, handle, 'resolve', blockSelf);
+    const person = await this.people
+      .find(user, handle, 'resolve', blockSelf)
+      .catch(async (error: unknown) => {
+        if (
+          !(error instanceof AppException) ||
+          error.errorCode !== 'FEDERATION_DOMAIN_BLOCKED'
+        )
+          throw error;
+        return this.people
+          .find(user, handle, 'known', blockSelf)
+          .catch(() => Promise.reject(error));
+      });
     await this.conversations.block(await this.self(user), person);
   }
 

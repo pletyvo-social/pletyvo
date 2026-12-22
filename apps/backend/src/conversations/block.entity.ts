@@ -23,7 +23,10 @@ import { Actor } from '../actors/actor.entity.js';
 @Index('blocks_blocked_actor_id_idx', ['blockedActorId'])
 export class Block {
   /** UUIDv7: the order of a person's list of blocks, and its cursor. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'blocks_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'blocks_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'blocker_actor_id' })

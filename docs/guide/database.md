@@ -6,7 +6,7 @@ The schema is defined by the hand-written migrations in [`apps/backend/src/datab
 
 ## Rules for every table
 
-- **Ids are UUIDv7**, generated in the app by `newId()` (`src/common/ids.ts`). They are ordered by time, so `ORDER BY id DESC` is newest first and an id works as a page cursor.
+- **Ids are UUIDv7**, made by the database (`DEFAULT uuidv7()`), or by the app with `newId()` (`src/common/ids.ts`) when it needs the id before the INSERT. They are ordered by time, so `ORDER BY id DESC` is newest first and an id works as a page cursor.
 - **Times are `timestamptz`.**
 - **Enumerations are `text` with a `CHECK`**, not Postgres enums, so adding a value is one migration that swaps the constraint.
 - **Constraints have explicit names** (`posts_wall_actor_id_fkey`, `users_email_check`), which makes errors and migrations readable.
@@ -97,6 +97,11 @@ erDiagram
     uuid moderator_actor_id FK "NULL once gone"
     text reason "block"
     timestamptz ends_at "block"
+    timestamptz created_at
+  }
+  blocked_domains {
+    uuid id PK
+    text domain UK "ru, someserver.ru, xn--p1ai, ::1"
     timestamptz created_at
   }
 ```
@@ -424,6 +429,10 @@ Moderation lives on the account too. `role` is `user` or `admin`: an administrat
 A log of what administrators did: one row per block, unblock, ban, unban, verification and its removal, with the reason and end of a block. The app writes a row in the same transaction as the change and never reads the table to decide anything: the state is on `users` and `actors`. `target_actor_id` points at an actor (`ON DELETE CASCADE`), so a group can be a target later; `moderator_actor_id` is the administrator's person, empty once that actor is gone. New kinds of action come with a migration that widens `moderation_actions_action_check`.
 
 `refresh_tokens` stores only a hash of each refresh token. Tokens of one sign-in share a `family_id`; each refresh marks the old token `used_at` and issues a new one. A token used twice means it leaked, so the whole family is revoked (`refresh_token_family_revocations`). `expires_at` limits one token (7 days by default), `family_expires_at` the whole sign-in (30 days). A scheduled job deletes expired rows.
+
+### `blocked_domains`
+
+The servers this one doesn't talk to: nothing they sign is taken, nothing is sent to them or fetched from them (`FederationBlocks`). A row is a rule in canonical form: a domain, lower case, Unicode names as punycode, covering itself and every name under it (`ru` covers `ru` and every `*.ru`), or an IP address, covering that address alone. Administrators add and remove rules on the Moderation page; the migration that creates the table adds `ru`. Nothing else points at it: what is stored from a blocked server stays.
 
 ### `profiles`, `profile_appearance`, `profile_settings`
 

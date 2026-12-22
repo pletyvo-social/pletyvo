@@ -21,10 +21,7 @@ import type { UserRole } from './user-role.js';
 @Entity('users')
 @Check('users_email_check', `"email" = lower("email")`)
 @Check('users_locale_check', `"locale" IN ('en', 'uk')`)
-@Check(
-  'users_color_scheme_check',
-  `"color_scheme" IN ('zatyshok', 'zharyna')`,
-)
+@Check('users_color_scheme_check', `"color_scheme" IN ('zatyshok', 'zharyna')`)
 @Check('users_role_check', `"role" IN ('user', 'admin')`)
 @Check(
   'users_block_check',
@@ -33,7 +30,10 @@ import type { UserRole } from './user-role.js';
 @Unique('users_email_key', ['email'])
 @Unique('users_actor_id_key', ['actorId'])
 export class User {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'users_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'users_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'actor_id' })

@@ -32,7 +32,10 @@ import { Conversation } from './conversation.entity.js';
 @Index('conversation_keys_creator_actor_id_idx', ['creatorActorId'])
 export class ConversationKey {
   /** The key id its creator's device chose: what messages name. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'conversation_keys_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'conversation_keys_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'conversation_id' })

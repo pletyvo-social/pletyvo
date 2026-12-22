@@ -1,3 +1,4 @@
+import type { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { Logger } from '@nestjs/common';
 import type { OutboxHandlerContext } from '@nestjs/outbox';
 import type { Mock } from 'vitest';
@@ -83,7 +84,7 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   } as unknown as FederationService;
   const delivery = new FederationDelivery(
     federation,
-    new FederationHandOffs(federation),
+    new FederationHandOffs(federation, noBlocks),
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
@@ -113,6 +114,10 @@ const attempt = (postId: string) =>
     signal: new AbortController().signal,
   }) as unknown as OutboxHandlerContext;
 
+/** Blocks no server. */
+const noBlocks = {
+  isBlocked: () => Promise.resolve(false),
+} as unknown as FederationBlocks;
 describe('FederationDelivery', () => {
   afterEach(() => vi.restoreAllMocks());
 

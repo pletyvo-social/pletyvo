@@ -20,9 +20,11 @@ import {
   groupMemberChange,
   GROUP_MEMBER_TOPICS,
 } from '../federation/federation-outbox.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { GroupPeers } from '../federation/group-peers.js';
 import {
   RemoteActors,
+  serverBlocked,
   serverUnreachable,
 } from '../federation/remote-actors.js';
 import { parseAddress } from '../instance/address.js';
@@ -79,6 +81,7 @@ export class GroupMembersService {
     private readonly outbox: Outbox<EntityManager>,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly blocks: FederationBlocks,
   ) {}
 
   /**
@@ -566,6 +569,8 @@ export class GroupMembersService {
     }
     const address = parseAddress(handle);
     if (!address) throw notFound();
+    // Before anything is asked of it: blocked, its server goes unasked.
+    if (await this.blocks.isBlocked(address.host)) throw serverBlocked();
     const peer = await this.peers.status(address.host);
     if (peer === 'unknown') throw serverUnreachable();
     if (peer === 'no') {

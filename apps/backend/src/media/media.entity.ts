@@ -30,7 +30,10 @@ import type { MediaKind } from './media-options.js';
 // Local uploads by age, for the cleanup.
 @Index('media_created_at_idx', { synchronize: false })
 export class Media {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'media_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'media_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   /** Who uploaded it; only they can attach it. */

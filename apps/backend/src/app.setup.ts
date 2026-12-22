@@ -8,6 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Application } from 'express';
 import type { Env } from './config/env.schema.js';
+import { blockedSignersMiddleware } from './federation-blocks/blocked-signers.middleware.js';
+import { FederationBlocks } from './federation-blocks/federation-blocks.service.js';
 import { FederationService } from './federation/federation.service.js';
 
 /**
@@ -73,6 +75,9 @@ export function configureApp<T extends INestApplication>(app: T): T {
   // Behind a reverse proxy, req.ip is the client's only through a trusted one.
   const express: Application = app.getHttpAdapter().getInstance();
   express.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
+  // Before anything reads them: requests signed by a key of a blocked server
+  // are refused, Fedify's and Nest's alike.
+  app.use(blockedSignersMiddleware(app.get(FederationBlocks)));
   // Before Nest's body parsers and middleware: ActivityPub, WebFinger and
   // NodeInfo answered by Fedify, with open CORS (FederationService).
   app.use(app.get(FederationService).middleware());

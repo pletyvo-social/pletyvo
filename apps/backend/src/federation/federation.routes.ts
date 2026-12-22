@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { NodeInfo } from '@fedify/fedify';
+import type { InboxContext, NodeInfo } from '@fedify/fedify';
 import {
   Accept,
   Activity,
@@ -21,8 +21,10 @@ import {
 } from '@fedify/vocab';
 import { IsNull, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { Registration } from '../instance/registration.js';
 import { User } from '../users/user.entity.js';
+import { skipBlockedActors } from './blocked-actors.js';
 import { FederatedActors } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
@@ -58,6 +60,7 @@ export class FederationRoutes implements OnModuleInit {
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
+    private readonly blocks: FederationBlocks,
   ) {}
 
   onModuleInit(): void {
@@ -112,46 +115,98 @@ export class FederationRoutes implements OnModuleInit {
       this.posts.object(ctx, id),
     );
 
+    // Every activity goes through this first: one by an actor of a blocked
+    // server is ignored, whoever passed it on.
+    const unlessBlocked = <T extends Activity>(
+      handler: (ctx: InboxContext<void>, activity: T) => Promise<void> | void,
+    ) =>
+      skipBlockedActors<T>(
+        (url) => this.blocks.isBlockedUrl(url),
+        (activity, reason) => this.inbox.ignore(activity, reason),
+        handler,
+      );
     federation
       .setInboxListeners('/{+identifier}/inbox', '/inbox')
-      .on(Follow, (ctx, follow) => this.inbox.follow(ctx, follow))
+      .on(
+        Follow,
+        unlessBlocked((ctx, follow) => this.inbox.follow(ctx, follow)),
+      )
       // An encrypted message (RemoteMessages) first, here and below: what
       // is none goes on to what it was before there were any.
-      .on(Accept, async (ctx, accept) => {
-        if (await this.remoteMessages.accepted(ctx, accept)) return;
-        // A group of another server approving a request of a person here.
-        if (await this.remoteGroups.accepted(ctx, accept)) return;
-        await this.inbox.accept(ctx, accept);
-      })
-      .on(Reject, async (ctx, reject) => {
-        if (await this.remoteGroups.rejected(ctx, reject)) return;
-        await this.inbox.reject(ctx, reject);
-      })
+      .on(
+        Accept,
+        unlessBlocked(async (ctx, accept) => {
+          if (await this.remoteMessages.accepted(ctx, accept)) return;
+          // A group of another server approving a request of a person here.
+          if (await this.remoteGroups.accepted(ctx, accept)) return;
+          await this.inbox.accept(ctx, accept);
+        }),
+      )
+      .on(
+        Reject,
+        unlessBlocked(async (ctx, reject) => {
+          if (await this.remoteGroups.rejected(ctx, reject)) return;
+          await this.inbox.reject(ctx, reject);
+        }),
+      )
       // Memberships of people here in groups of other Pletyvo servers.
-      .on(Invite, (ctx, invite) => this.remoteGroups.invited(ctx, invite))
-      .on(Remove, (ctx, remove) => this.remoteGroups.removed(ctx, remove))
+      .on(
+        Invite,
+        unlessBlocked((ctx, invite) => this.remoteGroups.invited(ctx, invite)),
+      )
+      .on(
+        Remove,
+        unlessBlocked((ctx, remove) => this.remoteGroups.removed(ctx, remove)),
+      )
       // Subtypes of the two above, which would reach their listeners: a
       // tentative answer is no answer yet.
-      .on(TentativeAccept, (_ctx, activity) => this.inbox.ignore(activity))
-      .on(TentativeReject, (_ctx, activity) => this.inbox.ignore(activity))
-      .on(Like, (ctx, like) => this.inbox.like(ctx, like))
+      .on(
+        TentativeAccept,
+        unlessBlocked((_ctx, activity) => this.inbox.ignore(activity)),
+      )
+      .on(
+        TentativeReject,
+        unlessBlocked((_ctx, activity) => this.inbox.ignore(activity)),
+      )
+      .on(
+        Like,
+        unlessBlocked((ctx, like) => this.inbox.like(ctx, like)),
+      )
       // A reaction to an encrypted message first, as above; else to a comment.
-      .on(EmojiReact, async (ctx, react) => {
-        if (!(await this.remoteMessages.reacted(ctx, react)))
-          await this.inbox.emojiReact(ctx, react);
-      })
-      .on(Undo, (ctx, undo) => this.inbox.undo(ctx, undo))
+      .on(
+        EmojiReact,
+        unlessBlocked(async (ctx, react) => {
+          if (!(await this.remoteMessages.reacted(ctx, react)))
+            await this.inbox.emojiReact(ctx, react);
+        }),
+      )
+      .on(
+        Undo,
+        unlessBlocked((ctx, undo) => this.inbox.undo(ctx, undo)),
+      )
       // Posts of people on other servers.
-      .on(Create, async (ctx, create) => {
-        if (!(await this.remoteMessages.created(ctx, create)))
-          await this.remotePosts.created(ctx, create);
-      })
-      .on(Update, (ctx, update) => this.remotePosts.updated(ctx, update))
-      .on(Delete, async (ctx, activity) => {
-        if (!(await this.remoteMessages.deleted(ctx, activity)))
-          await this.remotePosts.deleted(ctx, activity);
-      })
-      .on(Activity, (_ctx, activity) => this.inbox.ignore(activity))
+      .on(
+        Create,
+        unlessBlocked(async (ctx, create) => {
+          if (!(await this.remoteMessages.created(ctx, create)))
+            await this.remotePosts.created(ctx, create);
+        }),
+      )
+      .on(
+        Update,
+        unlessBlocked((ctx, update) => this.remotePosts.updated(ctx, update)),
+      )
+      .on(
+        Delete,
+        unlessBlocked(async (ctx, activity) => {
+          if (!(await this.remoteMessages.deleted(ctx, activity)))
+            await this.remotePosts.deleted(ctx, activity);
+        }),
+      )
+      .on(
+        Activity,
+        unlessBlocked((_ctx, activity) => this.inbox.ignore(activity)),
+      )
       .onError((_ctx, error) => this.inbox.failed(error));
 
     federation.setNodeInfoDispatcher('/nodeinfo/2.1', () => this.nodeInfo());

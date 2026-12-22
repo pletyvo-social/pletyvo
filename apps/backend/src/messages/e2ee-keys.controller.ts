@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import { Body, Controller, Get, HttpStatus, Param, Put } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -57,6 +58,7 @@ export class E2eeKeysController {
         ...PERSON_SELF,
         ...PROFILE_NOT_FEDERATED,
       },
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })

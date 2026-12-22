@@ -2,7 +2,8 @@ import { Logger } from '@nestjs/common';
 import { OutboxPublishTimeoutError } from '@nestjs/outbox';
 import type { OutboxHandlerContext } from '@nestjs/outbox';
 import { FetchError } from '@fedify/fedify';
-import type { Activity } from '@fedify/vocab';
+import type { Activity, Recipient } from '@fedify/vocab';
+import type { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import type { FederationService } from './federation.service.js';
 import { FederationHandOffs, HandOffError } from './hand-offs.js';
 
@@ -15,7 +16,7 @@ const to = { id: null, inboxId: null };
  * starts (`started`) and as it reaches the queue (`done`); `held` sends
  * wait until released.
  */
-function setUp() {
+function setUp(blockedHosts: string[] = []) {
   const log: string[] = [];
   const held = new Map<string, () => void>();
   const ctx = {
@@ -29,9 +30,13 @@ function setUp() {
       },
     ),
   };
-  const handOffs = new FederationHandOffs({
-    context: () => ctx,
-  } as unknown as FederationService);
+  const blocks = {
+    isBlocked: (host: string) => Promise.resolve(blockedHosts.includes(host)),
+  } as FederationBlocks;
+  const handOffs = new FederationHandOffs(
+    { context: () => ctx } as unknown as FederationService,
+    blocks,
+  );
   return { handOffs, ctx, log, held };
 }
 
@@ -54,6 +59,51 @@ const settled = (promise: Promise<unknown>) =>
 
 describe('FederationHandOffs', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  describe('to blocked servers', () => {
+    const recipient = (inbox: string, sharedInbox?: string): Recipient => ({
+      id: new URL(inbox.replace(/\/inbox$/, '')),
+      inboxId: new URL(inbox),
+      endpoints: sharedInbox ? { sharedInbox: new URL(sharedInbox) } : null,
+    });
+    const sendTo = (handOffs: FederationHandOffs, recipients: Recipient[]) =>
+      handOffs.run(attempt('m', 'k').context, logger, 'Sending failed', (h) =>
+        h.send({ identifier: 'a' }, recipients, activity),
+      );
+
+    it('sends only to recipients whose inbox and shared inbox are allowed', async () => {
+      const { handOffs, ctx } = setUp(['blocked.example']);
+      const allowed = recipient('https://ok.example/u/inbox');
+      await sendTo(handOffs, [
+        recipient('https://blocked.example/u/inbox'),
+        recipient(
+          'https://ok.example/v/inbox',
+          'https://blocked.example/inbox',
+        ),
+        allowed,
+      ]);
+      expect(ctx.sendActivity).toHaveBeenCalledOnce();
+      expect(ctx.sendActivity.mock.calls[0][1]).toEqual([allowed]);
+    });
+
+    it('sends nothing to someone on a blocked server whose inbox is elsewhere', async () => {
+      const { handOffs, ctx } = setUp(['blocked.example']);
+      const allowed = recipient('https://ok.example/u/inbox');
+      await sendTo(handOffs, [
+        { ...allowed, id: new URL('https://blocked.example/u') },
+        allowed,
+      ]);
+      expect(ctx.sendActivity.mock.calls[0][1]).toEqual([allowed]);
+    });
+
+    it('sends nothing, and fails nothing, when every recipient is blocked', async () => {
+      const { handOffs, ctx } = setUp(['blocked.example']);
+      await expect(
+        sendTo(handOffs, [recipient('https://blocked.example/u/inbox')]),
+      ).resolves.toBeUndefined();
+      expect(ctx.sendActivity).not.toHaveBeenCalled();
+    });
+  });
 
   it('logs and throws a failure by its kind alone, never what it names', async () => {
     const logged = vi

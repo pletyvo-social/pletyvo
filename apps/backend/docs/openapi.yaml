@@ -2274,6 +2274,156 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/admin/federation/blocks:
+    get:
+      summary: Servers blocked by domain
+      description: In order of their domain.
+      operationId: federationBlocksList
+      tags:
+        - FederationBlocks
+      security:
+        - bearer: []
+      parameters:
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the first."
+          schema:
+            type: string
+            maxLength: 253
+        - name: limit
+          required: false
+          in: query
+          description: Rules per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page of rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedDomainPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: The user isn't one of this server's administrators."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/admin/federation/blocks/{domain}:
+    put:
+      summary: Block a domain and every address under it
+      description: From then on nothing signed by a server under it is taken, and nothing is sent to it or fetched from it. What is already stored from it stays. Blocking a domain already blocked changes nothing.
+      operationId: federationBlocksBlock
+      tags:
+        - FederationBlocks
+      security:
+        - bearer: []
+      parameters:
+        - name: domain
+          required: true
+          in: path
+          description: A domain (`ru`, `someserver.ru`, `*.ru`, `рф`) or an IP address. A domain covers every name under it.
+          schema:
+            type: string
+            maxLength: 300
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedDomain"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `FEDERATION_DOMAIN_OWN`: The rule would cover this server's own host.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: The user isn't one of this server's administrators."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Unblock a domain
+      description: Servers under it reach this one again, and it reaches them. Unblocking a domain not blocked changes nothing.
+      operationId: federationBlocksUnblock
+      tags:
+        - FederationBlocks
+      security:
+        - bearer: []
+      parameters:
+        - name: domain
+          required: true
+          in: path
+          description: A domain (`ru`, `someserver.ru`, `*.ru`, `рф`) or an IP address. A domain covers every name under it.
+          schema:
+            type: string
+            maxLength: 300
+      responses:
+        "204":
+          description: Not blocked.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: The user isn't one of this server's administrators."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/groups:
     post:
       summary: Create a group
@@ -2551,6 +2701,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
           content:
@@ -2754,6 +2910,7 @@ paths:
           description: |-
             - `BANNED_FROM_GROUP`: The user is banned from the group.
             - `INVITE_ONLY`: The group is by invitation only, and the user isn't invited.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:
@@ -2823,6 +2980,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -2926,6 +3089,7 @@ paths:
           description: |-
             - `FORBIDDEN`: Another status than active, and the user isn't a moderator.
             - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:
@@ -3005,7 +3169,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user isn't a moderator of the group."
+          description: |-
+            - `FORBIDDEN`: The user isn't a moderator of the group.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:
@@ -6802,6 +6968,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
@@ -6934,6 +7106,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -7767,6 +7945,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
@@ -7981,6 +8165,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -8400,6 +8590,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -9215,6 +9411,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
@@ -9442,6 +9644,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -10359,6 +10567,39 @@ components:
         - signingKey
         - encryptionKey
         - signature
+      additionalProperties: false
+    BlockedDomainPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockedDomain"
+        nextCursor:
+          nullable: true
+          description: Pass as `cursor` for the next page; null on the last.
+          type: string
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    BlockedDomain:
+      type: object
+      properties:
+        domain:
+          type: string
+          description: "The rule as stored: lower case, Unicode names as punycode."
+        unicodeDomain:
+          type: string
+          description: The rule as people read it (`рф` for `xn--p1ai`).
+        createdAt:
+          description: When it was added.
+          type: string
+          format: date-time
+      required:
+        - domain
+        - unicodeDomain
+        - createdAt
       additionalProperties: false
     Group:
       type: object

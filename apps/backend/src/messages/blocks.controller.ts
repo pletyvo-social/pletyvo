@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import {
   Controller,
   Delete,
@@ -57,6 +58,7 @@ export class BlocksController {
     errors: {
       [HttpStatus.NOT_FOUND]: PERSON_NOT_FOUND,
       [HttpStatus.UNPROCESSABLE_ENTITY]: BLOCK_SELF,
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })

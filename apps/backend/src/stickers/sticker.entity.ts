@@ -20,6 +20,7 @@ export class StickerPack {
   @PrimaryColumn('uuid', {
     name: 'id',
     primaryKeyConstraintName: 'sticker_packs_pkey',
+    default: () => 'uuidv7()',
   })
   id: string;
   @Column('uuid', { name: 'owner_actor_id' }) ownerActorId: string;
@@ -45,6 +46,7 @@ export class Sticker {
   @PrimaryColumn('uuid', {
     name: 'id',
     primaryKeyConstraintName: 'stickers_pkey',
+    default: () => 'uuidv7()',
   })
   id: string;
   @Column('uuid', { name: 'pack_id' }) packId: string;

@@ -49,7 +49,10 @@ export class Post {
   sticker?: Sticker | null;
 
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'posts_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'posts_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   /** The ActivityPub id: `InstanceUrls.post(id)` for posts made here. */

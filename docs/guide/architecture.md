@@ -48,6 +48,8 @@ flowchart TD
   Conversations --> Media
   E2ee --> Actors
   Moderation[ModerationModule] --> Profiles
+  Federation --> Blocks[FederationBlocksModule]
+  Blocks --> Instance
 ```
 
 The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: no module imports one that imports it, nothing imports `MessagesModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
@@ -89,6 +91,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: ciphertext, chat requests and blocks, cleanup of unused uploads | none |
 | `MessagesModule` | `src/messages` | Nothing of its own: the client API of encrypted messages | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (a log), and the moderation columns of `users`: this server's administrators block people for a while (with a reason they read at sign-in), ban and unban them, and verify them. Every route sits in one controller behind `AdminGuard`, which lets only accounts with `role = 'admin'` through; a test fails if a route under `/admin` goes without it | `/admin/*` |
+| `FederationBlocksModule` | `src/federation-blocks` | `blocked_domains`: the servers this one doesn't talk to, by domain (`ru` covers every `*.ru`) or IP address, set by administrators on the Moderation page's Federations tab. `FederationBlocks.isBlocked(host)` answers from Redis (`domain:<host>`, 15 minutes, each answer at the rules version it was read at: a rule change voids every answer at once; this server's own host is never blocked). Checked both ways: an Express middleware ahead of Fedify and Nest refuses (403) a request whose signature's key id is on a blocked host, before the key is fetched; inbox listeners ignore an activity whose actor is; delivery hand-offs leave out blocked recipients; an interceptor on undici's global dispatcher, and a wrapper of the global `fetch` for requests with a dispatcher of their own (Fedify's public fetch pins addresses with its own undici `Agent`), fail every outgoing `fetch` to a blocked host, redirects included; looking up `@name@host` answers `FEDERATION_DOMAIN_BLOCKED`. What is already stored from such a server stays | `/admin/federation/blocks*` |
 
 The writer’s account determines which stickers they can use, including when writing as a persona or group. Opening a pack shows its owner. Using a personal pack can reveal who is behind a persona.
 

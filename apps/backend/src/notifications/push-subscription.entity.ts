@@ -24,6 +24,7 @@ import { User } from '../users/user.entity.js';
 export class PushSubscription {
   @PrimaryColumn('uuid', {
     primaryKeyConstraintName: 'push_subscriptions_pkey',
+    default: () => 'uuidv7()',
   })
   id: string;
 

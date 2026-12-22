@@ -40,7 +40,10 @@ import { Conversation } from './conversation.entity.js';
 // What has expired, for the cleanup (partial: WHERE expires_at IS NOT NULL).
 @Index('messages_expires_at_idx', { synchronize: false })
 export class Message {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'messages_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'messages_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'conversation_id' })

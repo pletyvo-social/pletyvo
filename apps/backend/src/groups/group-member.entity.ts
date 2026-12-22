@@ -47,7 +47,10 @@ import type { GroupRole, MemberStatus } from './group-options.js';
 @Index('group_members_member_actor_id_status_idx', ['memberActorId', 'status'])
 export class GroupMember {
   /** UUIDv7: the member lists' order, and their cursor. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'group_members_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'group_members_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'group_actor_id' })

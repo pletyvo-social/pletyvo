@@ -25,6 +25,7 @@ import {
 import { useMyProfile } from '../lib/myProfile'
 import { usePaged } from '../lib/usePaged'
 import { actorName, actorPath, serverOf } from '../lib/views'
+import { ModerationFederations } from './ModerationFederations'
 import page from './Page.module.css'
 import styles from './ModerationPage.module.css'
 
@@ -52,13 +53,41 @@ function matches(user: ModeratedUser, filter: ModerationFilter): boolean {
   }
 }
 
+export type ModerationTab = 'people' | 'federations'
+
 /**
- * The people of this server, for its administrators: find someone, verify
- * them, block them for a while, ban them, and undo each. Other
- * administrators are listed without actions. `RequireAdmin` lets only
- * administrators in; the server checks too.
+ * The Moderation page, for this server's administrators: its people
+ * (`/moderation`) and the servers it blocks (`/moderation/federations`), a
+ * tab each. `RequireAdmin` lets only administrators in; the server checks
+ * too.
  */
-export function ModerationPage() {
+export function ModerationPage({ tab = 'people' }: { tab?: ModerationTab }) {
+  const { t } = useTranslation()
+  const tabs: { value: ModerationTab; to: string }[] = [
+    { value: 'people', to: '/moderation' },
+    { value: 'federations', to: '/moderation/federations' },
+  ]
+  return (
+    <main className={page.stack}>
+      <h1 className={styles.title}>{t('moderation.title')}</h1>
+      <nav aria-label={t('moderation.tabsLabel')} className={styles.tabs}>
+        {tabs.map(({ value, to }) => (
+          <Link key={value} to={to} className={styles.tab} aria-current={tab === value ? 'page' : undefined}>
+            {t(`moderation.tabs.${value}`)}
+          </Link>
+        ))}
+      </nav>
+      {tab === 'people' ? <ModerationPeople /> : <ModerationFederations />}
+    </main>
+  )
+}
+
+/**
+ * The People tab: the people of this server: find someone, verify them,
+ * block them for a while, ban them, and undo each. Other administrators
+ * are listed without actions.
+ */
+function ModerationPeople() {
   const { t, i18n } = useTranslation()
   const { profile } = useMyProfile()
   const [filter, setFilter] = useState<ModerationFilter>('all')
@@ -128,8 +157,7 @@ export function ModerationPage() {
   }
 
   return (
-    <main className={page.stack}>
-      <h1 className={styles.title}>{t('moderation.title')}</h1>
+    <>
       <Card className={styles.controls}>
         <TextField
           type="search"
@@ -244,6 +272,6 @@ export function ModerationPage() {
       >
         <p>{t('moderation.ban.body')}</p>
       </ConfirmDialog>
-    </main>
+    </>
   )
 }

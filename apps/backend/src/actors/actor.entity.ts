@@ -35,7 +35,10 @@ import type { ActorType } from './actor-type.js';
 // ignored. coalesce, because NULL domains (local actors) would never collide.
 @Index('actors_username_domain_key', { synchronize: false })
 export class Actor {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'actors_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'actors_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('text')

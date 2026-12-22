@@ -7,6 +7,8 @@ import { ActivityLog } from '../src/common/activity-log.js';
 import { Post } from '../src/posts/post.entity.js';
 import { newId } from '../src/common/ids.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { FederationBlocks } from '../src/federation-blocks/federation-blocks.service.js';
+import type { User } from '../src/users/user.entity.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { GROUP_EVENTS } from '../src/groups/group.events.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -215,6 +217,31 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         (g2) => g2.path === `/group-members-api/groups/${g.slug}`,
       );
       expect(asked.at(-1)?.signedBy).toBe(`${actorUri(t, olena)}#main-key`);
+    });
+
+    it('shows, joins and lists nothing of a group known here once its server is blocked', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      await view(g, olena).expect(200);
+      const blocks = t.app.get(FederationBlocks);
+      const admin = { id: newId(), actorId: newId() } as User;
+      await blocks.block(admin, new URL(a.origin).hostname);
+      try {
+        for (const res of [
+          await view(g, olena),
+          await http()
+            .post(`${path(g)}/join`)
+            .set(olena.auth),
+          await http()
+            .get(`${path(g)}/members`)
+            .set(olena.auth),
+        ]) {
+          expect(res.status).toBe(403);
+          expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+        }
+      } finally {
+        await blocks.unblock(admin, new URL(a.origin).hostname);
+      }
     });
 
     it('finds no group on a server that takes no group members', async () => {
@@ -912,6 +939,53 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
           `SELECT 1 FROM posts WHERE content_source LIKE 'Forged%'`,
         ),
       ).toEqual([]);
+    });
+
+    it('keeps no new comment of someone known here whose server is blocked', async () => {
+      const { olena, kept } = await memberWithPosts();
+      const [post] = kept;
+      const blocked = 'blocked-groups.example';
+      const uri = `https://${blocked}/users/olga`;
+      await t.app.get(ActorsService).upsertRemote({
+        type: 'person',
+        uri,
+        username: 'olga',
+        domain: blocked,
+        inboxUrl: `${uri}/inbox`,
+        sharedInboxUrl: null,
+        displayName: 'Ольга',
+        publicKeyPem: null,
+      });
+      const byOlga = {
+        ...comment(post.url, 'Від Ольги', false),
+        author: {
+          uri,
+          handle: `@olga@${blocked}`,
+          name: 'Ольга',
+          type: 'person',
+        },
+      };
+      comments.set(post.url, [byOlga, comment(post.url, 'Від Івана', false)]);
+      const blocks = t.app.get(FederationBlocks);
+      const admin = { id: newId(), actorId: newId() } as User;
+      await blocks.block(admin, blocked);
+      try {
+        const list = await http()
+          .get(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .expect(200);
+        expect(
+          (list.body.items as { content: string }[]).map((c) => c.content),
+        ).toEqual([expect.stringContaining('Від Івана')]);
+        expect(
+          await memberships().manager.query(
+            `SELECT 1 FROM posts WHERE uri = $1`,
+            [byOlga.uri],
+          ),
+        ).toEqual([]);
+      } finally {
+        await blocks.unblock(admin, blocked);
+      }
     });
 
     it('edits no comment here on a post of the group’s server', async () => {

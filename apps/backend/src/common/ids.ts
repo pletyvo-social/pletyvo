@@ -2,8 +2,9 @@ import { randomUUIDv7 } from 'node:crypto';
 
 /**
  * A new row id: UUIDv7, so ids sort by creation time (cursor paging, index
- * locality). Made in the app rather than by the database, so an address
- * built from the id (`/posts/{id}`) can be written in the same INSERT.
+ * locality). The database makes one for a row inserted without it
+ * (`DEFAULT uuidv7()`); this is for an id needed before the INSERT, such as
+ * for an address built from it (`/posts/{id}`).
  */
 export function newId(): string {
   return randomUUIDv7();
