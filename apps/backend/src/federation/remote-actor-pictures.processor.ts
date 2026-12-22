@@ -1,6 +1,7 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { type DocumentLoaderOptions, FetchError } from '@fedify/fedify';
 import { isActor } from '@fedify/vocab';
 import type { Job } from 'bullmq';
 import { IsNull, Not, Repository } from 'typeorm';
@@ -31,6 +32,11 @@ import { UnusablePictures } from './unusable-pictures.js';
 
 /** How long an actor's document may take to come. */
 const DOCUMENT_TIMEOUT_MS = 10_000;
+
+/** Whether a fetch failed as its server answered that there is nothing there. */
+const isGone = (error: unknown) =>
+  error instanceof FetchError &&
+  (error.response?.status === 404 || error.response?.status === 410);
 
 /** A copy as it is to be: its picture (none when the document has none), and where it came from. */
 type Copy = { mediaId: string | null; source: string | null };
@@ -141,15 +147,26 @@ export class RemoteActorPicturesProcessor
       throw new Error(`Pictures of ${actorId} changed meanwhile`);
   }
 
-  /** The `document` job. */
+  /**
+   * The `document` job. A document its server answers is gone (404, 410)
+   * is noted read all the same, so the backfill doesn't queue it again at
+   * every start; their next contact reads it again.
+   */
   async document(actorId: string): Promise<void> {
     const actor = await this.actors.findOneBy({ id: actorId });
     if (!actor?.domain) return;
     if (await this.blocks.isBlockedUrl(actor.uri)) return;
     const ctx = this.federation.context();
+    // Fedify answers null whatever the reason; this keeps the reasons.
+    const failures: unknown[] = [];
     const object = await ctx
       .lookupObject(actor.uri, {
         signal: AbortSignal.timeout(DOCUMENT_TIMEOUT_MS),
+        documentLoader: (url: string, options?: DocumentLoaderOptions) =>
+          ctx.documentLoader(url, options).catch((error: unknown) => {
+            failures.push(error);
+            throw error;
+          }),
       })
       .catch((error: unknown) => {
         // The kind of failure only: its message may name the other server.
@@ -165,6 +182,11 @@ export class RemoteActorPicturesProcessor
       : null;
     // Gone, silent, or the document of someone else.
     if (input?.uri !== actor.uri) {
+      if (failures.some(isGone))
+        await this.actors.update(
+          { id: actor.id },
+          { documentReadAt: () => 'now()' },
+        );
       this.logger.log(`No document of ${actorId}`);
       return;
     }

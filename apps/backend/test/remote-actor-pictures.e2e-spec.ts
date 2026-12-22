@@ -7,6 +7,7 @@ import {
   FEDERATION_SETTINGS,
   type FederationSettings,
 } from '../src/federation/federation.service.js';
+import { RemoteActorPicturesBackfill } from '../src/federation/remote-actor-pictures.backfill.js';
 import { RemoteActorPicturesJobs } from '../src/federation/remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
 import { MAX_UPLOAD_BYTES } from '../src/media/media-options.js';
@@ -320,5 +321,62 @@ describe('Pictures of people on other servers (e2e)', () => {
       [unfollowed],
     );
     expect(stranger.read).toBe(false);
+  });
+
+  it('a person whose document is gone there is noted read, and not queued again at the next start', async () => {
+    const olena = await registerUser(t);
+    const [{ id: olenaActor }] = await db().query<{ id: string }[]>(
+      'SELECT id FROM actors WHERE username = $1 AND domain IS NULL',
+      [olena.account.username],
+    );
+    const followed = async (name: string) => {
+      const [{ id }] = await db().query<{ id: string }[]>(
+        `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+         VALUES ('person', $1, $2, $3, $4, 'Зникла') RETURNING id`,
+        [
+          name,
+          host(),
+          `${remote.origin}/people/${name}`,
+          `${remote.origin}/people/${name}/inbox`,
+        ],
+      );
+      await db().query(
+        `INSERT INTO follows (follower_actor_id, followed_actor_id, status)
+         VALUES ($1, $2, 'accepted')`,
+        [olenaActor, id],
+      );
+      return id;
+    };
+    const [gone, missing, busy] = await Promise.all(
+      (
+        [
+          ['gone_for_good', 410],
+          ['never_there', 404],
+          ['busy_now', 503],
+        ] as const
+      ).map(([name, status]) => {
+        remote.serve(`/people/${name}`, status);
+        return followed(name);
+      }),
+    );
+    const processor = t.app.get(RemoteActorPicturesProcessor);
+    await processor.document(gone);
+    await processor.document(missing);
+    await processor.document(busy);
+
+    const read = await db().query<{ id: string }[]>(
+      `SELECT id FROM actors WHERE id = ANY($1) AND document_read_at IS NOT NULL`,
+      [[gone, missing, busy]],
+    );
+    expect(read.map((row) => row.id).sort()).toEqual([gone, missing].sort());
+    // Still unread, the busy one is queued at the next start; the gone are not.
+    const queued = vi
+      .spyOn(t.app.get(RemoteActorPicturesJobs), 'documents')
+      .mockResolvedValue(undefined);
+    await t.app.get(RemoteActorPicturesBackfill).queueUnread();
+    const ids = queued.mock.calls.flatMap(([batch]) => [...batch]);
+    expect(ids).toContain(busy);
+    expect(ids).not.toContain(gone);
+    expect(ids).not.toContain(missing);
   });
 });

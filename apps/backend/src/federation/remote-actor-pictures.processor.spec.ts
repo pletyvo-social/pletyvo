@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { FetchError } from '@fedify/fedify';
 import { Person } from '@fedify/vocab';
 import type { Job } from 'bullmq';
 import { IsNull, Not, type Repository } from 'typeorm';
@@ -68,7 +69,10 @@ describe('RemoteActorPicturesProcessor', () => {
     document = null as unknown,
     unusable = false,
   } = {}) => {
-    const actors = { findOneBy: vi.fn().mockResolvedValue(actor) };
+    const actors = {
+      findOneBy: vi.fn().mockResolvedValue(actor),
+      update: vi.fn().mockResolvedValue({ affected: 1 }),
+    };
     const appearances = {
       findOneBy: vi.fn().mockResolvedValue(appearance),
       upsert: vi.fn().mockResolvedValue(undefined),
@@ -87,11 +91,9 @@ describe('RemoteActorPicturesProcessor', () => {
     };
     const stored = { upsertRemote: vi.fn().mockResolvedValue(actor) };
     const lookupObject = vi.fn().mockResolvedValue(document);
+    const documentLoader = vi.fn().mockRejectedValue(new Error('not here'));
     const federation = {
-      context: () => ({
-        lookupObject,
-        documentLoader: vi.fn().mockRejectedValue(new Error('not here')),
-      }),
+      context: () => ({ lookupObject, documentLoader }),
     };
     const blocks = { isBlockedUrl: vi.fn().mockResolvedValue(blocked) };
     const processor = new RemoteActorPicturesProcessor(
@@ -113,12 +115,14 @@ describe('RemoteActorPicturesProcessor', () => {
     );
     return {
       processor,
+      actors,
       appearances,
       cards,
       copy,
       tried,
       upsertRemote: stored.upsertRemote,
       lookupObject,
+      documentLoader,
     };
   };
 
@@ -411,6 +415,55 @@ describe('RemoteActorPicturesProcessor', () => {
         "The document of actor-1 didn't come: FetchError",
       );
       expect(made.upsertRemote).not.toHaveBeenCalled();
+    });
+
+    describe('when its server answers that there is none', () => {
+      /** As Fedify looks it up: its document by the loader it is given, which fails. */
+      const answering = (status: number | null) => {
+        const made = make();
+        made.documentLoader.mockRejectedValue(
+          status === null
+            ? new Error('Timed out')
+            : new FetchError(
+                'https://elsewhere.example/users/olha',
+                `HTTP ${status}`,
+                new Response(null, { status }),
+              ),
+        );
+        made.lookupObject.mockImplementation(
+          async (
+            uri: string,
+            options: { documentLoader: (url: string) => Promise<unknown> },
+          ) => {
+            await options.documentLoader(uri).catch(() => undefined);
+            return null;
+          },
+        );
+        return made;
+      };
+
+      it.each([404, 410])(
+        'notes it read on %i, so it isn’t queued again at every start',
+        async (status) => {
+          const made = answering(status);
+          await made.processor.process(job('document'));
+          expect(made.upsertRemote).not.toHaveBeenCalled();
+          expect(made.actors.update).toHaveBeenCalledExactlyOnceWith(
+            { id: 'actor-1' },
+            { documentReadAt: expect.any(Function) },
+          );
+        },
+      );
+
+      it.each([null, 403, 500, 503])(
+        'leaves it unread otherwise (%s): it may come later',
+        async (status) => {
+          const made = answering(status);
+          await made.processor.process(job('document'));
+          expect(made.upsertRemote).not.toHaveBeenCalled();
+          expect(made.actors.update).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('asks nothing of a blocked server', async () => {
