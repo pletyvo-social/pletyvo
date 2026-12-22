@@ -57,6 +57,21 @@ const pletyvoSchema = z.object({
   }),
 });
 
+/** A server in mind: its answer, until when it is believed. */
+interface Known {
+  until: number;
+  answer: Promise<Capabilities | 'unknown'>;
+  /** The answer once it is in. */
+  settled?: Capabilities | 'unknown';
+}
+
+/** What a server's answer says of `capability`. */
+const statusOf = (
+  answer: Capabilities | 'unknown',
+  capability: PeerCapability,
+): PeerStatus =>
+  answer === 'unknown' ? 'unknown' : answer[capability] ? 'yes' : 'no';
+
 /** A request that never reached the server, or got no answer in time. */
 class Unreachable extends Error {
   constructor(readonly refused: boolean) {
@@ -78,10 +93,7 @@ class Unreachable extends Error {
  */
 @Injectable()
 export class GroupPeers {
-  private readonly known = new Map<
-    string,
-    { until: number; answer: Promise<Capabilities | 'unknown'> }
-  >();
+  private readonly known = new Map<string, Known>();
 
   constructor(
     @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
@@ -106,9 +118,25 @@ export class GroupPeers {
     host: string,
     capability: PeerCapability = 'groupMembers',
   ): Promise<PeerStatus> {
-    const answer = await this.lookup(host);
-    if (answer === 'unknown') return 'unknown';
-    return answer[capability] ? 'yes' : 'no';
+    return statusOf(await this.lookup(host), capability);
+  }
+
+  /**
+   * What `status()` says of the server at `host` when its answer is in
+   * mind now; null when it isn't, and then it is asked in the background,
+   * for the next time. Never waits: for what a page shows without waiting
+   * for another server (counts and likes, RemoteGroupsService.states()).
+   */
+  cached(
+    host: string,
+    capability: PeerCapability = 'groupMembers',
+  ): PeerStatus | null {
+    const known = this.known.get(host.toLowerCase());
+    if (known?.settled && this.clock.now() < known.until)
+      return statusOf(known.settled, capability);
+    // Shared with a lookup already running; never throws (`ask()`).
+    void this.lookup(host);
+    return null;
   }
 
   private lookup(host: string): Promise<Capabilities | 'unknown'> {
@@ -117,7 +145,7 @@ export class GroupPeers {
     if (known && this.clock.now() < known.until) return known.answer;
     // Kept while it runs, so questions at once share one lookup; its
     // lifetime is set once the answer is in.
-    const entry = { until: Infinity, answer: this.ask(key) };
+    const entry: Known = { until: Infinity, answer: this.ask(key) };
     this.known.delete(key);
     this.known.set(key, entry);
     // The oldest answers go once too many servers are in mind.
@@ -126,6 +154,7 @@ export class GroupPeers {
       this.known.delete(oldest);
     }
     void entry.answer.then((answer) => {
+      entry.settled = answer;
       entry.until =
         this.clock.now() +
         (answer === 'unknown'

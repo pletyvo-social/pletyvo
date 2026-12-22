@@ -1630,6 +1630,105 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       ).toEqual([]);
     }, 30_000);
 
+    it('counts here at once while it isn’t known whether their server answers for its people, and there once it is', async () => {
+      const olena = await registerUser(t);
+      const slow = await RemoteServer.start();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      // Its NodeInfo comes late: as a server whose address is black-holed,
+      // until it comes.
+      slow.serveWith('/.well-known/nodeinfo', async () => {
+        await released;
+        return {
+          links: [
+            {
+              rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1',
+              href: `${slow.origin}/nodeinfo/2.1`,
+            },
+          ],
+        };
+      });
+      slow.serveWith('/nodeinfo/2.1', () => ({
+        version: '2.1',
+        software: { name: 'pletyvo', version: '1.0.0' },
+        protocols: ['activitypub'],
+        services: { inbound: [], outbound: [] },
+        openRegistrations: true,
+        usage: { users: {}, localPosts: 0 },
+        metadata: { pletyvo: { groupMembers: 1, profiles: 1 } },
+      }));
+      slow.answer('POST', '/group-members-api/posts/state', (_url, body) => ({
+        status: 200,
+        body: {
+          items: (body as { uris: string[] }).uris.map((uri) => ({
+            uri,
+            likes: 7,
+            comments: 2,
+            liked: false,
+          })),
+        },
+      }));
+      try {
+        const slowHost = new URL(slow.origin).host;
+        const [actor] = await db().query<{ id: string }[]>(
+          `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+           VALUES ('person', 'povilna', $1, $2, $3, 'Повільна') RETURNING id`,
+          [slowHost, `${slow.origin}/users/povilna`, `${slow.origin}/inbox`],
+        );
+        const id = newId();
+        await db().query(
+          `INSERT INTO posts (id, uri, author_actor_id, wall_actor_id, visibility, content_source, content_html)
+           VALUES ($1, $2, $3, $3, 'public', 'Повільна', '<p>Повільна</p>')`,
+          [id, `${slow.origin}/notes/${id}`, actor.id],
+        );
+        const commentId = newId();
+        await db().query(
+          `INSERT INTO posts (id, uri, author_actor_id, wall_actor_id, visibility, reply_to_post_id, content_source, content_html)
+           VALUES ($1, $2, $3, $3, 'public', $4, 'Коментар', '<p>Коментар</p>')`,
+          [commentId, `${slow.origin}/notes/${commentId}`, actor.id, id],
+        );
+        await db().query(
+          'INSERT INTO post_likes (post_id, actor_id) VALUES ($1, $2)',
+          [id, actor.id],
+        );
+
+        // Not known yet: counted here, at once, and asked in the background.
+        const timed = async <T>(work: () => Promise<T>) => {
+          const started = Date.now();
+          const result = await work();
+          expect(Date.now() - started).toBeLessThan(1_000);
+          return result;
+        };
+        expect(await timed(() => postOf(olena, id))).toMatchObject({
+          likes: { count: 1 },
+          comments: 1,
+        });
+        const liked = await timed(() =>
+          http().put(`/api/v1/posts/${id}/like`).set(olena.auth).expect(200),
+        );
+        expect(liked.body).toEqual({ count: 2, liked: true });
+        const likedComment = await timed(() =>
+          http()
+            .put(`/api/v1/posts/${commentId}/like`)
+            .set(olena.auth)
+            .expect(200),
+        );
+        expect(likedComment.body).toEqual({ count: 1, liked: true });
+        expect(slow.sent).toEqual([]);
+
+        // Known once its NodeInfo comes: counted there, with her like here.
+        release();
+        await until(async () => (await postOf(olena, id)).likes.count === 8);
+        expect(await postOf(olena, id)).toMatchObject({
+          likes: { count: 8, liked: true },
+          comments: 2,
+        });
+      } finally {
+        release();
+        await slow.stop();
+      }
+    }, 30_000);
+
     it('asks nothing of a server that doesn’t answer for its people, or is silent about it, or is blocked', async () => {
       const olena = await registerUser(t);
       const old = await RemoteServer.start();

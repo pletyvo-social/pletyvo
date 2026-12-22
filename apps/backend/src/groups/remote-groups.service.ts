@@ -413,11 +413,12 @@ export class RemoteGroupsService {
    * The likes and comments of those of `posts` on walls of other servers,
    * as their servers count them for `viewer`: one request per server,
    * within STATES_TIMEOUT_MS, of the posts of groups there, and of the
-   * posts of people there that are their server's, when it answers for its
-   * people (`answersForPeople()`). A server silent by then is left out, as
-   * is a blocked one, never asked: what is kept here shows for its posts.
-   * The viewer's own like of a person's post is the one made here
-   * (`withOwnLike()`).
+   * posts of people there that are their server's, when it is known to
+   * answer for its people (`knownToAnswerForPeople()`, never waited for: a
+   * server not known yet counts here this time). A server silent by then
+   * is left out, as is a blocked one, never asked: what is kept here shows
+   * for its posts. The viewer's own like of a person's post is the one
+   * made here (`withOwnLike()`).
    */
   async states(
     viewer: Viewer | null,
@@ -456,16 +457,9 @@ export class RemoteGroupsService {
         const until = Date.now() + STATES_TIMEOUT_MS;
         try {
           if (await this.blocks.isBlockedUrl(target.uri)) return;
-          // Whether it answers for its people, waited for no longer than
-          // its answer would be.
           const theirs = [
             ...groups,
-            ...(people.length > 0 &&
-            (await inTime(
-              this.answersForPeople(target),
-              STATES_TIMEOUT_MS,
-              false,
-            ))
+            ...(people.length > 0 && this.knownToAnswerForPeople(target)
               ? people
               : []),
           ].slice(0, STATES_AT_ONCE);
@@ -542,9 +536,9 @@ export class RemoteGroupsService {
    * counted there, with their own like as made here; for a like or its
    * taking back, so its answer is what a reload shows. Null when they are
    * counted here: not on such a wall, or not read from there
-   * (`readsFromPerson()`), or not answered within STATES_TIMEOUT_MS. A
-   * comment is looked for in the first few pages of its post's comments
-   * there.
+   * (`readsFromPerson()`, not waiting to know whether it answers for its
+   * people), or not answered within STATES_TIMEOUT_MS. A comment is looked
+   * for in the first few pages of its post's comments there.
    */
   async likesThere(
     viewer: Viewer,
@@ -563,7 +557,11 @@ export class RemoteGroupsService {
     });
     const wall =
       parent && (await this.actorRows.findOneBy({ id: parent.wallActorId }));
-    if (!parent || !wall || !(await this.readsFromPerson(viewer, wall, parent)))
+    if (
+      !parent ||
+      !wall ||
+      !(await this.readsFromPerson(viewer, wall, parent, { wait: false }))
+    )
       return null;
     let cursor: string | null = null;
     for (let n = 0; n < LIKES_COMMENT_PAGES && until - Date.now() > 0; n++) {
@@ -602,13 +600,15 @@ export class RemoteGroupsService {
    * Whether what is under `post` (on `wall`) is read from the server of
    * `wall` for `viewer`: someone signed in here, on the wall of a person
    * of another server, a post of their server, which isn't blocked and
-   * says it answers for its people, waited for no longer than for counts
-   * (what is kept here shows until it is known).
+   * says it answers for its people: waited for no longer than for counts
+   * when `wait` (the comments), else as far as is known now (a like's
+   * count); what is kept here shows until it is known.
    */
   private async readsFromPerson(
     viewer: Viewer,
     wall: Actor,
     post: Pick<Post, 'uri'>,
+    { wait }: { wait: boolean },
   ): Promise<boolean> {
     return (
       wall.type === 'person' &&
@@ -616,18 +616,34 @@ export class RemoteGroupsService {
       !!viewer.id &&
       ofServer(wall, post.uri) &&
       !(await this.blocks.isBlockedUrl(wall.uri)) &&
-      (await inTime(this.answersForPeople(wall), STATES_TIMEOUT_MS, false))
+      (wait
+        ? await inTime(
+            this.saysItAnswersForPeople(wall),
+            STATES_TIMEOUT_MS,
+            false,
+          )
+        : this.knownToAnswerForPeople(wall))
     );
   }
 
   /**
-   * Whether the server of `actor` (on another server) answers for its
-   * people (NodeInfo): only one that says so is asked about their posts;
-   * one that says no, or is silent about it, is not.
+   * Whether the server of `actor` (on another server) says it answers for
+   * its people (NodeInfo): only one that says so is asked about their
+   * posts; one that says no, or is silent about it, is not.
    */
-  private async answersForPeople(actor: Actor): Promise<boolean> {
+  private async saysItAnswersForPeople(actor: Actor): Promise<boolean> {
     const host = new URL(actor.uri).host;
     return (await this.peers.status(host, 'profiles')) === 'yes';
+  }
+
+  /**
+   * `saysItAnswersForPeople()`, as far as is known now, never waited for
+   * (GroupPeers.cached()): a server not known yet says no this time, and
+   * is asked in the background, for the next.
+   */
+  private knownToAnswerForPeople(actor: Actor): boolean {
+    const host = new URL(actor.uri).host;
+    return this.peers.cached(host, 'profiles') === 'yes';
   }
 
   /** Those of the posts (or comments) `ids` that `viewer` likes here. */
@@ -699,7 +715,7 @@ export class RemoteGroupsService {
    * `viewer`, kept here by uri (for their ids here), each with its likes
    * as that server counts them: on the wall of a group of another server
    * (its silence a 502), or of a person of another server, for a post of
-   * theirs, when it answers for its people (`readsFromPerson()`), asked
+   * theirs, when it says it answers for its people (`readsFromPerson()`), asked
    * in `viewer`'s name. Null for any other post, for a blocked server, and
    * while a person's server is silent (or not known yet to answer for its
    * people): what is kept here shows, as before.
@@ -712,7 +728,10 @@ export class RemoteGroupsService {
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
     if (!wall || wall.domain === null) return null;
     const group = wall.type === 'group';
-    if (!group && !(await this.readsFromPerson(viewer, wall, post)))
+    if (
+      !group &&
+      !(await this.readsFromPerson(viewer, wall, post, { wait: true }))
+    )
       return null;
     const query = new URLSearchParams({
       uri: post.uri,

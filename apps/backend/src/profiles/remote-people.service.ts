@@ -197,7 +197,7 @@ export class RemotePeopleService {
       accent: appearance?.accent ?? 'sand',
       coverPattern: appearance?.coverPattern ?? 'weave',
     } as const;
-    if (!(await this.answersForPeople(person))) {
+    if (!(await this.mayAnswerForPeople(person))) {
       await this.readAgainLater(person);
       const { avatar } = await this.pictures(appearance?.avatarMediaId, null);
       return this.basicsOf(shown, BASICS_LAYOUT, avatar, null, {
@@ -285,7 +285,7 @@ export class RemotePeopleService {
     if (!viewer?.id) throw wallNotFound();
     const person = await this.person(viewer, name, wallNotFound);
     const kept = { person, posts: [], nextCursor: null, unreachable: true };
-    if (!(await this.answersForPeople(person))) return kept;
+    if (!(await this.mayAnswerForPeople(person))) return kept;
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
     try {
@@ -328,7 +328,7 @@ export class RemotePeopleService {
   async albums(viewer: Viewer | null, name: string): Promise<AlbumList> {
     if (!viewer?.id) throw profileNotFound();
     const person = await this.person(viewer, name, profileNotFound);
-    if (!(await this.answersForPeople(person))) return NO_ALBUMS;
+    if (!(await this.mayAnswerForPeople(person))) return NO_ALBUMS;
     const list = await this.relayed(person, () =>
       this.call(
         viewer,
@@ -408,7 +408,7 @@ export class RemotePeopleService {
       this.handleOf(owner),
       albumNotFound,
     );
-    if (!(await this.answersForPeople(person))) throw albumNotFound();
+    if (!(await this.mayAnswerForPeople(person))) throw albumNotFound();
     const answer = await this.relayed(person, () =>
       this.call(viewer, person, `/albums/${album.sourceId}`, remoteAlbumSchema),
     );
@@ -588,7 +588,7 @@ export class RemotePeopleService {
   ): Promise<PostPhotoPage> {
     if (!viewer?.id) throw profileNotFound();
     const person = await this.person(viewer, name, profileNotFound);
-    if (!(await this.answersForPeople(person)))
+    if (!(await this.mayAnswerForPeople(person)))
       return { items: [], nextCursor: null };
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
@@ -831,10 +831,11 @@ export class RemotePeopleService {
   }
 
   /**
-   * Whether the person's server answers for its people (NodeInfo); a
-   * silent one is asked all the same (its silence shows then).
+   * Whether the person's server may answer for its people (NodeInfo):
+   * one that says so, and a silent one, which is asked all the same (its
+   * silence shows then); not one that says no.
    */
-  private async answersForPeople(person: Actor): Promise<boolean> {
+  private async mayAnswerForPeople(person: Actor): Promise<boolean> {
     const status = await this.peers.status(
       new URL(person.uri).host,
       'profiles',
