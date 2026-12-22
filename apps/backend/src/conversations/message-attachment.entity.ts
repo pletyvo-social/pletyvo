@@ -38,6 +38,7 @@ import { Message } from './message.entity.js';
 export class MessageAttachment {
   @PrimaryColumn('uuid', {
     primaryKeyConstraintName: 'message_attachments_pkey',
+    default: () => 'uuidv7()',
   })
   id: string;
 

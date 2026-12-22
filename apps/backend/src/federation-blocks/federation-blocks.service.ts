@@ -5,7 +5,6 @@ import type { Redis } from 'ioredis';
 import { In, type Repository } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
-import { newId } from '../common/ids.js';
 import { REDIS } from '../common/redis.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import type { User } from '../users/user.entity.js';
@@ -169,11 +168,11 @@ export class FederationBlocks {
     // One statement, whatever runs beside it: the row, and whether it is new
     // (a row this statement inserted has no xmax).
     const [row] = (await this.rules.query(
-      `INSERT INTO blocked_domains (id, domain) VALUES ($1, $2)
+      `INSERT INTO blocked_domains (domain) VALUES ($1)
        ON CONFLICT ON CONSTRAINT blocked_domains_domain_key
          DO UPDATE SET domain = EXCLUDED.domain
        RETURNING id, domain, created_at AS "createdAt", (xmax = 0) AS inserted`,
-      [newId(), domain],
+      [domain],
     )) as (BlockedDomain & { inserted: boolean })[];
     if (row.inserted)
       this.activity.record('moderation.domain_blocked', {

@@ -41,7 +41,10 @@ import {
 @Index('notifications_post_id_idx', ['postId'])
 export class Notification {
   /** UUIDv7: the order of the list, its cursor, and the "read up to" marker. */
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'notifications_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'notifications_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'recipient_user_id' })

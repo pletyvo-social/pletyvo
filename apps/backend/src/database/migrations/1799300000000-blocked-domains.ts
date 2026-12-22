@@ -15,7 +15,7 @@ CREATE TABLE blocked_domains (
   CONSTRAINT blocked_domains_pkey PRIMARY KEY (id),
   CONSTRAINT blocked_domains_domain_key UNIQUE (domain)
 );
-INSERT INTO blocked_domains (id, domain) VALUES ('019b4a3c-5e00-7000-8000-000000000001', 'ru');
+INSERT INTO blocked_domains (id, domain) VALUES (uuidv7(), 'ru');
 `);
   }
 

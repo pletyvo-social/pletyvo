@@ -39,7 +39,10 @@ import { Actor } from '../actors/actor.entity.js';
 @Index('conversations_actor_high_id_idx', ['actorHighId'])
 @Index('conversations_opened_by_actor_id_idx', ['openedByActorId'])
 export class Conversation {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'conversations_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'conversations_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   /** The two people, the lesser id first, so a pair has one row. */

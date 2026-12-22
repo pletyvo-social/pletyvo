@@ -26,7 +26,10 @@ import { Media } from '../media/media.entity.js';
 // For the foreign key: deleting a picture looks for albums it covers.
 @Index('photo_albums_cover_media_id_idx', ['coverMediaId'])
 export class PhotoAlbum {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'photo_albums_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'photo_albums_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   @Column('uuid', { name: 'owner_actor_id' })

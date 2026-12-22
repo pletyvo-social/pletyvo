@@ -44,6 +44,7 @@ export type ModerationActionType = (typeof MODERATION_ACTIONS)[number];
 export class ModerationAction {
   @PrimaryColumn('uuid', {
     primaryKeyConstraintName: 'moderation_actions_pkey',
+    default: () => 'uuidv7()',
   })
   id: string;
 

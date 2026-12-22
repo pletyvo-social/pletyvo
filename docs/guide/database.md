@@ -6,7 +6,7 @@ The schema is defined by the hand-written migrations in [`apps/backend/src/datab
 
 ## Rules for every table
 
-- **Ids are UUIDv7**, generated in the app by `newId()` (`src/common/ids.ts`). They are ordered by time, so `ORDER BY id DESC` is newest first and an id works as a page cursor.
+- **Ids are UUIDv7**, made by the database (`DEFAULT uuidv7()`), or by the app with `newId()` (`src/common/ids.ts`) when it needs the id before the INSERT. They are ordered by time, so `ORDER BY id DESC` is newest first and an id works as a page cursor.
 - **Times are `timestamptz`.**
 - **Enumerations are `text` with a `CHECK`**, not Postgres enums, so adding a value is one migration that swaps the constraint.
 - **Constraints have explicit names** (`posts_wall_actor_id_fkey`, `users_email_check`), which makes errors and migrations readable.

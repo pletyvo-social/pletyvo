@@ -14,7 +14,10 @@ import {
 @Entity('blocked_domains')
 @Unique('blocked_domains_domain_key', ['domain'])
 export class BlockedDomain {
-  @PrimaryColumn('uuid', { primaryKeyConstraintName: 'blocked_domains_pkey' })
+  @PrimaryColumn('uuid', {
+    primaryKeyConstraintName: 'blocked_domains_pkey',
+    default: () => 'uuidv7()',
+  })
   id: string;
 
   /** The rule, in canonical form (`ru`, `someserver.ru`, `xn--p1ai`, `::1`). */
