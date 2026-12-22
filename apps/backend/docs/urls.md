@@ -137,6 +137,9 @@ Posts that stay on the wall (`wall_only`) are never answered.
 | --- | --- |
 | The person, as the asking person may see them | `GET {base}/people-api/people/{username}` |
 | Their posts the asking person may read | `GET {base}/people-api/people/{username}/posts` (`?cursor=`, `?limit=`) |
+| Their albums | `GET {base}/people-api/people/{username}/albums` |
+| An album with its photos | `GET {base}/people-api/albums/{id}` |
+| The pictures of their posts | `GET {base}/people-api/people/{username}/photos` (`?cursor=`, `?limit=`) |
 
 The likes and comments of their posts, and a post's comments, are read
 from the group API's routes, which answer for posts on a person's wall

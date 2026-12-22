@@ -9784,6 +9784,164 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /people-api/people/{name}/albums:
+    get:
+      summary: A person's albums, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it. The person is treated as someone without an account here, as a visitor is, but for a friend, who reads what friends read. Their photo albums, and how many pictures their posts the person who asks may read have."
+      operationId: peopleApiAlbums
+      tags:
+        - PeopleApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: A username.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        "200":
+          description: The albums.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteAlbumList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /people-api/albums/{id}:
+    get:
+      summary: A photo album, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it. The person is treated as someone without an account here, as a visitor is, but for a friend, who reads what friends read. The album with its photos, oldest first."
+      operationId: peopleApiAlbum
+      tags:
+        - PeopleApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteAlbum"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `ALBUM_NOT_FOUND`: No album by that id, or its owner's profile is hidden from the person who asks."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /people-api/people/{name}/photos:
+    get:
+      summary: The pictures of a person's posts, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it. The person is treated as someone without an account here, as a visitor is, but for a friend, who reads what friends read. The pictures of the posts on their wall the person who asks may read, a page of posts at a time, newest first. Never those of posts that stay on the wall here (`wall_only`)."
+      operationId: peopleApiPhotos
+      tags:
+        - PeopleApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: A username.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page; each has up to ten photos.
+          schema:
+            default: 10
+            type: integer
+            minimum: 1
+            maximum: 20
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePostPhotoPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     bearer:
@@ -12891,7 +13049,7 @@ components:
                 maxLength: 30
               url:
                 type: string
-                maxLength: 2000
+                maxLength: 20000
                 format: uri
             required:
               - label
@@ -13062,4 +13220,156 @@ components:
         - pinned
         - createdAt
         - editedAt
+      additionalProperties: false
+    RemoteAlbumList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteAlbumSummary"
+          description: Recently changed first.
+        fromPosts:
+          type: object
+          properties:
+            photoCount:
+              type: integer
+              minimum: 0
+          required:
+            - photoCount
+          additionalProperties: false
+          description: Pictures in their own posts on their wall that the asking person may read.
+      required:
+        - items
+        - fromPosts
+      additionalProperties: false
+    RemoteAlbumSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The album, on this server.
+        title:
+          type: string
+          maxLength: 200
+        description:
+          nullable: true
+          type: string
+        cover:
+          nullable: true
+          description: The photo chosen for it, else its newest; null when empty.
+          allOf:
+            - $ref: "#/components/schemas/RemoteImage"
+        photoCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - title
+        - description
+        - cover
+        - photoCount
+        - createdAt
+        - updatedAt
+      additionalProperties: false
+    RemoteAlbum:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The album, on this server.
+        title:
+          type: string
+          maxLength: 200
+        description:
+          nullable: true
+          type: string
+        cover:
+          nullable: true
+          description: The photo chosen for it, else its newest; null when empty.
+          allOf:
+            - $ref: "#/components/schemas/RemoteImage"
+        photoCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        photos:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+                description: The picture (media), on this server.
+              image:
+                $ref: "#/components/schemas/RemoteImage"
+              caption:
+                nullable: true
+                type: string
+              addedAt:
+                type: string
+                format: date-time
+            required:
+              - id
+              - image
+              - caption
+              - addedAt
+            additionalProperties: false
+          description: All of them, oldest first.
+      required:
+        - id
+        - title
+        - description
+        - cover
+        - photoCount
+        - createdAt
+        - updatedAt
+        - photos
+      additionalProperties: false
+    RemotePostPhotoPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              postUri:
+                type: string
+                maxLength: 2048
+                format: uri
+                description: The post's ActivityPub id.
+              image:
+                $ref: "#/components/schemas/RemoteImage"
+              createdAt:
+                description: When the post was written.
+                type: string
+                format: date-time
+            required:
+              - postUri
+              - image
+              - createdAt
+            additionalProperties: false
+          description: Newest post first, its pictures in order.
+        nextCursor:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
       additionalProperties: false

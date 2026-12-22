@@ -1,5 +1,7 @@
 import { DataSource } from 'typeorm';
+import { remotePersonCardSchema } from '../src/profiles/people-api.views.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { geotaggedJpeg } from './support/images.js';
 import { befriendRemote, signedApi } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
 
@@ -273,5 +275,153 @@ describe('The API between servers for people (e2e)', () => {
       uri: open,
       content: 'Hello',
     }).expect(404);
+  });
+
+  const upload = async (person: Person): Promise<string> =>
+    (
+      await http()
+        .post('/api/v1/media')
+        .set(person.auth)
+        .field('kind', 'post_image')
+        .attach('file', await geotaggedJpeg(320, 240), 'photo.jpg')
+        .expect(201)
+    ).body.id as string;
+  const album = async (person: Person, title: string, photos = 0) => {
+    const id = (
+      await http()
+        .post('/api/v1/albums')
+        .set(person.auth)
+        .send({ title, description: 'About it' })
+        .expect(201)
+    ).body.id as string;
+    const mediaIds: string[] = [];
+    for (let i = 0; i < photos; i++) mediaIds.push(await upload(person));
+    if (photos > 0)
+      await http()
+        .post(`/api/v1/albums/${id}/photos`)
+        .set(person.auth)
+        .send({ mediaIds })
+        .expect(200);
+    return { id, mediaIds };
+  };
+
+  it("lists a public person's albums", async () => {
+    const { person } = await someone();
+    const { id } = await album(person, 'Trams', 2);
+    const res = await api('GET', `${card(person)}/albums`).expect(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.body.items).toEqual([
+      {
+        id,
+        title: 'Trams',
+        description: 'About it',
+        cover: expect.objectContaining({
+          url: expect.stringMatching(/^https?:/),
+          smallUrl: expect.stringMatching(/^https?:/),
+        }),
+        photoCount: 2,
+        createdAt: expect.any(String),
+        updatedAt: expect.any(String),
+      },
+    ]);
+    expect(res.body.fromPosts).toEqual({ photoCount: 0 });
+  });
+
+  it('an album with its photos, oldest first', async () => {
+    const { person } = await someone();
+    const { id, mediaIds } = await album(person, 'Trams', 3);
+    const res = await api('GET', `/people-api/albums/${id}`).expect(200);
+    expect(res.body).toMatchObject({ id, title: 'Trams', photoCount: 3 });
+    expect(res.body.photos.map((p: { id: string }) => p.id)).toEqual(mediaIds);
+    expect(res.body.photos[0]).toMatchObject({
+      caption: null,
+      addedAt: expect.any(String),
+      image: { url: expect.stringMatching(/^https?:/) },
+    });
+  });
+
+  it('404 for an album of a person hidden from the signer', async () => {
+    const { person } = await someone();
+    const { id } = await album(person, 'Hidden', 1);
+    await http()
+      .patch('/api/v1/profiles/me/settings')
+      .set(person.auth)
+      .send({ profileVisibility: 'signed_in' })
+      .expect(200);
+    for (const path of [
+      `/people-api/albums/${id}`,
+      `${card(person)}/albums`,
+      `${card(person)}/photos`,
+    ]) {
+      const res = await api('GET', path).expect(404);
+      expect(res.body.errorCode).toMatch(/^(ALBUM|PROFILE)_NOT_FOUND$/);
+    }
+    expect(
+      (await api('GET', `/people-api/albums/${id}`).expect(404)).body.errorCode,
+    ).toBe('ALBUM_NOT_FOUND');
+    await api('GET', `/people-api/albums/${crypto.randomUUID()}`).expect(404);
+  });
+
+  it('401 on the album routes without a signature', async () => {
+    const { person } = await someone();
+    const { id } = await album(person, 'Any');
+    for (const path of [
+      `${card(person)}/albums`,
+      `${card(person)}/photos`,
+      `/people-api/albums/${id}`,
+    ])
+      await http().get(path).expect(401);
+  });
+
+  it('photos from posts include only posts the signer may read', async () => {
+    const { person } = await someone();
+    const post = async (visibility: string) => {
+      const mediaId = await upload(person);
+      const res = await http()
+        .post(`/api/v1/walls/${person.account.username}/posts`)
+        .set(person.auth)
+        .send({ content: visibility, visibility, mediaIds: [mediaId] })
+        .expect(201);
+      return { mediaId, uri: res.body.url as string };
+    };
+    const open = await post('public');
+    await post('followers');
+    await post('wall_only');
+
+    const res = await api('GET', `${card(person)}/photos`).expect(200);
+    expect(res.body.items).toEqual([
+      {
+        postUri: open.uri,
+        image: expect.objectContaining({ url: expect.any(String) }),
+        createdAt: expect.any(String),
+      },
+    ]);
+    expect(res.body.nextCursor).toBeNull();
+    const albums = await api('GET', `${card(person)}/albums`).expect(200);
+    expect(albums.body.fromPosts).toEqual({ photoCount: 1 });
+
+    await befriendRemote(t, person, b);
+    const friend = await api('GET', `${card(person)}/photos`).expect(200);
+    // A friend reads the friends-only post too; never the wall-only one.
+    expect(friend.body.items).toHaveLength(2);
+    const paged = await api('GET', `${card(person)}/photos?limit=1`).expect(
+      200,
+    );
+    expect(paged.body.items).toHaveLength(1);
+    expect(paged.body.nextCursor).not.toBeNull();
+  });
+
+  it('a long link in another script never breaks the card', async () => {
+    const { person } = await someone();
+    // Under 2000 characters as typed, far over once percent-encoded.
+    const url = `https://example.org/${'ї'.repeat(1900)}`;
+    await http()
+      .patch('/api/v1/profiles/me')
+      .set(person.auth)
+      .send({ links: [{ label: 'Long', url }] })
+      .expect(200);
+    const res = await api('GET', card(person)).expect(200);
+    expect(res.body.links[0].url.length).toBeGreaterThan(2048);
+    expect(remotePersonCardSchema.safeParse(res.body).success).toBe(true);
   });
 });

@@ -22,6 +22,14 @@ import {
  * profiles here (profile.schemas.ts).
  */
 
+/**
+ * A link on a profile. Here it is checked at 2000 characters as typed and
+ * stored as the URL class writes it, percent-encoded: up to nine times
+ * longer for a non-ASCII path. The card must take whatever is stored, or
+ * one long link would make the whole person unreachable.
+ */
+const linkUrl = z.url({ protocol: /^https?$/ }).max(20_000);
+
 /** A person here, as the asking person may see their profile. */
 export const remotePersonCardSchema = z
   .object({
@@ -35,7 +43,7 @@ export const remotePersonCardSchema = z
       .nullable()
       .describe('"About me", plain text with line breaks.'),
     links: z
-      .array(z.object({ label: z.string().max(30), url: webUrl().max(2000) }))
+      .array(z.object({ label: z.string().max(30), url: linkUrl }))
       .max(MAX_PROFILE_LINKS),
     location: z.string().max(100).nullable(),
     music: z
@@ -105,3 +113,70 @@ export const remoteWallPostPageSchema = z
   })
   .meta({ id: 'RemoteWallPostPage' });
 export type RemoteWallPostPage = z.infer<typeof remoteWallPostPageSchema>;
+
+/** A picture and what is said of it, for the albums and photos below. */
+const remoteAlbumFields = {
+  id: z.uuid().describe('The album, on this server.'),
+  title: z.string().max(200),
+  description: z.string().nullable(),
+  cover: remoteImageSchema
+    .nullable()
+    .describe('The photo chosen for it, else its newest; null when empty.'),
+  photoCount: z.int().min(0),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+};
+
+export const remoteAlbumSummarySchema = z
+  .object(remoteAlbumFields)
+  .meta({ id: 'RemoteAlbumSummary' });
+export type RemoteAlbumSummary = z.infer<typeof remoteAlbumSummarySchema>;
+
+/** A person's albums, and a count of the pictures of their own posts. */
+export const remoteAlbumListSchema = z
+  .object({
+    items: z
+      .array(remoteAlbumSummarySchema)
+      .describe('Recently changed first.'),
+    fromPosts: z
+      .object({ photoCount: z.int().min(0) })
+      .describe(
+        'Pictures in their own posts on their wall that the asking person may read.',
+      ),
+  })
+  .meta({ id: 'RemoteAlbumList' });
+export type RemoteAlbumList = z.infer<typeof remoteAlbumListSchema>;
+
+export const remoteAlbumSchema = z
+  .object({
+    ...remoteAlbumFields,
+    photos: z
+      .array(
+        z.object({
+          id: z.uuid().describe('The picture (media), on this server.'),
+          image: remoteImageSchema,
+          caption: z.string().nullable(),
+          addedAt: z.coerce.date(),
+        }),
+      )
+      .describe('All of them, oldest first.'),
+  })
+  .meta({ id: 'RemoteAlbum' });
+export type RemoteAlbum = z.infer<typeof remoteAlbumSchema>;
+
+/** The pictures of a person's own posts, a page of posts at a time. */
+export const remotePostPhotoPageSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          postUri: webUrl().describe("The post's ActivityPub id."),
+          image: remoteImageSchema,
+          createdAt: z.coerce.date().describe('When the post was written.'),
+        }),
+      )
+      .describe('Newest post first, its pictures in order.'),
+    nextCursor: z.uuid().nullable(),
+  })
+  .meta({ id: 'RemotePostPhotoPage' });
+export type RemotePostPhotoPage = z.infer<typeof remotePostPhotoPageSchema>;

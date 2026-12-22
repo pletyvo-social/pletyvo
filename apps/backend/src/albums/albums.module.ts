@@ -24,5 +24,6 @@ import { PhotoAlbum } from './photo-album.entity.js';
   ],
   controllers: [ProfilePhotosController, AlbumsController],
   providers: [AlbumsService],
+  exports: [AlbumsService],
 })
 export class AlbumsModule {}

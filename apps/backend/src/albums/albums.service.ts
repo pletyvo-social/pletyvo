@@ -13,6 +13,7 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { MAX_ALBUM_PHOTOS, MAX_ALBUMS } from './album-options.js';
 import { AlbumPhoto } from './album-photo.entity.js';
@@ -86,7 +87,7 @@ export class AlbumsService {
   ) {}
 
   /** A person's albums, and the photos of their own posts. */
-  async list(username: string, viewer: User | null): Promise<AlbumList> {
+  async list(username: string, viewer: Viewer | null): Promise<AlbumList> {
     const owner = await this.visiblePerson(username, viewer);
     const albums = await this.db.getRepository(PhotoAlbum).find({
       where: { ownerActorId: owner.id },
@@ -166,7 +167,7 @@ export class AlbumsService {
   /** The pictures of a person's own posts, a page of posts at a time. */
   async postPhotos(
     username: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     { cursor, limit }: PostPhotosQuery,
   ): Promise<PostPhotoPage> {
     const owner = await this.visiblePerson(username, viewer);
@@ -206,7 +207,7 @@ export class AlbumsService {
   }
 
   /** One album with its photos. */
-  async get(id: string, viewer: User | null): Promise<AlbumView> {
+  async get(id: string, viewer: Viewer | null): Promise<AlbumView> {
     const album = await this.db.getRepository(PhotoAlbum).findOneBy({ id });
     if (!album) throw albumNotFound();
     const owner = await this.actors.findById(album.ownerActorId);
@@ -432,11 +433,14 @@ export class AlbumsService {
   /** A local person whose profile the viewer may see; 404 otherwise. */
   private async visiblePerson(
     username: string,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Actor> {
+    // `me` is for someone signed in here; one of another server has no `me`.
     const actor =
       username === 'me'
-        ? (viewer?.actor ?? null)
+        ? viewer?.id != null
+          ? await this.actors.findById(viewer.actorId)
+          : null
         : await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') {
       throw new AppException(
@@ -537,7 +541,7 @@ export class AlbumsService {
   private async view(
     album: PhotoAlbum,
     owner: Actor,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<AlbumView> {
     const photos = await this.db.getRepository(AlbumPhoto).find({
       where: { albumId: album.id },

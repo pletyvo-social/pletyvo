@@ -181,6 +181,21 @@ describe('The API between servers for group members (e2e)', () => {
       expect(uris(posts)).not.toContain(closed);
     });
 
+    it('still answers a wall_only post of the group to someone of another server', async () => {
+      const { owner, slug } = await group();
+      const wallOnly = (
+        await http()
+          .post(`/api/v1/walls/${slug}/posts`)
+          .set(owner.auth)
+          .send({ content: 'On the wall only', visibility: 'wall_only' })
+          .expect(201)
+      ).body.url as string;
+      const posts = await api('GET', `/groups/${slug}/posts`).expect(200);
+      expect(posts.body.items).toContainEqual(
+        expect.objectContaining({ uri: wallOnly, visibility: 'wall_only' }),
+      );
+    });
+
     it('shows a member the posts for members too, newest first, in pages', async () => {
       const { slug, open, closed } = await member();
       const card = (await api('GET', `/groups/${slug}`).expect(200))
