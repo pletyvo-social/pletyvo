@@ -249,7 +249,7 @@ sequenceDiagram
 - **Who may open it.** Only people signed in on B. Nothing is asked of a server that B blocks.
 - **When A is down.** The page shows what Alice's public actor document says: her name, bio and avatar, and her cover when the document names it. It says that A isn't answering, and shows no counts or profile fields. The wall shows the posts kept on B that Bob may read. Her albums and photos answer that A can't be reached.
 
-Not yet: writing on the wall of a person on another server, and the page of a person who shows their profile to signed-in people only. For now their server answers "not found"; later their friends on other servers will see it.
+Not yet: writing on the wall of a person on another server, and seeing the page of a person who shows their profile to signed-in people only. For now their server answers "not found"; later their friends on other servers will see it.
 
 ### Avatars, covers and bios
 
