@@ -5,6 +5,7 @@ import { RemoteGroupMemberships } from './remote-group-memberships.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { RemoteGroup } from '../groups/remote-group.entity.js';
 import { Persona } from '../personas/persona.entity.js';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -13,6 +14,7 @@ import { Actor } from '../actors/actor.entity.js';
 import { ActorsModule } from '../actors/actors.module.js';
 import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
+import { RedisModule } from '../common/redis.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
 import { FederationBlocksModule } from '../federation-blocks/federation-blocks.module.js';
@@ -50,11 +52,19 @@ import { LikeFederation } from './like-federation.js';
 import { ReactionFederation } from './reaction-federation.js';
 import { MessageFederation } from './message-federation.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
+import { RemoteActorPicturesBackfill } from './remote-actor-pictures.backfill.js';
+import {
+  REMOTE_ACTOR_PICTURES_JOB_OPTIONS,
+  REMOTE_ACTOR_PICTURES_QUEUE,
+  RemoteActorPicturesJobs,
+} from './remote-actor-pictures.jobs.js';
+import { RemoteActorPicturesProcessor } from './remote-actor-pictures.processor.js';
 import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { RemotePictures } from './remote-pictures.js';
+import { UnusablePictures } from './unusable-pictures.js';
 import { RemotePosts } from './remote-posts.js';
 import { RemoteWallPosts } from './remote-wall-posts.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -73,8 +83,10 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
  * server, what other servers ask for with signed requests (which Nest
  * answers), and what this one asks them for; and the APIs between Pletyvo
  * servers that groups and people elsewhere are asked through, with the
- * posts and pictures their answers bring kept here. Its middleware is
- * mounted by configureApp(), ahead of Nest's.
+ * posts and pictures their answers bring kept here; and copies here of
+ * the avatars of people and groups elsewhere, made by a queue of its own
+ * (RemoteActorPicturesProcessor). Its middleware is mounted by
+ * configureApp(), ahead of Nest's.
  */
 @Module({
   imports: [
@@ -92,6 +104,10 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       UndoneLike,
       User,
     ]),
+    BullModule.registerQueue({
+      name: REMOTE_ACTOR_PICTURES_QUEUE,
+      defaultJobOptions: REMOTE_ACTOR_PICTURES_JOB_OPTIONS,
+    }),
     ActorsModule,
     BackgroundJobsModule,
     ClockModule,
@@ -103,6 +119,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     StickersModule,
     MediaModule,
     ProfilesModule,
+    RedisModule,
   ],
   controllers: [FederationPagesController, E2eeFederationController],
   providers: [
@@ -145,6 +162,10 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     BetweenServers,
     RemotePictures,
     RemoteWallPosts,
+    RemoteActorPicturesJobs,
+    RemoteActorPicturesProcessor,
+    RemoteActorPicturesBackfill,
+    UnusablePictures,
   ],
   exports: [
     FEDERATION_SETTINGS,
@@ -159,6 +180,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     BetweenServers,
     RemotePictures,
     RemoteWallPosts,
+    RemoteActorPicturesJobs,
   ],
 })
 export class FederationModule {}

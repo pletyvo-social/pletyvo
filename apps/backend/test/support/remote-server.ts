@@ -76,6 +76,11 @@ export class RemoteServer {
     body: unknown;
     signedBy: string | null;
   }[] = [];
+  /**
+   * Fields over the actor's own document (`/actor`), as its server would
+   * change them: an avatar (`icon`), a cover (`image`), a bio (`summary`).
+   */
+  actorFields: Record<string, unknown> = {};
   private server!: Server;
   private keys!: CryptoKeyPair;
   private publicKeyPem!: string;
@@ -92,7 +97,9 @@ export class RemoteServer {
       if (remote.hanging.has(new URL(req.url!, 'http://x').pathname)) return;
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
-        res.end(JSON.stringify(remote.actorDocument()));
+        res.end(
+          JSON.stringify({ ...remote.actorDocument(), ...remote.actorFields }),
+        );
         return;
       }
       if (req.method === 'GET' && req.url === '/neighbour') {

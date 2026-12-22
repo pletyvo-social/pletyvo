@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, Repository } from 'typeorm';
 import { AppException } from '../common/app.exception.js';
@@ -6,6 +7,7 @@ import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ActorKey } from './actor-key.entity.js';
+import { ACTOR_EVENTS, type RemoteStoredEvent } from './actor.events.js';
 import { generateActorKeys, type KeyPairPem } from './actor-keys.js';
 import type { ActorType } from './actor-type.js';
 import { Actor } from './actor.entity.js';
@@ -55,6 +57,7 @@ export class ActorsService {
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly urls: InstanceUrls,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -113,7 +116,8 @@ export class ActorsService {
    * Stores a remote actor, or refreshes the one with the same `uri`. A name
    * another actor of that server already has here (a renamed account, or a
    * server whose people and groups share names) is left out: the uri is
-   * what identifies a remote actor, the name is only shown.
+   * what identifies a remote actor, the name is only shown. Once written,
+   * `ACTOR_EVENTS.remoteStored` is emitted (its pictures may have changed).
    */
   async upsertRemote(input: RemoteActorInput): Promise<Actor> {
     const save = (username: string | null) =>
@@ -151,7 +155,11 @@ export class ActorsService {
       if (!isUniqueViolation(error, 'actors_username_domain_key')) throw error;
       await save(null);
     }
-    return this.actors.findOneByOrFail({ uri: input.uri });
+    const actor = await this.actors.findOneByOrFail({ uri: input.uri });
+    this.events.emit(ACTOR_EVENTS.remoteStored, {
+      actorId: actor.id,
+    } satisfies RemoteStoredEvent);
+    return actor;
   }
 
   /** A remote actor by its ActivityPub id. */
