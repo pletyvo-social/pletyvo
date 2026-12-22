@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { RedisModule } from '../common/redis.js';
 import { InstanceModule } from '../instance/instance.module.js';
+import { AdminGuard } from '../moderation/admin.guard.js';
 import { BlockedDomain } from './blocked-domain.entity.js';
+import { FederationBlocksController } from './federation-blocks.controller.js';
 import { FederationBlocks } from './federation-blocks.service.js';
 
 /**
@@ -16,7 +18,8 @@ import { FederationBlocks } from './federation-blocks.service.js';
     RedisModule,
     InstanceModule,
   ],
-  providers: [FederationBlocks],
+  controllers: [FederationBlocksController],
+  providers: [AdminGuard, FederationBlocks],
   exports: [FederationBlocks],
 })
 export class FederationBlocksModule {}
