@@ -3,6 +3,7 @@ import { ActivityLog } from '../src/common/activity-log.js';
 import { newId } from '../src/common/ids.js';
 import { FederatedActors } from '../src/federation/federated-actors.service.js';
 import { FederationService } from '../src/federation/federation.service.js';
+import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { RemoteActorLookup } from '../src/federation/remote-actor-lookup.js';
 import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -960,6 +961,29 @@ describe('Friends (e2e)', () => {
         { side: 'mine', status: 'accepted', uri: follow.id },
         { side: 'theirs', status: 'accepted', uri: back.id },
       ]);
+    });
+
+    it('takes no request from another server for a user whose profile is for signed-in people only, once theirs is withdrawn', async () => {
+      const olena = await registerUser(t);
+      await hideProfile(olena);
+      // Their request was there when the Follow came, and is gone by the
+      // time it is stored.
+      vi.spyOn(
+        t.app.get(InboxHandlers) as unknown as {
+          answers: () => Promise<boolean>;
+        },
+        'answers',
+      ).mockResolvedValue(true);
+      const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+      const back = remoteActivity(remote, 'Follow', actorUri(t, olena));
+      expect(await deliver(t, remote, inbox(olena), back)).toBe(202);
+      await until(async () => ignored.mock.calls.length > 0);
+
+      expect(ignored).toHaveBeenCalledWith(
+        expect.objectContaining({ id: new URL(back.id) }),
+        'its object is no actor here',
+      );
+      expect(await followsWith(olena)).toEqual([]);
     });
 
     it('accepts a request from another server once the user’s profile is for signed-in people only, and tells that server', async () => {

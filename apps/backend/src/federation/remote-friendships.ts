@@ -63,17 +63,21 @@ export class RemoteFriendships {
    * id): a friend request, or, when the person asked them first, a
    * friendship, which is answered with an Accept. Already friends, or a
    * follower from before requests, the follow takes the new Follow's id and
-   * is answered again; a request sent again only takes its id.
+   * is answered again; a request sent again only takes its id. Of a
+   * person who shows their profile to signed-in people only
+   * (`target.hidden`), only an answer to their own request is taken, as
+   * the follows are once locked: false, and nothing stored, when there is
+   * none (withdrawn meanwhile), else true.
    */
   async followed(
     follow: FollowActivity,
     remote: Actor,
     target: FederatedActor,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const local = target.actor;
     const followUri = follow.id!.href;
     const message = messageOf(follow);
-    const { accepted, requested } = await this.db.transaction(
+    const { accepted, requested, taken } = await this.db.transaction(
       async (manager) => {
         const followed = await this.follow(
           manager,
@@ -81,6 +85,7 @@ export class RemoteFriendships {
           remote,
           followUri,
           message,
+          target.hidden,
         );
         // A Follow can come again: each answer is new.
         if (followed.answer)
@@ -108,12 +113,15 @@ export class RemoteFriendships {
       });
     }
     this.outbox.notify();
+    return taken;
   }
 
   /**
    * What `remote`'s Follow `followUri` of the local person makes, in the
    * transaction `manager` (`followed()`): whether it is answered with an
-   * Accept, and the request it accepts, or the one it makes.
+   * Accept, and the request it accepts, or the one it makes. Nothing, not
+   * taken, when it is `answerOnly` and the person follows or asked nobody
+   * there.
    */
   private async follow(
     manager: EntityManager,
@@ -121,15 +129,22 @@ export class RemoteFriendships {
     remote: Actor,
     followUri: string,
     message: string | null,
-  ): Promise<{ answer: boolean; accepted?: Follow; requested?: string }> {
+    answerOnly: boolean,
+  ): Promise<{
+    answer: boolean;
+    taken: boolean;
+    accepted?: Follow;
+    requested?: string;
+  }> {
     const { mine, theirs } = await this.follows.pair(
       manager,
       local.id,
       remote.id,
     );
+    if (answerOnly && !mine) return { answer: false, taken: false };
     if (mine?.status === 'accepted' && theirs?.status === 'accepted') {
       await setUri(manager, theirs, followUri);
-      return { answer: true };
+      return { answer: true, taken: true };
     }
     if (mine) {
       // The person asked them first: this Follow says yes.
@@ -137,13 +152,13 @@ export class RemoteFriendships {
         mine: mine.uri,
         theirs: followUri,
       });
-      return { answer: true, accepted: mine };
+      return { answer: true, taken: true, accepted: mine };
     }
     if (theirs) {
       await setUri(manager, theirs, followUri);
       // A request still waits for the person; a follow from before
       // requests stays one, answered again (its server lost track).
-      return { answer: theirs.status === 'accepted' };
+      return { answer: theirs.status === 'accepted', taken: true };
     }
     const row = manager.create(Follow, {
       id: newId(),
@@ -154,7 +169,7 @@ export class RemoteFriendships {
       message,
     });
     await manager.insert(Follow, row);
-    return { answer: false, requested: row.id };
+    return { answer: false, taken: true, requested: row.id };
   }
 
   /**

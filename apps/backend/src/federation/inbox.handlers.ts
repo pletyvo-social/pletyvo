@@ -135,7 +135,11 @@ export class InboxHandlers {
         return this.ignore(follow, 'its actor has no usable address');
       }
       const remote = await this.actors.upsertRemote(input);
-      return this.friendships.followed(follow, remote, target);
+      // Checked again once the follows are locked: their request may be
+      // withdrawn by now.
+      if (!(await this.friendships.followed(follow, remote, target)))
+        return this.ignore(follow, 'its object is no actor here');
+      return;
     }
     const remote = await this.actors.upsertRemote(input);
     const followUri = follow.id.href;
