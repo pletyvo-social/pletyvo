@@ -199,7 +199,12 @@ export class FederationDelivery {
         ? await this.follows.remoteFollowers([group.actor.id])
         : [];
 
-    const [note] = await this.posts.notes(ctx, [post], { signal });
+    // Addressed as it is sent: by whether its author hid their profile
+    // when read above.
+    const [note] = await this.posts.notes(ctx, [post], {
+      signal,
+      hidden: new Set(author.hidden ? [author.actor.id] : []),
+    });
     if (change === 'deleted') {
       await this.send(
         handOff,
@@ -222,12 +227,14 @@ export class FederationDelivery {
       );
       // A sticker taken down: who followed its hidden author from before
       // and isn't their friend may still have the post as it was, to
-      // withdraw (they get no edits).
+      // withdraw (they get no edits). Not on a server the Update went to:
+      // a Delete ends its one copy there, for the friend too, and the
+      // Update keeps it for friends alone.
       if (stickerRemoved && elsewhere !== post.visibility) {
-        const friends = new Set(authorFollowers.map((f) => f.uri));
+        const updated = new Set(authorFollowers.map((f) => serverOf(f)));
         const others = (
           await this.follows.remoteFollowers([author.actor.id])
-        ).filter((follower) => !friends.has(follower.uri));
+        ).filter((follower) => !updated.has(serverOf(follower)));
         await this.send(
           handOff,
           post,
@@ -269,12 +276,22 @@ export class FederationDelivery {
   ): Promise<void> {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
-    const elsewhere = await this.posts.visibilityElsewhereOf(post);
-    const servers = await this.serversOf(post, elsewhere);
+    // Read once, for whom it goes to and whom it is addressed to alike.
+    const hidden = await this.posts.hiddenAmong([
+      post.authorActorId,
+      comment.authorActorId,
+    ]);
+    const elsewhere = visibilityElsewhere(post, hidden.has(post.authorActorId));
+    // The deletion of one under a public post, to whoever may have had it.
+    const servers = await this.serversOf(
+      post,
+      change === 'deleted' ? post.visibility : elsewhere,
+    );
     let note: Note;
     try {
       [note] = await this.posts.notes(handOff.ctx, [comment], {
         signal: handOff.signal,
+        hidden,
       });
     } catch (error) {
       // Whom it is for can't be told, and won't be: nothing to send, and
@@ -410,4 +427,12 @@ function toRecipient(follower: RemoteFollower): Recipient {
         : null,
     },
   };
+}
+
+/**
+ * The server a remote follower's activities are taken by: the origin of
+ * their inbox.
+ */
+function serverOf(follower: RemoteFollower): string {
+  return new URL(follower.inboxUrl).origin;
 }

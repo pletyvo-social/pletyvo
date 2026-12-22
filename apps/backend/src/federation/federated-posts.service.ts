@@ -421,8 +421,11 @@ export class FederatedPosts {
    * everyone (`as:Public`, listed or not); under a post that isn't public
    * where other servers have it (`visibilityElsewhere()`), also for its
    * author's followers collection, its readers, as comments under those
-   * are addressed (`notes()`). Never one for the people it
-   * names alone, nor one for its own author's followers.
+   * are addressed (`notes()`). So too under a public post a person here
+   * wrote on their own wall: what went out while they hid their profile
+   * stays for their friends where it went, after they open it again.
+   * Never one for the people it names alone, nor one for its own author's
+   * followers.
    */
   async isForReadersOf(
     ctx: Context<void>,
@@ -430,8 +433,17 @@ export class FederatedPosts {
     addressedTo: string[],
   ): Promise<boolean> {
     if (addressedTo.includes(PUBLIC_COLLECTION.href)) return true;
-    if ((await this.visibilityElsewhereOf(post)) === 'public') return false;
     const author = await this.actors.findOneBy({ id: post.authorActorId });
+    const sentForFriends =
+      author?.domain === null &&
+      author.type === 'person' &&
+      post.visibility === 'public' &&
+      post.wallActorId === post.authorActorId;
+    if (
+      !sentForFriends &&
+      (await this.visibilityElsewhereOf(post)) === 'public'
+    )
+      return false;
     const followers = author && (await this.followersOf(ctx, author));
     return !!followers && addressedTo.includes(followers.href);
   }
@@ -559,11 +571,18 @@ export class FederatedPosts {
    * the followers collection that server names for the post's author
    * (`followersOf()`), and throws ReadersUnknownError while that can't be
    * fetched, or ReadersGoneError when it names none. `signal` aborts what is fetched.
+   * `hidden`: which of the authors of the posts, and of those they are
+   * under, show their profile to signed-in people only, as whoever sends
+   * them read it (`hiddenAmong()`), so that whom a Note is addressed to
+   * and whom it goes to agree; read here when left out.
    */
   async notes(
     ctx: Context<void>,
     posts: Post[],
-    { signal }: { signal?: AbortSignal } = {},
+    {
+      signal,
+      hidden: knownHidden,
+    }: { signal?: AbortSignal; hidden?: ReadonlySet<string> } = {},
   ): Promise<Note[]> {
     if (posts.length === 0) return [];
     const sharedIds = [
@@ -592,9 +611,10 @@ export class FederatedPosts {
         order: { position: 'ASC' },
       }),
       sharedIds.length > 0 ? this.quotable(sharedIds) : [],
-      this.hiddenAmong(
-        [...posts, ...parents.values()].map((p) => p.authorActorId),
-      ),
+      knownHidden ??
+        this.hiddenAmong(
+          [...posts, ...parents.values()].map((p) => p.authorActorId),
+        ),
     ]);
     const quotes = new Map(shared.map((post) => [post.id, post.uri]));
     const images = await this.media.images(attached.map((m) => m.mediaId));
@@ -861,7 +881,11 @@ export class FederatedPosts {
    * Of the actors `ids`, the people here who show their profile to
    * signed-in people only (`hiddenElsewhereSql`).
    */
-  private async hiddenAmong(ids: readonly string[]): Promise<Set<string>> {
+  /**
+   * Which of the actors `ids` are people here who show their profile to
+   * signed-in people only (`hiddenElsewhereSql`).
+   */
+  async hiddenAmong(ids: readonly string[]): Promise<Set<string>> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return new Set();
     const rows = await this.actors

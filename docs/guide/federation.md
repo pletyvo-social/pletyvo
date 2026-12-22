@@ -61,7 +61,7 @@ sequenceDiagram
 - **Public posts** of people whose profile is open to everyone go to every server where someone follows the author. One delivery per server is enough (the server's *shared inbox*).
 - **Friends-only posts** leave the server only when the author wrote them on their own wall. They go only to the friends' own inboxes, one by one. Friends-only posts on someone else's wall stay on their server. If another server asks for such a post, it gets `404 Not Found` unless the request is signed by one of the author's friends.
 - **Profiles for signed-in people only.** Other servers can't find such a person by name and see only their name and a small avatar. Their friends on other servers count as signed in, though. Every post they write on their own wall, public ones too, goes to those friends as a friends-only post: to their own inboxes, addressed to the author's followers collection, so the friends' server keeps it for friends only. What anyone here says under it goes along. Their likes, comments and reactions under a friend's post go to that friend's server, which shows them to the post's readers. They can ask people on other servers to be friends, and write encrypted messages to their friends there. In groups, nothing they write leaves the server.
-- **A change of that setting** applies to what is sent from then on. Copies other servers already have stay as they are, and deletions still reach them.
+- **A change of that setting** applies to what is sent from then on. Copies other servers already have stay as they are, and deletions still reach them. A post sent to friends while the profile was for signed-in people only stays theirs there after the profile opens, and their replies to it are still taken.
 
 ## Trust and delivery
 

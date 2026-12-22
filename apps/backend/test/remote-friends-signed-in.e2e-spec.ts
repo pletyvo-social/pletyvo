@@ -1,14 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
+import type { OutboxHandlerContext } from '@nestjs/outbox';
 import { Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
 import type { Env } from '../src/config/env.schema.js';
+import { FederatedPosts } from '../src/federation/federated-posts.service.js';
 import { FederationDelivery } from '../src/federation/federation.delivery.js';
 import { FederationService } from '../src/federation/federation.service.js';
 import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { RemotePosts } from '../src/federation/remote-posts.js';
+import { Post } from '../src/posts/post.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
   actorUri,
@@ -65,13 +69,14 @@ describe('Friends on other servers of a person whose profile is for signed-in pe
 
   const pathOf = (url: string) => new URL(url).pathname;
 
-  const hideProfile = (person: Person) =>
+  const hideProfile = (person: Person, profileVisibility = 'signed_in') =>
     t
       .http()
       .patch('/api/v1/profiles/me/settings')
       .set(person.auth)
-      .send({ profileVisibility: 'signed_in' })
+      .send({ profileVisibility })
       .expect(200);
+  const openProfile = (person: Person) => hideProfile(person, 'everyone');
 
   const post = async (by: Person, content: string, visibility = 'public') =>
     (
@@ -83,14 +88,22 @@ describe('Friends on other servers of a person whose profile is for signed-in pe
         .expect(201)
     ).body as { id: string; url: string };
 
-  /** `server`'s actor following `person`, accepted, as a follower from before requests. */
-  const storeFollower = async (person: Person, server: RemoteServer) => {
+  /**
+   * `server`'s actor (or the other person there) following `person`,
+   * accepted, as a follower from before requests.
+   */
+  const storeFollower = async (
+    person: Person,
+    server: RemoteServer,
+    who: 'remote' | 'neighbour' = 'remote',
+  ) => {
+    const uri = who === 'remote' ? server.actorId : server.neighbourId;
     const remote = await t.app.get(ActorsService).upsertRemote({
       type: 'person',
-      uri: server.actorId,
-      username: 'remote',
+      uri,
+      username: who,
       domain: new URL(server.origin).host,
-      inboxUrl: `${server.origin}/inbox`,
+      inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: `${server.origin}/inbox`,
       displayName: 'Remote Person',
       publicKeyPem: null,
@@ -355,6 +368,156 @@ describe('Friends on other servers of a person whose profile is for signed-in pe
       expect((to as { id: URL }[]).map((r) => r.id.href)).toEqual([
         friend.actorId,
       ]);
+    });
+  });
+
+  describe('what other servers already have', () => {
+    /** A new person, a friend of `friend`'s person, who writes a public post. */
+    const setUp = async () => {
+      const person = await registerUser(t);
+      await befriendRemote(t, person, friend);
+      const actor = actorUri(t, person);
+      return { person, actor, followers: `${actor}/followers` };
+    };
+    const outboxContext = (key: string) =>
+      ({
+        message: { id: randomUUID(), key },
+        signal: new AbortController().signal,
+      }) as OutboxHandlerContext;
+    const by = (server: RemoteServer, type: string, url: string) =>
+      server.waitFor(
+        (a) =>
+          a.type === type &&
+          ((a.object as Received | undefined)?.id ?? a.object) === url,
+      );
+
+    it('takes their friends’ replies to a post sent while they hid their profile, once they open it', async () => {
+      const { person, followers } = await setUp();
+      await hideProfile(person);
+      const written = await post(person, 'Sent while hidden');
+      await by(friend, 'Create', written.url);
+      const created = vi.spyOn(t.app.get(RemotePosts), 'created');
+      const updated = vi.spyOn(t.app.get(RemotePosts), 'updated');
+      // As their server addresses what is said under a post for friends.
+      const reply = (n: number, content = `Reply ${n}`) => ({
+        id: `${friend.origin}/notes/kept-${written.id}-${n}`,
+        type: 'Note',
+        attributedTo: friend.actorId,
+        inReplyTo: written.url,
+        to: [followers],
+        content: `<p>${content}</p>`,
+        published: '2026-12-01T10:00:00Z',
+      });
+      const send = async (type: string, object: unknown) =>
+        expect(
+          await deliver(
+            t,
+            friend,
+            '/inbox',
+            remoteActivity(friend, type, object),
+          ),
+        ).toBe(202);
+      const comments = async () =>
+        (
+          (await t.app
+            .get(DataSource)
+            .query(
+              `SELECT content_html FROM posts WHERE reply_to_post_id = $1 AND deleted_at IS NULL`,
+              [written.id],
+            )) as { content_html: string }[]
+        )
+          .map((row) => row.content_html)
+          .sort();
+
+      await send('Create', reply(1));
+      await handled(created, 1);
+      await openProfile(person);
+
+      // Their copy is still for friends, and so is what is said under it.
+      await send('Create', reply(2));
+      await handled(created, 2);
+      await send('Update', {
+        ...reply(1, 'Reply 1, edited'),
+        updated: '2026-12-01T11:00:00Z',
+      });
+      await handled(updated, 1);
+      expect(await comments()).toEqual([
+        '<p>Reply 1, edited</p>',
+        '<p>Reply 2</p>',
+      ]);
+    });
+
+    it('withdraws a comment from whoever had it, once its author hid their profile', async () => {
+      const { person } = await setUp();
+      await storeFollower(person, follower);
+      const written = await post(person, 'Open to everyone');
+      await by(follower, 'Create', written.url);
+      const said = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${written.id}/comments`)
+          .set(person.auth)
+          .send({ content: 'Said in the open' })
+          .expect(201)
+      ).body as { id: string };
+      const url = `${base}/posts/${said.id}`;
+      await by(follower, 'Create', url);
+
+      await hideProfile(person);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${said.id}`)
+        .set(person.auth)
+        .expect(204);
+      await by(follower, 'Delete', url);
+    });
+
+    it('takes a sticker down without deleting the post on a server where a friend has it', async () => {
+      const { person } = await setUp();
+      // Someone on the friend's server who only follows them, and someone
+      // on a server with no friend of theirs.
+      await storeFollower(person, friend, 'neighbour');
+      await storeFollower(person, follower);
+      const written = await post(person, 'With a sticker, once');
+      await by(follower, 'Create', written.url);
+      await hideProfile(person);
+
+      const calls = sendCalls();
+      await t.app
+        .get(FederationDelivery)
+        .edited(
+          { postId: written.id, stickerRemoved: true },
+          outboxContext(`post:${written.id}`),
+        );
+      const sent = calls()
+        .filter(([, , activity]) =>
+          (activity as { id: URL }).id.href.startsWith(written.url),
+        )
+        .map(([, to, activity]) => [
+          (activity as { constructor: { name: string } }).constructor.name,
+          (to as { id: URL }[]).map((r) => r.id.href).sort(),
+        ]);
+      expect(sent).toEqual([
+        ['Update', [friend.actorId]],
+        ['Delete', [follower.actorId]],
+      ]);
+    });
+
+    it('addresses a post by whether its author hid their profile when its delivery read it', async () => {
+      const { person, followers } = await setUp();
+      const written = await post(person, 'Read once');
+      const row = await t.app
+        .get(DataSource)
+        .getRepository(Post)
+        .findOneByOrFail({ id: written.id });
+      const ctx = t.app.get(FederationService).context();
+      const posts = t.app.get(FederatedPosts);
+      const [asOpen] = await posts.notes(ctx, [row]);
+      expect(asOpen.toIds.map(String)).toContain(PUBLIC);
+      const [asHidden] = await posts.notes(ctx, [row], {
+        hidden: new Set([row.authorActorId]),
+      });
+      expect(asHidden.toIds.map(String)).toEqual([followers]);
     });
   });
 
