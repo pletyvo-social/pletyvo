@@ -42,16 +42,49 @@ const interceptor: Dispatcher.DispatcherComposeInterceptor =
   };
 
 /**
+ * The global `fetch`, asking the current check first about a request that
+ * brings a dispatcher of its own: such a request skips the global
+ * dispatcher, and with it the interceptor. Fedify's public fetch does that
+ * (an undici Agent that pins the addresses it checked), and follows each
+ * redirect itself, with a request of its own. A request without one goes
+ * on to the interceptor.
+ */
+function guardedFetch(original: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const check = current;
+    if (check && (init as { dispatcher?: unknown } | undefined)?.dispatcher) {
+      const url =
+        input instanceof Request
+          ? input.url
+          : input instanceof URL
+            ? input.href
+            : input;
+      let blocked: boolean;
+      try {
+        blocked = await check(new URL(url).hostname);
+      } catch (error) {
+        throw new TypeError('fetch failed', { cause: error });
+      }
+      if (blocked)
+        throw new TypeError('fetch failed', { cause: new BlockedHostError() });
+    }
+    return original(input, init);
+  };
+}
+
+/**
  * Makes every `fetch` of this process (Fedify's lookups, key fetches and
  * deliveries, WebFinger, signed requests to Pletyvo servers, any other)
  * ask `check` whether its host is blocked. The interceptor is put on
- * undici's global dispatcher once per process; the check installed last
- * is the one asked. The function returned takes this check away again,
- * unless another was installed after it.
+ * undici's global dispatcher, and the global `fetch` wrapped for requests
+ * that bring their own, once per process; the check installed last is the
+ * one asked. The function returned takes this check away again, unless
+ * another was installed after it.
  */
 export function installOutboundGuard(check: Check): () => void {
   if (!composed) {
     setGlobalDispatcher(getGlobalDispatcher().compose(interceptor));
+    globalThis.fetch = guardedFetch(globalThis.fetch);
     composed = true;
   }
   current = check;

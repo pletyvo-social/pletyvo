@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Agent } from 'undici';
 import { BlockedHostError, installOutboundGuard } from './outbound-guard.js';
 
 /** A server that answers 200, or a redirect to `location`, and counts requests. */
@@ -56,6 +57,28 @@ describe('installOutboundGuard', () => {
     expect(blocked.hits()).toBe(before);
   });
 
+  it('fails a fetch with a dispatcher of its own to a blocked host, as Fedify sends them', async () => {
+    // Fedify's public fetch pins addresses with an Agent of its own, passed
+    // to the global fetch(): the global dispatcher never sees the request.
+    uninstall = installOutboundGuard(isLocalhost);
+    const before = blocked.hits();
+    const agent = new Agent();
+    try {
+      const error = await fetch(blockedUrl(), {
+        dispatcher: agent,
+      } as RequestInit).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as TypeError).cause).toBeInstanceOf(BlockedHostError);
+      expect(blocked.hits()).toBe(before);
+      const ok = await fetch(`http://127.0.0.1:${allowed.port}/`, {
+        dispatcher: agent,
+      } as RequestInit);
+      expect(ok.status).toBe(200);
+    } finally {
+      await agent.close();
+    }
+  });
+
   it('fails a redirect to a blocked host', async () => {
     uninstall = installOutboundGuard(isLocalhost);
     const before = blocked.hits();
@@ -95,5 +118,14 @@ describe('installOutboundGuard', () => {
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(TypeError);
+    const agent = new Agent();
+    try {
+      const own = await fetch(`http://127.0.0.1:${allowed.port}/`, {
+        dispatcher: agent,
+      } as RequestInit).catch((e: unknown) => e);
+      expect(own).toBeInstanceOf(TypeError);
+    } finally {
+      await agent.close();
+    }
   });
 });
