@@ -3,7 +3,7 @@ import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isActor } from '@fedify/vocab';
 import type { Job } from 'bullmq';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import {
@@ -48,7 +48,9 @@ type Copy = { mediaId: string | null; source: string | null };
  *   has the job tried again later; one that can't be had leaves the copy
  *   as it was, and isn't asked for again for a day (UnusablePictures).
  *   A person's cover is left to their page, which copies it from what
- *   their server shows. Nothing is asked of a blocked server.
+ *   their server shows, but for one their document no longer has (a
+ *   profile hidden there, whose page is found by nobody then): its copy
+ *   goes. Nothing is asked of a blocked server.
  * - `document`: reads the actor's document again and stores it
  *   (`upsertRemote`), which queues the copy of its pictures.
  *
@@ -169,9 +171,18 @@ export class RemoteActorPicturesProcessor
     await this.stored.upsertRemote(input);
   }
 
-  /** A person's avatar. Whether it may still come. */
+  /**
+   * A person's avatar, and their cover copy gone once their document has
+   * no cover. Whether the avatar may still come.
+   */
   private async personPictures(actor: Actor, budget: Budget): Promise<boolean> {
     const copy = await this.appearances.findOneBy({ actorId: actor.id });
+    if (actor.imageUrl === null && copy?.coverSource)
+      // Attached nowhere then: the media cleanup deletes it.
+      await this.appearances.update(
+        { actorId: actor.id, coverSource: Not(IsNull()) },
+        { coverMediaId: null, coverSource: null },
+      );
     const avatar = await this.copied(
       actor,
       actor.iconUrl,

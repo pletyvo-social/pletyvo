@@ -88,9 +88,10 @@ export class RemoteActorPicturesJobs {
   /**
    * Queues the copy of a stored remote actor's pictures when they differ
    * from the copies here: a person's avatar (their cover is their page's
-   * business), a group's avatar and cover when it has a card here
-   * (someone here is in it). Not for pictures that couldn't be had lately
-   * (UnusablePictures). Never throws.
+   * business, but for one their document no longer has, whose copy goes),
+   * a group's avatar and cover when it has a card here (someone here is in
+   * it). Not for pictures that couldn't be had lately (UnusablePictures).
+   * Never throws.
    */
   @OnEvent(ACTOR_EVENTS.remoteStored, { async: true })
   async stored({ actorId }: RemoteStoredEvent): Promise<void> {
@@ -125,6 +126,7 @@ export class RemoteActorPicturesJobs {
       .addSelect('actor.iconUrl', 'iconUrl')
       .addSelect('actor.imageUrl', 'imageUrl')
       .addSelect('copy.avatarSource', 'personAvatar')
+      .addSelect('copy.coverSource', 'personCover')
       .addSelect('card.actorId IS NOT NULL', 'hasCard')
       .addSelect('card.avatarSource', 'cardAvatar')
       .addSelect('card.coverSource', 'cardCover')
@@ -135,6 +137,7 @@ export class RemoteActorPicturesJobs {
         iconUrl: string | null;
         imageUrl: string | null;
         personAvatar: string | null;
+        personCover: string | null;
         hasCard: boolean;
         cardAvatar: string | null;
         cardCover: string | null;
@@ -142,7 +145,14 @@ export class RemoteActorPicturesJobs {
     if (!row) return [];
     const pictures: [string | null, string | null][] =
       row.type === 'person'
-        ? [[row.iconUrl, row.personAvatar]]
+        ? [
+            [row.iconUrl, row.personAvatar],
+            // Copied by their page alone, from what their server shows;
+            // gone from their document (hidden there), the copy goes too.
+            ...(row.imageUrl === null && row.personCover !== null
+              ? [[null, row.personCover] as [null, string]]
+              : []),
+          ]
         : row.type === 'group' && row.hasCard
           ? [
               [row.iconUrl, row.cardAvatar],

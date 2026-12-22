@@ -320,6 +320,76 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       expect(row).toEqual({ media: null, source: null });
     });
 
+    it('a profile hidden there loses its cover copy here with the Update that drops its picture', async () => {
+      const coverPath = `/media/hidden-${newId()}.png`;
+      a.serveBytes(coverPath, await picture());
+      const coverUrl = `${a.origin}${coverPath}`;
+      a.actorFields = { image: { type: 'Image', url: coverUrl } };
+      a.serveWith('/people-api/people/remote', () =>
+        card('remote', a.actorId, {
+          appearance: {
+            accent: 'oak',
+            coverPattern: 'stripes',
+            layout: { sections: ['about'] },
+            avatar: null,
+            cover: image(coverPath),
+          },
+        }),
+      );
+      const coverOf = async () => {
+        const [row] = await db().query<
+          { media: string | null; source: string | null }[]
+        >(
+          `SELECT cover_media_id AS media, cover_source AS source
+             FROM profile_appearance a JOIN actors ON actors.id = a.actor_id
+            WHERE actors.uri = $1`,
+          [a.actorId],
+        );
+        return row;
+      };
+      try {
+        const olena = await registerUser(t);
+        await profile(remoteHandle(a), olena).expect(200);
+        const copied = await coverOf();
+        expect(copied.source).toBe(coverUrl);
+        expect(copied.media).not.toBeNull();
+
+        // Hidden there: its document goes without a bio or pictures, and
+        // its page there is found by nobody, so it is never opened here.
+        a.actorFields = {};
+        expect(
+          await deliver(
+            t,
+            a,
+            '/inbox',
+            remoteActivity(
+              a,
+              'Update',
+              a.personAt(new URL(a.actorId).pathname, {
+                summary: undefined,
+              }),
+            ),
+          ),
+        ).toBe(202);
+        await until(async () => (await coverOf()).media === null);
+        expect(await coverOf()).toEqual({ media: null, source: null });
+
+        // Attached nowhere now: the media cleanup deletes it.
+        await db().query(
+          `UPDATE media SET created_at = now() - interval '2 days' WHERE id = $1`,
+          [copied.media],
+        );
+        await t.app.get(MediaCleanup).run();
+        expect(
+          await db().query('SELECT id FROM media WHERE id = $1', [
+            copied.media,
+          ]),
+        ).toEqual([]);
+      } finally {
+        a.actorFields = {};
+      }
+    }, 20_000);
+
     it('a stranger and a friend each get what the server answers them', async () => {
       const friend = await registerUser(t);
       await befriendRemote(t, friend, a);

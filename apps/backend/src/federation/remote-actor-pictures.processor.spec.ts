@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Person } from '@fedify/vocab';
 import type { Job } from 'bullmq';
-import type { Repository } from 'typeorm';
+import { IsNull, Not, type Repository } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import type { ActorsService } from '../actors/actors.service.js';
 import type { ConsumerFailures } from '../common/background-jobs.js';
@@ -179,8 +179,9 @@ describe('RemoteActorPicturesProcessor', () => {
       );
     });
 
-    it('never touches a person’s cover', async () => {
-      // No image now, a cover copied before: the person's page decides it.
+    it('never copies a person’s cover, and drops its copy once their document has none', async () => {
+      // No image now (hidden there), a cover copied before: the copy goes,
+      // as the person's page, found by nobody now, never opens again.
       const gone = make({
         actor: remote({ imageUrl: null }),
         appearance: {
@@ -191,9 +192,14 @@ describe('RemoteActorPicturesProcessor', () => {
         },
       });
       await gone.processor.process(job('pictures'));
-      expect(wrote(gone)).toBe(false);
+      expect(gone.copy).not.toHaveBeenCalled();
+      expect(gone.appearances.update).toHaveBeenCalledWith(
+        { actorId: 'actor-1', coverSource: Not(IsNull()) },
+        { coverMediaId: null, coverSource: null },
+      );
+      expect(gone.appearances.upsert).not.toHaveBeenCalled();
 
-      // Another image now: not copied either.
+      // Another image now: the person's page copies it, not this.
       const changed = make({
         actor: remote({ imageUrl: IMAGE }),
         appearance: {
