@@ -1459,7 +1459,7 @@
       "added": "added {{date}}",
       "listLabel": "Blocked domains",
       "unblockTitle": "Unblock {{domain}}?",
-      "unblockBody": "Servers under it can reach this one again, and this one reaches them."
+      "unblockBody": "Servers under it can reach this one again, and this one reaches them, unless another rule still covers them."
     }
   },
   "picker": {

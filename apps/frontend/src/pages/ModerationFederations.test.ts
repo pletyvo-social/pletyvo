@@ -106,6 +106,47 @@ describe('ModerationFederations', () => {
     expect(field().value).toBe('localhost')
   })
 
+  it("takes the server's refusal away once the domain is changed", async () => {
+    await render([ru])
+    answers['PUT /admin/federation/blocks/localhost'] = () =>
+      json({ statusCode: 400, errorCode: 'FEDERATION_DOMAIN_OWN', message: "This server's own address can't be blocked." }, 400)
+    await type('localhost')
+    await submit()
+    expect(container.textContent).toContain("This server's own address can't be blocked.")
+    await type('localhos')
+    expect(container.textContent).not.toContain("This server's own address can't be blocked.")
+  })
+
+  it('keeps a domain typed while the one before was being blocked', async () => {
+    await render([ru])
+    let answer!: (response: Response) => void
+    answers['PUT /admin/federation/blocks/a.example'] = () => new Promise<Response>((resolve) => (answer = resolve)) as never
+    answers[LIST] = () => json({ items: [ru, rule('a.example')], nextCursor: null })
+    await type('a.example')
+    const sent = submit()
+    await type('b.example')
+    await act(async () => answer(json(rule('a.example'))))
+    await sent
+    expect(field().value).toBe('b.example')
+  })
+
+  it('takes an unblocked rule off the list read again meanwhile', async () => {
+    await render([ru, rf])
+    let deleted!: (response: Response) => void
+    answers['DELETE /admin/federation/blocks/ru'] = () => new Promise<Response>((resolve) => (deleted = resolve)) as never
+    await act(async () => [...row('ru')!.querySelectorAll('button')].find((b) => b.textContent === 'Unblock')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog[open] button:last-child')!.click())
+    // A block made meanwhile reads the list again, ru still in it.
+    answers['PUT /admin/federation/blocks/a.example'] = () => json(rule('a.example'))
+    answers[LIST] = () => json({ items: [rule('a.example'), ru, rf], nextCursor: null })
+    await type('a.example')
+    await submit()
+    expect(row('a.example')).toBeDefined()
+    await act(async () => deleted(json(null, 204)))
+    expect(row('ru')).toBeUndefined()
+    expect(row('рф')).toBeDefined()
+  })
+
   it('asks before unblocking, then unblocks', async () => {
     await render([ru, rf])
     answers['DELETE /admin/federation/blocks/ru'] = () => json(null, 204)

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -30,16 +30,23 @@ export function ModerationFederations() {
   /** The rules being unblocked: one request at a time each. */
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
   const rules = usePaged<BlockedDomain>(BLOCKED_DOMAINS_PATH, PAGE_SIZE, (rule) => rule.domain)
+  /** The list as last rendered: an unblock that ends after the list was read again changes that one. */
+  const latest = useRef(rules)
+  useEffect(() => {
+    latest.current = rules
+  })
 
   async function block(event: FormEvent) {
     event.preventDefault()
-    const domain = typed.trim()
+    const submitted = typed
+    const domain = submitted.trim()
     if (!domain) return
     setBlocking(true)
     setFormError('')
     try {
       await blockDomain(domain)
-      setTyped('')
+      // Another domain typed meanwhile stays.
+      setTyped((now) => (now === submitted ? '' : now))
       // Read again: the rule takes its place in the order of domains.
       rules.retry()
     } catch (failure) {
@@ -54,7 +61,7 @@ export function ModerationFederations() {
     setPending((domains) => new Set(domains).add(rule.domain))
     try {
       await unblockDomain(rule.domain)
-      rules.remove((each) => each.domain === rule.domain)
+      latest.current.remove((each) => each.domain === rule.domain)
     } catch (failure) {
       setError(errorText(failure))
     } finally {
@@ -82,7 +89,10 @@ export function ModerationFederations() {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            onChange={(event) => setTyped(event.target.value)}
+            onChange={(event) => {
+              setTyped(event.target.value)
+              setFormError('')
+            }}
           />
           <Button type="submit" className={styles.submit} disabled={blocking || !typed.trim()}>
             {t('moderation.federations.block')}
