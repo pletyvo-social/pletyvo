@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { ClockModule } from '../common/clock.js';
+import { FederationBlocksModule } from '../federation-blocks/federation-blocks.module.js';
 import { FederationModule } from '../federation/federation.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
@@ -38,6 +39,7 @@ import { GroupsService } from './groups.service.js';
     InstanceModule,
     MediaModule,
     FederationModule,
+    FederationBlocksModule,
   ],
   controllers: [
     GroupsController,

@@ -25,6 +25,7 @@ import {
   FederationService,
   type FederationSettings,
 } from '../federation/federation.service.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { GroupPeers } from '../federation/group-peers.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { toRemoteActor } from '../federation/remote-actor.js';
@@ -205,6 +206,7 @@ export class RemoteGroupsService {
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
     @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
+    private readonly blocks: FederationBlocks,
   ) {}
 
   /** `name` as the address of a group on another server (`@slug@server`); null for anything else. */
@@ -1446,8 +1448,13 @@ export class RemoteGroupsService {
     });
   }
 
-  /** The actor at `uri`: known here, or read from its server and kept. */
+  /**
+   * The actor at `uri`: known here, or read from its server and kept. None
+   * on a blocked server, even one known here: the group's server may pass
+   * on what they write, and nothing new of theirs comes in.
+   */
   private async actorAt(uri: string, budget: Budget): Promise<Actor | null> {
+    if (await this.blocks.isBlockedUrl(uri)) return null;
     // Someone here (a comment of theirs, relayed back), or known already.
     const known =
       (await this.actorRows.findOneBy({ uri })) ??
