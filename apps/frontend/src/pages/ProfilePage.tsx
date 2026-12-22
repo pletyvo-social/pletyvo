@@ -34,7 +34,11 @@ import {
 import page from "./Page.module.css";
 import styles from "./ProfilePage.module.css";
 
-/** A person's page and wall: `/me`, or `/u/:username`. */
+/**
+ * A person's page and wall: `/me`, or `/u/:username`, where a person of
+ * another server goes by their address (`/u/@name@server`), asked of their
+ * server through this one.
+ */
 export function ProfilePage() {
   const { t, i18n } = useTranslation();
   const { username } = useParams();
@@ -88,8 +92,13 @@ export function ProfilePage() {
 
   const view = loaded.data;
   if (view.banned) return <BannedProfile view={view} />;
+  if (view.elsewhere) return <ElsewhereProfile view={view} />;
   const isMe = view.isOwner;
-  const photos = photosPath(isMe ? undefined : view.username);
+  // A person of another server: nothing of theirs is changed from here.
+  const remote = serverOf(view.handle) !== serverOf(mine.handle);
+  // Their server didn't answer: what this server knows, with no counts.
+  const { unreachable } = view;
+  const photos = photosPath(isMe ? undefined : remote ? view.handle : view.username);
   const name = actorName(view);
   const { accent, coverPattern, avatar, cover } = view.appearance;
   const about: PhotoAbout = {
@@ -191,7 +200,7 @@ export function ProfilePage() {
           )}
           {!isMe && view.friendship && (
             <div className={styles.actions}>
-              <WriteButton handle={view.handle} />
+              <WriteButton handle={view.handle} remote={remote} />
               <FriendButton
                 handle={view.handle}
                 name={name}
@@ -214,64 +223,70 @@ export function ProfilePage() {
             </div>
           )}
         </div>
-        <div className={styles.stats}>
-          {isMe ? (
-            <Link to="/friends" className={styles.statLink}>
-              <b className={styles.statValue}>{view.counts.friends}</b>{" "}
-              {t("profile.friends", { count: view.counts.friends })}
-            </Link>
-          ) : (
+        {unreachable ? (
+          <p role="status" className={styles.note}>
+            {t("profile.unreachable", { server: serverOf(view.handle) })}
+          </p>
+        ) : (
+          <div className={styles.stats}>
+            {isMe ? (
+              <Link to="/friends" className={styles.statLink}>
+                <b className={styles.statValue}>{view.counts.friends}</b>{" "}
+                {t("profile.friends", { count: view.counts.friends })}
+              </Link>
+            ) : (
+              <div>
+                <b className={styles.statValue}>{view.counts.friends}</b>{" "}
+                {t("profile.friends", { count: view.counts.friends })}
+              </div>
+            )}
             <div>
-              <b className={styles.statValue}>{view.counts.friends}</b>{" "}
-              {t("profile.friends", { count: view.counts.friends })}
+              <b className={styles.statValue}>{view.counts.groups}</b>{" "}
+              {t("profile.groups", { count: view.counts.groups })}
             </div>
-          )}
-          <div>
-            <b className={styles.statValue}>{view.counts.groups}</b>{" "}
-            {t("profile.groups", { count: view.counts.groups })}
+            {(isMe || (!remote && !!view.counts.stickerPacks)) && (
+              <Link
+                className={styles.statLink}
+                to={isMe ? "/me/stickers" : "/u/" + view.username + "/stickers"}
+              >
+                <b className={styles.statValue}>
+                  {view.counts.stickerPacks ?? 0}
+                </b>{" "}
+                {t("stickers.packs", { count: view.counts.stickerPacks ?? 0 })}
+              </Link>
+            )}
+            <Link to={photos} className={styles.statLink}>
+              <b className={styles.statValue}>{view.counts.photos}</b>{" "}
+              {t("profile.photos", { count: view.counts.photos })}
+            </Link>
+            {view.location && (
+              <div>{t("profile.city", { city: view.location })}</div>
+            )}
+            {birthday && <div>{t("profile.birthday", { date: birthday })}</div>}
+            {view.links.map((link) => (
+              <a
+                key={link.url}
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow ugc"
+                className={styles.link}
+              >
+                {link.label}
+              </a>
+            ))}
+            {isMe && (
+              <div>
+                <Trans
+                  i18nKey="profile.visibleTo"
+                  values={{
+                    who: t(`profile.visibleWho.${mine.profileVisibility}`),
+                  }}
+                  components={{ b: <b /> }}
+                />
+              </div>
+            )}
           </div>
-          {(isMe || !!view.counts.stickerPacks) && (
-            <Link
-              className={styles.statLink}
-              to={isMe ? "/me/stickers" : "/u/" + view.username + "/stickers"}
-            >
-              <b className={styles.statValue}>
-                {view.counts.stickerPacks ?? 0}
-              </b>{" "}
-              {t("stickers.packs", { count: view.counts.stickerPacks ?? 0 })}
-            </Link>
-          )}
-          <Link to={photos} className={styles.statLink}>
-            <b className={styles.statValue}>{view.counts.photos}</b>{" "}
-            {t("profile.photos", { count: view.counts.photos })}
-          </Link>
-          {view.location && (
-            <div>{t("profile.city", { city: view.location })}</div>
-          )}
-          {birthday && <div>{t("profile.birthday", { date: birthday })}</div>}
-          {view.links.map((link) => (
-            <a
-              key={link.url}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer nofollow ugc"
-              className={styles.link}
-            >
-              {link.label}
-            </a>
-          ))}
-          {isMe && (
-            <div>
-              <Trans
-                i18nKey="profile.visibleTo"
-                values={{
-                  who: t(`profile.visibleWho.${mine.profileVisibility}`),
-                }}
-                components={{ b: <b /> }}
-              />
-            </div>
-          )}
-        </div>
+        )}
       </Card>
 
       <ProfileBlocks blocks={blocksAbove} />
@@ -286,10 +301,17 @@ export function ProfilePage() {
       )}
 
       <Card>
-        <CardTitle count={t("profile.wallCount", { count: view.counts.posts })}>
+        <CardTitle
+          count={
+            unreachable
+              ? undefined
+              : t("profile.wallCount", { count: view.counts.posts })
+          }
+        >
           {t("profile.wall")}
         </CardTitle>
-        {view.permissions.post ? (
+        {/* Another server's wall is written on there, not from here. */}
+        {remote ? null : view.permissions.post ? (
           <Composer
             label={t("profile.writeOnWall")}
             placeholder={
@@ -325,11 +347,6 @@ export function ProfilePage() {
 }
 
 /**
- * The first few albums, and «from posts» when there's room. Shown only when
- * there are photos, and in their shape while they load, so the wall under
- * it stays put.
- */
-/**
  * A banned person's page: their name and handle beside the banned picture,
  * and the notice. The server sends nothing else; the wall, photos and
  * friends answer 404, so none of them is shown.
@@ -358,6 +375,47 @@ function BannedProfile({ view }: { view: ProfileView }) {
   );
 }
 
+/**
+ * A person of another server that doesn't answer for its people (not
+ * Pletyvo, or an older one): what this server knows of them, and a link to
+ * their full page there. No wall, counts or buttons.
+ */
+function ElsewhereProfile({ view }: { view: ProfileView }) {
+  const { t } = useTranslation();
+  const name = actorName(view);
+  const server = serverOf(view.handle);
+  return (
+    <main className={page.stack}>
+      <Card>
+        <div className={styles.basics}>
+          <Avatar
+            initial={initialOf(name)}
+            color={avatarColorOf(view.handle)}
+            src={view.appearance.avatar?.url}
+            size={96}
+          />
+          <div className={styles.basicsInfo}>
+            <h1 className={styles.name}>{name}</h1>
+            <div className={styles.handle}>{view.handle}</div>
+            {view.summary && <p className={styles.bio}>{view.summary}</p>}
+            <p className={styles.elsewhere}>
+              {t("profile.elsewhere", { server })}{" "}
+              <a href={view.url} target="_blank" rel="noopener noreferrer">
+                {t("profile.openElsewhere", { server })}
+              </a>
+            </p>
+          </div>
+        </div>
+      </Card>
+    </main>
+  );
+}
+
+/**
+ * The first few albums, and «from posts» when there's room. Shown only when
+ * there are photos, and in their shape while they load, so the wall under
+ * it stays put.
+ */
 function ProfilePhotos({
   who,
   to,

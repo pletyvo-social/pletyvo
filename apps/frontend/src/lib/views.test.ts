@@ -42,4 +42,15 @@ describe('actorPath', () => {
   it('opens a group of another server by its full address, in this app', () => {
     expect(actorPath(group('@kino@b.example'), '@olena@example.org')).toBe('/g/@kino@b.example')
   })
+
+  const person = (handle: string): ActorSummary => ({ ...torvald, type: 'person', username: 'olena', handle, persona: null })
+
+  it('opens a person here by their username, and the viewer at /me', () => {
+    expect(actorPath(person('@olena@example.org'), '@taras@example.org')).toBe('/u/olena')
+    expect(actorPath(person('@olena@example.org'), '@olena@example.org')).toBe('/me')
+  })
+
+  it('opens a person of another server here, by their full address', () => {
+    expect(actorPath(person('@olena@b.example'), '@olena@example.org')).toBe('/u/@olena@b.example')
+  })
 })

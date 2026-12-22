@@ -243,23 +243,22 @@ describe('FriendsPage', () => {
   }
   const nameLink = (name: string) => [...host.querySelectorAll('a')].find((a) => a.textContent === name)!
 
-  it('opens a friend on another server at their server, and one here in the app', async () => {
+  it('opens a friend on another server in the app by their address, and one here by their username', async () => {
     await tab('Requests')
     await answer(INCOMING, page([]))
     await tab('Friends')
     await answer(FRIENDS, page([{ ...bob, friendship: 'friends' }, { ...olena, friendship: 'friends', message: null }]))
 
-    expect(nameLink('Bob').getAttribute('href')).toBe('http://b.localhost:3102/users/bob')
-    expect(nameLink('Bob').target).toBe('_blank')
-    expect(nameLink('Bob').rel).toBe('noopener noreferrer')
+    expect(nameLink('Bob').getAttribute('href')).toBe('/u/@bob@b.localhost:3102')
+    expect(nameLink('Bob').target).toBe('')
     expect(nameLink('Olena').getAttribute('href')).toBe('/u/olena')
     expect(nameLink('Olena').target).toBe('')
   })
 
-  it('opens someone asking from another server at their server', async () => {
+  it('opens someone asking from another server in the app too', async () => {
     await tab('Requests')
     await answer(INCOMING, page([bob]))
-    expect(nameLink('Bob').getAttribute('href')).toBe('http://b.localhost:3102/users/bob')
-    expect(nameLink('Bob').target).toBe('_blank')
+    expect(nameLink('Bob').getAttribute('href')).toBe('/u/@bob@b.localhost:3102')
+    expect(nameLink('Bob').target).toBe('')
   })
 })

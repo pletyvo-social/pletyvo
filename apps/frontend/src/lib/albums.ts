@@ -70,9 +70,17 @@ export type AlbumList = {
 /** `PostPhoto`: a picture from one of the person's posts. */
 export type PostPhoto = { image: Image; postId: string; createdAt: string }
 
+/**
+ * A person's page: `/u/:username`, or `/u/@name@server` for a person of
+ * another server, whose address stays readable (`@`, and `:` of a port).
+ */
+export function personPath(username: string): string {
+  return `/u/${encodeURIComponent(username).replace(/%40|%3A/g, decodeURIComponent)}`
+}
+
 /** Where a person's photos are: `/me/photos` for the user, else `/u/:username/photos`. */
 export function photosPath(username: string | undefined): string {
-  return username ? `/u/${encodeURIComponent(username)}/photos` : '/me/photos'
+  return username ? `${personPath(username)}/photos` : '/me/photos'
 }
 
 export const albumPath = (id: string) => `/albums/${id}`

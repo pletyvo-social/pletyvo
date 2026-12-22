@@ -8,7 +8,7 @@ import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { type PhotoAbout, PhotoViewer, type PhotoViewing } from '../components/PhotoViewer'
-import { albumPath, type AlbumList, photosPath, photoTotals } from '../lib/albums'
+import { albumPath, type AlbumList, personPath, photosPath, photoTotals } from '../lib/albums'
 import { ApiError, errorText } from '../lib/api'
 import { initialOf } from '../lib/myProfile'
 import { formatDay } from '../lib/time'
@@ -70,7 +70,7 @@ export function PhotosPage() {
   return (
     <main className={page.stack}>
       <div className={styles.heading}>
-        <Link to={username ? `/u/${who}` : '/me'} className={styles.back}>
+        <Link to={username ? personPath(username) : '/me'} className={styles.back}>
           <Icon name="chevronLeft" size={16} />
           {name}
         </Link>

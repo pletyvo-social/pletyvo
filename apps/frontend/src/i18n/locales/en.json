@@ -193,7 +193,10 @@
       "quote": "Quote"
     },
     "banned": "This account is banned on this server.",
-    "bannedName": "Banned User"
+    "bannedName": "Banned User",
+    "unreachable": "{{server}} isn't answering; showing what this server knows.",
+    "elsewhere": "Their full page is on {{server}}.",
+    "openElsewhere": "Open it on {{server}}"
   },
   "profileEdit": {
     "title": "Edit profile",

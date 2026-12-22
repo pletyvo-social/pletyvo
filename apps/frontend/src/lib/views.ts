@@ -79,6 +79,16 @@ export type ProfileView = {
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship
   permissions: { post: boolean }
+  /**
+   * A person of another Pletyvo server whose server didn't answer: only what
+   * this server knows of them (name, bio, avatar, maybe the cover), no counts.
+   */
+  unreachable?: boolean
+  /**
+   * A person of another server that doesn't answer for its people: only the
+   * name, handle, avatar and bio; their full page is at `url`.
+   */
+  elsewhere?: boolean
 }
 
 /**
@@ -227,10 +237,11 @@ export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' |
 
 /** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
-  // A group of another Pletyvo server opens here too, by its full address.
-  if (actor.type === 'group')
-    return serverOf(actor.handle) !== serverOf(myHandle) && actor.handle ? `/g/${actor.handle}` : `/g/${actor.username}`
   if (actor.type === 'persona') return `/persona/${actor.username}`
+  // A group or person of another server opens here too, by their full address.
+  const elsewhere = !!actor.handle && serverOf(actor.handle) !== serverOf(myHandle)
+  if (actor.type === 'group') return elsewhere ? `/g/${actor.handle}` : `/g/${actor.username}`
+  if (elsewhere) return `/u/${actor.handle}`
   return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
 }
 

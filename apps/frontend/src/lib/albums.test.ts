@@ -10,6 +10,11 @@ describe('photosPath', () => {
     expect(photosPath(undefined)).toBe('/me/photos')
     expect(photosPath('olena')).toBe('/u/olena/photos')
   })
+
+  it('keeps the address of a person of another server readable', () => {
+    expect(photosPath('@olena@b.example')).toBe('/u/@olena@b.example/photos')
+    expect(photosPath('@bob@b.localhost:3102')).toBe('/u/@bob@b.localhost:3102/photos')
+  })
 })
 
 describe('photoTotals', () => {
