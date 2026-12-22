@@ -170,7 +170,7 @@
     "visibleTo": "Profile visible to: <b>{{who}}</b>",
     "visibleWho": {
       "everyone": "everyone",
-      "signed_in": "signed-in people only"
+      "signed_in": "people on this server, and your friends"
     },
     "birthday": "Birthday: {{date}}",
     "wallClosed": "You have closed your wall: no new posts will appear here.",
@@ -237,8 +237,8 @@
         "hint": "People on other servers too."
       },
       "signed_in": {
-        "label": "Only people on this server",
-        "hint": "Other servers see only your name and a small picture."
+        "label": "People on this server, and your friends",
+        "hint": "On other servers, only your friends see more than your name and a small picture."
       }
     },
     "wallPolicy": "Who can post on your wall",
@@ -1380,7 +1380,7 @@
       "notAvailableRemote": "This person hasn't turned messages on yet, or their server doesn't support them.",
       "nobody": "There's nobody here by that name.",
       "unreachable": "Their server didn't answer. Try again later.",
-      "notFederated": "Your profile is hidden from other servers, so you can't write to people there.",
+      "notFederated": "Your profile is hidden from other servers, so of the people there you can write only to your friends.",
       "privacyLink": "Change who sees your profile",
       "requestLimit": "Wait for an answer: up to 5 messages before they accept.",
       "requestNoFiles": "Files can be sent once they accept.",
