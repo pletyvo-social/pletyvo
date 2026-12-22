@@ -71,6 +71,25 @@ describe('Blocked servers reaching this one (e2e)', () => {
     await blocks.unblock(admin, remoteHost());
   });
 
+  it('refuses a request naming more keys than any signer uses, checking none of them', async () => {
+    const check = vi.spyOn(blocks, 'isBlocked');
+    const keyIds = Array.from(
+      { length: 9 },
+      (_, i) => `sig${i}=();keyid="https://h${i}.example/k"`,
+    ).join(', ');
+    const res = await t
+      .http()
+      .post(`/users/${username}/inbox`)
+      .set('Host', domain)
+      .set('Signature-Input', keyIds)
+      .set('Content-Type', 'application/activity+json')
+      .send(follow());
+    expect(res.status).toBe(400);
+    expect(res.text).toBe('');
+    expect(check).not.toHaveBeenCalled();
+    check.mockRestore();
+  });
+
   it('refuses a signed request of the API between Pletyvo servers', async () => {
     await blocks.block(admin, remoteHost());
     const path = '/group-members-api/groups/kino/join';

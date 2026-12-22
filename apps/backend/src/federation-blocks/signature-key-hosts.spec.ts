@@ -30,6 +30,25 @@ describe('signatureKeyHosts', () => {
       signatureKeyHosts({ signature: 'keyId="not a url",signature="x"' }),
     ).toEqual([]));
 
+  it('names each host once', () =>
+    expect(
+      signatureKeyHosts({
+        signature: 'keyId="https://a.org/k1",signature="x"',
+        'signature-input':
+          'sig1=();keyid="https://A.org:443/k2", sig2=();keyid="https://b.ru/k"',
+      }),
+    ).toEqual(['a.org', 'b.ru']));
+
+  it('gives up on a request with more key ids than any signer uses', () => {
+    const ids = (n: number) =>
+      Array.from(
+        { length: n },
+        (_, i) => `sig${i}=();keyid="https://h${i}.example/k"`,
+      ).join(', ');
+    expect(signatureKeyHosts({ 'signature-input': ids(8) })).toHaveLength(8);
+    expect(signatureKeyHosts({ 'signature-input': ids(9) })).toBeNull();
+  });
+
   it('finds nothing in an unsigned request', () =>
     expect(signatureKeyHosts({ host: 'example.org' })).toEqual([]));
 });
