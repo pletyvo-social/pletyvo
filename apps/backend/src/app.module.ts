@@ -32,6 +32,7 @@ import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
 import { MessagesModule } from './messages/messages.module.js';
+import { FederationBlocksModule } from './federation-blocks/federation-blocks.module.js';
 import { ModerationModule } from './moderation/moderation.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
@@ -77,6 +78,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     AuthModule,
     ModerationModule,
+    FederationBlocksModule,
     ProfilesModule,
     GroupsModule,
     GroupMembersApiModule,

@@ -79,6 +79,10 @@ export type ActivityEvent =
   | 'moderation.unbanned'
   | 'moderation.verified'
   | 'moderation.unverified'
+  // An administrator blocked a server by domain, or lifted it (`userId` and
+  // `actorId` the administrator's, `blockedDomainId` the rule's).
+  | 'moderation.domain_blocked'
+  | 'moderation.domain_unblocked'
   // A person turned encrypted messages on, started over with new keys, or
   // sealed their root secret under a new recovery key.
   | 'e2ee.set_up'
@@ -177,6 +181,8 @@ export interface ActivityIds {
   messageId?: string;
   /** An encrypted file of a message. */
   attachmentId?: string;
+  /** A rule blocking servers by domain. */
+  blockedDomainId?: string;
   /** A sign-in (refresh token family). */
   sessionId?: string;
   /** A sign-up waiting for its emailed code (no user exists yet). */
@@ -224,6 +230,7 @@ const ACTIVITY_ID_KEYS = [
   'attachmentId',
   'sessionId',
   'signupId',
+  'blockedDomainId',
 ] as const satisfies readonly (keyof ActivityIds)[];
 
 @Global()

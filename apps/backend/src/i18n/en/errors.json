@@ -103,7 +103,9 @@
     "serverUnreachable": "That server isn't answering. Try again later."
   },
   "federation": {
-    "signatureRequired": "This address answers only requests signed by another server."
+    "signatureRequired": "This address answers only requests signed by another server.",
+    "ownDomain": "This server's own address can't be blocked.",
+    "domainBlocked": "This server's administrators have blocked that server."
   },
   "personas": {
     "notFound": "This group profile doesn't exist.",
