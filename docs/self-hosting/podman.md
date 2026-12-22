@@ -279,6 +279,8 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
 
    With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
 
+   The first start after the upgrade that brought copies of pictures from other servers reads again every person there who follows someone here or whom someone here follows. So for a while after it the pictures list can hold hundreds of jobs or more: they are done at most two a second, however many workers run. That list should only shrink.
+
    If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
 
 The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up. A worker that fails its health check is killed and started again, as the backend is. One whose queue stops for good (Redis unreachable as it starts) ends itself and is started again too, so a running worker is one that takes the work.

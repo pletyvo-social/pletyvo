@@ -108,6 +108,8 @@ Start the worker before turning the work off on the backend, so the work never s
 
    With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
 
+   The first start after the upgrade that brought copies of pictures from other servers reads again every person there who follows someone here or whom someone here follows. So for a while after it the pictures list can hold hundreds of jobs or more: they are done at most two a second, however many workers run. That list should only shrink.
+
    If they keep growing, set `BACKGROUND_JOBS=true` again and `docker compose up -d`, so the backend takes the work again, and look at the worker's log.
 
 A worker whose queue stops for good (Redis unreachable as it starts) ends itself, and Compose starts it again, so a running worker is one that takes the work.
