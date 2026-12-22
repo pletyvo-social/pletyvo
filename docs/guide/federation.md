@@ -131,9 +131,9 @@ Besides the inbox, each server answers four addresses, only to a `GET` signed by
 
 | Address | Answers | To whom |
 | --- | --- | --- |
-| `/e2ee/keys/{username}` | A person's key record: public keys and their signature | The current version: any signed actor the person has not blocked. An older one (`?version=`): the other person of a conversation that has a chat key signed under it |
+| `/e2ee/keys/{username}` | A person's key record: public keys and their signature | The current version: any signed actor the person has not blocked. An older one (`?version=`): the other person of a conversation that has a chat key signed under it. Of a person whose profile is for signed-in people only: their friends alone |
 | `/e2ee/chat-keys/{keyId}` | A chat key envelope | The other person of its conversation |
-| `/e2ee/outbox/{username}` | What the person sent to whoever asks, oldest first, in pages | The other person of that conversation |
+| `/e2ee/outbox/{username}` | What the person sent to whoever asks, oldest first, in pages | The other person of that conversation. Of a person whose profile is for signed-in people only: their friend alone |
 | `/e2ee/files/{id}` | An encrypted file of a message | The other person of that conversation |
 
 A server asks in the name of its own person, and only when that person's profile is one other servers can see, or the other person is their friend. Software that is not Pletyvo has none of these addresses. That is what keeps messages between Pletyvo servers: without a key record no chat key can be made, so nothing is ever sent.

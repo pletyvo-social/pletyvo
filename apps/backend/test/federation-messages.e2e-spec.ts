@@ -241,6 +241,20 @@ describe('Encrypted messages between servers (e2e)', () => {
       expect((await bo.get(t, '/e2ee/keys/Not%20A%20Name')).status).toBe(400);
     });
 
+    it('what a person who hid their profile sent, to their friend alone', async () => {
+      const { alice, id } = await friendOfBo();
+      await hide(alice);
+      await alice.send(id, 'для друга');
+      const path = `/e2ee/outbox/${name(alice)}?limit=100`;
+      const page = await bo.get(t, path);
+      expect(page.status).toBe(200);
+      expect(page.body.items).toHaveLength(1);
+
+      // Friends no more: nothing more of theirs, what wasn't sent neither.
+      await unfriend(alice, bo);
+      expect((await bo.get(t, path)).status).toBe(404);
+    });
+
     it('an older key version only to who has a chat key made under it', async () => {
       const { alice, id } = await friendOfBo();
       await alice.send(id, 'під першими ключами');
