@@ -29,6 +29,7 @@ import { Post } from '../posts/post.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { User } from '../users/user.entity.js';
+import { ActorFederation } from './actor-federation.js';
 import { FederatedActors } from './federated-actors.service.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { E2eeFederationController } from './e2ee-federation.controller.js';
@@ -77,7 +78,9 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
  * on other servers; Create, Update and Delete of their posts and comments),
  * delivery of new posts to followers and of comments to the servers that
  * have their post, local people's
- * friendship changes sent to people on other servers, local people's
+ * friendship changes sent to people on other servers, changes of local
+ * people's and groups' profiles sent to the servers that show them
+ * (ActorFederation), local people's
  * likes of posts and comments written there sent to their servers, and
  * finding people on other servers by address, and encrypted messages
  * between Pletyvo servers: what a conversation sends the other person's
@@ -160,6 +163,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteMessages,
     GroupPeers,
     GroupMembershipFederation,
+    ActorFederation,
     RemoteGroupMemberships,
     BetweenServers,
     RemotePictures,

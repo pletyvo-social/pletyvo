@@ -49,7 +49,9 @@ import type { Post } from '../posts/post.entity.js';
  * - a person's like of a post or comment (`likeKey()`): a Like before its
  *   Undo;
  * - a conversation (`conversationKey()`): its messages in the order they
- *   were sent, and a deletion after the message it deletes.
+ *   were sent, and a deletion after the message it deletes;
+ * - a local person or group (`actorKey()`): the Updates of its document,
+ *   so hiding a profile goes out after the edits made before it.
  *
  * A message is recorded last in its transaction: recording one locks its
  * key until the commit, and nothing waits while holding that lock. One
@@ -342,6 +344,32 @@ export function groupMemberChange(
   );
 }
 
+/**
+ * A local person's or group's change that other servers show (ActorFederation):
+ * the name, bio, avatar or cover of either, the visibility of a person's
+ * profile, whether a group is hidden from search.
+ */
+export const ACTOR_TOPICS = { updated: 'actor.updated' } as const;
+
+export interface ActorUpdated {
+  actorId: string;
+  /**
+   * The person just hid their profile: their hidden document goes out this
+   * once, though nothing else does while it stays hidden.
+   */
+  hidden?: true;
+}
+
+/**
+ * A change of a local actor's document, recorded in its transaction; one
+ * actor's go out in order, each with the document as it is at its turn.
+ */
+export function actorUpdated(
+  change: ActorUpdated,
+): NewOutboxMessage<ActorUpdated> {
+  return message(ACTOR_TOPICS.updated, actorKey(change.actorId), change);
+}
+
 /** Friendship activities between two actors, either way round. */
 export function pairKey(actorId: string, otherActorId: string): string {
   return `pair:${[actorId, otherActorId].sort().join(' ')}`;
@@ -355,6 +383,11 @@ export function postKey(postId: string): string {
 /** What a conversation sends to the other person's server, in order. */
 export function conversationKey(conversationId: string): string {
   return `conversation:${conversationId}`;
+}
+
+/** The changes of a local actor's document. */
+export function actorKey(actorId: string): string {
+  return `actor:${actorId}`;
 }
 
 /** A person's like of a post or comment. */

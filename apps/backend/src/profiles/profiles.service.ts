@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -19,6 +20,7 @@ import { ActivityLog } from '../common/activity-log.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
 import { updateIfAny } from '../common/update-if-any.js';
+import { actorUpdated } from '../federation/federation-outbox.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
@@ -63,6 +65,7 @@ export class ProfilesService {
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
     private readonly follows: FollowsService,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** The default rows for a new local person, in the registration's transaction. */
@@ -210,6 +213,13 @@ export class ProfilesService {
       birthDateVisibility,
     } = input;
     const { accent, coverPattern, layout, avatarMediaId, coverMediaId } = input;
+    // What other servers show of them (FederatedActors.document()).
+    const shownElsewhere = [
+      displayName,
+      summary,
+      avatarMediaId,
+      coverMediaId,
+    ].some((value) => value !== undefined);
     await this.db.transaction(async (manager) => {
       if (avatarMediaId)
         await this.media.claim(manager, actor.id, [avatarMediaId], 'avatar');
@@ -233,7 +243,10 @@ export class ProfilesService {
         { actorId: actor.id },
         { accent, coverPattern, layout, avatarMediaId, coverMediaId },
       );
+      if (shownElsewhere)
+        await this.outbox.add(manager, actorUpdated({ actorId: actor.id }));
     });
+    if (shownElsewhere) this.outbox.notify();
     this.activity.record('profile.updated', {
       userId: user.id,
       actorId: actor.id,
@@ -253,12 +266,12 @@ export class ProfilesService {
     input: UpdateSettingsInput,
   ): Promise<ProfileSettingsView> {
     const { profileVisibility, wallPolicy, locale, colorScheme } = input;
-    await this.db.transaction(async (manager) => {
+    const told = await this.db.transaction(async (manager) => {
       await updateIfAny(
         manager,
         ProfileSettings,
         { actorId: user.actorId },
-        { profileVisibility, wallPolicy },
+        { wallPolicy },
       );
       await updateIfAny(
         manager,
@@ -266,7 +279,31 @@ export class ProfilesService {
         { id: user.id },
         { locale, colorScheme },
       );
+      // Only a change: setting it to what it is tells other servers nothing.
+      const changed =
+        profileVisibility !== undefined &&
+        (
+          await manager.update(
+            ProfileSettings,
+            {
+              actorId: user.actorId,
+              profileVisibility: Not(profileVisibility),
+            },
+            { profileVisibility },
+          )
+        ).affected === 1;
+      if (!changed) return false;
+      // Hidden: their hidden document goes out this once (ActorFederation).
+      await this.outbox.add(
+        manager,
+        actorUpdated({
+          actorId: user.actorId,
+          ...(profileVisibility === 'signed_in' && { hidden: true }),
+        }),
+      );
+      return true;
     });
+    if (told) this.outbox.notify();
     this.activity.record('profile.settings_updated', {
       userId: user.id,
       actorId: user.actorId,

@@ -2,7 +2,7 @@ import { Persona } from '../personas/persona.entity.js';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { CryptoKeyPairLike, RequestContext } from '@fedify/fedify';
+import type { Context, CryptoKeyPairLike } from '@fedify/fedify';
 import { Endpoints, Group, Image, Person } from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { ActorKey, type KeyAlgorithm } from '../actors/actor-key.entity.js';
@@ -122,7 +122,7 @@ export class FederatedActors {
    * people of other servers they meet (in a group there) see who it is.
    */
   async document(
-    ctx: RequestContext<void>,
+    ctx: Context<void>,
     { actor, identifier, hidden }: FederatedActor,
   ): Promise<Person | Group> {
     const [keys, appearance, settings] = await Promise.all([

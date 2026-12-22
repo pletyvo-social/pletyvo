@@ -307,6 +307,45 @@ export class FollowsService {
       .getMany();
     return actors.map(toRemoteFollower);
   }
+
+  /**
+   * The active members of the group `groupActorId` who live on other
+   * servers (none when it is no group): their servers get what is on its
+   * wall, posts for its members too (GroupMembershipFederation told them
+   * of the membership), and the changes of the group itself.
+   */
+  async remoteMembers(groupActorId: string): Promise<RemoteFollower[]> {
+    const actors = await this.follows.manager
+      .createQueryBuilder(Actor, 'actor')
+      .where('actor.domain IS NOT NULL')
+      .andWhere(
+        `actor.id IN (SELECT "m"."member_actor_id" FROM "group_members" "m"
+          WHERE "m"."group_actor_id" = :group AND "m"."status" = 'active')`,
+        { group: groupActorId },
+      )
+      .orderBy('actor.id')
+      .getMany();
+    return actors.map(toRemoteFollower);
+  }
+
+  /**
+   * The groups on other servers the actor is an active member of: people
+   * there see the member's name and avatar, so their servers are told when
+   * those change.
+   */
+  async remoteGroupsOf(memberActorId: string): Promise<RemoteFollower[]> {
+    const actors = await this.follows.manager
+      .createQueryBuilder(Actor, 'actor')
+      .where('actor.domain IS NOT NULL')
+      .andWhere(
+        `actor.id IN (SELECT "m"."group_actor_id" FROM "group_members" "m"
+          WHERE "m"."member_actor_id" = :member AND "m"."status" = 'active')`,
+        { member: memberActorId },
+      )
+      .orderBy('actor.id')
+      .getMany();
+    return actors.map(toRemoteFollower);
+  }
 }
 
 function toRemoteFollower(actor: Actor): RemoteFollower {
