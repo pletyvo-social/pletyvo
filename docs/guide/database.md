@@ -50,6 +50,9 @@ erDiagram
     text summary
     boolean verified "local people"
     text public_key_pem "remote actors"
+    text icon_url "remote actors"
+    text image_url "remote actors"
+    timestamptz document_read_at "remote actors"
     timestamptz created_at
     timestamptz updated_at
   }
@@ -135,7 +138,9 @@ erDiagram
     text accent "sand | oak | grey_wood | beige"
     text cover_pattern "weave | stripes | none"
     uuid avatar_media_id FK
+    text avatar_source "remote actors"
     uuid cover_media_id FK
+    text cover_source "remote actors"
     jsonb layout
     timestamptz updated_at
   }
@@ -227,12 +232,15 @@ erDiagram
     text title "up to 100"
     text description "up to 500"
     uuid cover_media_id FK
+    uuid source_id "other servers: its id there"
+    text cover_source "other servers"
     timestamptz created_at
     timestamptz updated_at
   }
   album_photos {
     uuid media_id PK, FK
     uuid album_id FK
+    uuid source_id "other servers: its picture there"
     text caption "up to 500"
     timestamptz added_at
   }
@@ -412,9 +420,10 @@ erDiagram
 | `type` | `person` or `group` |
 | `username`, `domain` | Local: `domain` is `NULL`. Unique per server, case ignored |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id and inboxes; for local actors they are built by `InstanceUrls` and never change |
-| `display_name`, `summary` | Shown name and bio (a group's name and description) |
+| `display_name`, `summary` | Shown name and bio (a group's name and description); a remote actor's bio is kept as plain text |
 | `verified` | A local person this server's administrators vouch for: a check mark after their name. Set by administrators on the Moderation page ([Operations](/self-hosting/operations#administrators-and-moderation)); the database refuses it for groups and remote actors |
 | `public_key_pem` | A remote actor's key, as last fetched |
+| `icon_url`, `image_url`, `document_read_at` | Where a remote actor's avatar and cover are, as its document said when it was last read (`document_read_at`). The copies here are a person's `profile_appearance` and a group's `remote_groups` |
 
 `actor_keys` holds a local actor's two key pairs, `rsa` (HTTP Signatures) and `ed25519` (Object Integrity Proofs), keyed by `(actor_id, algorithm)`. Fedify numbers keys by position, so the RSA pair stays first. Their public ids are listed in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).
 
@@ -441,7 +450,7 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 | Table | Holds |
 | --- | --- |
 | `profiles` | `links` (up to 4, JSON array), `location`, `music` (up to 500 characters) and `quote` (up to 300), `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (the page's blocks in order: `about`, `links`, `groups`, `music`, `quote`, `wall`; `music` or `quote` left out is shown to its owner only). Groups have a row too |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (the page's blocks in order: `about`, `links`, `groups`, `music`, `quote`, `wall`; `music` or `quote` left out is shown to its owner only). Groups have a row too, and remote people once a picture of theirs is copied: `avatar_source` and `cover_source` keep the address each copy came from, so a picture is copied again only when its address changes |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` and `post_media`
@@ -469,6 +478,8 @@ One emoji reaction per person and comment (`post_id` is always a comment: top-le
 ### `photo_albums` and `album_photos`
 
 A person keeps up to 100 albums of up to 200 photos each. `photo_albums` has the `title` (up to 100 characters), an optional `description` (up to 500) and an optional `cover_media_id`; with no cover chosen, the newest photo stands in. `album_photos` puts one picture (`media` of kind `post_image`) in one album, with an optional `caption` (up to 500) and `added_at`, which orders the album. A picture is in at most one album, and one already attached to a post can't be added.
+
+Albums of people on other Pletyvo servers are kept in the same tables, as their server lists them. `photo_albums.source_id` is the album's id there (one row per owner and id), and `cover_source` the address its cover copy came from. `album_photos.source_id` is the id of the photo's picture there (once per album). Both are empty for albums here. Such an album is shown only when its owner's server lists it for the viewer, and nobody here can change it.
 
 Taking a photo out of its album, or deleting the album, leaves the picture attached nowhere, and the scheduled job deletes it. A profile's photo count is its album photos plus the pictures in its own posts on its own wall that the viewer may see.
 

@@ -11,10 +11,10 @@ Pletyvo is under active development. Public servers already run ([the list](http
 | Part | What it does | Where it comes from |
 | --- | --- | --- |
 | Backend | The API the web app talks to, ActivityPub federation, uploaded pictures and the files of messages, and the background work | `ghcr.io/pletyvo-social/pletyvo-backend` |
-| Workers (optional) | The background work in containers of their own: deliveries to other servers, Web Push, emails, cleanups ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)) | The backend's image |
+| Workers (optional) | The background work in containers of their own: deliveries to other servers, Web Push, emails, copies of pictures from other servers, cleanups ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)) | The backend's image |
 | Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
 | PostgreSQL 18 | Accounts, profiles, posts, groups, follows, encrypted messages, the actors' keys, and what other servers are still to be told | The official `postgres` image |
-| Redis 8 | Federation's cache and its queue of activities to deliver, and the queues of Web Push and emails | The official `redis` image |
+| Redis 8 | Federation's cache and its queue of activities to deliver, and the queues of Web Push, emails and pictures to copy from other servers | The official `redis` image |
 | Caddy | HTTPS with a certificate it gets and renews on its own, and splitting requests between the backend and the web app | `pletyvo-caddy`, Caddy with CrowdSec's bouncer, published with each release; or a reverse proxy of your own (nginx or any other) |
 | CrowdSec | Bans addresses that scan or attack the instance, never other servers' federation requests | The official `crowdsecurity/crowdsec` image |
 

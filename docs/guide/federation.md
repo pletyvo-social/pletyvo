@@ -50,7 +50,7 @@ sequenceDiagram
 
 ## Step by step
 
-1. **Finding Bob.** Alice types Bob's full address, `@bob@b.example`. Server A asks server B through WebFinger where Bob's profile is, then reads it. The profile holds Bob's public key. A keeps a copy of Bob in its own database, so the rest of the code treats him like anyone else.
+1. **Finding Bob.** Alice types Bob's full address, `@bob@b.example`. Server A asks server B through WebFinger where Bob's profile is, then reads it. The profile holds Bob's public key. A keeps a copy of Bob in its own database, with his bio and a copy of his avatar, so the rest of the code treats him like anyone else.
 2. **Becoming friends.** A friend request is a `Follow`. Bob gets a notification and answers it in the app, the same way as a request from someone on his own server. Friends are two people who follow each other, so when Bob accepts, server B sends an `Accept` and then Bob's own `Follow` back. Declining sends a `Reject`; taking a request back sends an `Undo`.
 3. **Posts.** When Alice writes a post, server A sends a `Create` to the servers of her friends and followers. Server B stores a copy, and it appears in Bob's feed. Edits go as `Update`, deletions as `Delete`.
 4. **Likes and comments.** Bob's like goes to server A as a `Like`, and taking it back as an `Undo`. A comment is a post that replies to Alice's post. It goes to the post's own server, which tells Alice and keeps the comment under her post.
@@ -222,10 +222,62 @@ Say the group is on server A and Olena is on server B. Server A is the group's o
 
 Not yet: writing new posts in a group from another server, editing a comment there, personas and roles above member for people of other servers, notifications on B about replies to their comments, and telling a late membership message from a newer one (a `Remove` delivered again after Olena rejoined an open group still ends her new membership on B until she opens the group).
 
+## Profiles across Pletyvo servers
+
+Bob, on server B, opens Alice's page in the app, at `/u/@alice@a.example`. He sees what server A would show him: her profile, her wall with its older posts, her albums and photos. Server A decides what Bob may see. Server B asks in Bob's name and shows the answer, as it does for [groups](#groups-across-pletyvo-servers).
+
+```mermaid
+sequenceDiagram
+  actor Bob
+  participant B as Server B
+  participant A as Server A
+
+  Bob->>B: open @alice@a.example
+  B->>A: signed GET: Alice's page, in Bob's name
+  A-->>B: her page, as Bob may see it
+  B->>A: signed GET: her posts
+  A-->>B: the posts Bob may read
+  Note over B: keep the posts,<br/>copy the pictures
+  B->>Bob: her page and wall
+```
+
+- **Can they?** A server says in its NodeInfo that it answers for its people (`metadata.pletyvo.profiles`). B asks only such servers.
+- **What A answers.** B's requests go through the API between servers, signed with Bob's key ([URLs](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#people-of-other-servers)). Anyone from another server sees what a visitor who isn't signed in sees. A friend of Alice (both follows accepted) also reads the friends-only posts she wrote on her own wall. Posts that stay on the wall (`wall_only`) never leave A. A profile for signed-in people only, a banned person and an unknown name all answer "not found".
+- **What B keeps.** B asks again for each view, so nobody on B sees what A answered someone else. B keeps the posts it was shown on Alice's wall, by their address, as it keeps the posts A sends it. Each keeps the visibility A gave it, so a friends-only post shows on B only to Alice's friends there. Her albums are kept too, and shown only while A lists them for the viewer.
+- **Pictures.** B copies her avatar, cover, album photos and the pictures of her posts, and serves them itself: Bob's browser never contacts A.
+- **Likes and comments.** Bob's likes and comments on her posts go to A over ActivityPub, as for any post from another server. The counts and the pages of comments come from A.
+- **Who may open it.** Only people signed in on B. Nothing is asked of a server that B blocks.
+- **When A is down.** The page shows what Alice's public actor document says: her name, bio and avatar, and her cover when the document names it. It says that A isn't answering, and shows no counts or profile fields. The wall shows the posts kept on B that Bob may read. Her albums and photos answer that A can't be reached.
+
+Not yet: writing on the wall of a person on another server, and the page of a person who shows their profile to signed-in people only. For now their server answers "not found"; later their friends on other servers will see it.
+
+### Avatars, covers and bios
+
+B keeps the bio of every person and group from another server as plain text, and a copy of each person's avatar, whatever software their server runs. So feeds, comments, friend lists and search show them.
+
+- **Avatar.** Copied in the background each time the address in the person's actor document changes. Until then, lists show the letter avatar. A picture that can't be had isn't asked for again for a day.
+- **Cover.** Copied only when someone on B opens the person's page. The covers of people nobody looks at aren't copied.
+- **Groups.** The avatar and cover of a group someone on B is in follow its document too.
+- **Missing means removed.** An actor document or `Update` without a bio, avatar or cover clears B's copy. That is how the bio and cover of a hidden profile disappear from other servers.
+- **Kept fresh.** Opening a person's page has B read their actor document again, at most once a day. At start, B also reads the documents of the people someone on B follows or is followed by, when it never read them: those it knew before it copied avatars.
+
+## Profile changes
+
+When Alice changes her name, bio, avatar or cover, server A sends an `Update` with her actor document (`Update(Person)`). It goes to the servers of her followers and friends, and of the groups elsewhere she is an active member of, since people there see her name and avatar. One delivery per server is enough. A group's change of name, description, avatar or cover, or of being hidden from search, goes the same way (`Update(Group)`), to the servers of its followers and members. One actor's changes go out in the order they were made.
+
+When Alice hides her profile (shown to signed-in people only), A sends one last `Update`. It holds the document anyone may still read: her name, a small avatar and her keys. The other servers then drop her bio and cover. While her profile stays hidden, nothing more goes out. Opening it again sends the whole document.
+
+Coming in, an `Update` whose object is the actor that sent it refreshes what B keeps of that person or group: name, bio, avatar and cover. B takes it only for someone it already knows. An `Update` of another actor is ignored.
+
+## What other software gets
+
+- **Their people.** People on other software (Mastodon and the like), and on Pletyvo servers that don't answer for their people, get the basics on B: name, bio and a copy of their avatar, in lists and on their page. The page links to their full page on their own server.
+- **Profile changes.** Other software gets the same `Update(Person)` and `Update(Group)`, and B takes theirs. Mastodon sends one when someone edits their profile, so names, bios and avatars follow changes both ways.
+
 ## Not built yet
 
 - Sticker packs across servers. A person on server B will be able to collect a pack owned by someone on server A. B will copy the pack and A will send updates to B. For now, federated posts and comments carry stickers as images. In messages the browser loads the image from the sender’s server.
-- Photo albums and profile pages across servers; the parts of groups across servers listed above under "Not yet". (Software that isn't Pletyvo can follow a public group here and get its posts.)
+- The parts of groups and profiles across servers listed above under "Not yet". (Software that isn't Pletyvo can follow a public group here and get its posts.)
 - Private messages with other fediverse software. They go between Pletyvo servers only, on purpose.
 - Passing replies on to the other servers that have the post.
 - A limit or block list for replies from other servers under public posts.

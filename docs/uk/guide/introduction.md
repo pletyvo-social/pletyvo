@@ -30,7 +30,7 @@
 
 ## Технології
 
-**Бекенд.** NestJS (лише ESM) з першосторонніми пакетами Nest скрізь, де вони є: `@nestjs/typeorm` з PostgreSQL 18, `@nestjs/authentication` та `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` для медіа, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` для Web Push і листів, `@nestjs/outbox` для того, що надсилається іншим серверам, `@nestjs/terminus` і `@nestjs/swagger`. Вхідні дані скрізь перевіряє Zod. Федерацію (ActivityPub, WebFinger, NodeInfo) обробляє [Fedify](https://fedify.dev), його кеш і черга доставки — у Redis 8. Тести на Vitest.
+**Бекенд.** NestJS (лише ESM) з першосторонніми пакетами Nest скрізь, де вони є: `@nestjs/typeorm` з PostgreSQL 18, `@nestjs/authentication` та `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` для медіа, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` для Web Push, листів і копій зображень з інших серверів, `@nestjs/outbox` для того, що надсилається іншим серверам, `@nestjs/terminus` і `@nestjs/swagger`. Вхідні дані скрізь перевіряє Zod. Федерацію (ActivityPub, WebFinger, NodeInfo) обробляє [Fedify](https://fedify.dev), його кеш і черга доставки — у Redis 8. Тести на Vitest.
 
 **Фронтенд.** React 19 і Vite, React Router, i18next з типізованими ключами, кольори лише через CSS-змінні (`--color-*`), шрифти Inter і Comfortaa з власного сервера, vite-plugin-pwa (Workbox) для маніфесту й service worker. Модульні тести на Vitest у jsdom.
 

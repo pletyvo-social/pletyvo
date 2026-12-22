@@ -30,7 +30,7 @@ A pnpm monorepo:
 
 ## Tech stack
 
-**Backend.** NestJS (ESM only), with Nest's first-party packages wherever one exists: `@nestjs/typeorm` with PostgreSQL 18, `@nestjs/authentication` and `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` for media, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` for Web Push and email, `@nestjs/outbox` for what other servers are sent, `@nestjs/terminus` and `@nestjs/swagger`. Input is validated with Zod everywhere. Federation (ActivityPub, WebFinger, NodeInfo) is handled by [Fedify](https://fedify.dev), with its cache and delivery queue in Redis 8. Tests run on Vitest.
+**Backend.** NestJS (ESM only), with Nest's first-party packages wherever one exists: `@nestjs/typeorm` with PostgreSQL 18, `@nestjs/authentication` and `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` for media, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` for Web Push, email and copies of pictures from other servers, `@nestjs/outbox` for what other servers are sent, `@nestjs/terminus` and `@nestjs/swagger`. Input is validated with Zod everywhere. Federation (ActivityPub, WebFinger, NodeInfo) is handled by [Fedify](https://fedify.dev), with its cache and delivery queue in Redis 8. Tests run on Vitest.
 
 **Frontend.** React 19 and Vite, React Router, i18next with typed keys, colours only through CSS variables (`--color-*`), self-hosted Inter and Comfortaa fonts, and vite-plugin-pwa (Workbox) for the manifest and service worker. Unit tests run on Vitest in jsdom.
 

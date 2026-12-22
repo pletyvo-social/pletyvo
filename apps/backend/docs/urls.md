@@ -148,6 +148,11 @@ here too: `POST {base}/group-members-api/posts/state` and
 go over ActivityPub, as for any post from another server; the group API's
 other post routes stay for groups' walls.
 
+A change of a local person's or group's name, bio, avatar or cover goes to
+the servers that show them as an `Update` of their actor document, from the
+actor itself, through the outbox (`ActorFederation`). Its id is
+`{actor}#updates/{outbox message id}`.
+
 ## Keys
 
 Each local actor has two key pairs (`actor_keys`), RSA-2048 first and

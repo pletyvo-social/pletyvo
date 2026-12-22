@@ -50,6 +50,9 @@ erDiagram
     text summary
     boolean verified "local people"
     text public_key_pem "remote actors"
+    text icon_url "remote actors"
+    text image_url "remote actors"
+    timestamptz document_read_at "remote actors"
     timestamptz created_at
     timestamptz updated_at
   }
@@ -135,7 +138,9 @@ erDiagram
     text accent "sand | oak | grey_wood | beige"
     text cover_pattern "weave | stripes | none"
     uuid avatar_media_id FK
+    text avatar_source "remote actors"
     uuid cover_media_id FK
+    text cover_source "remote actors"
     jsonb layout
     timestamptz updated_at
   }
@@ -227,12 +232,15 @@ erDiagram
     text title "до 100"
     text description "до 500"
     uuid cover_media_id FK
+    uuid source_id "інші сервери: його id там"
+    text cover_source "інші сервери"
     timestamptz created_at
     timestamptz updated_at
   }
   album_photos {
     uuid media_id PK, FK
     uuid album_id FK
+    uuid source_id "інші сервери: його зображення там"
     text caption "до 500"
     timestamptz added_at
   }
@@ -412,9 +420,10 @@ erDiagram
 | `type` | `person` або `group` |
 | `username`, `domain` | У локальних `domain` — `NULL`. Унікальні в межах сервера, без урахування регістру |
 | `uri`, `inbox_url`, `shared_inbox_url` | ActivityPub id та inbox'и; для локальних акторів їх будує `InstanceUrls`, і вони ніколи не змінюються |
-| `display_name`, `summary` | Показуване ім'я і біо (для групи — назва й опис) |
+| `display_name`, `summary` | Показуване ім'я і біо (для групи — назва й опис); біо віддаленого актора зберігається як простий текст |
 | `verified` | Локальна людина, яку підтвердила адміністрація цього сервера: галочка біля імені. Ставлять адміністратори на сторінці «Модерація» ([Обслуговування](/self-hosting/operations#administrators-and-moderation)); для груп і віддалених акторів база її не дозволяє |
 | `public_key_pem` | Ключ віддаленого актора, як його востаннє отримано |
+| `icon_url`, `image_url`, `document_read_at` | Де аватар і обкладинка віддаленого актора, як казав його документ, коли його востаннє прочитали (`document_read_at`). Копії тут — у `profile_appearance` людини та в `remote_groups` групи |
 
 `actor_keys` тримає дві пари ключів локального актора, `rsa` (HTTP Signatures) і `ed25519` (Object Integrity Proofs), з ключем `(actor_id, algorithm)`. Fedify нумерує ключі за позицією, тож RSA-пара лишається першою. Їхні публічні id — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#keys).
 
@@ -441,7 +450,7 @@ erDiagram
 | Таблиця | Що тримає |
 | --- | --- |
 | `profiles` | `links` (до 4, JSON-масив), `location`, `music` (до 500 символів) і `quote` (до 300), `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
-| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущені `music` чи `quote` бачить лише власник). Групи теж мають рядок |
+| `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущені `music` чи `quote` бачить лише власник). Групи теж мають рядок, а віддалені люди — щойно скопійовано їхнє зображення: `avatar_source` і `cover_source` тримають адресу, з якої взято кожну копію, тож зображення копіюють знову, лише коли його адреса змінюється |
 | `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` і `post_media`
@@ -469,6 +478,8 @@ erDiagram
 ### `photo_albums` і `album_photos`
 
 Людина тримає до 100 альбомів, по 200 фото в кожному. `photo_albums` має назву `title` (до 100 символів), необов'язковий опис `description` (до 500) і необов'язкову обкладинку `cover_media_id`; коли обкладинку не вибрано, її заступає найновіше фото. `album_photos` кладе одне зображення (`media` виду `post_image`) в один альбом, з необов'язковим підписом `caption` (до 500) і часом `added_at`, за яким альбом упорядковано. Зображення буває щонайбільше в одному альбомі, а вже прикріплене до поста додати не можна.
+
+Альбоми людей з інших серверів Плетива зберігаються в тих самих таблицях, як їх перелічує їхній сервер. `photo_albums.source_id` — id альбому там (один рядок на власника й id), а `cover_source` — адреса, з якої скопійовано обкладинку. `album_photos.source_id` — id зображення фото там (раз на альбом). Для тутешніх альбомів обидва порожні. Такий альбом показується лише тоді, коли сервер власника перелічує його для глядача, і ніхто тут не може його змінити.
 
 Коли фото прибрати з альбому або видалити альбом, зображення ніде не лишається прикріпленим, і його видаляє запланована задача. Лічильник фото в профілі — це фото з альбомів плюс зображення в його власних постах на його стіні, які глядач може бачити.
 

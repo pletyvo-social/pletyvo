@@ -71,7 +71,7 @@ Other servers see only what a visitor who isn't signed in would see. They can't 
 
 ## A worker beside the backend
 
-By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push and the cleanups of old data. That work can run in containers of its own instead, the `worker` service, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, the `worker` service, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
 
 Start the worker before turning the work off on the backend, so the work never stops:
 
@@ -96,12 +96,13 @@ Start the worker before turning the work off on the backend, so the work never s
    docker compose logs backend | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, and the sign-up emails (with `SMTP_HOST` set):
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, the pictures to copy, and the sign-up emails (with `SMTP_HOST` set):
 
    ```bash
    docker compose exec postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
    docker compose exec redis redis-cli ZCARD pletyvo:fedify:queue
    docker compose exec redis redis-cli LLEN pletyvo:bull:push:wait
+   docker compose exec redis redis-cli LLEN pletyvo:bull:remote-actor-pictures:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
 
