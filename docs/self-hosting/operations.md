@@ -90,18 +90,20 @@ Administrators can't act on other administrators, or on themselves. Nothing here
 
 ### Blocking servers
 
-On the Moderation page's **Federations** tab, administrators block other servers by domain. A rule covers the domain and every address under it: `ru` blocks every server in `.ru`, `someserver.ru` blocks it and `a.someserver.ru`. A rule may also be an IP address, which blocks that address alone. Unicode domains work as typed (`рф`). A new install starts with `ru` blocked.
+On the Moderation page's **Federations** tab, administrators block other servers by domain. A rule covers the domain and every address under it: `ru` blocks every server in `.ru`, `someserver.ru` blocks it and `a.someserver.ru`. A rule may also be an IP address, which blocks that address alone. Unicode domains work as typed (`рф`).
+
+The migration that adds blocking blocks `ru`: a new install starts that way, and an existing one blocks every server in `.ru` from the moment it upgrades, friendships and follows there included. To keep talking to them, unblock `ru` on the Federations tab after the upgrade.
 
 A block works both ways, at once:
 
-- A request signed by a key of a blocked server is refused (403) before anything is fetched to check it: inbox deliveries, signed fetches of profiles and posts, and the requests other Pletyvo servers make. An activity whose author is on a blocked server is ignored, even when an allowed server passes it on.
+- A request signed by a key of a blocked server is refused (403) before anything is fetched to check it: inbox deliveries, signed fetches of profiles and posts, and the requests other Pletyvo servers make. An activity whose author is on a blocked server is ignored, even when an allowed server passes it on, and a group on an allowed server shows nothing new they write there.
 - Your server delivers nothing to a blocked server, fetches nothing from it (profiles, keys, posts, redirects to it included), and finds nobody there: looking up `@name@blocked.example` says the server is blocked.
 
 What a block does not do:
 
 - What your server already has from a blocked server stays: its people, their posts and comments, friendships, follows and conversations. Nothing new comes or goes; unblocking resumes it all.
 - Requests that are not signed (WebFinger, NodeInfo, public profiles and posts) don't say which server sent them, so they are answered as before.
-- The check covers every outgoing request of the backend, not only federation: a rule as wide as `com` would also stop hCaptcha and Web Push. Your server's own domain can't be blocked.
+- The check covers every outgoing request of the backend, not only federation. A rule that covers your S3 endpoint stops uploads and pictures: with AWS that is `s3.<region>.amazonaws.com`, so `com` or `amazonaws.com` would; with Cloudflare R2, `r2.cloudflarestorage.com`. A rule as wide as `com` would also stop hCaptcha and Web Push. Your server's own domain can't be blocked.
 
 Answers are cached in Redis for 15 minutes, per host; adding or removing a rule clears them, so a change applies at once.
 
