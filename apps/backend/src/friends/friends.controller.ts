@@ -55,10 +55,6 @@ const REMOTE_UNREACHABLE = {
 const PERSON_REFUSED = {
   FRIEND_SELF: 'The address is the user’s own.',
 };
-const NOT_FEDERATED = {
-  PROFILE_NOT_FEDERATED:
-    'The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).',
-};
 const REQUEST_NOT_FOUND = {
   FRIEND_REQUEST_NOT_FOUND: 'No request between the user and this person.',
 };
@@ -144,10 +140,7 @@ export class FriendsController {
     },
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REMOTE_NOT_FOUND },
-      [HttpStatus.UNPROCESSABLE_ENTITY]: {
-        ...PERSON_REFUSED,
-        ...NOT_FEDERATED,
-      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_REFUSED,
       [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
@@ -170,10 +163,7 @@ export class FriendsController {
     response: { description: 'The new friend.', schema: friendViewSchema },
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REQUEST_NOT_FOUND },
-      [HttpStatus.UNPROCESSABLE_ENTITY]: {
-        ...PERSON_REFUSED,
-        ...NOT_FEDERATED,
-      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_REFUSED,
     },
   })
   @Can.Anyone()

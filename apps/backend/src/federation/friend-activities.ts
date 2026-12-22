@@ -157,8 +157,12 @@ export class FollowActivities {
       async (handOff) => {
         const remote = await this.actors.findById(remoteActorId);
         if (!remote || remote.domain === null) return;
+        // An Accept goes from who other servers see, and from a person who
+        // hid their profile to their friend (FindOptions.friends): the
+        // answer to the follow back that ends their own request.
         const local = await this.federated.findById(localActorId, {
           withHidden: type !== 'Accept',
+          friends: [remoteActorId],
         });
         if (!local) return;
         const actorUri = handOff.ctx.getActorUri(local.identifier);

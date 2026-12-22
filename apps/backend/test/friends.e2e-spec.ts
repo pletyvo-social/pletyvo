@@ -932,24 +932,46 @@ describe('Friends (e2e)', () => {
       expect((await friends(olena)).body.items).toEqual([]);
     });
 
-    it('refuses friends on other servers while they can’t see the user', async () => {
+    it('asks someone on another server while the user’s profile is for signed-in people only, and befriends them', async () => {
       const olena = await registerUser(t);
-      await asked(olena);
+      const actor = actorUri(t, olena);
       await hideProfile(olena);
 
-      await ask(olena, handle())
-        .expect(422)
-        .expect(errorCode('PROFILE_NOT_FEDERATED'));
-      await http()
-        .post(`/api/v1/friends/requests/${path()}/accept`)
-        .set(olena.auth)
-        .expect(422)
-        .expect(errorCode('PROFILE_NOT_FEDERATED'));
-      // Looking them up is still fine.
-      await lookup(olena, handle()).expect(200);
-      expect(await followsWith(olena)).toMatchObject([
-        { side: 'theirs', status: 'pending' },
+      await ask(olena, handle()).expect(200);
+      const follow = await sent(olena, 'Follow');
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Accept', follow.id),
+        ),
+      ).toBe(202);
+      // Their follow back answers the request: taken, and accepted.
+      const back = remoteActivity(remote, 'Follow', actor);
+      expect(await deliver(t, remote, inbox(olena), back)).toBe(202);
+      const accept = await sent(
+        olena,
+        'Accept',
+        (a) => (a.object as { id?: string })?.id === back.id,
+      );
+      expect(accept.object).toMatchObject({ type: 'Follow', id: back.id });
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: back.id },
       ]);
+    });
+
+    it('accepts a request from another server once the user’s profile is for signed-in people only, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const theirs = await asked(olena);
+      await hideProfile(olena);
+
+      await acceptRemote(olena);
+      const accept = await sent(olena, 'Accept');
+      expect(accept.object).toMatchObject({ id: theirs.id });
+      const follow = await sent(olena, 'Follow');
+      expect(sentBy(olena)).toEqual([accept, follow]);
     });
 
     it('still ends a friendship on another server once the user hides their profile, and tells that server', async () => {

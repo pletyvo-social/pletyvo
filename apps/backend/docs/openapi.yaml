@@ -7131,9 +7131,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: |-
-            - `FRIEND_SELF`: The address is the user’s own.
-            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
+          description: "- `FRIEND_SELF`: The address is the user’s own."
           content:
             application/json:
               schema:
@@ -7196,9 +7194,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: |-
-            - `FRIEND_SELF`: The address is the user’s own.
-            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
+          description: "- `FRIEND_SELF`: The address is the user’s own."
           content:
             application/json:
               schema:
