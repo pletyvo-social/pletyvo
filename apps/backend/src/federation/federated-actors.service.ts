@@ -48,6 +48,13 @@ export interface FederatedActor {
  */
 export interface FindOptions {
   withHidden?: boolean;
+  /**
+   * People on other servers, by id: a person whose profile is for
+   * signed-in people only is found too (`FederatedActor.hidden`) when one
+   * of them is their friend (both follows accepted), who counts as signed
+   * in. For what they do that reaches that friend's server.
+   */
+  friends?: readonly string[];
 }
 
 /**
@@ -236,7 +243,7 @@ export class FederatedActors {
 
   private async federated(
     actor: Actor,
-    { withHidden = false }: FindOptions = {},
+    { withHidden = false, friends = [] }: FindOptions = {},
   ): Promise<FederatedActor | null> {
     if (actor.domain !== null || !actor.username) return null;
     // A person's profile as an anonymous visitor may see it (ProfilePolicy);
@@ -247,9 +254,31 @@ export class FederatedActors {
         ? !(await this.profiles.settingsIfVisible(actor.id, null))
         : actor.type === 'persona' &&
           !(await this.personas.existsBy({ actorId: actor.id }));
-    if (hidden && !withHidden) return null;
+    if (
+      hidden &&
+      !withHidden &&
+      !(actor.type === 'person' && (await this.hasFriendAmong(actor, friends)))
+    )
+      return null;
     const ref = { type: actor.type, name: actor.username };
     return { actor, ref, identifier: actorIdentifier(ref), hidden };
+  }
+
+  /** Whether one of `ids`, people on other servers, is `actor`'s friend. */
+  private async hasFriendAmong(
+    actor: Actor,
+    ids: readonly string[],
+  ): Promise<boolean> {
+    for (const id of new Set(ids)) {
+      if (id === actor.id) continue;
+      const other = await this.actors.findById(id);
+      if (
+        other?.domain != null &&
+        (await this.follows.friendship(actor.id, id)) === 'friends'
+      )
+        return true;
+    }
+    return false;
   }
 }
 

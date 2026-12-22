@@ -199,7 +199,10 @@ export class InboxHandlers {
     const actorUri = like.actorId.href;
     const post = await this.localPost(ctx, like.objectId);
     if (!post) return this.ignore(like, 'its object is no post here');
-    const author = await this.federated.findById(post.authorActorId);
+    // Hidden from other servers or not: who may read it is checked below.
+    const author = await this.federated.findById(post.authorActorId, {
+      withHidden: true,
+    });
     if (!author) return this.ignore(like, 'its object is no post here');
     const documentLoader = await ctx.getDocumentLoader({
       identifier: author.identifier,
@@ -286,7 +289,10 @@ export class InboxHandlers {
     if (!comment) return this.ignore(react, 'its object is no post here');
     if (!comment.replyToPostId)
       return this.ignore(react, 'its object is no comment');
-    const author = await this.federated.findById(comment.authorActorId);
+    // Hidden from other servers or not: who may read it is checked below.
+    const author = await this.federated.findById(comment.authorActorId, {
+      withHidden: true,
+    });
     if (!author) return this.ignore(react, 'its object is no post here');
     const documentLoader = await ctx.getDocumentLoader({
       identifier: author.identifier,

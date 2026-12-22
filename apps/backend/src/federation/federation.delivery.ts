@@ -8,13 +8,18 @@ import {
   FollowsService,
   type RemoteFollower,
 } from '../follows/follows.service.js';
+import type { PostVisibility } from '../posts/post-options.js';
 import type { PostEvent } from '../posts/post.events.js';
 import { Post } from '../posts/post.entity.js';
 import {
   type FederatedActor,
   FederatedActors,
 } from './federated-actors.service.js';
-import { FederatedPosts, ReadersGoneError } from './federated-posts.service.js';
+import {
+  FederatedPosts,
+  ReadersGoneError,
+  visibilityElsewhere,
+} from './federated-posts.service.js';
 import { consumer, POST_TOPICS } from './federation-outbox.js';
 import { secureRecipients } from './secure-recipients.js';
 import { FederationService } from './federation.service.js';
@@ -34,7 +39,10 @@ import { FederationHandOffs, type HandOff } from './hand-offs.js';
  * A post for friends goes the same way to the author's friends on other
  * servers alone (`FollowsService.remoteFriends()`), as they are when the
  * delivery starts: who stops being a friend after that still gets what was
- * already handed to Fedify's queue, and nothing sent later.
+ * already handed to Fedify's queue, and nothing sent later. So does a
+ * public post of an author who shows their profile to signed-in people
+ * only (`visibilityElsewhere()`): their friends there count as signed in.
+ * Its deletion goes to all their followers, who may have had it before.
  *
  * An author who hid their profile from other servers since sends nothing
  * new nor edited, but still their Deletes (`whereFederable`'s
@@ -151,8 +159,10 @@ export class FederationDelivery {
       change = 'deleted';
     }
     if (!post || ending !== (post.deletedAt !== null)) return;
+    // Hidden from other servers or not: `find()` (whereFederable) says
+    // whether, and to whom, it goes.
     const author = await this.actors.findById(post.authorActorId, {
-      withHidden: change === 'deleted',
+      withHidden: true,
     });
     if (!author) return;
     if (post.replyToPostId) {
@@ -173,13 +183,17 @@ export class FederationDelivery {
     const forMembers =
       post.visibility === 'followers' &&
       (await this.actorRows.existsBy({ id: post.wallActorId, type: 'group' }));
+    const elsewhere = visibilityElsewhere(post, author.hidden);
     // A post for friends (on its author's own wall, so in no group) goes
-    // to their friends alone, not to whoever only follows them.
+    // to their friends alone, not to whoever only follows them; the
+    // deletion of a public one, to whoever may have had it.
     const authorFollowers = forMembers
       ? []
-      : post.visibility === 'public'
+      : post.visibility === 'public' &&
+          (elsewhere === 'public' || change === 'deleted')
         ? await this.follows.remoteFollowers([author.actor.id])
         : await this.follows.remoteFriends(author.actor.id);
+    const forEveryone = elsewhere === 'public';
     const groupFollowers =
       group && !forMembers
         ? await this.follows.remoteFollowers([group.actor.id])
@@ -193,6 +207,7 @@ export class FederationDelivery {
         author,
         [...authorFollowers, ...groupFollowers, ...memberServers],
         this.posts.delete(post, note),
+        { forEveryone },
       );
       return;
     }
@@ -203,7 +218,25 @@ export class FederationDelivery {
         author,
         [...authorFollowers, ...groupFollowers, ...memberServers],
         this.posts.update(post, note),
+        { forEveryone },
       );
+      // A sticker taken down: who followed its hidden author from before
+      // and isn't their friend may still have the post as it was, to
+      // withdraw (they get no edits).
+      if (stickerRemoved && elsewhere !== post.visibility) {
+        const friends = new Set(authorFollowers.map((f) => f.uri));
+        const others = (
+          await this.follows.remoteFollowers([author.actor.id])
+        ).filter((follower) => !friends.has(follower.uri));
+        await this.send(
+          handOff,
+          post,
+          author,
+          others,
+          this.posts.delete(post, note),
+          { forEveryone },
+        );
+      }
       return;
     }
     await this.send(
@@ -212,6 +245,7 @@ export class FederationDelivery {
       author,
       [...authorFollowers, ...memberServers],
       this.posts.create(post, note),
+      { forEveryone },
     );
     if (group && !forMembers) {
       await this.send(
@@ -220,6 +254,7 @@ export class FederationDelivery {
         group,
         groupFollowers,
         this.posts.announce(ctx, group, post, note),
+        { forEveryone },
       );
     }
   }
@@ -234,7 +269,8 @@ export class FederationDelivery {
   ): Promise<void> {
     const post = await this.postRows.findOneBy({ id: postId });
     if (!post) return;
-    const servers = await this.serversOf(post);
+    const elsewhere = await this.posts.visibilityElsewhereOf(post);
+    const servers = await this.serversOf(post, elsewhere);
     let note: Note;
     try {
       [note] = await this.posts.notes(handOff.ctx, [comment], {
@@ -259,7 +295,7 @@ export class FederationDelivery {
         : change === 'edited'
           ? this.posts.update(comment, note)
           : this.posts.create(comment, note),
-      post.uri,
+      { forEveryone: elsewhere === 'public', orderingKey: post.uri },
     );
   }
 
@@ -267,9 +303,12 @@ export class FederationDelivery {
    * Whom to send what is said under a post, for the servers that have it:
    * its author, when the post is from another server; else the remote
    * followers it went to, its author's and its group's, or its author's
-   * friends, for a post for friends.
+   * friends, for a post for friends there (`elsewhere`).
    */
-  private async serversOf(post: Post): Promise<RemoteFollower[]> {
+  private async serversOf(
+    post: Post,
+    elsewhere: PostVisibility,
+  ): Promise<RemoteFollower[]> {
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
     if (!author) return [];
     if (author.domain !== null) {
@@ -281,8 +320,7 @@ export class FederationDelivery {
         },
       ];
     }
-    if (post.visibility !== 'public')
-      return this.follows.remoteFriends(author.id);
+    if (elsewhere !== 'public') return this.follows.remoteFriends(author.id);
     const group = await this.groupOf(post);
     return this.follows.remoteFollowers([
       author.id,
@@ -325,13 +363,20 @@ export class FederationDelivery {
     return wall?.actor.type === 'group' ? wall : null;
   }
 
+  /**
+   * `forEveryone`: whether it is public where other servers have it, so it
+   * may go to a server's shared inbox.
+   */
   private async send(
     handOff: HandOff,
     post: Post,
     sender: FederatedActor,
     recipients: RemoteFollower[],
     activity: Activity,
-    orderingKey = post.uri,
+    {
+      forEveryone,
+      orderingKey = post.uri,
+    }: { forEveryone: boolean; orderingKey?: string },
   ): Promise<void> {
     if (recipients.length === 0) return;
     // For everyone: one delivery per server that has a shared inbox, not
@@ -345,7 +390,7 @@ export class FederationDelivery {
     );
     if (to.length === 0) return;
     await handOff.send({ identifier: sender.identifier }, to, activity, {
-      preferSharedInbox: post.visibility === 'public',
+      preferSharedInbox: forEveryone,
       orderingKey,
     });
   }
