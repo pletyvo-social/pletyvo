@@ -15,6 +15,7 @@ import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
+import { FederationBlocksModule } from '../federation-blocks/federation-blocks.module.js';
 import type { Env } from '../config/env.schema.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
@@ -91,6 +92,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     ClockModule,
     ConversationsModule,
     E2eeModule,
+    FederationBlocksModule,
     FollowsModule,
     InstanceModule,
     StickersModule,
