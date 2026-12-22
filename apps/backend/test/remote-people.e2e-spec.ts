@@ -845,8 +845,16 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       }
       // A wrong-shaped answer.
       a.serveWith(`/people-api/albums/${id}`, () => ({ title: 42 }));
-      const wrong = await album(here, olena).expect(502);
+      const wrong = await album(here, olena)
+        .set('Accept-Language', 'en')
+        .expect(502);
       expect(wrong.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+      // Saying which server, in the person's language.
+      expect(wrong.body.message).toBe(`Can't reach ${host()} right now.`);
+      const inUkrainian = await album(here, olena)
+        .set('Accept-Language', 'uk')
+        .expect(502);
+      expect(inUkrainian.body.message).toBe(`${host()} зараз недоступний.`);
       // Not JSON at all.
       a.serveBytes(
         `/people-api/people/${p.name}/photos`,

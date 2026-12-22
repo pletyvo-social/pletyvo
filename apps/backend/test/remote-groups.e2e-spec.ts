@@ -643,8 +643,14 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       const g = group();
       a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({ name: 42 }));
       const olena = await registerUser(t);
-      const res = await view(g, olena).expect(502);
+      const res = await view(g, olena).set('Accept-Language', 'en').expect(502);
       expect(res.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+      // Saying which server, in the person's language.
+      expect(res.body.message).toBe(`Can't reach ${host()} right now.`);
+      const inUkrainian = await view(g, olena)
+        .set('Accept-Language', 'uk')
+        .expect(502);
+      expect(inUkrainian.body.message).toBe(`${host()} зараз недоступний.`);
     });
 
     it('takes an error of the group’s server without a body as its silence', async () => {
