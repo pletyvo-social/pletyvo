@@ -91,11 +91,21 @@ export class RemoteActors {
    * The actor at `@name@host` for someone signed in here (`viewer`): the
    * one known here, else `resolve()`d, with the same 403, 404 and 502. On
    * a blocked server, a 403 for one known here too, and nothing is asked.
+   * One not known here is looked up only when `worthAsking()` says so
+   * (asked after the block is checked): a 404 otherwise.
    */
-  async find(viewer: Viewer, name: string, host: string): Promise<Actor> {
+  async find(
+    viewer: Viewer,
+    name: string,
+    host: string,
+    worthAsking?: () => Promise<boolean>,
+  ): Promise<Actor> {
     if (await this.blocks.isBlocked(host)) throw serverBlocked();
     const known = await this.known(name, host);
-    if (!known) return this.resolve(viewer, name, host);
+    if (!known) {
+      if (worthAsking && !(await worthAsking())) throw notFound();
+      return this.resolve(viewer, name, host);
+    }
     if (await this.blocks.isBlockedUrl(known.uri)) throw serverBlocked();
     return known;
   }

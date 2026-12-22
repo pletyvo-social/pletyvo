@@ -5,6 +5,7 @@ import { ClockModule } from '../common/clock.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
+import { RemotePeopleModule } from '../profiles/remote-people.module.js';
 import { AlbumPhoto } from './album-photo.entity.js';
 import {
   AlbumsController,
@@ -21,6 +22,7 @@ import { PhotoAlbum } from './photo-album.entity.js';
     InstanceModule,
     MediaModule,
     ProfilesModule,
+    RemotePeopleModule,
   ],
   controllers: [ProfilePhotosController, AlbumsController],
   providers: [AlbumsService],

@@ -117,7 +117,8 @@ export type RemoteWallPostPage = z.infer<typeof remoteWallPostPageSchema>;
 /** A picture and what is said of it, for the albums and photos below. */
 const remoteAlbumFields = {
   id: z.uuid().describe('The album, on this server.'),
-  title: z.string().max(200),
+  // Never empty, as an album's here: the asking server keeps it.
+  title: z.string().min(1).max(200),
   description: z.string().nullable(),
   cover: remoteImageSchema
     .nullable()

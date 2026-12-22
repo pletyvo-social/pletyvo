@@ -42,7 +42,8 @@
     "failed": "Some fields are filled in incorrectly."
   },
   "profiles": {
-    "notFound": "This profile doesn't exist."
+    "notFound": "This profile doesn't exist.",
+    "remoteUnreachable": "Can't reach {{server}} right now."
   },
   "posts": {
     "commentTooLong": "A comment can be at most {max} characters long.",

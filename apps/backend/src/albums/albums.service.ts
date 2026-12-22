@@ -13,6 +13,7 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { RemotePeopleService } from '../profiles/remote-people.service.js';
 import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { MAX_ALBUM_PHOTOS, MAX_ALBUMS } from './album-options.js';
@@ -72,7 +73,10 @@ interface PreviewRow {
  * People's photo albums. Whoever may see a profile may see its albums;
  * only the owner changes them. A photo lives in one album: taken out (or
  * with its album deleted) it is attached nowhere, and the media cleanup
- * deletes it within a day or so.
+ * deletes it within a day or so. Those of people of other servers are
+ * kept here as their server lists them, shown only through it
+ * (RemotePeopleService), and changed by nobody here: their owner has no
+ * account here (`ownAlbum()`).
  */
 @Injectable()
 export class AlbumsService {
@@ -80,6 +84,7 @@ export class AlbumsService {
     @InjectDataSource() private readonly db: DataSource,
     private readonly actors: ActorsService,
     private readonly profiles: ProfilesService,
+    private readonly remotePeople: RemotePeopleService,
     private readonly media: MediaService,
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
@@ -206,10 +211,14 @@ export class AlbumsService {
     };
   }
 
-  /** One album with its photos. */
+  /**
+   * One album with its photos. One of a person of another server: as
+   * their server shows it to the viewer (RemotePeopleService).
+   */
   async get(id: string, viewer: Viewer | null): Promise<AlbumView> {
     const album = await this.db.getRepository(PhotoAlbum).findOneBy({ id });
     if (!album) throw albumNotFound();
+    if (album.sourceId !== null) return this.remotePeople.album(viewer, album);
     const owner = await this.actors.findById(album.ownerActorId);
     if (!owner || !(await this.profiles.settingsIfShown(owner.id, viewer))) {
       throw albumNotFound();
@@ -455,7 +464,8 @@ export class AlbumsService {
 
   /**
    * Locks the user's album `id` for the change; someone else's is a 403
-   * (for one the user may see) or a 404.
+   * (for one the user may see) or a 404 (always for one of another
+   * server: its owner has no profile here).
    */
   private async ownAlbum(
     manager: EntityManager,

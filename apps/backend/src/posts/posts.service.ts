@@ -22,6 +22,7 @@ import {
   postChange,
   reactionChange,
 } from '../federation/federation-outbox.js';
+import { GroupPeers } from '../federation/group-peers.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
@@ -156,6 +157,7 @@ export class PostsService {
     private readonly remoteGroups: RemoteGroupsService,
     private readonly remotePeople: RemotePeopleService,
     private readonly remoteActors: RemoteActors,
+    private readonly peers: GroupPeers,
     private readonly profiles: ProfilesService,
     private readonly personas: PersonasService,
     private readonly postAs: PostAs,
@@ -296,6 +298,12 @@ export class PostsService {
           viewer,
           address.name,
           address.host,
+          // Someone not known here, on a server that answers neither for
+          // groups nor for people: no wall there for people here, and
+          // nobody is looked up.
+          async () =>
+            (await this.peers.status(address.host, 'groupMembers')) !== 'no' ||
+            (await this.peers.status(address.host, 'profiles')) !== 'no',
         );
       } catch (error) {
         if (error instanceof AppException && error.getStatus() === 404)

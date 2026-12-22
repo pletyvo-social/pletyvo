@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { DataSource } from 'typeorm';
 import { newId } from '../src/common/ids.js';
 import { FederationBlocks } from '../src/federation-blocks/federation-blocks.service.js';
+import { MediaCleanup } from '../src/media/media.cleanup.js';
 import type { User } from '../src/users/user.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
@@ -132,6 +133,89 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
     createdAt: new Date(Date.now() - 60_000).toISOString(),
     editedAt: null,
   });
+
+  /** A post on the wall of `p` (made by `person()`), written by them. */
+  const postBy = (
+    p: { uri: string; handle: string },
+    content: string,
+    media: object[] = [],
+  ) => ({
+    uri: `${a.origin}/posts/${newId()}`,
+    author: { uri: p.uri, handle: p.handle, name: 'Оксана', type: 'person' },
+    contentHtml: content,
+    media,
+    visibility: 'public',
+    pinned: false,
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    editedAt: null,
+  });
+
+  const albums = (handle: string, who: Person) =>
+    http()
+      .get(`/api/v1/profiles/${encodeURIComponent(handle)}/albums`)
+      .set(who.auth);
+  const album = (id: string, who: Person) =>
+    http().get(`/api/v1/albums/${id}`).set(who.auth);
+  const photos = (handle: string, who: Person) =>
+    http()
+      .get(`/api/v1/profiles/${encodeURIComponent(handle)}/photos`)
+      .set(who.auth);
+
+  /** An album on A, as its server lists it (`id` its id there); `changes` over it. */
+  const remoteAlbum = (id: string, changes: Record<string, unknown> = {}) => ({
+    id,
+    title: 'Карпати',
+    description: 'Літо 2026',
+    cover: null,
+    photoCount: 0,
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+    updatedAt: new Date(Date.now() - 60_000).toISOString(),
+    ...changes,
+  });
+  /** A photo of an album on A, its picture served at `path`. */
+  const remotePhoto = (path: string, caption: string | null = null) => ({
+    id: newId(),
+    image: image(path),
+    caption,
+    addedAt: new Date(Date.now() - 600_000).toISOString(),
+  });
+  /** A's second person (`/neighbour`), known here: their actor's id here. */
+  const knownNeighbour = async () => {
+    const [row] = await db().query<{ id: string }[]>(
+      `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+       VALUES ('person', 'neighbour', $1, $2, $3, 'Neighbour Person')
+       ON CONFLICT (uri) DO UPDATE SET username = EXCLUDED.username
+       RETURNING id`,
+      [host(), a.neighbourId, `${a.neighbourId}/inbox`],
+    );
+    return row.id;
+  };
+  /** `person` and the actor `actorId` friends: each follows the other. */
+  const befriendDirectly = async (person: Person, actorId: string) => {
+    const [mine] = await db().query<{ id: string }[]>(
+      'SELECT id FROM actors WHERE username = $1 AND domain IS NULL',
+      [person.account.username],
+    );
+    for (const [follower, followed] of [
+      [mine.id, actorId],
+      [actorId, mine.id],
+    ])
+      await db().query(
+        `INSERT INTO follows (id, follower_actor_id, followed_actor_id, status)
+         VALUES ($1, $2, $3, 'accepted')`,
+        [newId(), follower, followed],
+      );
+  };
+  /** Pictures served by A, at new paths. */
+  const servePictures = async (count: number) => {
+    const paths: string[] = [];
+    for (let n = 0; n < count; n++) {
+      const path = `/media/photo-${newId()}.png`;
+      a.serveBytes(path, await picture());
+      paths.push(path);
+    }
+    return paths;
+  };
 
   describe('the page', () => {
     it('shows a remote person’s page as their server answers it', async () => {
@@ -280,8 +364,24 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       const stranger = await registerUser(t);
       const forFriends = wallPost('<p>Лише для друзів</p>', 'followers');
       const forAll = wallPost('<p>Для всіх</p>', 'public');
+      // Written on their wall by a third person there, for that person's
+      // friends: kept here (someone here is their friend), yet read here by
+      // nobody, as for posts of others on a wall here.
+      const neighbourHere = await knownNeighbour();
+      const reader = await registerUser(t);
+      await befriendDirectly(reader, neighbourHere);
+      const byThird = {
+        ...wallPost('<p>Від сусіда, для його друзів</p>', 'followers'),
+        author: {
+          uri: a.neighbourId,
+          handle: `@neighbour@${host()}`,
+          name: 'Neighbour Person',
+          type: 'person',
+        },
+      };
       a.serveWith('/people-api/people/remote/posts', (_url, signedBy) => ({
-        items: signedBy === keyOf(friend) ? [forFriends, forAll] : [forAll],
+        items:
+          signedBy === keyOf(friend) ? [forFriends, byThird, forAll] : [forAll],
         nextCursor: null,
       }));
 
@@ -292,10 +392,20 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         content: string;
         visibility: string;
       }[];
-      expect(items.map((p) => p.content)).toEqual([
+      expect(
+        items.filter((p) => p.url !== byThird.uri).map((p) => p.content),
+      ).toEqual([
         expect.stringContaining('Лише для друзів'),
         expect.stringContaining('Для всіх'),
       ]);
+      const [third] = await db().query<{ id: string }[]>(
+        'SELECT id FROM posts WHERE uri = $1',
+        [byThird.uri],
+      );
+      expect(third).toBeDefined();
+      for (const who of [friend, stranger]) {
+        await http().get(`/api/v1/posts/${third.id}`).set(who.auth).expect(404);
+      }
       const kept = items.find((p) => p.url === forFriends.uri)!;
       expect(kept.visibility).toBe('followers');
       // The friend reads it here: its page, and their feed.
@@ -333,10 +443,13 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         const urls = (silent.body.items as { url: string }[]).map((p) => p.url);
         expect(urls).toContain(forAll.uri);
         expect(urls).not.toContain(forFriends.uri);
+        expect(urls).not.toContain(byThird.uri);
         const friendSilent = await wall(remoteHandle(a), friend).expect(200);
-        expect(
-          (friendSilent.body.items as { url: string }[]).map((p) => p.url),
-        ).toContain(forFriends.uri);
+        const friendUrls = (friendSilent.body.items as { url: string }[]).map(
+          (p) => p.url,
+        );
+        expect(friendUrls).toContain(forFriends.uri);
+        expect(friendUrls).not.toContain(byThird.uri);
       } finally {
         a.unhang('/people-api/people/remote/posts');
       }
@@ -493,12 +606,361 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
           false,
         );
         await wall(handle, olena).expect(200);
+        // Nor their albums: none are shown.
+        const list = await albums(handle, olena).expect(200);
+        expect(list.body).toMatchObject({
+          items: [],
+          fromPosts: { photoCount: 0, previews: [] },
+          recent: [],
+          canCreate: false,
+        });
+        const page = await photos(handle, olena).expect(200);
+        expect(page.body).toEqual({ items: [], nextCursor: null });
         expect(old.gets.some((g) => g.path.startsWith('/people-api'))).toBe(
           false,
         );
       } finally {
         await old.stop();
       }
+    });
+
+    it('looks nobody up for a wall on a server without groups or profiles', async () => {
+      const old = await RemoteServer.start();
+      old.speaksPletyvo({ groupMembers: false, profiles: false });
+      try {
+        const olena = await registerUser(t);
+        const handle = `@nobody@${new URL(old.origin).host}`;
+        const res = await wall(handle, olena).expect(404);
+        expect(res.body.errorCode).toBe('WALL_NOT_FOUND');
+        expect(
+          old.gets.some((g) => g.path.startsWith('/.well-known/webfinger')),
+        ).toBe(false);
+      } finally {
+        await old.stop();
+      }
+    });
+  });
+
+  describe('albums and photos', () => {
+    it('lists a remote person’s albums with copied covers', async () => {
+      const p = person();
+      const [coverPath] = await servePictures(1);
+      const [first, second] = [newId(), newId()];
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [
+          remoteAlbum(first, { cover: image(coverPath), photoCount: 2 }),
+          remoteAlbum(second, { title: 'Порожній', description: null }),
+        ],
+        fromPosts: { photoCount: 3 },
+      }));
+      const olena = await registerUser(t);
+
+      const res = await albums(p.handle, olena).expect(200);
+      expect(res.body).toMatchObject({
+        items: [
+          { title: 'Карпати', description: 'Літо 2026', photoCount: 2 },
+          {
+            title: 'Порожній',
+            description: null,
+            photoCount: 0,
+            cover: null,
+            previews: [],
+          },
+        ],
+        fromPosts: { photoCount: 3, previews: [] },
+        recent: [],
+        canCreate: false,
+      });
+      const [kept] = res.body.items as {
+        id: string;
+        cover: { url: string };
+        previews: unknown[];
+      }[];
+      // Its id here, not the one on their server.
+      expect([first, second]).not.toContain(kept.id);
+      // A copy here: the browser never asks their server.
+      expect(kept.cover.url.startsWith(base())).toBe(true);
+      expect(kept.previews).toEqual([kept.cover]);
+      await http().get(new URL(kept.cover.url).pathname).expect(200);
+      const asks = a.gets.filter(
+        (g) => g.path === `/people-api/people/${p.name}/albums`,
+      );
+      expect(asks.at(-1)?.signedBy).toBe(keyOf(olena));
+
+      // Kept by their id there: the same albums here, the cover copied once.
+      const again = await albums(p.handle, olena).expect(200);
+      expect(again.body.items.map((item: { id: string }) => item.id)).toEqual(
+        res.body.items.map((item: { id: string }) => item.id),
+      );
+      expect(again.body.items[0].cover.url).toBe(kept.cover.url);
+      expect(asked(coverPath)).toBe(1);
+    });
+
+    it('opens an album with its photos', async () => {
+      const p = person();
+      const paths = await servePictures(2);
+      const id = newId();
+      const listed = remoteAlbum(id, { cover: image(paths[1]), photoCount: 2 });
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [listed],
+        fromPosts: { photoCount: 0 },
+      }));
+      const shown = [remotePhoto(paths[0], 'Світанок'), remotePhoto(paths[1])];
+      a.serveWith(`/people-api/albums/${id}`, () => ({
+        ...listed,
+        photos: shown,
+      }));
+      const olena = await registerUser(t);
+      const list = await albums(p.handle, olena).expect(200);
+      const here = list.body.items[0].id as string;
+
+      const res = await album(here, olena).expect(200);
+      expect(res.body).toMatchObject({
+        id: here,
+        title: 'Карпати',
+        description: 'Літо 2026',
+        photoCount: 2,
+        owner: { username: p.handle, handle: p.handle, displayName: 'Оксана' },
+        isOwner: false,
+        coverChosen: false,
+        photos: [{ caption: 'Світанок' }, { caption: null }],
+      });
+      const ids = (
+        res.body.photos as { image: { id: string; url: string } }[]
+      ).map((photo) => {
+        expect(photo.image.url.startsWith(base())).toBe(true);
+        return photo.image.id;
+      });
+      // Their cover is the copy of its photo, as in the list.
+      expect(res.body.cover.id).toBe(ids[1]);
+      expect(res.body.cover.url).toBe(list.body.items[0].cover.url);
+      const asks = a.gets.filter((g) => g.path === `/people-api/albums/${id}`);
+      expect(asks.at(-1)?.signedBy).toBe(keyOf(olena));
+
+      // Copied once.
+      const again = await album(here, olena).expect(200);
+      expect(
+        (again.body.photos as { image: { id: string } }[]).map(
+          (photo) => photo.image.id,
+        ),
+      ).toEqual(ids);
+      for (const path of paths) expect(asked(path)).toBe(1);
+    });
+
+    it('an album the server stops listing is gone on the next view, and its photos are unattached', async () => {
+      const p = person();
+      const paths = await servePictures(3);
+      const [gone, stays] = [newId(), newId()];
+      let staysPhotos = [remotePhoto(paths[1]), remotePhoto(paths[2])];
+      let listed = [
+        remoteAlbum(gone, { photoCount: 1 }),
+        remoteAlbum(stays, { title: 'Лишається', photoCount: 2 }),
+      ];
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: listed,
+        fromPosts: { photoCount: 0 },
+      }));
+      a.serveWith(`/people-api/albums/${gone}`, () => ({
+        ...remoteAlbum(gone, { photoCount: 1 }),
+        photos: [remotePhoto(paths[0])],
+      }));
+      a.serveWith(`/people-api/albums/${stays}`, () => ({
+        ...remoteAlbum(stays, {
+          title: 'Лишається',
+          photoCount: staysPhotos.length,
+        }),
+        photos: staysPhotos,
+      }));
+      const olena = await registerUser(t);
+      const list = await albums(p.handle, olena).expect(200);
+      const [goneHere, staysHere] = (list.body.items as { id: string }[]).map(
+        (item) => item.id,
+      );
+      const goneView = await album(goneHere, olena).expect(200);
+      const staysView = await album(staysHere, olena).expect(200);
+      const idOf = (view: typeof goneView, n: number) =>
+        view.body.photos[n].image.id as string;
+      const removed = [idOf(goneView, 0), idOf(staysView, 0)];
+      const left = idOf(staysView, 1);
+
+      listed = [listed[1]];
+      staysPhotos = [staysPhotos[1]];
+      const later = await albums(p.handle, olena).expect(200);
+      expect(
+        (later.body.items as { id: string }[]).map((item) => item.id),
+      ).toEqual([staysHere]);
+      const before = asked(`/people-api/albums/${gone}`);
+      const missing = await album(goneHere, olena).expect(404);
+      expect(missing.body.errorCode).toBe('ALBUM_NOT_FOUND');
+      expect(asked(`/people-api/albums/${gone}`)).toBe(before);
+      const reopened = await album(staysHere, olena).expect(200);
+      expect(
+        (reopened.body.photos as { image: { id: string } }[]).map(
+          (photo) => photo.image.id,
+        ),
+      ).toEqual([left]);
+
+      // Attached nowhere now: the media cleanup deletes them, and only them.
+      await db().query(
+        `UPDATE media SET created_at = now() - interval '2 days' WHERE id = ANY($1)`,
+        [[...removed, left]],
+      );
+      await t.app.get(MediaCleanup).run();
+      const stored = await db().query<{ id: string }[]>(
+        'SELECT id FROM media WHERE id = ANY($1)',
+        [[...removed, left]],
+      );
+      expect(stored.map((row) => row.id)).toEqual([left]);
+    });
+
+    it('albums answer 502 while the server is silent, even when kept', async () => {
+      const p = person();
+      const id = newId();
+      const listed = remoteAlbum(id);
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [listed],
+        fromPosts: { photoCount: 0 },
+      }));
+      a.serveWith(`/people-api/albums/${id}`, () => ({
+        ...listed,
+        photos: [],
+      }));
+      a.serveWith(`/people-api/people/${p.name}/photos`, () => ({
+        items: [],
+        nextCursor: null,
+      }));
+      const olena = await registerUser(t);
+      const list = await albums(p.handle, olena).expect(200);
+      const here = list.body.items[0].id as string;
+      await album(here, olena).expect(200);
+      await photos(p.handle, olena).expect(200);
+
+      // Silence.
+      a.hang(`/people-api/people/${p.name}/albums`);
+      try {
+        const silent = await albums(p.handle, olena).expect(502);
+        expect(silent.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+      } finally {
+        a.unhang(`/people-api/people/${p.name}/albums`);
+      }
+      // A wrong-shaped answer.
+      a.serveWith(`/people-api/albums/${id}`, () => ({ title: 42 }));
+      const wrong = await album(here, olena).expect(502);
+      expect(wrong.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+      // Not JSON at all.
+      a.serveBytes(
+        `/people-api/people/${p.name}/photos`,
+        new TextEncoder().encode('<html>Gateway</html>'),
+      );
+      const garbage = await photos(p.handle, olena).expect(502);
+      expect(garbage.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+    }, 30_000);
+
+    it('a local person can’t change a remote album', async () => {
+      const p = person();
+      const [path] = await servePictures(1);
+      const id = newId();
+      const listed = remoteAlbum(id, { photoCount: 1 });
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [listed],
+        fromPosts: { photoCount: 0 },
+      }));
+      a.serveWith(`/people-api/albums/${id}`, () => ({
+        ...listed,
+        photos: [remotePhoto(path)],
+      }));
+      const olena = await registerUser(t);
+      const list = await albums(p.handle, olena).expect(200);
+      const here = list.body.items[0].id as string;
+      const view = await album(here, olena).expect(200);
+      const photoId = view.body.photos[0].image.id as string;
+      const upload = await http()
+        .post('/api/v1/media')
+        .set(olena.auth)
+        .field('kind', 'post_image')
+        .attach('file', await picture(), 'photo.png')
+        .expect(201);
+
+      const refused = [
+        http()
+          .post(`/api/v1/albums/${here}/photos`)
+          .send({ mediaIds: [upload.body.id] }),
+        http().patch(`/api/v1/albums/${here}`).send({ title: 'Моє' }),
+        http()
+          .patch(`/api/v1/albums/${here}/photos/${photoId}`)
+          .send({ caption: 'Моє' }),
+        http().delete(`/api/v1/albums/${here}/photos/${photoId}`),
+        http().delete(`/api/v1/albums/${here}`),
+      ];
+      for (const req of refused) {
+        const res = await req.set(olena.auth).expect(404);
+        expect(res.body.errorCode).toBe('ALBUM_NOT_FOUND');
+      }
+      const [row] = await db().query<{ title: string; photos: string }[]>(
+        `SELECT title, (SELECT count(*) FROM album_photos WHERE album_id = $1) AS photos
+           FROM photo_albums WHERE id = $1`,
+        [here],
+      );
+      expect(row).toEqual({ title: 'Карпати', photos: '1' });
+    });
+
+    it('photos from posts are the pictures of the posts kept here', async () => {
+      const p = person();
+      const [path] = await servePictures(1);
+      const withPicture = postBy(p, '<p>З фото</p>', [image(path)]);
+      const plain = postBy(p, '<p>Без фото</p>');
+      a.serveWith(`/people-api/people/${p.name}/posts`, () => ({
+        items: [plain, withPicture],
+        nextCursor: null,
+      }));
+      a.serveWith(`/people-api/people/${p.name}/photos`, () => ({
+        items: [
+          {
+            postUri: withPicture.uri,
+            image: image(path),
+            createdAt: withPicture.createdAt,
+          },
+        ],
+        nextCursor: null,
+      }));
+      const olena = await registerUser(t);
+
+      const res = await photos(p.handle, olena).expect(200);
+      expect(res.body.nextCursor).toBeNull();
+      expect(res.body.items).toHaveLength(1);
+      const [photo] = res.body.items as {
+        postId: string;
+        image: { id: string; url: string };
+      }[];
+      expect(photo.image.url.startsWith(base())).toBe(true);
+      // The picture of the post kept here, whose page opens here.
+      const post = await http()
+        .get(`/api/v1/posts/${photo.postId}`)
+        .set(olena.auth)
+        .expect(200);
+      expect(post.body.url).toBe(withPicture.uri);
+      expect(post.body.media[0].id).toBe(photo.image.id);
+      expect(asked(path)).toBe(1);
+
+      // Kept now: their wall isn't asked for it again, and the albums
+      // page shows it from posts.
+      const walls = () =>
+        a.gets.filter((g) =>
+          g.path.startsWith(`/people-api/people/${p.name}/posts`),
+        ).length;
+      const before = walls();
+      const again = await photos(p.handle, olena).expect(200);
+      expect(again.body.items).toEqual(res.body.items);
+      expect(walls()).toBe(before);
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [],
+        fromPosts: { photoCount: 1 },
+      }));
+      const list = await albums(p.handle, olena).expect(200);
+      expect(list.body.fromPosts).toMatchObject({ photoCount: 1 });
+      expect(
+        (list.body.fromPosts.previews as { id: string }[]).map((i) => i.id),
+      ).toEqual([photo.image.id]);
     });
   });
 
@@ -511,6 +973,12 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       await http()
         .get(`/api/v1/walls/${encodeURIComponent(p.handle)}/posts`)
         .expect(404);
+      for (const path of ['albums', 'photos']) {
+        const res = await http()
+          .get(`/api/v1/profiles/${encodeURIComponent(p.handle)}/${path}`)
+          .expect(404);
+        expect(res.body.errorCode).toBe('PROFILE_NOT_FOUND');
+      }
       expect(a.gets.length).toBe(before);
     });
 
@@ -529,6 +997,11 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
           expect(page.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
           const posts = await wall(handle, olena).expect(403);
           expect(posts.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+          for (const res of [
+            await albums(handle, olena).expect(403),
+            await photos(handle, olena).expect(403),
+          ])
+            expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
         }
         expect(a.gets.length).toBe(before);
       } finally {

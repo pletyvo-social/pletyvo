@@ -7333,7 +7333,7 @@ paths:
   /api/v1/profiles/{username}/albums:
     get:
       summary: A person's photo albums
-      description: For whoever may see the profile. Also counts and previews the pictures of their own posts on their wall that the viewer may read.
+      description: "For whoever may see the profile. Also counts and previews the pictures of their own posts on their wall that the viewer may read. `:username` may be the address of a person of another Pletyvo server (`@name@server`), for people signed in here: asked of their server in the user’s name, it shows what that server shows them (none when it doesn’t answer for its people)."
       operationId: profilePhotosList
       tags:
         - ProfilePhotos
@@ -7367,8 +7367,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user."
           content:
             application/json:
               schema:
@@ -7379,10 +7385,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the person (another Pletyvo server) didn't answer, or not as it should. What is kept here of their albums isn't shown in its place.
+            - `SERVER_UNREACHABLE`: The server of an address of another server didn't answer, and nobody by that address is known here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/profiles/{username}/photos:
     get:
       summary: The pictures of a person's own posts
-      description: Those on their own wall that the viewer may read, a page of posts at a time, newest first.
+      description: "Those on their own wall that the viewer may read, a page of posts at a time, newest first. `:username` may be the address of a person of another Pletyvo server (`@name@server`), for people signed in here: asked of their server in the user’s name, it shows what that server shows them (none when it doesn’t answer for its people)."
       operationId: profilePhotosPostPhotos
       tags:
         - ProfilePhotos
@@ -7432,14 +7446,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user."
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the person (another Pletyvo server) didn't answer, or not as it should. What is kept here of their albums isn't shown in its place.
+            - `SERVER_UNREACHABLE`: The server of an address of another server didn't answer, and nobody by that address is known here.
           content:
             application/json:
               schema:
@@ -7515,6 +7543,7 @@ paths:
   /api/v1/albums/{id}:
     get:
       summary: An album and its photos
+      description: One of a person of another Pletyvo server is asked of their server in the user’s name, for people signed in here, and shows what it shows them.
       operationId: albumsGet
       tags:
         - Albums
@@ -7548,14 +7577,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
-          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the person (another Pletyvo server) didn't answer, or not as it should. What is kept here of their albums isn't shown in its place."
           content:
             application/json:
               schema:
@@ -7629,7 +7670,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user."
           content:
             application/json:
               schema:
@@ -7684,7 +7725,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user."
           content:
             application/json:
               schema:
@@ -7759,7 +7800,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user."
+          description: "- `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user."
           content:
             application/json:
               schema:
@@ -7850,7 +7891,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user.
+            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user.
             - `PHOTO_NOT_FOUND`: The photo isn’t in this album.
           content:
             application/json:
@@ -7914,7 +7955,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user.
+            - `ALBUM_NOT_FOUND`: No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user.
             - `PHOTO_NOT_FOUND`: The photo isn’t in this album.
           content:
             application/json:
@@ -13277,6 +13318,7 @@ components:
           description: The album, on this server.
         title:
           type: string
+          minLength: 1
           maxLength: 200
         description:
           nullable: true
@@ -13313,6 +13355,7 @@ components:
           description: The album, on this server.
         title:
           type: string
+          minLength: 1
           maxLength: 200
         description:
           nullable: true
