@@ -529,6 +529,72 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
     }, 40_000);
   });
 
+  describe('a friend’s posts for friends, once the friendship ends', () => {
+    it('unfriending takes a relayed friends-only post from the ex-friend: wall, post page and feed', async () => {
+      // A server of its own: its actor has no other friend here.
+      const f = await RemoteServer.start();
+      f.speaksPletyvo();
+      try {
+        const friend = await registerUser(t);
+        await befriendRemote(t, friend, f);
+        const forFriends = {
+          ...wallPost('<p>Лише для друзів, поки дружимо</p>', 'followers'),
+          uri: `${f.origin}/posts/${newId()}`,
+          author: {
+            uri: f.actorId,
+            handle: remoteHandle(f),
+            name: 'Remote Person',
+            type: 'person',
+          },
+        };
+        // Its server still answers it, as if it hadn't heard yet.
+        f.serveWith('/people-api/people/remote/posts', () => ({
+          items: [forFriends],
+          nextCursor: null,
+        }));
+        const wallOf = async () =>
+          (
+            (await wall(remoteHandle(f), friend).expect(200)).body.items as {
+              id: string;
+              url: string;
+            }[]
+          ).map((post) => post.url);
+        const feedOf = async () =>
+          (
+            (await http().get('/api/v1/feed').set(friend.auth).expect(200)).body
+              .items as { url: string }[]
+          ).map((post) => post.url);
+
+        expect(await wallOf()).toEqual([forFriends.uri]);
+        const [{ id }] = await db().query<{ id: string }[]>(
+          'SELECT id FROM posts WHERE uri = $1',
+          [forFriends.uri],
+        );
+        await http().get(`/api/v1/posts/${id}`).set(friend.auth).expect(200);
+        expect(await feedOf()).toContain(forFriends.uri);
+
+        await http()
+          .delete(`/api/v1/friends/${encodeURIComponent(remoteHandle(f))}`)
+          .set(friend.auth)
+          .expect(204);
+
+        // Nobody here is their friend now: forgotten, and not brought back.
+        await until(async () => {
+          const [row] = await db().query<{ gone: boolean }[]>(
+            'SELECT deleted_at IS NOT NULL AS gone FROM posts WHERE id = $1',
+            [id],
+          );
+          return row.gone;
+        });
+        expect(await wallOf()).toEqual([]);
+        await http().get(`/api/v1/posts/${id}`).set(friend.auth).expect(404);
+        expect(await feedOf()).not.toContain(forFriends.uri);
+      } finally {
+        await f.stop();
+      }
+    }, 30_000);
+  });
+
   describe('shares on their wall', () => {
     /** The line a share's Note ends with, naming what it shares. */
     const reLine = (url: string) =>
