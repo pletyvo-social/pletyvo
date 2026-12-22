@@ -167,6 +167,7 @@ export class AlbumsController {
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ album: 'id' })
   @Get(':id')
   get(
     @Param('id', { schema: albumIdParamSchema }) id: string,

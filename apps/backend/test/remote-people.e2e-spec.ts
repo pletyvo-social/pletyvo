@@ -1813,6 +1813,60 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
     }, 30_000);
   });
 
+  describe('rate limits', () => {
+    let limited: TestApp;
+
+    beforeAll(async () => {
+      limited = await createTestApp({ throttle: true });
+    });
+
+    afterAll(async () => {
+      await limited.app.close();
+    });
+
+    it('opens about 30 albums of other servers a minute per person, and leaves albums here alone', async () => {
+      const p = person();
+      const id = newId();
+      const listed = remoteAlbum(id);
+      a.serveWith(`/people-api/people/${p.name}/albums`, () => ({
+        items: [listed],
+        fromPosts: { photoCount: 0 },
+      }));
+      a.serveWith(`/people-api/albums/${id}`, () => ({
+        ...listed,
+        photos: [],
+      }));
+      const olena = await registerUser(limited);
+      const kept = (
+        await limited
+          .http()
+          .get(`/api/v1/profiles/${encodeURIComponent(p.handle)}/albums`)
+          .set(olena.auth)
+          .expect(200)
+      ).body.items[0].id as string;
+      const open = (albumId: string, who: Person = olena) =>
+        limited.http().get(`/api/v1/albums/${albumId}`).set(who.auth);
+
+      for (let n = 0; n < 30; n++) await open(kept).expect(200);
+      const before = asked(`/people-api/albums/${id}`);
+      const res = await open(kept).expect(429);
+      expect(res.body.errorCode).toBe('TOO_MANY_REQUESTS');
+      expect(asked(`/people-api/albums/${id}`)).toBe(before);
+      // Another person opens it as before.
+      await open(kept, await registerUser(limited)).expect(200);
+      // An album here asks no other server.
+      const own = (
+        await limited
+          .http()
+          .post('/api/v1/albums')
+          .set(olena.auth)
+          .send({ title: 'Тут' })
+          .expect(201)
+      ).body.id as string;
+      for (let n = 0; n < 31; n++) await open(own).expect(200);
+    }, 30_000);
+  });
+
   describe('who may ask', () => {
     it('404 when not signed in', async () => {
       const p = person();
