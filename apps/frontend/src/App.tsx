@@ -83,7 +83,15 @@ export default function App() {
               path="moderation"
               element={
                 <RequireAdmin>
-                  <ModerationPage />
+                  <ModerationPage tab="people" />
+                </RequireAdmin>
+              }
+            />
+            <Route
+              path="moderation/federations"
+              element={
+                <RequireAdmin>
+                  <ModerationPage tab="federations" />
                 </RequireAdmin>
               }
             />

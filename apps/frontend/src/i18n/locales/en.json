@@ -1443,6 +1443,23 @@
       "submit": "Block",
       "save": "Save",
       "dateInvalid": "Pick a time within the next 365 days."
+    },
+    "tabsLabel": "Moderation sections",
+    "tabs": {
+      "people": "People",
+      "federations": "Federations"
+    },
+    "federations": {
+      "domainLabel": "Domain",
+      "placeholder": "ru or someserver.ru",
+      "block": "Block",
+      "unblock": "Unblock",
+      "hint": "A rule blocks the domain and every address under it: ru blocks every server in .ru.",
+      "empty": "No server is blocked.",
+      "added": "added {{date}}",
+      "listLabel": "Blocked domains",
+      "unblockTitle": "Unblock {{domain}}?",
+      "unblockBody": "Servers under it can reach this one again, and this one reaches them."
     }
   },
   "picker": {

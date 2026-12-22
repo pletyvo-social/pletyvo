@@ -180,3 +180,35 @@ describe('ModerationPage', () => {
   })
 })
 
+
+describe('ModerationPage tabs', () => {
+  const tab = (name: string) => [...container.querySelectorAll('nav a')].find((a) => a.textContent === name)!
+
+  it('marks People as the open tab', () => {
+    expect(tab('People').getAttribute('aria-current')).toBe('page')
+    expect(tab('People').getAttribute('href')).toBe('/moderation')
+    expect(tab('Federations').getAttribute('aria-current')).toBeNull()
+    expect(tab('Federations').getAttribute('href')).toBe('/moderation/federations')
+  })
+
+  it('shows the blocked servers on Federations, and reads no people there', async () => {
+    answers['GET /admin/federation/blocks?limit=20'] = () =>
+      json({ items: [{ domain: 'ru', unicodeDomain: 'ru', createdAt: '2026-12-22T10:00:00.000Z' }], nextCursor: null })
+    fetch.mockClear()
+    const store = { profile: { username: 'admin', handle: '@admin@pletyvo.example', admin: true } as MyProfile, save: vi.fn() }
+    await act(async () =>
+      root.render(
+        createElement(
+          MyProfileContext,
+          { value: store as MyProfileStore },
+          createElement(MemoryRouter, null, createElement(ModerationPage, { tab: 'federations' })),
+        ),
+      ),
+    )
+    expect(tab('Federations').getAttribute('aria-current')).toBe('page')
+    expect(container.textContent).toContain('ru')
+    const asked = fetch.mock.calls.map(([url]) => url)
+    expect(asked.some((url) => url.includes('/admin/users'))).toBe(false)
+    expect(asked.some((url) => url.includes('/admin/federation/blocks'))).toBe(true)
+  })
+})

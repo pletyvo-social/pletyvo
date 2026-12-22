@@ -3,6 +3,35 @@
   font-weight: 700;
 }
 
+/* Tabs as on the group settings page. */
+.tabs {
+  display: flex;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--color-text);
+}
+
+.tab[aria-current='page'] {
+  color: var(--color-text);
+  border-bottom-color: var(--color-link);
+}
+
 .controls {
   display: flex;
   flex-direction: column;
@@ -115,6 +144,7 @@
 /* On a phone the page has no side gutter: text outside a Card keeps off the edge. */
 @media (max-width: 599px) {
   .title,
+  .tabs,
   .error {
     padding: 0 var(--space-4);
   }
