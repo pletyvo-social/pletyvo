@@ -235,14 +235,32 @@ export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' |
   return actor.displayName?.trim() || actor.username || actor.handle || '?'
 }
 
+/**
+ * A name as one segment of a path: an address of another server stays
+ * readable (`@`, and `:` of a port), while what its server allows in a name
+ * (`?`, `#`, `%`, `/`) can't end the path or lead to another page.
+ */
+const segment = (name: string) => encodeURIComponent(name).replace(/%40|%3A/g, decodeURIComponent)
+
+/** A person's page: `/u/:username`, or `/u/@name@server` for a person of another server. */
+export function personPath(username: string): string {
+  return `/u/${segment(username)}`
+}
+
+/** A group's page: `/g/:slug`, or `/g/@name@server` for a group of another server. */
+export function groupPath(slug: string): string {
+  return `/g/${segment(slug)}`
+}
+
 /** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
   if (actor.type === 'persona') return `/persona/${actor.username}`
   // A group or person of another server opens here too, by their full address.
   const elsewhere = !!actor.handle && serverOf(actor.handle) !== serverOf(myHandle)
-  if (actor.type === 'group') return elsewhere ? `/g/${actor.handle}` : `/g/${actor.username}`
-  if (elsewhere) return `/u/${actor.handle}`
-  return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
+  const name = (elsewhere ? actor.handle : actor.username) ?? ''
+  if (actor.type === 'group') return groupPath(name)
+  if (elsewhere) return personPath(name)
+  return actor.handle === myHandle ? '/me' : personPath(name)
 }
 
 // Not `header`: an avatar in the header would vanish into it.

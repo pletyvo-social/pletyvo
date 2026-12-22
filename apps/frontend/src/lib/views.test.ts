@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { actorPath, signedName, type ActorSummary } from './views'
+import { actorPath, groupPath, personPath, signedName, type ActorSummary } from './views'
 
 const torvald: ActorSummary = {
   id: 'p9',
@@ -52,5 +52,22 @@ describe('actorPath', () => {
 
   it('opens a person of another server here, by their full address', () => {
     expect(actorPath(person('@olena@b.example'), '@olena@example.org')).toBe('/u/@olena@b.example')
+    expect(actorPath(person('@olena@b.example:8443'), '@olena@example.org')).toBe('/u/@olena@b.example:8443')
+  })
+
+  it('keeps an odd name of another server in one segment of its own page', () => {
+    // A name there may hold what ends a path or steps out of it.
+    const odd = '@a?b#c%d/../../settings@b.example'
+    expect(actorPath(person(odd), '@olena@example.org')).toBe('/u/@a%3Fb%23c%25d%2F..%2F..%2Fsettings@b.example')
+    expect(actorPath(group(odd), '@olena@example.org')).toBe('/g/@a%3Fb%23c%25d%2F..%2F..%2Fsettings@b.example')
+  })
+})
+
+describe('personPath and groupPath', () => {
+  it('give a page here by name, and one elsewhere by its readable address', () => {
+    expect(personPath('olena')).toBe('/u/olena')
+    expect(personPath('@olena@b.example')).toBe('/u/@olena@b.example')
+    expect(groupPath('kino')).toBe('/g/kino')
+    expect(groupPath('@kino@b.example:8443')).toBe('/g/@kino@b.example:8443')
   })
 })

@@ -13,7 +13,7 @@ import { topicHref, type GroupTopic } from '../lib/groups'
 import { useMyProfile } from '../lib/myProfile'
 import { addressOf } from '../lib/search'
 import { useResource } from '../lib/useResource'
-import { type GroupSummary, type Page, serverOf } from '../lib/views'
+import { groupPath, type GroupSummary, type Page, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupsPage.module.css'
 
@@ -276,7 +276,7 @@ function FindGroups({ popular }: { popular: GroupTopic[] }) {
       </Card>
       {elsewhere && (
         <Card>
-          <Link to={`/g/${elsewhere}`} className={buttonClassName('secondary')}>
+          <Link to={groupPath(elsewhere)} className={buttonClassName('secondary')}>
             {t('groupList.openElsewhere', { address: elsewhere })}
           </Link>
           <p className={page.mutedText}>{t('groupList.openElsewhereHint')}</p>

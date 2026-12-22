@@ -1,7 +1,7 @@
 import { api, ApiError } from './api'
 import { uploadImage } from './media'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
-import type { Image } from './views'
+import { type Image, personPath } from './views'
 
 /*
  * Photo albums: the backend's `/albums` and `/profiles/{username}/albums`
@@ -69,14 +69,6 @@ export type AlbumList = {
 
 /** `PostPhoto`: a picture from one of the person's posts. */
 export type PostPhoto = { image: Image; postId: string; createdAt: string }
-
-/**
- * A person's page: `/u/:username`, or `/u/@name@server` for a person of
- * another server, whose address stays readable (`@`, and `:` of a port).
- */
-export function personPath(username: string): string {
-  return `/u/${encodeURIComponent(username).replace(/%40|%3A/g, decodeURIComponent)}`
-}
 
 /** Where a person's photos are: `/me/photos` for the user, else `/u/:username/photos`. */
 export function photosPath(username: string | undefined): string {
