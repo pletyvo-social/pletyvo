@@ -170,7 +170,13 @@ describe('Encrypted messages between servers (e2e)', () => {
     await at.waitFor((activity) => activity.id === id);
     return at.posts.find((post) => post.activity.id === id)!;
   };
-  /** Other servers see nothing of the person from here on. */
+  /** The person and someone there are friends no more. */
+  const unfriend = (who: Device, with_: RemotePletyvo) =>
+    http()
+      .delete(`/api/v1/friends/${encodeURIComponent(with_.person.handle)}`)
+      .set(who.person.auth)
+      .expect(204);
+  /** Other servers see nothing of the person from here on, but their friends there. */
   const hide = (who: Device) =>
     http()
       .patch('/api/v1/profiles/me/settings')
@@ -846,7 +852,22 @@ describe('Encrypted messages between servers (e2e)', () => {
       expect((await friend.read(id)).at(-1)?.payload?.text).toBe('тут можна');
     });
 
-    it('sends nothing more from a person who hid their profile since, except what takes a message back', async () => {
+    it('keeps writing to a friend there after hiding their profile, whose server alone gets their key record', async () => {
+      const { alice, id } = await friendOfBo();
+      await hide(alice);
+
+      const sent = await alice.send(id, 'для друга');
+      const post = await arrival(remote, `${uriOf(sent)}#create`);
+      expect(
+        (await readBy(bo, alice, carried(post.activity).content)).text,
+      ).toBe('для друга');
+      // Not to someone else there, who is no friend of theirs.
+      const path = `/e2ee/keys/${name(alice)}`;
+      expect((await asNeighbour(path)).status).toBe(404);
+      expect((await keysOf(alice, bo)).status).toBe(200);
+    });
+
+    it('sends nothing more from a person who hid their profile since to who is no friend there, except what takes a message back', async () => {
       const { alice, id } = await friendOfBo();
       const first = await alice.send(id, 'видно');
       await arrival(remote, `${uriOf(first)}#create`);
@@ -862,6 +883,7 @@ describe('Encrypted messages between servers (e2e)', () => {
       const asked = asks(remote).length;
 
       await hide(alice);
+      await unfriend(alice, bo);
 
       const send = await http()
         .post(`/api/v1/conversations/${id}/messages`)
@@ -1893,6 +1915,17 @@ describe('Encrypted messages between servers (e2e)', () => {
     );
 
     it(
+      'stores a friend`s message for a person who hid their profile',
+      async () => {
+        const { alice, id } = await friendOfBo();
+        await hide(alice);
+        expect((await arrives(bo, alice, 'бачу тебе')).outcome).toBe('stored');
+        expect(await texts(alice, id)).toEqual(['бачу тебе']);
+      },
+      LONG,
+    );
+
+    it(
       'ignores on purpose what is no message for one person here who can take it',
       async () => {
         const { alice, id } = await friendOfBo();
@@ -1937,7 +1970,7 @@ describe('Encrypted messages between servers (e2e)', () => {
     );
 
     it(
-      'asks other servers nothing in the name of a person who hid their profile since, and takes nothing for them',
+      'asks other servers nothing in the name of a person who hid their profile since, of who is no friend, and takes nothing for them',
       async () => {
         const cy = await someoneNew();
         const { alice, id } = await friendOf(cy);
@@ -1955,6 +1988,7 @@ describe('Encrypted messages between servers (e2e)', () => {
         cy.serveOutbox([got.sealed, unsent]);
 
         await hide(alice);
+        await unfriend(alice, cy);
         const before = asks(cy.server).length;
         const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
         await push(cy, cy.message(unsent, alice.actor));

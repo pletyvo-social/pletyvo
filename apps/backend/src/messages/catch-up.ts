@@ -59,7 +59,8 @@ export class CatchUp {
   ): Promise<void> {
     try {
       if (remote.domain === null) return;
-      // Nothing is asked in the name of someone other servers can't see.
+      // Nothing is asked in the name of someone other servers can't see,
+      // unless of a friend of theirs (`reaches()`).
       if (!(await this.people.reaches(local, remote))) return;
       const begun = await this.conversations.beginCatchUp(
         conversation.id,

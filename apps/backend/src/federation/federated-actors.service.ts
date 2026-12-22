@@ -72,9 +72,12 @@ const WEB_CRYPTO: Record<KeyAlgorithm, RsaHashedImportParams | Algorithm> = {
  * Local people and groups as other servers see them. They see what an
  * anonymous visitor of the web app sees: every group, and the people whose
  * profile is open to everyone. A person who shows their profile to signed-in
- * people only can't be found from other servers: no WebFinger, outbox,
- * followers or posts, and follows and likes sent to them are ignored. Only
- * their actor document stays, with their inbox and keys (other servers
+ * people only can't be found from other servers: no WebFinger, outbox or
+ * followers, and follows sent to them are ignored, unless they answer the
+ * person's own request (InboxHandlers). Their friends there count as
+ * signed in: they get the person's posts, likes and messages
+ * (`FindOptions.friends`, `whereFederable`), and theirs are taken. Only
+ * their actor document stays for everyone, with their inbox and keys (other servers
  * check with those what still ends what they started, `FindOptions`, and
  * send there what ends it from their side), and their name and a small
  * avatar, for the people of other servers they meet in a group there.

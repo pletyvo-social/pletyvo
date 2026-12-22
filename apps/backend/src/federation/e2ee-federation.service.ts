@@ -7,6 +7,7 @@ import { formatRetention } from '../conversations/message-retention.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
 import type { AccountRecordView } from '../e2ee/e2ee.views.js';
+import { FollowsService } from '../follows/follows.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { CatchUpPage, CatchUpQuery } from './e2ee-federation.schemas.js';
 
@@ -24,13 +25,15 @@ export class E2eeFederation {
     private readonly profiles: ProfilesService,
     private readonly accounts: E2eeAccounts,
     private readonly conversations: ConversationsService,
+    private readonly follows: FollowsService,
   ) {}
 
   /**
    * A person's public key record: the current version for anyone signed
    * whom they have not blocked (it is how a stranger starts a request),
    * an older one only for who has a chat key the person made under it.
-   * Nothing of a person other servers can't see.
+   * Nothing of a person other servers can't see, but to their friends,
+   * who count as signed in.
    */
   async keyRecord(
     signer: Actor,
@@ -38,7 +41,10 @@ export class E2eeFederation {
     version?: number,
   ): Promise<AccountRecordView> {
     const person = await this.person(username, signer);
-    if (!(await this.profiles.settingsIfVisible(person.id, null)))
+    if (
+      !(await this.profiles.settingsIfVisible(person.id, null)) &&
+      (await this.follows.friendship(person.id, signer.id)) !== 'friends'
+    )
       throw new NotFoundException();
     const record =
       version === undefined

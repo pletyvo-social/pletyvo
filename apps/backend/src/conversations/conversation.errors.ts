@@ -50,7 +50,7 @@ export const chatKeyInvalid = () =>
     'errors.messages.chatKeyInvalid',
   );
 
-/** The person is hidden from other servers, so can't write to people there. */
+/** The person is hidden from other servers, so can write there to their friends alone. */
 export const profileNotFederated = () =>
   new AppException(
     HttpStatus.UNPROCESSABLE_ENTITY,
