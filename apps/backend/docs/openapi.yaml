@@ -716,365 +716,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-  /api/v1/profiles/me:
-    get:
-      summary: The signed-in user's own profile
-      description: Every field, birth date and its visibility included.
-      operationId: profilesOwn
-      tags:
-        - Profiles
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: The profile.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Profile"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/profiles/me/settings:
-    get:
-      summary: The signed-in user's privacy and language settings
-      operationId: profilesSettings
-      tags:
-        - Profiles
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: The settings.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProfileSettings"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    patch:
-      summary: Change settings
-      description: Only the fields sent change; at least one is required.
-      operationId: profilesUpdateSettings
-      tags:
-        - Profiles
-      security:
-        - bearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                profileVisibility:
-                  type: string
-                  enum:
-                    - everyone
-                    - signed_in
-                wallPolicy:
-                  type: string
-                  enum:
-                    - owner_only
-                    - signed_in
-                    - nobody_else
-                locale:
-                  type: string
-                  enum:
-                    - en
-                    - uk
-                colorScheme:
-                  type: string
-                  enum:
-                    - zatyshok
-                    - zharyna
-              additionalProperties: false
-              minProperties: 1
-      responses:
-        "200":
-          description: The settings now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProfileSettings"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/profiles/me/federation:
-    get:
-      summary: How many other servers the signed-in user is connected to
-      description: 'For "Friends from N other servers see you": people on other servers who follow the user, or whom the user follows.'
-      operationId: profilesFederation
-      tags:
-        - Profiles
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: The count.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProfileFederation"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/profiles/{username}:
-    get:
-      summary: A person's profile
-      description: Open to anyone; what it shows depends on who asks and the owner's settings.
-      operationId: profilesView
-      tags:
-        - Profiles
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: username
-          required: true
-          in: path
-          description: A username, or `me` for the signed-in user.
-          schema:
-            type: string
-            maxLength: 64
-      responses:
-        "200":
-          description: The profile.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Profile"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people only."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    patch:
-      summary: Change the profile
-      description: "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one."
-      operationId: profilesUpdate
-      tags:
-        - Profiles
-      security:
-        - bearer: []
-      parameters:
-        - name: username
-          required: true
-          in: path
-          description: A username, or `me` for the signed-in user.
-          schema:
-            type: string
-            maxLength: 64
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                displayName:
-                  nullable: true
-                  maxLength: 50
-                  type: string
-                summary:
-                  nullable: true
-                  maxLength: 2000
-                  type: string
-                links:
-                  maxItems: 4
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      label:
-                        minLength: 1
-                        maxLength: 30
-                        type: string
-                      url:
-                        type: string
-                        maxLength: 2000
-                        format: uri
-                    required:
-                      - label
-                      - url
-                    additionalProperties: false
-                location:
-                  nullable: true
-                  maxLength: 100
-                  type: string
-                music:
-                  description: Favourite music, shown in the «music» block.
-                  nullable: true
-                  maxLength: 500
-                  type: string
-                quote:
-                  description: A favourite quote, shown in the «quote» block.
-                  nullable: true
-                  maxLength: 300
-                  type: string
-                birthDate:
-                  nullable: true
-                  type: string
-                  format: date
-                birthDateVisibility:
-                  type: string
-                  enum:
-                    - only_me
-                    - signed_in
-                    - everyone
-                accent:
-                  type: string
-                  enum:
-                    - sand
-                    - oak
-                    - grey_wood
-                    - beige
-                coverPattern:
-                  type: string
-                  enum:
-                    - weave
-                    - stripes
-                    - none
-                layout:
-                  type: object
-                  properties:
-                    sections:
-                      maxItems: 6
-                      type: array
-                      items:
-                        type: string
-                        enum:
-                          - about
-                          - links
-                          - groups
-                          - music
-                          - quote
-                          - wall
-                  required:
-                    - sections
-                  additionalProperties: false
-                avatarMediaId:
-                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
-                  nullable: true
-                  type: string
-                  format: uuid
-                coverMediaId:
-                  description: A `cover` picture the user uploaded; `null` removes the cover.
-                  nullable: true
-                  type: string
-                  format: uuid
-              additionalProperties: false
-              minProperties: 1
-      responses:
-        "200":
-          description: The profile now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Profile"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `FORBIDDEN`: It's someone else's profile."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
   /api/v1/admin/users:
     get:
       summary: This server's people, for its administrators
@@ -3958,10 +3599,10 @@ paths:
         - name: username
           required: true
           in: path
-          description: A username, or `me` for the signed-in user.
+          description: A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.
           schema:
             type: string
-            maxLength: 64
+            maxLength: 320
       responses:
         "200":
           description: packs
@@ -5394,7 +5035,7 @@ paths:
   /api/v1/walls/{wall}/posts:
     get:
       summary: A wall's posts
-      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive."
+      description: "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive. The wall of a group or a person of another Pletyvo server (`@name@server`), for people signed in here: the posts their server shows the user, asked there in the user's name; while it is silent (or, for a person, doesn't answer for its people), the posts kept here that the user may read."
       operationId: wallsList
       tags:
         - Walls
@@ -5445,9 +5086,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.
             - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
@@ -5460,7 +5107,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "502":
-          description: "- `SERVER_UNREACHABLE`: The server of a group of another Pletyvo server didn't answer, and the group isn't known here (one known shows what is kept here instead)."
+          description: "- `SERVER_UNREACHABLE`: The server of an address of another server didn't answer, and nobody by that address is known here (one known shows what is kept here instead)."
           content:
             application/json:
               schema:
@@ -6839,6 +6486,377 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me:
+    get:
+      summary: The signed-in user's own profile
+      description: Every field, birth date and its visibility included.
+      operationId: profilesOwn
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me/settings:
+    get:
+      summary: The signed-in user's privacy and language settings
+      operationId: profilesSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change settings
+      description: Only the fields sent change; at least one is required.
+      operationId: profilesUpdateSettings
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profileVisibility:
+                  type: string
+                  enum:
+                    - everyone
+                    - signed_in
+                wallPolicy:
+                  type: string
+                  enum:
+                    - owner_only
+                    - signed_in
+                    - nobody_else
+                locale:
+                  type: string
+                  enum:
+                    - en
+                    - uk
+                colorScheme:
+                  type: string
+                  enum:
+                    - zatyshok
+                    - zharyna
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The settings now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/me/federation:
+    get:
+      summary: How many other servers the signed-in user is connected to
+      description: 'For "Friends from N other servers see you": people on other servers who follow the user, or whom the user follows.'
+      operationId: profilesFederation
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileFederation"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/profiles/{username}:
+    get:
+      summary: A person's profile
+      description: "Open to anyone; what it shows depends on who asks and the owner's settings. `:username` may be the address of a person of another server (`@name@server`), for people signed in here: their page is asked of their server in the user's name, and shows what it shows them. While it is silent, what their public actor document carries (`unreachable`); for a server that doesn't answer for its people, the basics (`elsewhere`)."
+      operationId: profilesView
+      tags:
+        - Profiles
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.
+          schema:
+            type: string
+            maxLength: 320
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server of an address of another server didn't answer, and nobody by that address is known here (one known shows what is known here instead, `unreachable`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change the profile
+      description: "`:username` is `me` or the user's own username. Only the fields sent change; `null` clears one."
+      operationId: profilesUpdate
+      tags:
+        - Profiles
+      security:
+        - bearer: []
+      parameters:
+        - name: username
+          required: true
+          in: path
+          description: A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.
+          schema:
+            type: string
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  nullable: true
+                  maxLength: 50
+                  type: string
+                summary:
+                  nullable: true
+                  maxLength: 2000
+                  type: string
+                links:
+                  maxItems: 4
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      label:
+                        minLength: 1
+                        maxLength: 30
+                        type: string
+                      url:
+                        type: string
+                        maxLength: 2000
+                        format: uri
+                    required:
+                      - label
+                      - url
+                    additionalProperties: false
+                location:
+                  nullable: true
+                  maxLength: 100
+                  type: string
+                music:
+                  description: Favourite music, shown in the «music» block.
+                  nullable: true
+                  maxLength: 500
+                  type: string
+                quote:
+                  description: A favourite quote, shown in the «quote» block.
+                  nullable: true
+                  maxLength: 300
+                  type: string
+                birthDate:
+                  nullable: true
+                  type: string
+                  format: date
+                birthDateVisibility:
+                  type: string
+                  enum:
+                    - only_me
+                    - signed_in
+                    - everyone
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                coverPattern:
+                  type: string
+                  enum:
+                    - weave
+                    - stripes
+                    - none
+                layout:
+                  type: object
+                  properties:
+                    sections:
+                      maxItems: 6
+                      type: array
+                      items:
+                        type: string
+                        enum:
+                          - about
+                          - links
+                          - groups
+                          - music
+                          - quote
+                          - wall
+                  required:
+                    - sections
+                  additionalProperties: false
+                avatarMediaId:
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.
+                  nullable: true
+                  type: string
+                  format: uuid
+                coverMediaId:
+                  description: A `cover` picture the user uploaded; `null` removes the cover.
+                  nullable: true
+                  type: string
+                  format: uuid
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The profile now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` or `coverMediaId` is not a picture of that kind the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: It's someone else's profile."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/friends:
     get:
       summary: The signed-in user's friends
@@ -7326,10 +7344,10 @@ paths:
         - name: username
           required: true
           in: path
-          description: A username, or `me` for the signed-in user.
+          description: A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.
           schema:
             type: string
-            maxLength: 64
+            maxLength: 320
       responses:
         "200":
           description: The albums.
@@ -7375,10 +7393,10 @@ paths:
         - name: username
           required: true
           in: path
-          description: A username, or `me` for the signed-in user.
+          description: A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.
           schema:
             type: string
-            maxLength: 64
+            maxLength: 320
         - name: cursor
           required: false
           in: query
@@ -10252,259 +10270,6 @@ components:
         - expiresAt
         - current
       additionalProperties: false
-    Profile:
-      type: object
-      properties:
-        username:
-          type: string
-        handle:
-          type: string
-          description: "`@username@domain`."
-        url:
-          type: string
-          description: The actor's federated address.
-        displayName:
-          nullable: true
-          type: string
-        verified:
-          type: boolean
-          description: Vouched for by the administrators of this server.
-        summary:
-          nullable: true
-          description: '"About me", plain text with line breaks.'
-          type: string
-        links:
-          type: array
-          items:
-            type: object
-            properties:
-              label:
-                type: string
-              url:
-                type: string
-            required:
-              - label
-              - url
-            additionalProperties: false
-        location:
-          nullable: true
-          type: string
-        music:
-          nullable: true
-          description: Favourite music, plain text with line breaks.
-          type: string
-        quote:
-          nullable: true
-          description: A favourite quote, plain text with line breaks.
-          type: string
-        birthDate:
-          description: "`YYYY-MM-DD`. Left out when the viewer may not see it."
-          nullable: true
-          type: string
-        birthDateVisibility:
-          description: The owner's choice; shown to the owner only.
-          type: string
-          enum:
-            - only_me
-            - signed_in
-            - everyone
-        appearance:
-          type: object
-          properties:
-            accent:
-              type: string
-              enum:
-                - sand
-                - oak
-                - grey_wood
-                - beige
-            coverPattern:
-              type: string
-              enum:
-                - weave
-                - stripes
-                - none
-            layout:
-              type: object
-              properties:
-                sections:
-                  type: array
-                  items:
-                    type: string
-                    enum:
-                      - about
-                      - links
-                      - groups
-                      - music
-                      - quote
-                      - wall
-                  description: Shown in this order; a section not listed is hidden.
-              required:
-                - sections
-              additionalProperties: false
-            avatar:
-              nullable: true
-              allOf:
-                - $ref: "#/components/schemas/Image"
-            cover:
-              nullable: true
-              allOf:
-                - $ref: "#/components/schemas/Image"
-          required:
-            - accent
-            - coverPattern
-            - layout
-            - avatar
-            - cover
-          additionalProperties: false
-        counts:
-          type: object
-          properties:
-            posts:
-              type: integer
-              description: Counted as the viewer sees them.
-            groups:
-              type: integer
-              description: Groups they are an active member of.
-            friends:
-              type: integer
-              description: People they follow who follow them back.
-            stickerPacks:
-              type: integer
-            photos:
-              type: integer
-              description: In their albums, plus the pictures of their own posts on their wall that the viewer may read.
-          required:
-            - posts
-            - groups
-            - friends
-            - stickerPacks
-            - photos
-          additionalProperties: false
-        isOwner:
-          type: boolean
-        banned:
-          type: boolean
-          description: "Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404."
-        admin:
-          description: "The owner's own profile only: they are one of this server's administrators."
-          type: boolean
-        friendship:
-          description: "Where the viewer and this person stand: none, friends, requested (the viewer asked) or incoming (they asked the viewer). Left out for the owner and when signed out."
-          type: string
-          enum:
-            - none
-            - friends
-            - requested
-            - incoming
-        permissions:
-          type: object
-          properties:
-            post:
-              type: boolean
-              description: Post on the wall, by the owner's `wallPolicy`.
-          required:
-            - post
-          additionalProperties: false
-          description: What the viewer may do; nothing when signed out.
-        createdAt:
-          type: string
-          format: date-time
-      required:
-        - username
-        - handle
-        - url
-        - displayName
-        - verified
-        - summary
-        - links
-        - location
-        - music
-        - quote
-        - appearance
-        - counts
-        - isOwner
-        - banned
-        - permissions
-        - createdAt
-      additionalProperties: false
-    Image:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        url:
-          type: string
-          description: The full-size WebP.
-        smallUrl:
-          type: string
-          description: A small WebP, for lists and previews.
-        width:
-          type: integer
-          description: Of the full size, in pixels.
-        height:
-          type: integer
-        blurhash:
-          nullable: true
-          description: Draws a blurred placeholder while the picture loads.
-          type: string
-        altText:
-          nullable: true
-          description: Describes the picture for people who can’t see it.
-          type: string
-      required:
-        - id
-        - url
-        - smallUrl
-        - width
-        - height
-        - blurhash
-        - altText
-      additionalProperties: false
-    ProfileSettings:
-      type: object
-      properties:
-        profileVisibility:
-          type: string
-          enum:
-            - everyone
-            - signed_in
-          description: "Who sees the profile and wall: everyone, or signed-in people only."
-        wallPolicy:
-          type: string
-          enum:
-            - owner_only
-            - signed_in
-            - nobody_else
-          description: "Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither)."
-        locale:
-          type: string
-          enum:
-            - en
-            - uk
-          description: The account's language.
-        colorScheme:
-          type: string
-          enum:
-            - zatyshok
-            - zharyna
-          description: The web app's colour scheme, the same on every device.
-      required:
-        - profileVisibility
-        - wallPolicy
-        - locale
-        - colorScheme
-      additionalProperties: false
-    ProfileFederation:
-      type: object
-      properties:
-        remoteServerCount:
-          type: integer
-          description: Other servers with people who follow the user or whom the user follows (accepted follows), each server counted once.
-      required:
-        - remoteServerCount
-      additionalProperties: false
     ModeratedUserPage:
       type: object
       properties:
@@ -10623,6 +10388,40 @@ components:
         - banned
         - avatar
         - persona
+      additionalProperties: false
+    Image:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
       additionalProperties: false
     NotificationPage:
       type: object
@@ -12297,6 +12096,232 @@ components:
         - writtenBy
         - ownerVisibleTo
         - permissions
+      additionalProperties: false
+    Profile:
+      type: object
+      properties:
+        username:
+          type: string
+        handle:
+          type: string
+          description: "`@username@domain`."
+        url:
+          type: string
+          description: The actor's federated address.
+        displayName:
+          nullable: true
+          type: string
+        verified:
+          type: boolean
+          description: Vouched for by the administrators of this server.
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+              url:
+                type: string
+            required:
+              - label
+              - url
+            additionalProperties: false
+        location:
+          nullable: true
+          type: string
+        music:
+          nullable: true
+          description: Favourite music, plain text with line breaks.
+          type: string
+        quote:
+          nullable: true
+          description: A favourite quote, plain text with line breaks.
+          type: string
+        birthDate:
+          description: "`YYYY-MM-DD`. Left out when the viewer may not see it."
+          nullable: true
+          type: string
+        birthDateVisibility:
+          description: The owner's choice; shown to the owner only.
+          type: string
+          enum:
+            - only_me
+            - signed_in
+            - everyone
+        appearance:
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+            coverPattern:
+              type: string
+              enum:
+                - weave
+                - stripes
+                - none
+            layout:
+              type: object
+              properties:
+                sections:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - about
+                      - links
+                      - groups
+                      - music
+                      - quote
+                      - wall
+                  description: Shown in this order; a section not listed is hidden.
+              required:
+                - sections
+              additionalProperties: false
+            avatar:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+            cover:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Image"
+          required:
+            - accent
+            - coverPattern
+            - layout
+            - avatar
+            - cover
+          additionalProperties: false
+        counts:
+          type: object
+          properties:
+            posts:
+              type: integer
+              description: Counted as the viewer sees them.
+            groups:
+              type: integer
+              description: Groups they are an active member of.
+            friends:
+              type: integer
+              description: People they follow who follow them back.
+            stickerPacks:
+              type: integer
+            photos:
+              type: integer
+              description: In their albums, plus the pictures of their own posts on their wall that the viewer may read.
+          required:
+            - posts
+            - groups
+            - friends
+            - stickerPacks
+            - photos
+          additionalProperties: false
+        isOwner:
+          type: boolean
+        banned:
+          type: boolean
+          description: "Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404."
+        admin:
+          description: "The owner's own profile only: they are one of this server's administrators."
+          type: boolean
+        friendship:
+          description: "Where the viewer and this person stand: none, friends, requested (the viewer asked) or incoming (they asked the viewer). Left out for the owner and when signed out."
+          type: string
+          enum:
+            - none
+            - friends
+            - requested
+            - incoming
+        permissions:
+          type: object
+          properties:
+            post:
+              type: boolean
+              description: Post on the wall, by the owner's `wallPolicy`.
+          required:
+            - post
+          additionalProperties: false
+          description: What the viewer may do; nothing when signed out.
+        createdAt:
+          description: When they joined; for a person of another server, when this server first knew of them.
+          type: string
+          format: date-time
+        unreachable:
+          description: "A person of another Pletyvo server whose server didn't answer: only what their public actor document carries is filled in (name, bio, avatar, and the cover when the document has it), with no counts or profile fields. Left out otherwise."
+          type: boolean
+        elsewhere:
+          description: "A person of another server that doesn't answer for its people (not Pletyvo, or an older one): only the name, handle, avatar and bio are filled in, and their full page is at `url`. Left out otherwise."
+          type: boolean
+      required:
+        - username
+        - handle
+        - url
+        - displayName
+        - verified
+        - summary
+        - links
+        - location
+        - music
+        - quote
+        - appearance
+        - counts
+        - isOwner
+        - banned
+        - permissions
+        - createdAt
+      additionalProperties: false
+    ProfileSettings:
+      type: object
+      properties:
+        profileVisibility:
+          type: string
+          enum:
+            - everyone
+            - signed_in
+          description: "Who sees the profile and wall: everyone, or signed-in people only."
+        wallPolicy:
+          type: string
+          enum:
+            - owner_only
+            - signed_in
+            - nobody_else
+          description: "Who may post on the wall: the owner only, anyone signed in, or nobody (the owner neither)."
+        locale:
+          type: string
+          enum:
+            - en
+            - uk
+          description: The account's language.
+        colorScheme:
+          type: string
+          enum:
+            - zatyshok
+            - zharyna
+          description: The web app's colour scheme, the same on every device.
+      required:
+        - profileVisibility
+        - wallPolicy
+        - locale
+        - colorScheme
+      additionalProperties: false
+    ProfileFederation:
+      type: object
+      properties:
+        remoteServerCount:
+          type: integer
+          description: Other servers with people who follow the user or whom the user follows (accepted follows), each server counted once.
+      required:
+        - remoteServerCount
       additionalProperties: false
     FriendPage:
       type: object

@@ -29,6 +29,7 @@ import {
   updatePostSchema,
   wallParamSchema,
 } from './post.schemas.js';
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { ThrottleAddress } from '../rate-limit/rate-limit.module.js';
 import {
@@ -89,10 +90,21 @@ export class WallsController {
   @ApiRoute({
     summary: "A wall's posts",
     description:
-      'Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive.',
+      "Newest first. For the next page, pass the `nextCursor` of the last one: pages stay put while new posts arrive. The wall of a group or a person of another Pletyvo server (`@name@server`), for people signed in here: the posts their server shows the user, asked there in the user's name; while it is silent (or, for a person, doesn't answer for its people), the posts kept here that the user may read.",
     access: 'optional',
     response: { description: 'A page of posts.', schema: postPageSchema },
-    errors: WALL_NOT_FOUND,
+    errors: {
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
+      [HttpStatus.NOT_FOUND]: {
+        ...WALL_NOT_FOUND[HttpStatus.NOT_FOUND],
+        WALL_NOT_FOUND:
+          "No local person or group by that name, or the person shows their wall to signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.",
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE:
+          "The server of an address of another server didn't answer, and nobody by that address is known here (one known shows what is kept here instead).",
+      },
+    },
   })
   @Can.Anyone()
   @ThrottleAddress({ param: 'wall' })

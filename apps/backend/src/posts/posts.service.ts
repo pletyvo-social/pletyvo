@@ -22,6 +22,7 @@ import {
   postChange,
   reactionChange,
 } from '../federation/federation-outbox.js';
+import { RemoteActors } from '../federation/remote-actors.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
 import { RemoteGroupsService } from '../groups/remote-groups.service.js';
@@ -34,6 +35,7 @@ import { PersonasService } from '../personas/personas.service.js';
 import { type PostAuthor, PostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { RemotePeopleService } from '../profiles/remote-people.service.js';
 import { atLeast, type GroupRole } from '../groups/group-options.js';
 import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
@@ -84,6 +86,13 @@ const postNotFound = () =>
     HttpStatus.NOT_FOUND,
     'POST_NOT_FOUND',
     'errors.posts.notFound',
+  );
+
+const wallNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'WALL_NOT_FOUND',
+    'errors.posts.wallNotFound',
   );
 
 const NO_LIKES: LikesView = { count: 0, liked: false };
@@ -145,6 +154,8 @@ export class PostsService {
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
     private readonly remoteGroups: RemoteGroupsService,
+    private readonly remotePeople: RemotePeopleService,
+    private readonly remoteActors: RemoteActors,
     private readonly profiles: ProfilesService,
     private readonly personas: PersonasService,
     private readonly postAs: PostAs,
@@ -274,16 +285,30 @@ export class PostsService {
     viewer: Viewer | null,
     page: PageQuery,
   ): Promise<PostPage> {
-    // A group of another Pletyvo server: what its server shows the viewer,
-    // kept here; what is kept here while it is silent.
-    if (this.remoteGroups.address(wallName)) {
-      if (!viewer)
-        throw new AppException(
-          HttpStatus.NOT_FOUND,
-          'WALL_NOT_FOUND',
-          'errors.posts.wallNotFound',
+    // A group or a person of another Pletyvo server: what their server
+    // shows the viewer, kept here; what is kept here while it is silent.
+    const address = this.remotePeople.address(wallName);
+    if (address) {
+      if (!viewer?.id) throw wallNotFound();
+      let actor: Actor;
+      try {
+        actor = await this.remoteActors.find(
+          viewer,
+          address.name,
+          address.host,
         );
-      const found = await this.remoteGroups.wall(viewer, wallName, page);
+      } catch (error) {
+        if (error instanceof AppException && error.getStatus() === 404)
+          throw wallNotFound();
+        throw error;
+      }
+      const found =
+        actor.type === 'group'
+          ? await this.remoteGroups.wall(viewer, wallName, page)
+          : actor.type === 'person'
+            ? await this.remotePeople.wall(viewer, wallName, page)
+            : null;
+      if (!found) throw wallNotFound();
       if (!found.unreachable) {
         return {
           items: await this.views(found.posts, viewer),
@@ -294,7 +319,7 @@ export class PostsService {
         whereTopLevel(
           this.posts
             .createQueryBuilder('post')
-            .where('post.wallActorId = :wall', { wall: found.group.id }),
+            .where('post.wallActorId = :wall', { wall: actor.id }),
           'post',
         ),
         viewer,

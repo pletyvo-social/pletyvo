@@ -20,6 +20,7 @@ import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { renderPlainText } from '../posts/render-post.js';
 import { BetweenServers } from './between-servers.js';
+import { lockBefriendedHere } from './posts-for-friends.js';
 import { type Budget, inTurns, LATER } from './relay-budget.js';
 import { RemotePictures } from './remote-pictures.js';
 import { htmlToPlainText } from './remote-text.js';
@@ -67,8 +68,9 @@ export class RemoteWallPosts {
    * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
    * server sends: its words read as plain text (its HTML is not trusted),
    * dated when it says it was written but never later than now. One for
-   * followers (a group's members) only while someone here is an active
-   * member of the wall. Null when its author can't be read.
+   * followers only while someone here may read it (`readHere()`): an
+   * active member of the group whose wall it is, or a friend of its
+   * author. Null when its author can't be read.
    */
   async keep(
     wall: Actor,
@@ -126,16 +128,7 @@ export class RemoteWallPosts {
     let stored: boolean;
     if (visibility === 'followers') {
       const kept = await this.db.transaction(async (manager) => {
-        await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
-          wall.id,
-        ]);
-        if (
-          !(await manager.existsBy(GroupMember, {
-            groupActorId: wall.id,
-            status: 'active',
-          }))
-        )
-          return null;
+        if (!(await this.readHere(manager, wall, author.id))) return null;
         return (await insert(manager)).raw.length > 0;
       });
       if (kept === null) return null;
@@ -205,11 +198,12 @@ export class RemoteWallPosts {
   }
 
   /**
-   * A post forgotten here (deleted when nobody here was a member: one for
-   * members) brought back as its server shows it: words, pictures, its
-   * place. Only while someone here is a member, and only when it was
-   * forgotten before its page was `asked` for: deleted since, its server's
-   * deletion came meanwhile. Null when it can't be.
+   * A post forgotten here (deleted when nobody here was a member of its
+   * group, or a friend of its author: one for followers) brought back as
+   * its server shows it: words, pictures, its place. Only while someone
+   * here may read it again (`readHere()`), and only when it was forgotten
+   * before its page was `asked` for: deleted since, its server's deletion
+   * came meanwhile. Null when it can't be.
    */
   private async revive(
     wall: Actor,
@@ -222,18 +216,11 @@ export class RemoteWallPosts {
   ): Promise<Post | null> {
     if (known.visibility !== 'followers') return null;
     const revived = await this.db.transaction(async (manager) => {
-      if (known.visibility === 'followers') {
-        await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
-          wall.id,
-        ]);
-        if (
-          !(await manager.existsBy(GroupMember, {
-            groupActorId: wall.id,
-            status: 'active',
-          }))
-        )
-          return false;
-      }
+      if (
+        known.visibility === 'followers' &&
+        !(await this.readHere(manager, wall, known.authorActorId))
+      )
+        return false;
       const { affected } = await manager.update(
         Post,
         { id: known.id, deletedAt: LessThan(asked) },
@@ -251,6 +238,31 @@ export class RemoteWallPosts {
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
     if (author) await this.keepPictures(post, author, item.media, budget);
     return post;
+  }
+
+  /**
+   * Whether someone here may read a post for followers on `wall` by
+   * `authorId`, held so until `manager`'s transaction ends: on a group's
+   * wall, an active member of the group (its row read `FOR SHARE`, so the
+   * last member leaving meanwhile either comes first or waits and takes
+   * the post with the rest: RemoteGroupMemberships.forget()); on a
+   * person's, a friend of its author (`lockBefriendedHere()`, as
+   * RemotePosts keeps the posts for friends their server sends, and
+   * `forgetPostsForFriends()` forgets them).
+   */
+  private async readHere(
+    manager: EntityManager,
+    wall: Actor,
+    authorId: string,
+  ): Promise<boolean> {
+    if (wall.type !== 'group') return lockBefriendedHere(manager, authorId);
+    await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+      wall.id,
+    ]);
+    return manager.existsBy(GroupMember, {
+      groupActorId: wall.id,
+      status: 'active',
+    });
   }
 
   /**

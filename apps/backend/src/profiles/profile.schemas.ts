@@ -86,8 +86,13 @@ export const updateSettingsSchema = updateObject({
 });
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 
-/** A username in a URL; any other string simply isn't found. */
+/**
+ * A username in a URL, or the address of a person of another server where
+ * a route takes one; any other string simply isn't found.
+ */
 export const usernameParamSchema = z
   .string()
-  .max(64)
-  .describe('A username, or `me` for the signed-in user.');
+  .max(320)
+  .describe(
+    'A username, `me` for the signed-in user, or the address of a person of another server (`@name@server`) where the route says so.',
+  );

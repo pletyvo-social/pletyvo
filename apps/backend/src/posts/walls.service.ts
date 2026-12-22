@@ -33,8 +33,10 @@ export interface Wall {
  * People's and groups' walls. Names share one namespace, so a wall is found
  * by name without saying which: a person's wall follows their privacy
  * settings, a group's is open to everyone. A person on another server has
- * a wall here too, holding the posts their server sent: for people signed
- * in here, and closed to them (`remoteWall()`); it has no page of its own.
+ * a wall here too, holding the posts their server sent and those it showed
+ * people here on their page (RemotePeopleService, through
+ * PostsService.wall()): for people signed in here, and closed to them
+ * (`remoteWall()`).
  */
 @Injectable()
 export class WallsService {

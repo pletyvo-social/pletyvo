@@ -7,7 +7,7 @@ import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
-import type { User } from '../users/user.entity.js';
+import type { Viewer } from '../common/viewer.js';
 import { RemoteActorLookup } from './remote-actor-lookup.js';
 
 const notFound = () =>
@@ -63,7 +63,7 @@ export class RemoteActors {
    * the address's server, or the one the actor lives on (its uri), when
    * that is another.
    */
-  async resolve(user: User, name: string, host: string): Promise<Actor> {
+  async resolve(user: Viewer, name: string, host: string): Promise<Actor> {
     if (await this.blocks.isBlocked(host)) throw serverBlocked();
     const found = await this.lookup.lookup(name, host);
     if (found.status === 'found') {
@@ -72,7 +72,7 @@ export class RemoteActors {
         throw serverBlocked();
       const actor = await this.actors.upsertRemote(found.actor);
       this.activity.record('federation.actor_looked_up', {
-        userId: user.id,
+        userId: user.id ?? undefined,
         actorId: user.actorId,
         targetActorId: actor.id,
       });
@@ -85,6 +85,19 @@ export class RemoteActors {
       throw serverBlocked();
     if (known) return known;
     throw serverUnreachable();
+  }
+
+  /**
+   * The actor at `@name@host` for someone signed in here (`viewer`): the
+   * one known here, else `resolve()`d, with the same 403, 404 and 502. On
+   * a blocked server, a 403 for one known here too, and nothing is asked.
+   */
+  async find(viewer: Viewer, name: string, host: string): Promise<Actor> {
+    if (await this.blocks.isBlocked(host)) throw serverBlocked();
+    const known = await this.known(name, host);
+    if (!known) return this.resolve(viewer, name, host);
+    if (await this.blocks.isBlockedUrl(known.uri)) throw serverBlocked();
+    return known;
   }
 
   /** A remote actor already stored, by its name (any case) and server. */

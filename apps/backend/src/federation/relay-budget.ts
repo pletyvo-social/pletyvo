@@ -1,3 +1,5 @@
+import type { DataSource } from 'typeorm';
+
 /** The time one request here may spend fetching pictures and people from other servers. */
 const REQUEST_BUDGET_MS = 8_000;
 
@@ -31,4 +33,13 @@ export async function inTurns<T, R>(
   for (let i = 0; i < items.length; i += atOnce)
     results.push(...(await Promise.all(items.slice(i, i + atOnce).map(work))));
   return results;
+}
+
+/**
+ * The database's time: what a copy here changed since is newer than an
+ * answer of another server asked for then.
+ */
+export async function databaseNow(db: DataSource): Promise<Date> {
+  const [{ now }] = (await db.query('SELECT now() AS now')) as { now: Date }[];
+  return now;
 }

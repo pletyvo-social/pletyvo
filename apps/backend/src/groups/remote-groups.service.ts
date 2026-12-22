@@ -19,7 +19,7 @@ import type { Viewer } from '../common/viewer.js';
 import { BetweenServers, Unreachable } from '../federation/between-servers.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { GroupPeers } from '../federation/group-peers.js';
-import { Budget, inTurns } from '../federation/relay-budget.js';
+import { Budget, databaseNow, inTurns } from '../federation/relay-budget.js';
 import { RemoteActors, serverBlocked } from '../federation/remote-actors.js';
 import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
 import { RemotePictures } from '../federation/remote-pictures.js';
@@ -192,7 +192,7 @@ export class RemoteGroupsService {
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
     try {
-      const asked = await this.now();
+      const asked = await databaseNow(this.db);
       const page = await this.call(
         viewer,
         group,
@@ -507,7 +507,7 @@ export class RemoteGroupsService {
       limit: String(limit),
     });
     if (cursor) query.set('cursor', cursor);
-    const asked = await this.now();
+    const asked = await databaseNow(this.db);
     const page = await this.act(viewer, group, () =>
       this.call(
         viewer,
@@ -626,20 +626,13 @@ export class RemoteGroupsService {
     // A server that says it takes no group members has none for people
     // here; a silent one is asked all the same (its silence shows then).
     if ((await this.peers.status(address.host)) === 'no') throw groupNotFound();
-    let actor = await this.remoteActors.known(address.name, address.host);
-    if (actor?.type !== 'group') {
-      const user = { id: viewer.id, actorId: viewer.actorId };
-      try {
-        actor = await this.remoteActors.resolve(
-          user as Parameters<RemoteActors['resolve']>[0],
-          address.name,
-          address.host,
-        );
-      } catch (error) {
-        if (error instanceof AppException && error.getStatus() === 404)
-          throw groupNotFound();
-        throw error;
-      }
+    let actor: Actor;
+    try {
+      actor = await this.remoteActors.find(viewer, address.name, address.host);
+    } catch (error) {
+      if (error instanceof AppException && error.getStatus() === 404)
+        throw groupNotFound();
+      throw error;
     }
     if (actor.type !== 'group') throw groupNotFound();
     return actor;
@@ -1021,14 +1014,6 @@ export class RemoteGroupsService {
       ['actorId'],
     );
     return this.cards.findOneBy({ actorId: group.id });
-  }
-
-  /** The database's time: what a copy changed since is newer than an answer asked for then. */
-  private async now(): Promise<Date> {
-    const [{ now }] = (await this.db.query('SELECT now() AS now')) as {
-      now: Date;
-    }[];
-    return now;
   }
 
   private record(event: ActivityEvent, viewer: Viewer, group: Actor): void {

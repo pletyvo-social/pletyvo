@@ -54,6 +54,7 @@ export class RemoteServer {
     string,
     (
       url: URL,
+      signedBy: string | null,
     ) => number | object | Uint8Array | Promise<number | object | Uint8Array>
   >();
   /** Paths that never answer (`hang()`), until `unhang()`. */
@@ -150,22 +151,26 @@ export class RemoteServer {
       const compute =
         req.method === 'GET' && remote.computed.get(asked.pathname);
       if (compute) {
-        void Promise.resolve(compute(asked)).then((answer) => {
-          if (typeof answer === 'number') {
-            res.writeHead(answer).end();
-          } else if (answer instanceof Reply) {
-            res.writeHead(answer.status, {
-              'Content-Type': 'application/json',
-            });
-            res.end(JSON.stringify(answer.body));
-          } else if (answer instanceof Uint8Array) {
-            res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-            res.end(answer);
-          } else {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(answer));
-          }
-        });
+        void Promise.resolve(compute(asked, signerOf(req.headers))).then(
+          (answer) => {
+            if (typeof answer === 'number') {
+              res.writeHead(answer).end();
+            } else if (answer instanceof Reply) {
+              res.writeHead(answer.status, {
+                'Content-Type': 'application/json',
+              });
+              res.end(JSON.stringify(answer.body));
+            } else if (answer instanceof Uint8Array) {
+              res.writeHead(200, {
+                'Content-Type': 'application/octet-stream',
+              });
+              res.end(answer);
+            } else {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify(answer));
+            }
+          },
+        );
         return;
       }
       const answer =
@@ -247,12 +252,16 @@ export class RemoteServer {
 
   /**
    * GETs of `path`, whatever their query, answer what `answer` makes of
-   * the address asked: a status code, or JSON (200); once it resolves, when
-   * it is a promise (something done while this server answers).
+   * the address asked and of who signed the request (the key id, null when
+   * unsigned): a status code, or JSON (200); once it resolves, when it is a
+   * promise (something done while this server answers).
    */
   serveWith(
     path: string,
-    answer: (url: URL) => number | object | Promise<number | object>,
+    answer: (
+      url: URL,
+      signedBy: string | null,
+    ) => number | object | Promise<number | object>,
   ): void {
     this.computed.set(path, answer);
   }
