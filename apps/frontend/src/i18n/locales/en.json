@@ -1069,7 +1069,7 @@
       "unreachable": "{{server}} isn't answering. It may be down. Try again later.",
       "self": "This is your address. Share it so people can find you.",
       "here": "This person is on your server.",
-      "elsewhere": "Found on {{server}}. Their page opens on that server."
+      "elsewhere": "Found on {{server}}."
     }
   },
   "postPage": {

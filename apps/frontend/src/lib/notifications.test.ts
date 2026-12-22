@@ -141,10 +141,10 @@ describe('notificationPath', () => {
     ).toBe('/p/p')
   })
 
-  it('leads to the friends page for a person on another server, whose page is not in the app', () => {
+  it('leads to the page of a person on another server, in the app, as for a person here', () => {
     const bob = { ...actor('bob', 'Bob'), handle: '@bob@b.example:3102', url: 'http://b.example:3102/users/bob' }
-    expect(notificationPath(view({ type: 'friend_request', actors: [bob] }), me.handle!)).toBe('/friends')
-    expect(notificationPath(view({ type: 'friend_accepted', actors: [bob] }), me.handle!)).toBe('/friends')
+    expect(notificationPath(view({ type: 'friend_request', actors: [bob] }), me.handle!)).toBe('/u/@bob@b.example:3102')
+    expect(notificationPath(view({ type: 'friend_accepted', actors: [bob] }), me.handle!)).toBe('/u/@bob@b.example:3102')
     // About a post or a group: that, wherever the person is.
     expect(
       notificationPath(view({ type: 'comment', actors: [bob], post: { id: 'p', excerpt: '', wall: me } }), me.handle!),
