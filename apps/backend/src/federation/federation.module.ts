@@ -32,6 +32,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { E2eeFederationController } from './e2ee-federation.controller.js';
 import { E2eeFederation } from './e2ee-federation.service.js';
 import { FederationPagesController } from './federation-pages.controller.js';
+import { BetweenServers } from './between-servers.js';
 import { SignedFetch } from './signed-fetch.js';
 import { SignedRequests } from './signed-requests.js';
 import { FederationDelivery } from './federation.delivery.js';
@@ -53,7 +54,9 @@ import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
+import { RemotePictures } from './remote-pictures.js';
 import { RemotePosts } from './remote-posts.js';
+import { RemoteWallPosts } from './remote-wall-posts.js';
 import { UndoneLike } from './undone-like.entity.js';
 import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
 
@@ -68,8 +71,10 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
  * finding people on other servers by address, and encrypted messages
  * between Pletyvo servers: what a conversation sends the other person's
  * server, what other servers ask for with signed requests (which Nest
- * answers), and what this one asks them for. Its middleware is mounted by
- * configureApp(), ahead of Nest's.
+ * answers), and what this one asks them for; and the APIs between Pletyvo
+ * servers that groups and people elsewhere are asked through, with the
+ * posts and pictures their answers bring kept here. Its middleware is
+ * mounted by configureApp(), ahead of Nest's.
  */
 @Module({
   imports: [
@@ -137,6 +142,9 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     GroupPeers,
     GroupMembershipFederation,
     RemoteGroupMemberships,
+    BetweenServers,
+    RemotePictures,
+    RemoteWallPosts,
   ],
   exports: [
     FEDERATION_SETTINGS,
@@ -148,6 +156,9 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteGroupMemberships,
     SignedRequests,
     SignedFetch,
+    BetweenServers,
+    RemotePictures,
+    RemoteWallPosts,
   ],
 })
 export class FederationModule {}
