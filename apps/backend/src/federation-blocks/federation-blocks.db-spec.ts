@@ -11,6 +11,7 @@ import { REDIS } from '../common/redis.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import type { User } from '../users/user.entity.js';
 import { BlockedDomain } from './blocked-domain.entity.js';
+import { canonicalHost } from './blocked-domains.js';
 import { FederationBlocks } from './federation-blocks.service.js';
 
 describe('FederationBlocks (database and Redis)', () => {
@@ -37,11 +38,16 @@ describe('FederationBlocks (database and Redis)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  /** The rules version, which every cached answer names. */
+  const version = async () => (await redis.get('domain-rules:version')) ?? '0';
+
   it('blocks every server under the seeded `ru`, and caches each answer for 15 minutes', async () => {
     expect(await blocks.isBlocked('a.b.ru')).toBe(true);
     expect(await blocks.isBlocked('example.org')).toBe(false);
-    expect(await redis.get('domain:a.b.ru')).toBe('blocked');
-    expect(await redis.get('domain:example.org')).toBe('allowed');
+    expect(await redis.get('domain:a.b.ru')).toBe(`${await version()}:blocked`);
+    expect(await redis.get('domain:example.org')).toBe(
+      `${await version()}:allowed`,
+    );
     for (const key of ['domain:a.b.ru', 'domain:example.org']) {
       const ttl = await redis.ttl(key);
       expect(ttl).toBeGreaterThan(890);
@@ -50,15 +56,26 @@ describe('FederationBlocks (database and Redis)', () => {
   });
 
   it('answers from the cache once it has an answer', async () => {
-    await redis.set('domain:cached.example', 'blocked', 'EX', 900);
+    await redis.set(
+      'domain:cached.example',
+      `${await version()}:blocked`,
+      'EX',
+      900,
+    );
     const read = vi.spyOn(rules, 'exists');
     expect(await blocks.isBlocked('cached.example')).toBe(true);
     expect(read).not.toHaveBeenCalled();
+    // One of another version is no answer.
+    await redis.set('domain:older.example', `-1:blocked`, 'EX', 900);
+    expect(await blocks.isBlocked('older.example')).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('caches a host as rules are written: no port, case or trailing dot', async () => {
     expect(await blocks.isBlocked('A.Example.ORG.:443')).toBe(false);
-    expect(await redis.get('domain:a.example.org')).toBe('allowed');
+    expect(await redis.get('domain:a.example.org')).toBe(
+      `${await version()}:allowed`,
+    );
   });
 
   it('checks a URL by its host, and nothing for no URL', async () => {
@@ -122,17 +139,19 @@ describe('FederationBlocks (database and Redis)', () => {
   it('does not cache an answer read before a rule change', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    let readDone!: () => void;
+    const done = new Promise<void>((resolve) => (readDone = resolve));
     const exists = rules.exists.bind(rules);
-    const read = vi
-      .spyOn(rules, 'exists')
-      .mockImplementationOnce(async (options) => {
-        const answer = await exists(options);
-        await held;
-        return answer;
-      });
+    vi.spyOn(rules, 'exists').mockImplementationOnce(async (options) => {
+      const answer = await exists(options);
+      readDone();
+      await held;
+      return answer;
+    });
 
     const late = blocks.isBlocked('late.example.net');
-    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    // The rules are read, and only then changed.
+    await done;
     await blocks.block(admin, 'example.net');
     release();
 
@@ -161,6 +180,59 @@ describe('FederationBlocks (database and Redis)', () => {
     expect(await offline.isBlocked('a.ru')).toBe(true);
     expect(await offline.isBlocked('a.org')).toBe(false);
     expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  /** `work`, or a failure once it takes longer than `ms`. */
+  const within = <T>(ms: number, work: Promise<T>) =>
+    Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) =>
+        setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms),
+      ),
+    ]);
+
+  it('trusts no answer cached before a rule change, even when clearing them fails', async () => {
+    expect(await blocks.isBlocked('stale.example.edu')).toBe(false);
+    vi.spyOn(redis, 'scanStream').mockImplementation(() => {
+      throw new Error('Redis failed');
+    });
+    await blocks.block(admin, 'example.edu');
+    expect(await blocks.isBlocked('stale.example.edu')).toBe(true);
+    vi.restoreAllMocks();
+    await blocks.unblock(admin, 'example.edu');
+    expect(await blocks.isBlocked('stale.example.edu')).toBe(false);
+  });
+
+  it('applies a rule when repeated, after its change could not reach Redis', async () => {
+    expect(await blocks.isBlocked('retry.example.io')).toBe(false);
+    vi.spyOn(redis, 'incr').mockRejectedValueOnce(new Error('Redis failed'));
+    await blocks.block(admin, 'example.io');
+    await blocks.block(admin, 'example.io');
+    expect(await blocks.isBlocked('retry.example.io')).toBe(true);
+    await blocks.unblock(admin, 'example.io');
+  });
+
+  it('answers and logs a rule change while Redis hangs', async () => {
+    vi.spyOn(redis, 'incr').mockReturnValue(new Promise(() => {}) as never);
+    const record = vi.spyOn(activity, 'record');
+    await within(1500, blocks.block(admin, 'hang.example'));
+    await within(1500, blocks.unblock(admin, 'hang.example'));
+    expect(record.mock.calls.map(([event]) => event)).toEqual([
+      'moderation.domain_blocked',
+      'moderation.domain_unblocked',
+    ]);
+  });
+
+  it('never counts its own host as blocked, whatever rule covers it', async () => {
+    // As the migration's `ru` would for a server at example.ru.
+    const own = canonicalHost(app.get(InstanceUrls).domain)!;
+    await rules.insert({ id: newId(), domain: own });
+    try {
+      expect(await blocks.isBlocked(app.get(InstanceUrls).domain)).toBe(false);
+      expect(await blocks.isBlocked(`sub.${own}`)).toBe(true);
+    } finally {
+      await blocks.unblock(admin, own);
+    }
   });
 
   it('lists rules by domain, a page at a time', async () => {

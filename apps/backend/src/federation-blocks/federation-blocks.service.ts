@@ -27,15 +27,32 @@ const CACHE_TTL_SECONDS = 15 * 60;
 /** How long a check waits for Redis before asking the database itself. */
 const REDIS_WAIT_MS = 250;
 
-/** `domain:<host>`, `allowed` or `blocked` (under REDIS_PREFIX, as every key). */
+/** How long a rule change waits for Redis to take it. */
+const CHANGE_WAIT_MS = 1000;
+
+/**
+ * `domain:<host>` (under REDIS_PREFIX, as every key): `<version>:allowed` or
+ * `<version>:blocked`, the rules version it was read at.
+ */
 const cacheKey = (host: string) => `domain:${host}`;
 
 /**
- * Counts rule changes. An answer is cached only if no rule changed since
- * it was read, so one read just before a change can't outlive the change's
- * clearing of the cache. (Its name doesn't match `domain:*`.)
+ * Counts rule changes. An answer counts only at the version it was read at,
+ * so a change makes every answer cached before it void at once, whether or
+ * not clearing them works; and one is cached only if no rule changed since
+ * it was read. (Its name doesn't match `domain:*`.)
  */
 const VERSION_KEY = 'domain-rules:version';
+
+/** The answer of a cached `<version>:<answer>`, if it is of `version`. */
+function answerAt(
+  cached: string | null | undefined,
+  version: string,
+): boolean | null {
+  if (cached === `${version}:blocked`) return true;
+  if (cached === `${version}:allowed`) return false;
+  return null;
+}
 
 /** KEYS: version, answer. ARGV: the version read, the answer, its TTL. */
 const SET_IF_SAME_VERSION = `
@@ -76,18 +93,20 @@ export class FederationBlocks {
   /**
    * Whether a rule covers `host`, as requests and URLs carry it (a port,
    * any case, Unicode). What is no host is not blocked: nothing can be
-   * fetched from it, nor sign as it.
+   * fetched from it, nor sign as it. Nor is this server's own host, even
+   * under a rule that wasn't refused: the migration's `ru` for a server at
+   * example.ru.
    */
   async isBlocked(host: string): Promise<boolean> {
     const canonical = canonicalHost(host);
-    if (!canonical) return false;
+    if (!canonical || canonical === this.ownHost) return false;
     const key = cacheKey(canonical);
     const cached = await this.fromRedis(() =>
       this.redis.mget(key, VERSION_KEY),
     );
-    const [answer, version] = cached ?? [];
-    if (answer === 'blocked' || answer === 'allowed')
-      return answer === 'blocked';
+    const version = cached?.[1] ?? '0';
+    const answer = answerAt(cached?.[0], version);
+    if (answer !== null) return answer;
     const blocked = await this.rules.exists({
       where: { domain: In(hostCandidates(canonical)) },
     });
@@ -99,8 +118,8 @@ export class FederationBlocks {
           2,
           VERSION_KEY,
           key,
-          version ?? '0',
-          blocked ? 'blocked' : 'allowed',
+          version,
+          `${version}:${blocked ? 'blocked' : 'allowed'}`,
           CACHE_TTL_SECONDS,
         ),
       );
@@ -136,7 +155,9 @@ export class FederationBlocks {
 
   /**
    * Adds the rule `domain` (canonical: the route's schema made it so).
-   * One that is already there is answered as it is, and nothing is logged.
+   * One that is already there is answered as it is, and nothing is logged;
+   * cached answers are voided again all the same, so repeating a change
+   * whose voiding failed applies it.
    */
   async block(admin: User, domain: string): Promise<BlockedDomainView> {
     if (ruleMatches(domain, this.ownHost))
@@ -154,18 +175,20 @@ export class FederationBlocks {
        RETURNING id, domain, created_at AS "createdAt", (xmax = 0) AS inserted`,
       [newId(), domain],
     )) as (BlockedDomain & { inserted: boolean })[];
-    if (row.inserted) {
-      await this.rulesChanged();
+    if (row.inserted)
       this.activity.record('moderation.domain_blocked', {
         userId: admin.id,
         actorId: admin.actorId,
         blockedDomainId: row.id,
       });
-    }
+    await this.rulesChanged();
     return toView(row);
   }
 
-  /** Removes the rule `domain`; one that isn't there changes nothing. */
+  /**
+   * Removes the rule `domain`; one that isn't there changes nothing, but
+   * voids cached answers again, as `block()` does.
+   */
   async unblock(admin: User, domain: string): Promise<void> {
     const removed = await this.rules
       .createQueryBuilder()
@@ -174,51 +197,64 @@ export class FederationBlocks {
       .returning('id')
       .execute();
     const [row] = removed.raw as { id: string }[];
-    if (!row) return;
+    if (row)
+      this.activity.record('moderation.domain_unblocked', {
+        userId: admin.id,
+        actorId: admin.actorId,
+        blockedDomainId: row.id,
+      });
     await this.rulesChanged();
-    this.activity.record('moderation.domain_unblocked', {
-      userId: admin.id,
-      actorId: admin.actorId,
-      blockedDomainId: row.id,
-    });
   }
 
   /**
-   * Forgets every cached answer. The version goes up first: a check that
-   * read the rules before the change then can't cache what it read.
+   * Voids every cached answer: the version goes up, and an answer counts
+   * only at its own. Waits for Redis a second at most; failed, the change
+   * applies to each host as its answer runs out (15 minutes), or when the
+   * change is made again. The voided answers are then deleted, in the
+   * background: only to free their memory.
    */
   private async rulesChanged(): Promise<void> {
-    try {
-      await this.redis.incr(VERSION_KEY);
-      // SCAN's pattern isn't prefixed by ioredis, and the keys it finds
-      // carry the prefix, which UNLINK would add again.
-      const prefix = this.redis.options.keyPrefix ?? '';
-      const stream = this.redis.scanStream({
-        match: `${prefix}${cacheKey('*')}`,
-        count: 500,
-      });
-      for await (const keys of stream as AsyncIterable<string[]>) {
-        if (keys.length > 0)
-          await this.redis.unlink(...keys.map((k) => k.slice(prefix.length)));
-      }
-    } catch (error) {
+    const bumped = await this.fromRedis(
+      () => this.redis.incr(VERSION_KEY),
+      CHANGE_WAIT_MS,
+    );
+    if (bumped === null) {
       this.logger.warn(
-        `Clearing cached answers failed, they last 15 minutes: ${(error as Error).message}`,
+        'A rule change did not reach Redis: cached answers last up to 15 minutes, or until the change is made again',
       );
+      return;
+    }
+    void this.forgetAnswers().catch((error: Error) =>
+      this.logger.warn(`Deleting voided answers failed: ${error.message}`),
+    );
+  }
+
+  /** Deletes every cached answer. */
+  private async forgetAnswers(): Promise<void> {
+    // SCAN's pattern isn't prefixed by ioredis, and the keys it finds
+    // carry the prefix, which UNLINK would add again.
+    const prefix = this.redis.options.keyPrefix ?? '';
+    const stream = this.redis.scanStream({
+      match: `${prefix}${cacheKey('*')}`,
+      count: 500,
+    });
+    for await (const keys of stream as AsyncIterable<string[]>) {
+      if (keys.length > 0)
+        await this.redis.unlink(...keys.map((k) => k.slice(prefix.length)));
     }
   }
 
   /**
-   * What Redis answers, or null when it fails or doesn't answer in time:
-   * the check then goes by the database alone.
+   * What Redis answers, or null when it fails or doesn't answer within
+   * `waitMs`: a check then goes by the database alone.
    */
-  private async fromRedis<T>(command: () => Promise<T>): Promise<T | null> {
+  private async fromRedis<T>(
+    command: () => Promise<T>,
+    waitMs = REDIS_WAIT_MS,
+  ): Promise<T | null> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('no answer in time')),
-        REDIS_WAIT_MS,
-      );
+      timer = setTimeout(() => reject(new Error('no answer in time')), waitMs);
     });
     try {
       return await Promise.race([command(), timeout]);
