@@ -647,7 +647,7 @@ export class PostsService {
       return row;
     });
     if (added) this.recordLike(post, 'liked', user, added.uri);
-    return this.likesOf(post.id, user);
+    return this.likesAfter(user, post);
   }
 
   /**
@@ -692,7 +692,20 @@ export class PostsService {
       if (liked) this.recordLike(liked, 'unliked', user, removed.uri);
     }
     const { post } = await this.visible(id, user);
-    return this.likesOf(post.id, user);
+    return this.likesAfter(user, post);
+  }
+
+  /**
+   * A post's or comment's likes as the user sees them now that they liked
+   * it or took it back, as a reload shows them: on the wall of a person of
+   * another server, as counted there with their own like (`views()`,
+   * `comments()`); otherwise, or while that server doesn't say, here.
+   */
+  private async likesAfter(user: Viewer, post: Post): Promise<LikesView> {
+    return (
+      (await this.remoteGroups.likesThere(user, post)) ??
+      this.likesOf(post.id, user)
+    );
   }
 
   /**

@@ -81,6 +81,10 @@ const STATES_TIMEOUT_MS = 2_000;
 
 /** Posts asked about at once: the most the API between servers takes. */
 const STATES_AT_ONCE = 50;
+/** Comments asked for at once, to find one: the most a page has. */
+const COMMENTS_AT_ONCE = 50;
+/** Pages of a post's comments read at most to find the likes of one. */
+const LIKES_COMMENT_PAGES = 3;
 
 /** A post's likes and comments, as the server of its wall counts them. */
 export interface RemotePostState {
@@ -533,6 +537,90 @@ export class RemoteGroupsService {
   }
 
   /**
+   * The likes of a post or comment on the wall of a person of another
+   * server, as `viewer` sees them on its page (`states()`, `comments()`):
+   * counted there, with their own like as made here; for a like or its
+   * taking back, so its answer is what a reload shows. Null when they are
+   * counted here: not on such a wall, or not read from there
+   * (`readsFromPerson()`), or not answered within STATES_TIMEOUT_MS. A
+   * comment is looked for in the first few pages of its post's comments
+   * there.
+   */
+  async likesThere(
+    viewer: Viewer,
+    post: Post,
+  ): Promise<{ count: number; liked: boolean } | null> {
+    if (!post.replyToPostId) {
+      const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+      if (wall?.type !== 'person' || wall.domain === null) return null;
+      const state = (await this.states(viewer, [post])).get(post.id);
+      return state ? { count: state.likes, liked: state.liked } : null;
+    }
+    const until = Date.now() + STATES_TIMEOUT_MS;
+    const parent = await this.posts.findOneBy({
+      id: post.replyToPostId,
+      deletedAt: IsNull(),
+    });
+    const wall =
+      parent && (await this.actorRows.findOneBy({ id: parent.wallActorId }));
+    if (!parent || !wall || !(await this.readsFromPerson(viewer, wall, parent)))
+      return null;
+    let cursor: string | null = null;
+    for (let n = 0; n < LIKES_COMMENT_PAGES && until - Date.now() > 0; n++) {
+      const query = new URLSearchParams({
+        uri: parent.uri,
+        limit: String(COMMENTS_AT_ONCE),
+      });
+      if (cursor) query.set('cursor', cursor);
+      let page: RemoteCommentPage;
+      try {
+        page = await this.call(
+          viewer,
+          wall,
+          'GET',
+          `/posts/comments?${query}`,
+          remoteCommentPageSchema,
+          undefined,
+          Math.max(until - Date.now(), 1),
+        );
+      } catch {
+        // Silent, or saying no: counted here.
+        return null;
+      }
+      const item = page.items.find((comment) => comment.uri === post.uri);
+      if (item) {
+        const own = await this.likedHere(viewer, [post.id]);
+        return withOwnLike(item.likes, item.liked, own.has(post.id));
+      }
+      if (!page.nextCursor) return null;
+      cursor = page.nextCursor;
+    }
+    return null;
+  }
+
+  /**
+   * Whether what is under `post` (on `wall`) is read from the server of
+   * `wall` for `viewer`: someone signed in here, on the wall of a person
+   * of another server, a post of their server, which isn't blocked and
+   * says it answers for its people, waited for no longer than for counts
+   * (what is kept here shows until it is known).
+   */
+  private async readsFromPerson(
+    viewer: Viewer,
+    wall: Actor,
+    post: Pick<Post, 'uri'>,
+  ): Promise<boolean> {
+    return (
+      wall.type === 'person' &&
+      wall.domain !== null &&
+      !!viewer.id &&
+      ofServer(wall, post.uri) &&
+      !(await this.blocks.isBlockedUrl(wall.uri)) &&
+      (await inTime(this.answersForPeople(wall), STATES_TIMEOUT_MS, false))
+    );
+  }
+
+  /**
    * Whether the server of `actor` (on another server) answers for its
    * people (NodeInfo): only one that says so is asked about their posts;
    * one that says no, or is silent about it, is not.
@@ -611,7 +699,7 @@ export class RemoteGroupsService {
    * `viewer`, kept here by uri (for their ids here), each with its likes
    * as that server counts them: on the wall of a group of another server
    * (its silence a 502), or of a person of another server, for a post of
-   * theirs, when it answers for its people (`answersForPeople()`), asked
+   * theirs, when it answers for its people (`readsFromPerson()`), asked
    * in `viewer`'s name. Null for any other post, for a blocked server, and
    * while a person's server is silent (or not known yet to answer for its
    * people): what is kept here shows, as before.
@@ -624,16 +712,7 @@ export class RemoteGroupsService {
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
     if (!wall || wall.domain === null) return null;
     const group = wall.type === 'group';
-    if (
-      !group &&
-      (wall.type !== 'person' ||
-        !viewer.id ||
-        !ofServer(wall, post.uri) ||
-        (await this.blocks.isBlockedUrl(wall.uri)) ||
-        // Not waited for longer than for counts: what is kept here shows
-        // until it is known.
-        !(await inTime(this.answersForPeople(wall), STATES_TIMEOUT_MS, false)))
-    )
+    if (!group && !(await this.readsFromPerson(viewer, wall, post)))
       return null;
     const query = new URLSearchParams({
       uri: post.uri,

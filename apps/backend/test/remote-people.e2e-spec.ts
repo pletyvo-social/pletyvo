@@ -1292,6 +1292,31 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       expect(strangersPage.body.items).toEqual([]);
       expect(commentAsks().at(-1)?.signedBy).toBe(keyOf(stranger));
 
+      // Liking a comment there answers its count there, with this like,
+      // as its page shows it then; the Like goes over ActivityPub.
+      const liked = await http()
+        .put(`/api/v1/posts/${keptComment.id}/like`)
+        .set(friend.auth)
+        .expect(200);
+      expect(liked.body).toEqual({ count: 3, liked: true });
+      await a.waitFor(
+        (activity) =>
+          activity.type === 'Like' &&
+          activity.actor === actorUri(t, friend) &&
+          activity.object === byAuthor.uri,
+      );
+      const page = await commentsOf(friend, forFriendsId).expect(200);
+      expect(
+        (page.body.items as { id: string; likes: object }[]).find(
+          (c) => c.id === keptComment.id,
+        )?.likes,
+      ).toEqual({ count: 3, liked: true });
+      const unliked = await http()
+        .delete(`/api/v1/posts/${keptComment.id}/like`)
+        .set(friend.auth)
+        .expect(200);
+      expect(unliked.body).toEqual({ count: 2, liked: false });
+
       // While their server is silent: what is kept here, as before.
       a.hang('/group-members-api/posts/comments');
       try {
@@ -1324,7 +1349,8 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         .put(`/api/v1/posts/${id}/like`)
         .set(olena.auth)
         .expect(200);
-      expect(res.body).toEqual({ count: 1, liked: true });
+      // As the post shows it on reload: their count, with this like.
+      expect(res.body).toEqual({ count: 5, liked: true });
       const like = await a.waitFor(
         (activity) =>
           activity.type === 'Like' &&
@@ -1357,10 +1383,11 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
             post.uri,
       );
       // Taken back here first; their count, less it, until the Undo comes.
-      await http()
+      const back = await http()
         .delete(`/api/v1/posts/${id}/like`)
         .set(olena.auth)
         .expect(200);
+      expect(back.body).toEqual({ count: 4, liked: false });
       expect((await postOf(olena, id)).likes).toEqual({
         count: 4,
         liked: false,
