@@ -1,0 +1,107 @@
+import { z } from 'zod';
+import {
+  remoteGroupPostSchema,
+  remoteImageSchema,
+  webUrl,
+} from '../groups/group-members-api.views.js';
+import {
+  ACCENTS,
+  COVER_PATTERNS,
+  MAX_MUSIC_LENGTH,
+  MAX_PROFILE_LINKS,
+  MAX_QUOTE_LENGTH,
+  MAX_SUMMARY_LENGTH,
+  PROFILE_SECTIONS,
+} from './profile-options.js';
+
+/*
+ * What the API between Pletyvo servers answers about people here
+ * (PeopleApiController): built for the asking server, which shows it to
+ * its person and keeps what it needs. The asking server reads these same
+ * schemas, so they are the contract both keep. Its limits are those of
+ * profiles here (profile.schemas.ts).
+ */
+
+/** A person here, as the asking person may see their profile. */
+export const remotePersonCardSchema = z
+  .object({
+    username: z.string().max(30),
+    handle: z.string().max(320).describe('`@username@domain`.'),
+    uri: webUrl().describe("The person's ActivityPub id."),
+    displayName: z.string().max(50).nullable(),
+    summary: z
+      .string()
+      .max(MAX_SUMMARY_LENGTH)
+      .nullable()
+      .describe('"About me", plain text with line breaks.'),
+    links: z
+      .array(z.object({ label: z.string().max(30), url: webUrl().max(2000) }))
+      .max(MAX_PROFILE_LINKS),
+    location: z.string().max(100).nullable(),
+    music: z
+      .string()
+      .max(MAX_MUSIC_LENGTH)
+      .nullable()
+      .describe('Favourite music, plain text with line breaks.'),
+    quote: z
+      .string()
+      .max(MAX_QUOTE_LENGTH)
+      .nullable()
+      .describe('A favourite quote, plain text with line breaks.'),
+    birthDate: z.iso
+      .date()
+      .nullable()
+      .optional()
+      .describe('`YYYY-MM-DD`. Left out unless shown to everyone.'),
+    appearance: z.object({
+      accent: z.enum(ACCENTS),
+      coverPattern: z.enum(COVER_PATTERNS),
+      layout: z.object({
+        sections: z
+          .array(z.enum(PROFILE_SECTIONS))
+          .max(PROFILE_SECTIONS.length)
+          .describe('Shown in this order; a section not listed is hidden.'),
+      }),
+      avatar: remoteImageSchema.nullable(),
+      cover: remoteImageSchema.nullable(),
+    }),
+    counts: z.object({
+      posts: z
+        .int()
+        .min(0)
+        .describe('On their wall, those the asking person may read.'),
+      groups: z.int().min(0).describe('Groups they are an active member of.'),
+      friends: z
+        .int()
+        .min(0)
+        .describe('People they follow who follow them back.'),
+      photos: z
+        .int()
+        .min(0)
+        .describe(
+          'In their albums, plus the pictures of their own posts on their wall that the asking person may read.',
+        ),
+    }),
+  })
+  .meta({ id: 'RemotePersonCard' });
+export type RemotePersonCard = z.infer<typeof remotePersonCardSchema>;
+
+/** A post on a person's wall here, as the asking person may read it. */
+export const remoteWallPostSchema = remoteGroupPostSchema
+  .extend({
+    visibility: z
+      .enum(['public', 'followers'])
+      .describe(
+        "public: anyone; followers: the wall owner's friends (written by the owner on their own wall). Posts that stay on the wall here (wall_only) are never answered.",
+      ),
+  })
+  .meta({ id: 'RemoteWallPost' });
+export type RemoteWallPost = z.infer<typeof remoteWallPostSchema>;
+
+export const remoteWallPostPageSchema = z
+  .object({
+    items: z.array(remoteWallPostSchema).describe('Newest first.'),
+    nextCursor: z.uuid().nullable(),
+  })
+  .meta({ id: 'RemoteWallPostPage' });
+export type RemoteWallPostPage = z.infer<typeof remoteWallPostPageSchema>;

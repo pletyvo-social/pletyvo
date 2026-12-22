@@ -92,7 +92,7 @@ export class AlbumsService {
       where: { ownerActorId: owner.id },
       order: { updatedAt: 'DESC', id: 'DESC' },
     });
-    const fromPosts = postPhotos(this.db, owner.id, viewer?.actorId ?? null);
+    const fromPosts = postPhotos(this.db, owner.id, viewer);
     const [summaries, postCount, postRows, albumRows] = await Promise.all([
       this.summaries(albums),
       fromPosts.clone().getCount(),
@@ -170,7 +170,7 @@ export class AlbumsService {
     { cursor, limit }: PostPhotosQuery,
   ): Promise<PostPhotoPage> {
     const owner = await this.visiblePerson(username, viewer);
-    const posts = postPhotos(this.db, owner.id, viewer?.actorId ?? null)
+    const posts = postPhotos(this.db, owner.id, viewer)
       .select('post.id', 'id')
       .addSelect('MAX(post.createdAt)', 'created_at')
       .groupBy('post.id')
@@ -180,7 +180,7 @@ export class AlbumsService {
     const rows = await posts.getRawMany<{ id: string; created_at: Date }>();
     const page = rows.slice(0, limit);
     if (page.length === 0) return { items: [], nextCursor: null };
-    const media = await postPhotos(this.db, owner.id, viewer?.actorId ?? null)
+    const media = await postPhotos(this.db, owner.id, viewer)
       .select(['pm.postId', 'pm.mediaId', 'pm.position'])
       .andWhere('post.id IN (:...ids)', { ids: page.map((row) => row.id) })
       .orderBy('pm.postId', 'DESC')

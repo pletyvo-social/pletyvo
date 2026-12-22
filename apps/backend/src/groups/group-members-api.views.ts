@@ -12,7 +12,7 @@ import {
 /** A time, as JSON carries it: read back into a Date by the asking server. */
 const time = () => z.coerce.date();
 /** An address on the web: http(s) only, whatever else a URL may be. */
-const webUrl = () => z.url({ protocol: /^https?$/ }).max(2048);
+export const webUrl = () => z.url({ protocol: /^https?$/ }).max(2048);
 /** Safe HTML, as long as the asking server reads (it reads it as text). */
 const html = () => z.string().max(100_000);
 

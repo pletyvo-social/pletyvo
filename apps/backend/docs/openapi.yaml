@@ -5052,7 +5052,7 @@ paths:
   /group-members-api/posts/state:
     post:
       summary: How posts stand, for another server
-      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Likes and comments of up to 50 group posts, and whether the person likes each; those they may not read are left out."
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Likes and comments of up to 50 posts on groups' or people's walls here, and whether the person likes each; those they may not read are left out."
       operationId: groupMembersApiStates
       tags:
         - GroupMembersApi
@@ -5206,8 +5206,8 @@ paths:
                 $ref: "#/components/schemas/Error"
   /group-members-api/posts/comments:
     get:
-      summary: A group post's comments, for another server
-      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Newest first, as the person may read them."
+      summary: A post's comments, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Of a post on a group's or a person's wall here, newest first, as the person may read them."
       operationId: groupMembersApiComments
       tags:
         - GroupMembersApi
@@ -5257,7 +5257,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          description: "- `POST_NOT_FOUND`: No such post on a group's or a person's wall here, or the person may not read it."
           content:
             application/json:
               schema:
@@ -9672,6 +9672,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /people-api/people/{name}:
+    get:
+      summary: A person, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it. The person is treated as someone without an account here, as a visitor is, but for a friend, who reads what friends read. Their profile as the person who asks may see it."
+      operationId: peopleApiCard
+      tags:
+        - PeopleApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: A username.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePersonCard"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /people-api/people/{name}/posts:
+    get:
+      summary: A person's posts, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it. The person is treated as someone without an account here, as a visitor is, but for a friend, who reads what friends read. The posts on their wall the person who asks may read: their friends-only ones for their friends too. Never those that stay on the wall here (`wall_only`)."
+      operationId: peopleApiPosts
+      tags:
+        - PeopleApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: A username.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteWallPostPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     bearer:
@@ -12743,4 +12855,211 @@ components:
         - friendship
         - local
         - self
+      additionalProperties: false
+    RemotePersonCard:
+      type: object
+      properties:
+        username:
+          type: string
+          maxLength: 30
+        handle:
+          type: string
+          maxLength: 320
+          description: "`@username@domain`."
+        uri:
+          type: string
+          maxLength: 2048
+          format: uri
+          description: The person's ActivityPub id.
+        displayName:
+          nullable: true
+          type: string
+          maxLength: 50
+        summary:
+          nullable: true
+          description: '"About me", plain text with line breaks.'
+          type: string
+          maxLength: 2000
+        links:
+          maxItems: 4
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+                maxLength: 30
+              url:
+                type: string
+                maxLength: 2000
+                format: uri
+            required:
+              - label
+              - url
+            additionalProperties: false
+        location:
+          nullable: true
+          type: string
+          maxLength: 100
+        music:
+          nullable: true
+          description: Favourite music, plain text with line breaks.
+          type: string
+          maxLength: 500
+        quote:
+          nullable: true
+          description: A favourite quote, plain text with line breaks.
+          type: string
+          maxLength: 300
+        birthDate:
+          description: "`YYYY-MM-DD`. Left out unless shown to everyone."
+          nullable: true
+          type: string
+          format: date
+        appearance:
+          type: object
+          properties:
+            accent:
+              type: string
+              enum:
+                - sand
+                - oak
+                - grey_wood
+                - beige
+            coverPattern:
+              type: string
+              enum:
+                - weave
+                - stripes
+                - none
+            layout:
+              type: object
+              properties:
+                sections:
+                  maxItems: 6
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - about
+                      - links
+                      - groups
+                      - music
+                      - quote
+                      - wall
+                  description: Shown in this order; a section not listed is hidden.
+              required:
+                - sections
+              additionalProperties: false
+            avatar:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/RemoteImage"
+            cover:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/RemoteImage"
+          required:
+            - accent
+            - coverPattern
+            - layout
+            - avatar
+            - cover
+          additionalProperties: false
+        counts:
+          type: object
+          properties:
+            posts:
+              type: integer
+              minimum: 0
+              description: On their wall, those the asking person may read.
+            groups:
+              type: integer
+              minimum: 0
+              description: Groups they are an active member of.
+            friends:
+              type: integer
+              minimum: 0
+              description: People they follow who follow them back.
+            photos:
+              type: integer
+              minimum: 0
+              description: In their albums, plus the pictures of their own posts on their wall that the asking person may read.
+          required:
+            - posts
+            - groups
+            - friends
+            - photos
+          additionalProperties: false
+      required:
+        - username
+        - handle
+        - uri
+        - displayName
+        - summary
+        - links
+        - location
+        - music
+        - quote
+        - appearance
+        - counts
+      additionalProperties: false
+    RemoteWallPostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteWallPost"
+          description: Newest first.
+        nextCursor:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    RemoteWallPost:
+      type: object
+      properties:
+        uri:
+          type: string
+          maxLength: 2048
+          format: uri
+          description: The post's ActivityPub id.
+        author:
+          $ref: "#/components/schemas/RemoteActor"
+        contentHtml:
+          type: string
+          maxLength: 100000
+          description: Safe HTML.
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteImage"
+        visibility:
+          type: string
+          enum:
+            - public
+            - followers
+          description: "public: anyone; followers: the wall owner's friends (written by the owner on their own wall). Posts that stay on the wall here (wall_only) are never answered."
+        pinned:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          nullable: true
+          type: string
+          format: date-time
+      required:
+        - uri
+        - author
+        - contentHtml
+        - media
+        - visibility
+        - pinned
+        - createdAt
+        - editedAt
       additionalProperties: false

@@ -24,7 +24,11 @@ import { actorUpdated } from '../federation/federation-outbox.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
-import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
+import {
+  whereShownElsewhere,
+  whereTopLevel,
+  whereVisible,
+} from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import type { Viewer } from '../common/viewer.js';
 import { User } from '../users/user.entity.js';
@@ -76,10 +80,12 @@ export class ProfilesService {
   }
 
   /**
-   * A local person's profile for `viewer` (null: not signed in). A profile
-   * the viewer may not see is a 404, like one that doesn't exist.
+   * A local person's profile for `viewer` (null: not signed in; one without
+   * an account here: a person of another server, who sees what a visitor
+   * sees). A profile the viewer may not see is a 404, like one that
+   * doesn't exist.
    */
-  async view(username: string, viewer: User | null): Promise<ProfileView> {
+  async view(username: string, viewer: Viewer | null): Promise<ProfileView> {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
     // A ban replaces the whole profile with a notice, for everyone who may
@@ -96,7 +102,7 @@ export class ProfilesService {
   /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
   async visibleSettings(
     actorId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<ProfileSettings> {
     const settings = await this.settingsIfShown(actorId, viewer);
     if (!settings) throw notFound();
@@ -331,11 +337,14 @@ export class ProfilesService {
   /** `settings`: the profile's, already read for this viewer. */
   private async viewOf(
     actor: Actor,
-    viewer: User | null,
+    viewer: Viewer | null,
     settings?: ProfileSettings,
   ): Promise<ProfileView> {
     settings ??= await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
+    // Someone of another server is not signed in here: they see what a
+    // visitor sees.
+    const signedIn = viewer !== null && viewer.id !== null;
     const [
       profile,
       appearance,
@@ -353,16 +362,20 @@ export class ProfilesService {
         .getRepository(GroupMember)
         .countBy({ memberActorId: actor.id, status: 'active' }),
       this.follows.friendCount(actor.id),
-      whereVisible(
-        whereTopLevel(
-          this.db
-            .getRepository(Post)
-            .createQueryBuilder('post')
-            .where('post.wallActorId = :wall', { wall: actor.id }),
+      whereShownElsewhere(
+        whereVisible(
+          whereTopLevel(
+            this.db
+              .getRepository(Post)
+              .createQueryBuilder('post')
+              .where('post.wallActorId = :wall', { wall: actor.id }),
+            'post',
+          ),
           'post',
+          viewer?.actorId ?? null,
         ),
         'post',
-        viewer?.actorId ?? null,
+        viewer,
       ).getCount(),
       this.db.manager.countBy(StickerPack, {
         ownerActorId: actor.id,
@@ -375,7 +388,7 @@ export class ProfilesService {
         .innerJoin('photo.album', 'album')
         .where('album.ownerActorId = :owner', { owner: actor.id })
         .getCount(),
-      postPhotos(this.db, actor.id, viewer?.actorId ?? null).getCount(),
+      postPhotos(this.db, actor.id, viewer).getCount(),
       viewer && !isOwner
         ? this.follows.friendship(viewer.actorId, actor.id)
         : undefined,
@@ -390,7 +403,7 @@ export class ProfilesService {
     const birthDateShown =
       isOwner ||
       profile.birthDateVisibility === 'everyone' ||
-      (profile.birthDateVisibility === 'signed_in' && viewer !== null);
+      (profile.birthDateVisibility === 'signed_in' && signedIn);
     // A block the owner took off the page stays theirs to edit, unseen by others.
     const blockShown = (section: 'music' | 'quote') =>
       isOwner || appearance.layout.sections.includes(section);
@@ -424,10 +437,10 @@ export class ProfilesService {
       isOwner,
       banned: false,
       // Their own page only: what the app needs to show the Moderation page.
-      ...(isOwner && { admin: viewer.role === 'admin' }),
+      ...(isOwner && 'role' in viewer && { admin: viewer.role === 'admin' }),
       ...(friendship && { friendship }),
       permissions: {
-        post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),
+        post: signedIn && canPostOnWall(settings.wallPolicy, isOwner),
       },
       createdAt: actor.createdAt,
     };

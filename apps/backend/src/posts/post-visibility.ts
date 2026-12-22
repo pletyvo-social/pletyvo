@@ -80,10 +80,13 @@ export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>
 
 /**
  * For a person of another server (a Viewer without an account here: the
- * API between servers), leaves out of a query on posts (`alias`) what
+ * APIs between servers), leaves out of a query on posts (`alias`) what
  * people here wrote who show their profile to signed-in people only, as
- * federation leaves out what they write (`whereFederable`). Anyone else
- * reads as before.
+ * federation leaves out what they write (`whereFederable`), and what stays
+ * on a person's wall here (`wall_only`, and the comments under it), which
+ * federation never sends either. A group's `wall_only` posts stay for its
+ * members of other servers, who read its wall here (the group API).
+ * Anyone else reads as before.
  */
 export function whereShownElsewhere<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
@@ -91,5 +94,11 @@ export function whereShownElsewhere<T extends ObjectLiteral>(
   viewer: Viewer | null,
 ): SelectQueryBuilder<T> {
   if (viewer?.id !== null) return query;
-  return query.andWhere(`NOT ${hiddenElsewhereSql(`${alias}.authorActorId`)}`);
+  return query
+    .andWhere(`NOT ${hiddenElsewhereSql(`${alias}.authorActorId`)}`)
+    .andWhere(
+      `(${alias}.visibility <> 'wall_only'
+        OR EXISTS (SELECT 1 FROM "groups" "shown_elsewhere_group"
+          WHERE "shown_elsewhere_group"."actor_id" = ${alias}.wallActorId))`,
+    );
 }

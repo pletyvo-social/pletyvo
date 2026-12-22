@@ -37,7 +37,10 @@ const postNotFound = () =>
   );
 
 /** A person of another server, as the rules here see them: no local account. */
-const viewerOf = (signer: Actor): Viewer => ({ id: null, actorId: signer.id });
+export const viewerOf = (signer: Actor): Viewer => ({
+  id: null,
+  actorId: signer.id,
+});
 
 /**
  * What a group here answers a person of another Pletyvo server, through
@@ -45,7 +48,9 @@ const viewerOf = (signer: Actor): Viewer => ({ id: null, actorId: signer.id });
  * per-viewer answers as for someone signed in here (GroupsService,
  * GroupMembersService, PostsService, with a Viewer of no local account),
  * in the shapes of group-members-api.views.ts. Only groups, and posts and
- * comments on a group's wall.
+ * comments on a group's wall; the counts and comments of posts on a
+ * person's wall here too (read only), which the API for people
+ * (PeopleApiController) leaves to these routes.
  */
 @Injectable()
 export class GroupMembersApiService {
@@ -72,8 +77,8 @@ export class GroupMembersApiService {
       postPolicy: view.postPolicy,
       accent: view.appearance.accent,
       coverPattern: view.appearance.coverPattern,
-      avatar: image(view.appearance.avatar),
-      cover: image(view.appearance.cover),
+      avatar: remoteImageOf(view.appearance.avatar),
+      cover: remoteImageOf(view.appearance.cover),
       counts: view.counts,
       membership: view.membership,
       permissions: {
@@ -142,28 +147,31 @@ export class GroupMembersApiService {
 
   /**
    * Counts and the asking person's like, of the posts among `uris` they may
-   * read: those on a group's wall here, in a few queries for all of them.
+   * read: those on a group's or a person's wall here (`onSharedWall`), in
+   * a few queries for all of them.
    */
   async states(signer: Actor, uris: string[]): Promise<RemotePostStates> {
     const found = await this.rows.find({
       where: { uri: In(uris), replyToPostId: IsNull(), deletedAt: IsNull() },
     });
-    const groups = new Set(
+    const walls = new Map(
       (
         await this.rows.manager.findBy(Actor, {
           id: In([...new Set(found.map((row) => row.wallActorId))]),
-          type: 'group',
+          type: In(['group', 'person']),
           domain: IsNull(),
         })
-      ).map((actor) => actor.id),
+      ).map((actor) => [actor.id, actor]),
     );
-    const onGroups = found.filter((row) => groups.has(row.wallActorId));
+    const shared = found.filter((row) =>
+      sharedOn(walls.get(row.wallActorId), row, { people: true }),
+    );
     const states = await this.posts.statesOf(
       viewerOf(signer),
-      onGroups.map((row) => row.id),
+      shared.map((row) => row.id),
     );
     return {
-      items: onGroups.flatMap((row) => {
+      items: shared.flatMap((row) => {
         const state = states.get(row.id);
         return state
           ? [
@@ -180,13 +188,13 @@ export class GroupMembersApiService {
   }
 
   async like(signer: Actor, uri: string): Promise<RemoteLikes> {
-    const row = await this.byUri(uri, { comments: true });
+    const row = await this.byUri(uri, { comments: true, people: false });
     const likes = await this.posts.like(viewerOf(signer), row.id);
     return { likes: likes.count, liked: likes.liked };
   }
 
   async unlike(signer: Actor, uri: string): Promise<RemoteLikes> {
-    const row = await this.byUri(uri, { comments: true });
+    const row = await this.byUri(uri, { comments: true, people: false });
     const likes = await this.posts.unlike(viewerOf(signer), row.id);
     return { likes: likes.count, liked: likes.liked };
   }
@@ -196,7 +204,7 @@ export class GroupMembersApiService {
     uri: string,
     page: PageQuery,
   ): Promise<RemoteCommentPage> {
-    const row = await this.byUri(uri);
+    const row = await this.byUri(uri, { people: true });
     const found = await this.posts.comments(row.id, viewerOf(signer), page);
     return {
       items: await this.commentsOf(signer, row.uri, found.items),
@@ -209,7 +217,7 @@ export class GroupMembersApiService {
     uri: string,
     content: string,
   ): Promise<RemoteComment> {
-    const row = await this.byUri(uri);
+    const row = await this.byUri(uri, { people: false });
     const made = await this.posts.createComment(
       viewerOf(signer),
       row.id,
@@ -226,24 +234,31 @@ export class GroupMembersApiService {
       replyToPostId: Not(IsNull()),
       deletedAt: IsNull(),
     });
-    if (!row || !(await this.onGroupWall(row))) throw postNotFound();
+    if (!row || !(await this.onSharedWall(row, { people: false })))
+      throw postNotFound();
     await this.posts.remove(viewerOf(signer), row.id);
   }
 
-  /** A live post (or, when `comments`, a comment too) on a group's wall here, by its ActivityPub id; a 404 otherwise. */
+  /**
+   * A live post (or, when `comments`, a comment too) here, by its
+   * ActivityPub id, on a group's wall, or on a person's too when `people`
+   * (what is only read); a 404 otherwise.
+   */
   private async byUri(
     uri: string,
-    { comments = false }: { comments?: boolean } = {},
+    { comments = false, people }: { comments?: boolean; people: boolean },
   ): Promise<Post> {
     const row = await this.rows.findOneBy({ uri, deletedAt: IsNull() });
     if (!row || (row.replyToPostId && !comments)) throw postNotFound();
-    if (!(await this.onGroupWall(row))) throw postNotFound();
+    if (!(await this.onSharedWall(row, { people }))) throw postNotFound();
     return row;
   }
 
-  private async onGroupWall(row: Post): Promise<boolean> {
-    const wall = await this.actors.findById(row.wallActorId);
-    return wall?.type === 'group' && wall.domain === null;
+  private async onSharedWall(
+    row: Post,
+    options: { people: boolean },
+  ): Promise<boolean> {
+    return sharedOn(await this.actors.findById(row.wallActorId), row, options);
   }
 
   private async commentsOf(
@@ -265,7 +280,9 @@ export class GroupMembersApiService {
       postUri,
       author: actor(view.author),
       contentHtml: view.content,
-      media: (view.sticker ? [view.sticker] : view.media).map((m) => image(m)!),
+      media: (view.sticker ? [view.sticker] : view.media).map((m) =>
+        remoteImageOf(m)!,
+      ),
       likes: view.likes.count,
       liked: view.likes.liked,
       createdAt: view.createdAt,
@@ -273,6 +290,22 @@ export class GroupMembersApiService {
       mine: view.author.id === signer.id,
     }));
   }
+}
+
+/**
+ * Whether the API between servers answers for `row` (a post or comment) on
+ * `wall`: a group's here, or, when `people`, a person's here, less what
+ * stays on their wall (`wall_only`), which no other server is told of.
+ * Who may read it is still the services' to say.
+ */
+function sharedOn(
+  wall: Actor | null | undefined,
+  row: Post,
+  { people }: { people: boolean },
+): boolean {
+  if (!wall || wall.domain !== null) return false;
+  if (wall.type === 'group') return true;
+  return people && wall.type === 'person' && row.visibility !== 'wall_only';
 }
 
 function actor(summary: ActorSummary): RemoteActor {
@@ -284,7 +317,8 @@ function actor(summary: ActorSummary): RemoteActor {
   };
 }
 
-function image(view: ImageView | null): RemoteImage | null {
+/** A picture here, as the APIs between servers give it. */
+export function remoteImageOf(view: ImageView | null): RemoteImage | null {
   return (
     view && {
       url: view.url,
@@ -296,15 +330,29 @@ function image(view: ImageView | null): RemoteImage | null {
   );
 }
 
-function post(view: PostView): RemoteGroupPost {
+/**
+ * A post here, as the APIs between servers give it, but for who reads it:
+ * a group's API and a person's say that each in their own words.
+ */
+export function remotePostOf(
+  view: PostView,
+): Omit<RemoteGroupPost, 'visibility'> {
   return {
     uri: view.url,
     author: actor(view.author),
     contentHtml: view.content,
-    media: (view.sticker ? [view.sticker] : view.media).map((m) => image(m)!),
-    visibility: view.visibility === 'followers' ? 'members' : view.visibility,
+    media: (view.sticker ? [view.sticker] : view.media).map((m) =>
+      remoteImageOf(m)!,
+    ),
     pinned: view.pinned,
     createdAt: view.createdAt,
     editedAt: view.editedAt,
+  };
+}
+
+function post(view: PostView): RemoteGroupPost {
+  return {
+    ...remotePostOf(view),
+    visibility: view.visibility === 'followers' ? 'members' : view.visibility,
   };
 }

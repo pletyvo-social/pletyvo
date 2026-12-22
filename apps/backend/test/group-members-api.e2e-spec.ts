@@ -539,7 +539,7 @@ describe('The API between servers for group members (e2e)', () => {
       expect(listed.body.items).toHaveLength(1);
     });
 
-    it('answers only for posts on a group’s wall', async () => {
+    it('likes and comments only posts on a group’s wall', async () => {
       const someone = await registerUser(t);
       const own = await http()
         .post(`/api/v1/walls/${someone.account.username}/posts`)
@@ -547,10 +547,16 @@ describe('The API between servers for group members (e2e)', () => {
         .send({ content: 'On my wall' })
         .expect(201);
       await like(own.body.url).expect(404);
+      await api('POST', '/posts/comments', {
+        uri: own.body.url,
+        content: 'Hello',
+      }).expect(404);
+      // Read, as the API for people leaves to these routes
+      // (test/people-api.e2e-spec.ts).
       await api(
         'GET',
         `/posts/comments?uri=${encodeURIComponent(own.body.url)}`,
-      ).expect(404);
+      ).expect(200);
     });
 
     it('sends nothing to other servers in the name of a person of another server', async () => {

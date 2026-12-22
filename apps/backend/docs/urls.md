@@ -117,6 +117,34 @@ person's inbox, through the outbox (`GroupMembershipFederation`):
 | A request refused, an invitation taken back | `Reject` of the `Join`, or of the `Invite` | `{group}#rejects/{outbox message id}` |
 | Kicked or banned | `Remove` (object: the person, target: the group) | `{group}#removes/{outbox message id}` |
 
+## People of other servers
+
+A person of another Pletyvo server can open the page of a person here.
+Their server says it can show such pages in NodeInfo
+(`metadata.pletyvo.profiles`, 1 for now), relays what they ask, signed with
+their key, and this server answers for the person here
+(`PeopleApiController` in `src/profiles/`, answered by Nest, outside the
+client API), by the same rules as the group API above: an HTTP Signature
+by a person of another server with an address
+(`401 SIGNATURE_REQUIRED` without one), and no answer kept by a shared
+cache. The person who asks sees what a visitor sees: a profile for people
+signed in here only, a banned person, or nobody by that name are all
+`404 PROFILE_NOT_FOUND`. A friend (both follows accepted) also reads the
+friends-only posts the person wrote on their own wall, as `followers`.
+Posts that stay on the wall (`wall_only`) are never answered.
+
+| What | Address |
+| --- | --- |
+| The person, as the asking person may see them | `GET {base}/people-api/people/{username}` |
+| Their posts the asking person may read | `GET {base}/people-api/people/{username}/posts` (`?cursor=`, `?limit=`) |
+
+The likes and comments of their posts, and a post's comments, are read
+from the group API's routes, which answer for posts on a person's wall
+here too: `POST {base}/group-members-api/posts/state` and
+`GET {base}/group-members-api/posts/comments?uri=`. Liking and commenting
+go over ActivityPub, as for any post from another server; the group API's
+other post routes stay for groups' walls.
+
 ## Keys
 
 Each local actor has two key pairs (`actor_keys`), RSA-2048 first and
