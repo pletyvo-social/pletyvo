@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import {
   Body,
   Controller,
@@ -103,6 +104,7 @@ export class FriendsController {
     errors: {
       [HttpStatus.NOT_FOUND]: { ...PERSON_NOT_FOUND, ...REMOTE_NOT_FOUND },
       [HttpStatus.UNPROCESSABLE_ENTITY]: PERSON_REFUSED,
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })
@@ -146,6 +148,7 @@ export class FriendsController {
         ...PERSON_REFUSED,
         ...NOT_FEDERATED,
       },
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })

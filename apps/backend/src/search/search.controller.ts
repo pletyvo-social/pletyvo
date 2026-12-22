@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import { Controller, Get, HttpStatus, Query } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -70,6 +71,7 @@ export class SearchController {
       [HttpStatus.NOT_FOUND]: {
         ACTOR_NOT_FOUND: 'Nobody has that name on that server.',
       },
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: {
         SERVER_UNREACHABLE:
           'The server didn’t answer, or isn’t a fediverse server.',

@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import {
   Body,
   Controller,
@@ -143,6 +144,7 @@ export class ConversationsController {
         ...PERSON_SELF,
         MESSAGES_PROFILE_NOT_FEDERATED: `For a new conversation: ${PROFILE_NOT_FEDERATED.MESSAGES_PROFILE_NOT_FEDERATED[0].toLowerCase()}${PROFILE_NOT_FEDERATED.MESSAGES_PROFILE_NOT_FEDERATED.slice(1)}`,
       },
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: REMOTE_UNREACHABLE,
     },
   })
@@ -276,6 +278,7 @@ export class ConversationsController {
           'The envelope isn’t the user’s own, names a key version they never had, isn’t for the conversation’s two people, or its key id belongs to another conversation.',
         ...PROFILE_NOT_FEDERATED,
       },
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.BAD_GATEWAY]: {
         SERVER_UNREACHABLE:
           'The other person’s server didn’t answer for their key record, and none is kept here.',

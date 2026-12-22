@@ -3155,7 +3155,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `FORBIDDEN`: The user isn't a moderator of the group."
+          description: |-
+            - `FORBIDDEN`: The user isn't a moderator of the group.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:
@@ -6952,6 +6954,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person known here at that address on another server.
@@ -7084,6 +7092,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -7917,6 +7931,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
@@ -8131,6 +8151,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -8550,6 +8576,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -9365,6 +9397,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: |-
             - `PROFILE_NOT_FOUND`: No local person by that name, or their profile is hidden from the user; or no person at that address on another server.
@@ -9592,6 +9630,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:

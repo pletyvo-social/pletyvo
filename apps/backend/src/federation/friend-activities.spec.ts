@@ -1,3 +1,4 @@
+import type { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { Logger } from '@nestjs/common';
 import type { OutboxHandlerContext } from '@nestjs/outbox';
 import type { Activity } from '@fedify/vocab';
@@ -50,7 +51,7 @@ function setUp(found: FederatedActor = local('person')) {
   } as unknown as FederationService;
   const activities = new FollowActivities(
     federation,
-    new FederationHandOffs(federation),
+    new FederationHandOffs(federation, noBlocks),
     {
       findById: async (_id: string, { withHidden }: FindOptions = {}) =>
         found.hidden && !withHidden ? null : found,
@@ -78,6 +79,10 @@ const of = (type: FollowActivity['type']): FollowActivity => ({
   followUri: follow,
 });
 
+/** Blocks no server. */
+const noBlocks = {
+  isBlockedUrl: () => Promise.resolve(false),
+} as unknown as FederationBlocks;
 describe('FollowActivities', () => {
   afterEach(() => vi.restoreAllMocks());
 

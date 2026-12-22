@@ -2,6 +2,7 @@ import { Injectable, type Logger } from '@nestjs/common';
 import type { OutboxHandlerContext } from '@nestjs/outbox';
 import type { Context, SendActivityOptions } from '@fedify/fedify';
 import type { Activity, Recipient } from '@fedify/vocab';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { failureKind, logFailure } from './federation-logging.js';
 import { FederationService } from './federation.service.js';
 
@@ -9,28 +10,32 @@ import { FederationService } from './federation.service.js';
  * One try of an outbox message's hand-off to Fedify (FederationHandOffs):
  * the Fedify context to build its activities with, the signal that aborts
  * when the relay stops waiting for it, and `send()`, the only way its
- * activities go to Fedify's queue.
+ * activities go to Fedify's queue: never to a recipient of a blocked server.
  */
 export class HandOff {
   constructor(
     readonly ctx: Context<void>,
     readonly signal: AbortSignal,
     private readonly inTurn: (send: () => Promise<void>) => Promise<void>,
+    private readonly keep: (recipients: Recipient[]) => Promise<Recipient[]>,
   ) {}
 
   /**
    * Hands `activity` to Fedify (`Context.sendActivity()`), in its key's turn
    * (FederationHandOffs). Nothing once the try is out of time: it throws
-   * the signal's reason instead.
+   * the signal's reason instead. Recipients on blocked servers are left
+   * out; with none left, nothing is sent, and that is no failure.
    */
-  send(
+  async send(
     sender: { identifier: string },
     recipients: Recipient | Recipient[],
     activity: Activity,
     options?: SendActivityOptions,
   ): Promise<void> {
+    const kept = await this.keep([recipients].flat());
+    if (kept.length === 0) return;
     return this.inTurn(() =>
-      this.ctx.sendActivity(sender, recipients, activity, options),
+      this.ctx.sendActivity(sender, kept, activity, options),
     );
   }
 }
@@ -59,7 +64,10 @@ export class FederationHandOffs {
   /** Each key's send under way in this process, for the next to wait on. */
   private readonly sending = new Map<string, Promise<void>>();
 
-  constructor(private readonly federation: FederationService) {}
+  constructor(
+    private readonly federation: FederationService,
+    private readonly blocks: FederationBlocks,
+  ) {}
 
   /**
    * Runs `work`, one try of the hand-off of the message `context` is of. A
@@ -78,8 +86,11 @@ export class FederationHandOffs {
   ): Promise<void> {
     const { message, signal } = context;
     const key = message.key ?? message.id;
-    const handOff = new HandOff(this.federation.context(), signal, (send) =>
-      this.inTurn(key, signal, send),
+    const handOff = new HandOff(
+      this.federation.context(),
+      signal,
+      (send) => this.inTurn(key, signal, send),
+      (recipients) => this.unblocked(recipients),
     );
     try {
       signal.throwIfAborted();
@@ -89,6 +100,18 @@ export class FederationHandOffs {
       logFailure(logger, what, error);
       throw new HandOffError(`${what}: ${failureKind(error)}`);
     }
+  }
+
+  /** The recipients whose inbox, and shared inbox, are on no blocked server. */
+  private async unblocked(recipients: Recipient[]): Promise<Recipient[]> {
+    const blocked = await Promise.all(
+      recipients.map(
+        async (recipient) =>
+          (await this.blocks.isBlockedUrl(recipient.inboxId)) ||
+          (await this.blocks.isBlockedUrl(recipient.endpoints?.sharedInbox)),
+      ),
+    );
+    return recipients.filter((_recipient, i) => !blocked[i]);
   }
 
   private async inTurn(

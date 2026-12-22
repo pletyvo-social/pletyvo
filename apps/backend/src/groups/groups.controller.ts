@@ -1,3 +1,4 @@
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import {
   Body,
   Controller,
@@ -314,6 +315,7 @@ export class GroupMembersController {
     errors: {
       [HttpStatus.FORBIDDEN]: {
         FORBIDDEN: "The user isn't a moderator of the group.",
+        ...SERVER_BLOCKED,
       },
       [HttpStatus.NOT_FOUND]: {
         ...GROUP_NOT_FOUND,
