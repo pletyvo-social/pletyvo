@@ -607,6 +607,36 @@ describe('Friends on other servers of a person whose profile is for signed-in pe
       await by('EmojiReact', (o) => o === reply.uri);
     });
 
+    it('stay here under the comment of someone on another server than their friend', async () => {
+      const calls = sendCalls();
+      const theirs = await storedNote(friend);
+      const reply = await storedNote(other, theirs.uri);
+      await t
+        .http()
+        .put(`/api/v1/posts/${reply.id}/like`)
+        .set(person.auth)
+        .expect(200);
+      await t
+        .http()
+        .put(`/api/v1/posts/${reply.id}/reaction`)
+        .set(person.auth)
+        .send({ emoji: '👍' })
+        .expect(200);
+      const later = await storedNote(friend);
+      await t
+        .http()
+        .put(`/api/v1/posts/${later.id}/like`)
+        .set(person.auth)
+        .expect(200);
+      await friend.waitFor((a) => a.type === 'Like' && a.object === later.uri);
+      expect(
+        calls().filter(([, to]) =>
+          (to as { id: URL }[]).some((r) => r.id.href === other.actorId),
+        ),
+      ).toEqual([]);
+      expect(other.received.filter((a) => a.actor === actor)).toEqual([]);
+    });
+
     it('stay here under the post of someone who isn’t their friend', async () => {
       const calls = sendCalls();
       const theirs = await storedNote(other);

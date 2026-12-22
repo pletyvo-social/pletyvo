@@ -5,6 +5,7 @@ import { type Activity, Like, Undo } from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { ActorsService } from '../actors/actors.service.js';
 import { type LikeEvent, POST_EVENTS } from '../posts/post.events.js';
+import { Actor } from '../actors/actor.entity.js';
 import { Post } from '../posts/post.entity.js';
 import {
   FederatedActors,
@@ -138,8 +139,10 @@ export class LikeFederation {
 /**
  * Who of what a person here likes or reacts to elsewhere counts as signed
  * in for a person who shows their profile to signed-in people only
- * (`FindOptions.friends`): the author of the post or comment, and of the
- * post a comment is under.
+ * (`FindOptions.friends`): the author of the post or comment, to whose
+ * server it goes, and of the post a comment is under, when that is the
+ * same server: it shows it to the post's readers. Never someone on yet
+ * another server, which would get it.
  */
 export async function friendsToReach(
   posts: Repository<Post>,
@@ -148,5 +151,16 @@ export async function friendsToReach(
   const parent = post.replyToPostId
     ? await posts.findOneBy({ id: post.replyToPostId })
     : null;
-  return [post.authorActorId, ...(parent ? [parent.authorActorId] : [])];
+  if (!parent) return [post.authorActorId];
+  const actors = posts.manager.getRepository(Actor);
+  const [author, parentAuthor] = await Promise.all([
+    actors.findOneBy({ id: post.authorActorId }),
+    actors.findOneBy({ id: parent.authorActorId }),
+  ]);
+  return [
+    post.authorActorId,
+    ...(author?.domain != null && parentAuthor?.domain === author.domain
+      ? [parent.authorActorId]
+      : []),
+  ];
 }
