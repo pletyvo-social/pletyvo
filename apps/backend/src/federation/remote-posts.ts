@@ -616,9 +616,10 @@ export class RemotePosts {
    * (PostsService.share()): a post of someone here that `sharer` may share
    * (`isShareableBy()`); for a share, what it shares, if they may share
    * that. Null for anything else: the quote stays a post of its own, whose
-   * words name what it quotes.
+   * words name what it quotes. Also for the posts of walls on other
+   * Pletyvo servers (RemoteWallPosts), kept as their Notes are.
    */
-  private async sharedPostOf(uri: string, sharer: Actor): Promise<Post | null> {
+  async sharedPostOf(uri: string, sharer: Actor): Promise<Post | null> {
     const quoted = await this.posts.findOneBy({ uri });
     if (
       !quoted ||

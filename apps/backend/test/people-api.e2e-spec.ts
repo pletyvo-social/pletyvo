@@ -1,4 +1,8 @@
+import { ConfigService } from '@nestjs/config';
+import { I18nService } from '@nestjs/i18n';
+import { Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
+import type { Env } from '../src/config/env.schema.js';
 import { remotePersonCardSchema } from '../src/profiles/people-api.views.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
@@ -223,6 +227,73 @@ describe('The API between servers for people (e2e)', () => {
       'GET',
       `/group-members-api/posts/comments?uri=${encodeURIComponent(friends)}`,
     ).expect(200);
+  });
+
+  it('answers a share as its Note reads: its words and the line naming what it shares, or the line saying it is gone', async () => {
+    const { person } = await someone();
+    const other = await registerUser(t);
+    const write = async (content: string) =>
+      (
+        await http()
+          .post('/api/v1/walls/me/posts')
+          .set(other.auth)
+          .send({ content, visibility: 'public' })
+          .expect(201)
+      ).body as { id: string; url: string };
+    const share = async (id: string, content?: string) =>
+      (
+        await http()
+          .post(`/api/v1/posts/${id}/shares`)
+          .set(person.auth)
+          .send({ content, visibility: 'public' })
+          .expect(201)
+      ).body.url as string;
+    const kept = await write('Worth sharing');
+    const gone = await write('Gone soon');
+    const worded = await share(kept.id, 'My words');
+    const wordless = await share(kept.id);
+    const ofGone = await share(gone.id);
+    await http().delete(`/api/v1/posts/${gone.id}`).set(other.auth).expect(204);
+    const config: ConfigService<Env, true> = t.app.get(ConfigService);
+    const domain = config.get('INSTANCE_DOMAIN', { infer: true });
+    /** The content of the post's Note, as other servers fetch it. */
+    const noteContent = async (url: string) =>
+      (
+        await Note.fromJsonLd(
+          (
+            await http()
+              .get(new URL(url).pathname)
+              .set('Host', domain)
+              .set('Accept', 'application/activity+json')
+              .expect(200)
+          ).body,
+        )
+      ).content?.toString();
+
+    const res = await api('GET', posts(person)).expect(200);
+    const answered = (uri: string) =>
+      (res.body.items as (RemotePost & { quote?: string })[]).find(
+        (item) => item.uri === uri,
+      )!;
+    const reLine = `<p class="quote-inline">RE: <a href="${kept.url}">${kept.url}</a></p>`;
+    expect(answered(worded)).toMatchObject({
+      contentHtml: `<p>My words</p>${reLine}`,
+      quote: kept.url,
+    });
+    expect(answered(wordless)).toMatchObject({
+      contentHtml: reLine,
+      quote: kept.url,
+    });
+    const unavailable = t.app
+      .get(I18nService)
+      .translate('federation.sharedPostUnavailable', {
+        locale: config.get('DEFAULT_LOCALE', { infer: true }),
+      });
+    expect(answered(ofGone).contentHtml).toBe(`<p>${unavailable}</p>`);
+    expect(answered(ofGone).quote).toBeUndefined();
+    // As its Note says, word for word.
+    for (const uri of [worded, wordless, ofGone])
+      expect(answered(uri).contentHtml).toBe(await noteContent(uri));
   });
 
   it("posts/state answers for a post on a person's wall", async () => {

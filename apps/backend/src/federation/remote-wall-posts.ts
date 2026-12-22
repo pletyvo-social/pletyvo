@@ -22,11 +22,38 @@ import { renderPlainText } from '../posts/render-post.js';
 import { BetweenServers } from './between-servers.js';
 import { lockBefriendedHere } from './posts-for-friends.js';
 import { type Budget, inTurns, LATER } from './relay-budget.js';
+import { withoutQuoteLine } from './remote-note.js';
 import { RemotePictures } from './remote-pictures.js';
-import { htmlToPlainText } from './remote-text.js';
+import { RemotePosts } from './remote-posts.js';
+import { cutPlainText, htmlToPlainText } from './remote-text.js';
 
 /** Pictures of one post fetched at once. */
 const PICTURES_AT_ONCE = 4;
+
+/**
+ * A line naming the post a Note quotes, as servers write it for those
+ * that show no quotes (FederatedPosts.contentOf()), in plain text.
+ */
+const QUOTE_LINE = /^RE: https?:\/\/\S+$/;
+
+/** The lines of plain text naming what it quotes. */
+const quoteLines = (text: string): Set<string> =>
+  new Set(text.split('\n').filter((line) => QUOTE_LINE.test(line)));
+
+/** The words of a post of a wall elsewhere, as RemotePosts keeps a Note's. */
+const wordsOf = (contentHtml: string) => {
+  const text = htmlToPlainText(contentHtml, MAX_POST_LENGTH);
+  return { text, html: renderPlainText(text) };
+};
+
+/** The words of a share of a post here, without the line naming it. */
+const shareWordsOf = (contentHtml: string, quote: string) => {
+  const text = cutPlainText(
+    withoutQuoteLine(contentHtml, quote, MAX_POST_LENGTH),
+    MAX_POST_LENGTH,
+  );
+  return { text, html: text ? renderPlainText(text) : '' };
+};
 
 /**
  * A post of a wall on another Pletyvo server, as its server answers it,
@@ -62,15 +89,18 @@ export class RemoteWallPosts {
     @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
     private readonly servers: BetweenServers,
     private readonly pictures: RemotePictures,
+    private readonly remotePosts: RemotePosts,
   ) {}
 
   /**
    * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
    * server sends: its words read as plain text (its HTML is not trusted),
-   * dated when it says it was written but never later than now. One for
-   * followers only while someone here may read it (`readHere()`): an
-   * active member of the group whose wall it is, or a friend of its
-   * author. Null when its author can't be read.
+   * dated when it says it was written but never later than now. A share
+   * as its Note: of a post here, a share of it, without the line naming
+   * it (RemotePosts.sharedPostOf()); of anything else, its words and that
+   * line. One for followers only while someone here may read it
+   * (`readHere()`): an active member of the group whose wall it is, or a
+   * friend of its author. Null when its author can't be read.
    */
   async keep(
     wall: Actor,
@@ -82,8 +112,6 @@ export class RemoteWallPosts {
     // people write there): never one of this server or a third one.
     if (!ofServer(wall, item.uri) || !ofServer(wall, item.author.uri))
       return null;
-    const text = htmlToPlainText(item.contentHtml, MAX_POST_LENGTH);
-    const html = renderPlainText(text);
     const known = await this.posts.findOneBy({ uri: item.uri });
     if (known) {
       // Kept for this wall alone: a post, never a comment.
@@ -93,14 +121,29 @@ export class RemoteWallPosts {
         !(await this.moveToWall(wall, known, item))
       )
         return null;
+      const words = await this.wordsOfKnown(known, item);
+      // An answer that drops what it quotes changes nothing of its words.
+      const now = words ? item : { ...item, editedAt: known.editedAt };
+      const { text, html } = words ?? {
+        text: known.contentSource,
+        html: known.contentHtml,
+      };
       // Forgotten when nobody here was a member (RemoteGroupMemberships
       // .forget()): back, as its server shows it now.
       if (known.deletedAt)
-        return this.revive(wall, known, item, text, html, budget, asked);
-      return this.refreshContent(known, item, budget, text, html);
+        return this.revive(wall, known, now, text, html, budget, asked);
+      return this.refreshContent(known, now, budget, text, html);
     }
     const author = await this.servers.actorAt(item.author.uri, budget);
     if (!author) return null;
+    // A quote of a post here is a share of it, as RemotePosts.created()
+    // keeps the Note.
+    const shared =
+      item.quote && (await this.remotePosts.sharedPostOf(item.quote, author));
+    const { text, html } =
+      shared && item.quote
+        ? shareWordsOf(item.contentHtml, item.quote)
+        : wordsOf(item.contentHtml);
     const { visibility } = item;
     const insert = (manager: EntityManager) =>
       manager
@@ -115,6 +158,7 @@ export class RemoteWallPosts {
           wallActorId: wall.id,
           visibility,
           replyToPostId: null,
+          sharedPostId: shared ? shared.id : null,
           contentSource: text,
           contentHtml: html,
           createdAt: () => 'LEAST(CAST(:published AS timestamptz), now())',
@@ -140,6 +184,40 @@ export class RemoteWallPosts {
     if (post && stored)
       await this.keepPictures(post, author, item.media, budget);
     return post;
+  }
+
+  /**
+   * The words a post kept here takes from what its server answers now, as
+   * its Note would bring them (RemotePosts.updated()); null when the
+   * answer drops what it quotes, which never takes the words it has. A
+   * share of a post here keeps its words without the line naming it while
+   * the answer quotes what it shares (or a share of that); any other post
+   * keeps every line naming what it quotes (`RE: {link}`, `QUOTE_LINE`).
+   * What it shares gone there since, or an answer that leaves the quote
+   * out, would blank or cut it.
+   */
+  private async wordsOfKnown(
+    known: Post,
+    item: KeptWallPost,
+  ): Promise<{ text: string; html: string } | null> {
+    if (known.sharedPostId) {
+      const quoted = item.quote
+        ? await this.posts.findOneBy({ uri: item.quote })
+        : null;
+      return quoted &&
+        item.quote &&
+        (quoted.id === known.sharedPostId ||
+          quoted.sharedPostId === known.sharedPostId)
+        ? shareWordsOf(item.contentHtml, item.quote)
+        : null;
+    }
+    const words = wordsOf(item.contentHtml);
+    const lines = quoteLines(words.text);
+    return [...quoteLines(known.contentSource ?? '')].every((line) =>
+      lines.has(line),
+    )
+      ? words
+      : null;
   }
 
   /**
@@ -209,7 +287,7 @@ export class RemoteWallPosts {
     wall: Actor,
     known: Post,
     item: KeptWallPost,
-    text: string,
+    text: string | null,
     html: string,
     budget: Budget,
     asked: Date,

@@ -176,6 +176,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
   exports: [
     FEDERATION_SETTINGS,
     FederationService,
+    FederatedPosts,
     RemoteActors,
     RemoteE2ee,
     RemoteMessages,

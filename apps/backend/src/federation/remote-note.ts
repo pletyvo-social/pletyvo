@@ -150,8 +150,6 @@ export async function readRemoteNote(
 /**
  * The words of a Note quoting `quote` as a share keeps them: its content
  * without the line `RE: {quote}` (`textOf()` then makes them a post's).
- * The content is read past the length by that line, so the line goes
- * before the words are cut, and leaves no cut-off address behind.
  */
 function shareWordsOf(
   content: string | null,
@@ -159,6 +157,22 @@ function shareWordsOf(
   max: number,
   textOf: (words: string) => string,
 ): { text: string; html: string } {
+  const text = textOf(withoutQuoteLine(content, quote, max));
+  return { text, html: text ? renderPlainText(text) : '' };
+}
+
+/**
+ * The plain text of HTML quoting `quote` (a Note's content, or a post of
+ * a wall on another Pletyvo server, which says what its Note says)
+ * without the line `RE: {quote}`, not cut yet. It is read past `max` by
+ * that line, so the line goes before the words are cut, and leaves no
+ * cut-off address behind.
+ */
+export function withoutQuoteLine(
+  content: string | null,
+  quote: string,
+  max: number,
+): string {
   const line = `RE: ${quote}`;
   const words = content
     ? htmlToPlainText(content, max + line.length + 2)
@@ -167,8 +181,7 @@ function shareWordsOf(
         .join('\n')
     : '';
   // One blank line between paragraphs, as before the line went.
-  const text = textOf(normalizePlainText(words, { multiline: true }));
-  return { text, html: text ? renderPlainText(text) : '' };
+  return normalizePlainText(words, { multiline: true });
 }
 
 /**

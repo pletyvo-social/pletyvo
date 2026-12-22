@@ -9,6 +9,8 @@ import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
   actorUri,
   befriendRemote,
+  deliver,
+  remoteActivity,
   remoteHandle,
   until,
 } from './support/remote-friends.js';
@@ -454,6 +456,164 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         a.unhang('/people-api/people/remote/posts');
       }
     }, 40_000);
+  });
+
+  describe('shares on their wall', () => {
+    /** The line a share's Note ends with, naming what it shares. */
+    const reLine = (url: string) =>
+      `<p class="quote-inline">RE: <a href="${url}">${url}</a></p>`;
+    /** A share on the wall of A's own actor, as its server answers it. */
+    const shareOf = (url: string, words = '') => ({
+      ...wallPost(`${words}${reLine(url)}`, 'public'),
+      quote: url,
+    });
+    const write = async (by: Person, content: string) =>
+      (
+        await http()
+          .post('/api/v1/walls/me/posts')
+          .set(by.auth)
+          .send({ content, visibility: 'public' })
+          .expect(201)
+      ).body as { id: string; url: string };
+    /** What is kept here of the post `uri`. */
+    const keptAs = async (uri: string) => {
+      const [row] = await db().query<
+        { text: string; html: string; shared: string | null }[]
+      >(
+        `SELECT content_source AS text, content_html AS html,
+                shared_post_id AS shared
+           FROM posts WHERE uri = $1`,
+        [uri],
+      );
+      return row;
+    };
+
+    it('keeps a share as ActivityPub brings it: of a post here, a share of it; of one elsewhere, its words and the line', async () => {
+      const olena = await registerUser(t);
+      const own = await write(olena, 'Варто поширити');
+      const elsewhere = `${a.origin}/posts/${newId()}`;
+      const worded = shareOf(own.url, '<p>Мої слова</p>');
+      const wordless = shareOf(own.url);
+      const ofElsewhere = shareOf(elsewhere, '<p>Про це</p>');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [worded, wordless, ofElsewhere],
+        nextCursor: null,
+      }));
+
+      const res = await wall(remoteHandle(a), olena).expect(200);
+      const shown = (uri: string) =>
+        (
+          res.body.items as {
+            url: string;
+            content: string;
+            share: { post: { id: string } | null } | null;
+          }[]
+        ).find((item) => item.url === uri);
+      expect(shown(worded.uri)).toMatchObject({
+        content: '<p>Мої слова</p>',
+        share: { post: { id: own.id } },
+      });
+      expect(shown(wordless.uri)).toMatchObject({
+        content: '',
+        share: { post: { id: own.id } },
+      });
+      expect(shown(ofElsewhere.uri)).toMatchObject({ share: null });
+      expect(await keptAs(ofElsewhere.uri)).toMatchObject({
+        text: `Про це\n\nRE: ${elsewhere}`,
+        shared: null,
+      });
+    });
+
+    it('a share their server pushed keeps its text when their wall is relayed, even without its quote', async () => {
+      const friend = await registerUser(t);
+      await befriendRemote(t, friend, a);
+      const own = await write(friend, 'Поширять звідти');
+      const elsewhere = `${a.origin}/posts/${newId()}`;
+      // As Pletyvo pushes a share: quoteUrl, and the line.
+      const pushed = (url: string, words: string) => ({
+        id: `${a.origin}/posts/${newId()}`,
+        type: 'Note',
+        attributedTo: a.actorId,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        cc: [a.followersId],
+        content: `${words}${reLine(url)}`,
+        quoteUrl: url,
+        published: new Date(Date.now() - 60_000).toISOString(),
+      });
+      const ofOwn = pushed(own.url, '<p>Слова</p>');
+      const ofOwnWordless = pushed(own.url, '');
+      const ofElsewhere = pushed(elsewhere, '<p>Про це</p>');
+      for (const note of [ofOwn, ofOwnWordless, ofElsewhere]) {
+        expect(
+          await deliver(t, a, '/inbox', {
+            ...remoteActivity(a, 'Create', note),
+            '@context': [
+              'https://www.w3.org/ns/activitystreams',
+              { quoteUrl: 'as:quoteUrl' },
+            ],
+          }),
+        ).toBe(202);
+      }
+      await until(async () => {
+        const rows = await Promise.all(
+          [ofOwn, ofOwnWordless, ofElsewhere].map((note) => keptAs(note.id)),
+        );
+        return rows.every(Boolean);
+      });
+      const before = await Promise.all(
+        [ofOwn, ofOwnWordless, ofElsewhere].map((note) => keptAs(note.id)),
+      );
+      expect(before).toEqual([
+        { text: 'Слова', html: '<p>Слова</p>', shared: own.id },
+        { text: '', html: '', shared: own.id },
+        {
+          text: `Про це\n\nRE: ${elsewhere}`,
+          html: expect.stringContaining('RE: '),
+          shared: null,
+        },
+      ]);
+      const relayed = (
+        note: ReturnType<typeof pushed>,
+        changes: Record<string, unknown> = {},
+      ) => ({
+        ...wallPost(note.content, 'public'),
+        uri: note.id,
+        createdAt: note.published,
+        quote: note.quoteUrl,
+        ...changes,
+      });
+      const kept = async () =>
+        Promise.all(
+          [ofOwn, ofOwnWordless, ofElsewhere].map((note) => keptAs(note.id)),
+        );
+
+      // As their server answers a share: what its Note says.
+      let items = [ofOwn, ofOwnWordless, ofElsewhere].map((note) =>
+        relayed(note),
+      );
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items,
+        nextCursor: null,
+      }));
+      await wall(remoteHandle(a), friend).expect(200);
+      expect(await kept()).toEqual(before);
+
+      // Without the quote (what it shares gone there since, or an answer
+      // that leaves it out): never blanked, never cut.
+      items = [
+        relayed(ofOwn, { contentHtml: '<p>Слова</p>', quote: undefined }),
+        relayed(ofOwnWordless, {
+          contentHtml: '<p>Поширений допис більше недоступний.</p>',
+          quote: undefined,
+        }),
+        relayed(ofElsewhere, {
+          contentHtml: '<p>Про це</p>',
+          quote: undefined,
+        }),
+      ];
+      await wall(remoteHandle(a), friend).expect(200);
+      expect(await kept()).toEqual(before);
+    }, 30_000);
   });
 
   describe('when their server is silent', () => {

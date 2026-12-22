@@ -7,6 +7,7 @@ import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import type { Viewer } from '../common/viewer.js';
+import { FederatedPosts } from '../federation/federated-posts.service.js';
 import {
   remoteImageOf,
   remotePostOf,
@@ -49,6 +50,7 @@ export class PeopleApiService {
     private readonly profiles: ProfilesService,
     private readonly posts: PostsService,
     private readonly actors: ActorsService,
+    private readonly federatedPosts: FederatedPosts,
   ) {}
 
   async card(signer: Actor, name: string): Promise<RemotePersonCard> {
@@ -91,12 +93,21 @@ export class PeopleApiService {
     const viewer = viewerOf(signer);
     const person = await this.person(name, viewer);
     const found = await this.posts.wall(person.username!, viewer, page);
+    // A share as its Note reads, which their server may have kept already.
+    const said = await this.federatedPosts.said(
+      found.items.flatMap((view) => (view.share ? [view.id] : [])),
+    );
     return {
       // What stays on the wall here never reaches them (whereShownElsewhere).
       items: found.items.flatMap((view) =>
         view.visibility === 'wall_only'
           ? []
-          : [{ ...remotePostOf(view), visibility: view.visibility }],
+          : [
+              {
+                ...remotePostOf(view, said.get(view.id)),
+                visibility: view.visibility,
+              },
+            ],
       ),
       nextCursor: found.nextCursor,
     };

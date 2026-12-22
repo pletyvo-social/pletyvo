@@ -103,6 +103,11 @@ export const remoteGroupPostSchema = z
     pinned: z.boolean(),
     createdAt: time(),
     editedAt: time().nullable(),
+    quote: webUrl()
+      .optional()
+      .describe(
+        "For a share, the ActivityPub id of the post it shares, as its Note names it (`quoteUrl`); its `contentHtml` ends with the line naming it then, as the Note's content does. Left out otherwise.",
+      ),
   })
   .meta({ id: 'RemoteGroupPost' });
 export type RemoteGroupPost = z.infer<typeof remoteGroupPostSchema>;

@@ -332,21 +332,27 @@ export function remoteImageOf(view: ImageView | null): RemoteImage | null {
 
 /**
  * A post here, as the APIs between servers give it, but for who reads it:
- * a group's API and a person's say that each in their own words.
+ * a group's API and a person's say that each in their own words. A share
+ * says what its Note says (`said`, FederatedPosts.said()): its words and
+ * the line naming the post it quotes (`quote`), or the line saying that
+ * post is not available, so the asking server keeps it as it keeps the
+ * Note.
  */
 export function remotePostOf(
   view: PostView,
+  said?: { content: string; quote: string | null },
 ): Omit<RemoteGroupPost, 'visibility'> {
   return {
     uri: view.url,
     author: actor(view.author),
-    contentHtml: view.content,
+    contentHtml: said?.content ?? view.content,
     media: (view.sticker ? [view.sticker] : view.media).map((m) =>
       remoteImageOf(m)!,
     ),
     pinned: view.pinned,
     createdAt: view.createdAt,
     editedAt: view.editedAt,
+    ...(said?.quote && { quote: said.quote }),
   };
 }
 

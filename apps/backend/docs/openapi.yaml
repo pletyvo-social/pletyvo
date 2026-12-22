@@ -11532,6 +11532,11 @@ components:
           nullable: true
           type: string
           format: date-time
+        quote:
+          description: For a share, the ActivityPub id of the post it shares, as its Note names it (`quoteUrl`); its `contentHtml` ends with the line naming it then, as the Note's content does. Left out otherwise.
+          type: string
+          maxLength: 2048
+          format: uri
       required:
         - uri
         - author
@@ -13277,6 +13282,11 @@ components:
           nullable: true
           type: string
           format: date-time
+        quote:
+          description: For a share, the ActivityPub id of the post it shares, as its Note names it (`quoteUrl`); its `contentHtml` ends with the line naming it then, as the Note's content does. Left out otherwise.
+          type: string
+          maxLength: 2048
+          format: uri
       required:
         - uri
         - author
