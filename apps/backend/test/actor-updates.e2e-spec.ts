@@ -265,6 +265,7 @@ describe('Updates of people on other servers (e2e)', () => {
 
     it('changing the bio tells the servers of groups elsewhere they are in', async () => {
       const g = await RemoteServer.start();
+      const membership = newId();
       try {
         const group = await t.app.get(ActorsService).upsertRemote({
           type: 'group',
@@ -283,7 +284,7 @@ describe('Updates of people on other servers (e2e)', () => {
           .get(ActorsService)
           .findLocal(ivan.account.username);
         await t.app.get(DataSource).getRepository(GroupMember).insert({
-          id: newId(),
+          id: membership,
           groupActorId: group.id,
           memberActorId: person!.id,
           role: 'member',
@@ -297,6 +298,11 @@ describe('Updates of people on other servers (e2e)', () => {
         expect(update.object).toMatchObject({ summary: '<p>Для групи</p>' });
         expect(g.posts.find((p) => p.activity === update)?.path).toBe('/inbox');
       } finally {
+        // No longer a member there: later Updates don't go to a closed port.
+        await t.app
+          .get(DataSource)
+          .getRepository(GroupMember)
+          .delete({ id: membership });
         await g.stop();
       }
     });

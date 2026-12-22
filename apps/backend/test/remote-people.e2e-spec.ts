@@ -35,8 +35,9 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
   });
 
   afterAll(async () => {
-    await a.stop();
+    // The app first: nothing it still sends then finds the server gone.
     await t.app.close();
+    await a.stop();
   });
 
   const http = () => t.http();

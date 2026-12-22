@@ -28,8 +28,9 @@ describe('The API between servers for people (e2e)', () => {
   });
 
   afterAll(async () => {
-    await b.stop();
+    // The app first: nothing it still sends then finds the server gone.
     await t.app.close();
+    await b.stop();
   });
 
   const http = () => t.http();
