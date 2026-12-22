@@ -65,6 +65,7 @@ import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
 import { RemotePictures } from './remote-pictures.js';
 import { UnusablePictures } from './unusable-pictures.js';
+import { RemoteActorUpdates } from './remote-actor-updates.js';
 import { RemotePosts } from './remote-posts.js';
 import { RemoteWallPosts } from './remote-wall-posts.js';
 import { UndoneLike } from './undone-like.entity.js';
@@ -140,6 +141,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     InboxHandlers,
     RemoteFriendships,
     RemotePosts,
+    RemoteActorUpdates,
     FederationRoutes,
     FederationDelivery,
     FederationHandOffs,
