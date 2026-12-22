@@ -12,6 +12,7 @@ import {
   MAX_MUSIC_LENGTH,
   MAX_PROFILE_LINKS,
   MAX_QUOTE_LENGTH,
+  MAX_SUMMARY_LENGTH,
   PROFILE_SECTIONS,
   PROFILE_VISIBILITIES,
   WALL_POLICIES,
@@ -52,7 +53,9 @@ export const layoutSchema = strictObject({
  */
 export const updateProfileSchema = updateObject({
   displayName: optionalPlainText(50).optional(),
-  summary: optionalPlainText(2000, { multiline: true }).optional(),
+  summary: optionalPlainText(MAX_SUMMARY_LENGTH, {
+    multiline: true,
+  }).optional(),
   links: z.array(linkSchema).max(MAX_PROFILE_LINKS).optional(),
   location: optionalPlainText(100).optional(),
   music: optionalPlainText(MAX_MUSIC_LENGTH, { multiline: true })

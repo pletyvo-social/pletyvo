@@ -572,6 +572,9 @@ describe('Federation (e2e)', () => {
         inboxUrl: `${server.origin}/inbox`,
         sharedInboxUrl: `${server.origin}/inbox`,
         displayName: 'Remote Person',
+        summary: null,
+        iconUrl: null,
+        imageUrl: null,
         publicKeyPem: null,
       });
     const actorIdOf = async (uri: string) =>

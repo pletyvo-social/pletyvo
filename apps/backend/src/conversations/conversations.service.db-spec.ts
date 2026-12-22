@@ -104,6 +104,9 @@ describe('ConversationsService (database)', () => {
       inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: 'https://remote.example/inbox',
       displayName: null,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     await giveKeys(actor);

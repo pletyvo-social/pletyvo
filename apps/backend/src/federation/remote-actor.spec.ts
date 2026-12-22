@@ -3,9 +3,11 @@ import {
   CryptographicKey,
   Endpoints,
   Group,
+  Image,
   Person,
   Service,
 } from '@fedify/vocab';
+import { MAX_SUMMARY_LENGTH } from '../profiles/profile-options.js';
 import { toRemoteActor } from './remote-actor.js';
 
 const noFetch = () => Promise.reject(new Error('no network in unit tests'));
@@ -36,6 +38,9 @@ describe('toRemoteActor', () => {
       inboxUrl: 'https://social.example/users/olena/inbox',
       sharedInboxUrl: 'https://social.example/inbox',
       displayName: 'Олена',
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: expect.stringContaining('BEGIN PUBLIC KEY'),
     });
   });
@@ -77,6 +82,57 @@ describe('toRemoteActor', () => {
         true,
       ),
     ).toBeNull();
+  });
+
+  describe('avatar, cover and bio', () => {
+    const base = {
+      id: new URL('https://b.example/users/x'),
+      inbox: new URL('https://b.example/users/x/inbox'),
+    };
+
+    it('reads the avatar, cover and bio', async () => {
+      const actor = new Person({
+        ...base,
+        icon: new Image({ url: new URL('https://b.example/a.webp') }),
+        image: new Image({ url: new URL('https://b.example/c.webp') }),
+        summary: '<p>Hi <b>there</b></p>',
+      });
+      expect(await toRemoteActor(actor, noFetch, false)).toMatchObject({
+        iconUrl: 'https://b.example/a.webp',
+        imageUrl: 'https://b.example/c.webp',
+        summary: 'Hi there',
+      });
+    });
+
+    it('drops pictures that are not https', async () => {
+      const actor = new Person({
+        ...base,
+        icon: new Image({ url: new URL('http://b.example/a.webp') }),
+      });
+      expect(await toRemoteActor(actor, noFetch, false)).toMatchObject({
+        uri: 'https://b.example/users/x',
+        iconUrl: null,
+      });
+    });
+
+    it('a missing icon, image or summary is null', async () => {
+      expect(
+        await toRemoteActor(new Person(base), noFetch, false),
+      ).toMatchObject({ iconUrl: null, imageUrl: null, summary: null });
+      expect(
+        await toRemoteActor(
+          new Person({ ...base, summary: '<p> </p>' }),
+          noFetch,
+          false,
+        ),
+      ).toMatchObject({ summary: null });
+    });
+
+    it('caps the bio', async () => {
+      const actor = new Person({ ...base, summary: 'a'.repeat(10_000) });
+      const kept = (await toRemoteActor(actor, noFetch, false))?.summary;
+      expect(kept?.length).toBe(MAX_SUMMARY_LENGTH);
+    });
   });
 
   describe('with plain http not allowed', () => {

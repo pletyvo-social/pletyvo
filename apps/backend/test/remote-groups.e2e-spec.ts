@@ -954,6 +954,9 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         inboxUrl: `${uri}/inbox`,
         sharedInboxUrl: null,
         displayName: 'Ольга',
+        summary: null,
+        iconUrl: null,
+        imageUrl: null,
         publicKeyPem: null,
       });
       const byOlga = {
@@ -1614,6 +1617,9 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         inboxUrl: `${a.origin}/users/ivan/inbox`,
         sharedInboxUrl: null,
         displayName: 'Іван',
+        summary: null,
+        iconUrl: null,
+        imageUrl: null,
         publicKeyPem: null,
       });
       // Kept before anyone here was a member, for someone following Ivan.

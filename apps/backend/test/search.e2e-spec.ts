@@ -24,6 +24,9 @@ const remoteActor = (
   inboxUrl: `https://${host}/users/${name}/inbox`,
   sharedInboxUrl: `https://${host}/inbox`,
   displayName: 'Мирослава з громади',
+  summary: null,
+  iconUrl: null,
+  imageUrl: null,
   publicKeyPem: null,
 });
 

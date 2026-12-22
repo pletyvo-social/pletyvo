@@ -30,6 +30,12 @@ export interface RemoteActorInput {
   inboxUrl: string;
   sharedInboxUrl: string | null;
   displayName: string | null;
+  /** The bio as plain text. */
+  summary: string | null;
+  /** Where its avatar is, as its document says now. */
+  iconUrl: string | null;
+  /** Where its cover is, as its document says now. */
+  imageUrl: string | null;
   publicKeyPem: string | null;
 }
 
@@ -115,7 +121,12 @@ export class ActorsService {
         .createQueryBuilder()
         .insert()
         .into(Actor)
-        .values({ id: newId(), ...input, username, summary: null })
+        .values({
+          id: newId(),
+          ...input,
+          username,
+          documentReadAt: () => 'now()',
+        })
         .orUpdate(
           [
             'type',
@@ -124,6 +135,10 @@ export class ActorsService {
             'inbox_url',
             'shared_inbox_url',
             'display_name',
+            'summary',
+            'icon_url',
+            'image_url',
+            'document_read_at',
             'public_key_pem',
             'updated_at',
           ],

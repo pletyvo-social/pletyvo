@@ -68,6 +68,18 @@ export class Actor {
   @Column('text', { nullable: true })
   summary: string | null;
 
+  /** Remote only: where its avatar is, as its document says now. */
+  @Column('text', { name: 'icon_url', nullable: true })
+  iconUrl: string | null;
+
+  /** Remote only: where its cover is, as its document says now. */
+  @Column('text', { name: 'image_url', nullable: true })
+  imageUrl: string | null;
+
+  /** Remote only: when its document was last read; null for local actors. */
+  @Column('timestamptz', { name: 'document_read_at', nullable: true })
+  documentReadAt: Date | null;
+
   /**
    * A local person this server's administrators vouch for, set on the
    * Moderation page (`ModerationService`); never true for remote actors or
