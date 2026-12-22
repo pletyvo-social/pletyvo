@@ -81,7 +81,7 @@ const of = (type: FollowActivity['type']): FollowActivity => ({
 
 /** Blocks no server. */
 const noBlocks = {
-  isBlockedUrl: () => Promise.resolve(false),
+  isBlocked: () => Promise.resolve(false),
 } as unknown as FederationBlocks;
 describe('FollowActivities', () => {
   afterEach(() => vi.restoreAllMocks());

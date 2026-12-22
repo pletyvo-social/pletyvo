@@ -1,3 +1,4 @@
+import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
 import { FederationBlocks } from '../src/federation-blocks/federation-blocks.service.js';
 import { HandOff } from '../src/federation/hand-offs.js';
@@ -85,6 +86,99 @@ describe('Reaching blocked servers (e2e)', () => {
     }
     expect(remote.gets.length).toBe(fetchesBefore);
     await blocks.unblock(admin, remoteHost());
+  });
+
+  it('gives nobody known here who lives on a blocked server under another address', async () => {
+    const person = await registerUser(t);
+    const uri = 'https://blocked-alias.example/users/olga';
+    await t.app.get(ActorsService).upsertRemote({
+      type: 'person',
+      uri,
+      username: 'olga',
+      domain: 'alias.example',
+      inboxUrl: `${uri}/inbox`,
+      sharedInboxUrl: null,
+      displayName: null,
+      publicKeyPem: null,
+    });
+    await blocks.block(admin, 'blocked-alias.example');
+    try {
+      // alias.example doesn't answer: what is stored of her would be used.
+      const res = await t
+        .http()
+        .get(
+          `/api/v1/friends/lookup?address=${encodeURIComponent('@olga@alias.example')}`,
+        )
+        .set(person.auth)
+        .expect(403);
+      expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+    } finally {
+      await blocks.unblock(admin, 'blocked-alias.example');
+    }
+  });
+
+  it('blocks someone known here from messaging, while their server is blocked', async () => {
+    const person = await registerUser(t);
+    const uri = 'https://blocked-messages.example/users/olga';
+    await t.app.get(ActorsService).upsertRemote({
+      type: 'person',
+      uri,
+      username: 'olga',
+      domain: 'blocked-messages.example',
+      inboxUrl: `${uri}/inbox`,
+      sharedInboxUrl: null,
+      displayName: null,
+      publicKeyPem: null,
+    });
+    await blocks.block(admin, 'blocked-messages.example');
+    try {
+      const handle = encodeURIComponent('@olga@blocked-messages.example');
+      await t
+        .http()
+        .put(`/api/v1/blocks/${handle}`)
+        .set(person.auth)
+        .expect(204);
+      // Nobody known: nothing to block, and nothing is asked of the server.
+      const res = await t
+        .http()
+        .put(
+          `/api/v1/blocks/${encodeURIComponent('@ivan@blocked-messages.example')}`,
+        )
+        .set(person.auth)
+        .expect(403);
+      expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+    } finally {
+      await blocks.unblock(admin, 'blocked-messages.example');
+    }
+    const list = await t
+      .http()
+      .get('/api/v1/blocks')
+      .set(person.auth)
+      .expect(200);
+    expect(JSON.stringify(list.body)).toContain('olga');
+  });
+
+  it('invites nobody on a blocked server to a group, and says why', async () => {
+    const owner = await registerUser(t);
+    const slug = `blocked_${process.pid}_${Date.now()}`;
+    await t
+      .http()
+      .post('/api/v1/groups')
+      .set(owner.auth)
+      .send({ slug, name: 'Кіноклуб', joinPolicy: 'invite' })
+      .expect(201);
+    await blocks.block(admin, remoteHost());
+    try {
+      const res = await t
+        .http()
+        .post(`/api/v1/groups/${slug}/invitations`)
+        .set(owner.auth)
+        .send({ handle: remoteHandle(remote) })
+        .expect(403);
+      expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+    } finally {
+      await blocks.unblock(admin, remoteHost());
+    }
   });
 
   it('fetches nothing from a blocked server, whoever asks', async () => {

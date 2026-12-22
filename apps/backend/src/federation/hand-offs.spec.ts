@@ -31,8 +31,7 @@ function setUp(blockedHosts: string[] = []) {
     ),
   };
   const blocks = {
-    isBlockedUrl: (url: URL | null | undefined) =>
-      Promise.resolve(!!url && blockedHosts.includes(url.host)),
+    isBlocked: (host: string) => Promise.resolve(blockedHosts.includes(host)),
   } as FederationBlocks;
   const handOffs = new FederationHandOffs(
     { context: () => ctx } as unknown as FederationService,
@@ -84,6 +83,16 @@ describe('FederationHandOffs', () => {
         allowed,
       ]);
       expect(ctx.sendActivity).toHaveBeenCalledOnce();
+      expect(ctx.sendActivity.mock.calls[0][1]).toEqual([allowed]);
+    });
+
+    it('sends nothing to someone on a blocked server whose inbox is elsewhere', async () => {
+      const { handOffs, ctx } = setUp(['blocked.example']);
+      const allowed = recipient('https://ok.example/u/inbox');
+      await sendTo(handOffs, [
+        { ...allowed, id: new URL('https://blocked.example/u') },
+        allowed,
+      ]);
       expect(ctx.sendActivity.mock.calls[0][1]).toEqual([allowed]);
     });
 

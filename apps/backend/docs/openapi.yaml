@@ -2701,6 +2701,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: "- `GROUP_NOT_FOUND`: No group by that name here; or `@slug@server` names no group of another Pletyvo server that takes group members (asked there for people signed in here alone)."
           content:
@@ -2904,6 +2910,7 @@ paths:
           description: |-
             - `BANNED_FROM_GROUP`: The user is banned from the group.
             - `INVITE_ONLY`: The group is by invitation only, and the user isn't invited.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:
@@ -2973,6 +2980,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked."
           content:
             application/json:
               schema:
@@ -3076,6 +3089,7 @@ paths:
           description: |-
             - `FORBIDDEN`: Another status than active, and the user isn't a moderator.
             - `MEMBERS_HIDDEN`: The group hides its members, and the user isn't a moderator.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
           content:
             application/json:
               schema:

@@ -154,7 +154,11 @@ export class GroupsController {
       "Open to anyone. `membership` and `permissions` are the viewer's. Its posts are on its wall: `/walls/{slug}/posts`.",
     access: 'optional',
     response: { description: 'The group.', schema: groupViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND, ...ELSEWHERE },
+    errors: {
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
+      [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      ...ELSEWHERE,
+    },
   })
   @Can.Anyone()
   @ThrottleAddress({ param: 'slug' })
@@ -219,6 +223,7 @@ export class GroupMembersController {
         BANNED_FROM_GROUP: 'The user is banned from the group.',
         INVITE_ONLY:
           "The group is by invitation only, and the user isn't invited.",
+        ...SERVER_BLOCKED,
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
       [HttpStatus.UNPROCESSABLE_ENTITY]: {
@@ -245,6 +250,7 @@ export class GroupMembersController {
       'Also takes back a request or turns down an invitation. The last owner must make someone else owner first.',
     response: { status: HttpStatus.NO_CONTENT, description: 'Left.' },
     errors: {
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.NOT_FOUND]: {
         ...GROUP_NOT_FOUND,
         NOT_A_MEMBER:
@@ -282,6 +288,7 @@ export class GroupMembersController {
           "Another status than active, and the user isn't a moderator.",
         MEMBERS_HIDDEN:
           "The group hides its members, and the user isn't a moderator.",
+        ...SERVER_BLOCKED,
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
       ...ELSEWHERE,

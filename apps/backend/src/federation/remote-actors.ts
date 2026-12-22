@@ -59,13 +59,17 @@ export class RemoteActors {
    * shown and followed; the lookup is logged as the user's. When that
    * server is silent, what is already known of them is used. Nobody there
    * (or someone of this server's) is a 404, a silent server with nobody
-   * known a 502. On a blocked server, a 403, and nothing is asked or used.
+   * known a 502. On a blocked server, a 403, and nothing is asked or used:
+   * the address's server, or the one the actor lives on (its uri), when
+   * that is another.
    */
   async resolve(user: User, name: string, host: string): Promise<Actor> {
     if (await this.blocks.isBlocked(host)) throw serverBlocked();
     const found = await this.lookup.lookup(name, host);
     if (found.status === 'found') {
       if (found.actor.domain === this.urls.domain) throw notFound();
+      if (await this.blocks.isBlockedUrl(found.actor.uri))
+        throw serverBlocked();
       const actor = await this.actors.upsertRemote(found.actor);
       this.activity.record('federation.actor_looked_up', {
         userId: user.id,
@@ -77,6 +81,8 @@ export class RemoteActors {
     // Their server said no: they're gone, whatever was stored before.
     if (found.status === 'not_found') throw notFound();
     const known = await this.known(name, host);
+    if (known && (await this.blocks.isBlockedUrl(known.uri)))
+      throw serverBlocked();
     if (known) return known;
     throw serverUnreachable();
   }

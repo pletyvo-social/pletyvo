@@ -102,16 +102,27 @@ export class FederationHandOffs {
     }
   }
 
-  /** The recipients whose inbox, and shared inbox, are on no blocked server. */
+  /**
+   * The recipients on no blocked server: neither they (their id) nor their
+   * inbox or shared inbox. Each host is checked once.
+   */
   private async unblocked(recipients: Recipient[]): Promise<Recipient[]> {
-    const blocked = await Promise.all(
-      recipients.map(
-        async (recipient) =>
-          (await this.blocks.isBlockedUrl(recipient.inboxId)) ||
-          (await this.blocks.isBlockedUrl(recipient.endpoints?.sharedInbox)),
-      ),
+    const urls = (recipient: Recipient) =>
+      [
+        recipient.id,
+        recipient.inboxId,
+        recipient.endpoints?.sharedInbox,
+      ].filter((url): url is URL => url != null);
+    const hosts = new Set(recipients.flatMap(urls).map((url) => url.host));
+    const blocked = new Set<string>();
+    await Promise.all(
+      [...hosts].map(async (host) => {
+        if (await this.blocks.isBlocked(host)) blocked.add(host);
+      }),
     );
-    return recipients.filter((_recipient, i) => !blocked[i]);
+    return recipients.filter(
+      (recipient) => !urls(recipient).some((url) => blocked.has(url.host)),
+    );
   }
 
   private async inTurn(

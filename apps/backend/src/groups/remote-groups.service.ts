@@ -27,7 +27,7 @@ import {
 } from '../federation/federation.service.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { GroupPeers } from '../federation/group-peers.js';
-import { RemoteActors } from '../federation/remote-actors.js';
+import { RemoteActors, serverBlocked } from '../federation/remote-actors.js';
 import { toRemoteActor } from '../federation/remote-actor.js';
 import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
 import { htmlToPlainText } from '../federation/remote-text.js';
@@ -681,6 +681,8 @@ export class RemoteGroupsService {
   private async group(viewer: Viewer | null, name: string): Promise<Actor> {
     const address = this.address(name);
     if (!address || !viewer?.id) throw groupNotFound();
+    // Blocked: neither asked nor used, known here or not.
+    if (await this.blocks.isBlocked(address.host)) throw serverBlocked();
     // A server that says it takes no group members has none for people
     // here; a silent one is asked all the same (its silence shows then).
     if ((await this.peers.status(address.host)) === 'no') throw groupNotFound();

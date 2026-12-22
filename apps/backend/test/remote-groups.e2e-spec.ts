@@ -219,6 +219,31 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(asked.at(-1)?.signedBy).toBe(`${actorUri(t, olena)}#main-key`);
     });
 
+    it('shows, joins and lists nothing of a group known here once its server is blocked', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      await view(g, olena).expect(200);
+      const blocks = t.app.get(FederationBlocks);
+      const admin = { id: newId(), actorId: newId() } as User;
+      await blocks.block(admin, new URL(a.origin).hostname);
+      try {
+        for (const res of [
+          await view(g, olena),
+          await http()
+            .post(`${path(g)}/join`)
+            .set(olena.auth),
+          await http()
+            .get(`${path(g)}/members`)
+            .set(olena.auth),
+        ]) {
+          expect(res.status).toBe(403);
+          expect(res.body.errorCode).toBe('FEDERATION_DOMAIN_BLOCKED');
+        }
+      } finally {
+        await blocks.unblock(admin, new URL(a.origin).hostname);
+      }
+    });
+
     it('finds no group on a server that takes no group members', async () => {
       const old = await RemoteServer.start();
       old.speaksPletyvo({ groupMembers: false });
@@ -933,7 +958,12 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       });
       const byOlga = {
         ...comment(post.url, 'Від Ольги', false),
-        author: { uri, handle: `@olga@${blocked}`, name: 'Ольга', type: 'person' },
+        author: {
+          uri,
+          handle: `@olga@${blocked}`,
+          name: 'Ольга',
+          type: 'person',
+        },
       };
       comments.set(post.url, [byOlga, comment(post.url, 'Від Івана', false)]);
       const blocks = t.app.get(FederationBlocks);
