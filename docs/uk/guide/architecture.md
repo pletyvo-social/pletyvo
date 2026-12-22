@@ -48,6 +48,8 @@ flowchart TD
   Conversations --> Media
   E2ee --> Actors
   Moderation[ModerationModule] --> Profiles
+  Federation --> Blocks[FederationBlocksModule]
+  Blocks --> Instance
 ```
 
 Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: жоден модуль не імпортує того, хто імпортує його, ніхто не імпортує `MessagesModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
@@ -88,6 +90,7 @@ flowchart TD
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: шифротекст, запити на розмову й блокування, прибирання невикористаних завантажень | немає |
 | `MessagesModule` | `src/messages` | Нічим власним: API зашифрованих повідомлень для клієнта | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (журнал) і колонки модерації в `users`: адміністратори цього сервера блокують людей на час (з причиною, яку людина читає під час входу) або без терміну, розблоковують їх, верифікують. Усі маршрути — в одному контролері за `AdminGuard`, який пропускає лише облікові записи з `role = 'admin'`; тест падає, якщо маршрут під `/admin` обійшовся без нього | `/admin/*` |
+| `FederationBlocksModule` | `src/federation-blocks` | `blocked_domains`: сервери, з якими цей не спілкується, за доменом (`ru` охоплює всі `*.ru`) або IP-адресою; їх задають адміністратори на вкладці «Федерації» сторінки модерації. `FederationBlocks.isBlocked(host)` відповідає з Redis (`domain:<host>`, 15 хвилин; зміна правила стирає всі відповіді). Перевірка в обидва боки: Express-middleware перед Fedify і Nest відхиляє (403) запит, ключ підпису якого — на заблокованому хості, ще до того, як ключ завантажено; обробники вхідних скриньок пропускають активність, актор якої там; передача в доставку викидає заблокованих отримувачів; перехоплювач на глобальному диспетчері undici зриває кожен вихідний `fetch` до заблокованого хоста, перенаправлення теж; пошук `@name@host` відповідає `FEDERATION_DOMAIN_BLOCKED`. Те, що вже збережено з такого сервера, лишається | `/admin/federation/blocks*` |
 
 Наліпки обирає людина, навіть коли пише від імені групи чи персони. Той, хто відкриє пак, побачить власника. Власний пак може розкрити, хто стоїть за персоною.
 

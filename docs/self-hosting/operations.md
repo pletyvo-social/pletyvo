@@ -28,7 +28,7 @@ docker run --rm ghcr.io/pletyvo-social/pletyvo-backend:OLDER_TAG ls dist/databas
 docker compose run --rm migrate node node_modules/typeorm/cli.js -d dist/database/data-source.js migration:show
 ```
 
-The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Reverting `Moderation1798300000000` drops who is an administrator, the blocks in force with their reasons, and the whole moderation log (`moderation_actions`); bans stay (they are `disabled_at`), but the older release has no way to lift them. Upgrading again doesn't bring the rest back either: keep the backup taken before the upgrade, or dump that table and the `users` columns `role`, `blocked_until` and `block_reason` before you revert it. Stop the backend and the workers, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
+The two lists name each migration differently (`1796910000000-actor-verified.js`, `ActorVerified1796910000000`); match them by the number. Undo only the applied migrations that the first list doesn't have. Reverting one the older release has too loses what it holds: reverting `ActorVerified1796910000000`, for example, drops every check mark, and running it again doesn't bring them back. Some of the ones to undo lose data as well: reverting `FriendRequestMessage1797068000000` drops the notes sent with friend requests still waiting for an answer (the requests themselves stay), and upgrading again doesn't bring them back. Reverting `Moderation1798300000000` drops who is an administrator, the blocks in force with their reasons, and the whole moderation log (`moderation_actions`); bans stay (they are `disabled_at`), but the older release has no way to lift them. Upgrading again doesn't bring the rest back either: keep the backup taken before the upgrade, or dump that table and the `users` columns `role`, `blocked_until` and `block_reason` before you revert it. Reverting `BlockedDomains1799300000000` drops every blocked domain, and the older release blocks no server at all; upgrading again brings back `ru` alone. Stop the backend and the workers, so that nothing writes in the newer version's way while the older one isn't running yet, then revert:
 
 ```bash
 docker compose stop backend worker
@@ -87,6 +87,23 @@ Administrators of your server have a Moderation page in the app (under a line in
 - **verify** someone: a check mark after their name. Hovering over it, tapping it or reaching it with the keyboard says that the administrators of your server confirmed them. Only people from your own server can be verified; verification isn't sent to other servers, since ActivityPub carries no verified status that a server could trust.
 
 Administrators can't act on other administrators, or on themselves. Nothing here reaches other servers: a banned person's posts that other servers already have stay there.
+
+### Blocking servers
+
+On the Moderation page's **Federations** tab, administrators block other servers by domain. A rule covers the domain and every address under it: `ru` blocks every server in `.ru`, `someserver.ru` blocks it and `a.someserver.ru`. A rule may also be an IP address, which blocks that address alone. Unicode domains work as typed (`рф`). A new install starts with `ru` blocked.
+
+A block works both ways, at once:
+
+- A request signed by a key of a blocked server is refused (403) before anything is fetched to check it: inbox deliveries, signed fetches of profiles and posts, and the requests other Pletyvo servers make. An activity whose author is on a blocked server is ignored, even when an allowed server passes it on.
+- Your server delivers nothing to a blocked server, fetches nothing from it (profiles, keys, posts, redirects to it included), and finds nobody there: looking up `@name@blocked.example` says the server is blocked.
+
+What a block does not do:
+
+- What your server already has from a blocked server stays: its people, their posts and comments, friendships, follows and conversations. Nothing new comes or goes; unblocking resumes it all.
+- Requests that are not signed (WebFinger, NodeInfo, public profiles and posts) don't say which server sent them, so they are answered as before.
+- The check covers every outgoing request of the backend, not only federation: a rule as wide as `com` would also stop hCaptcha and Web Push. Your server's own domain can't be blocked.
+
+Answers are cached in Redis for 15 minutes, per host; adding or removing a rule clears them, so a change applies at once.
 
 ### Making the first administrator
 
