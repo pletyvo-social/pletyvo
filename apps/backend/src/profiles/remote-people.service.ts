@@ -54,6 +54,7 @@ import {
   remotePersonCardSchema,
   type RemotePostPhotoPage,
   remotePostPhotoPageSchema,
+  type RemoteWallPostPage,
   remoteWallPostPageSchema,
 } from './people-api.views.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
@@ -591,6 +592,7 @@ export class RemotePeopleService {
       return { items: [], nextCursor: null };
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
+    const budget = new Budget();
     const page = await this.relayed(person, async () => {
       const asked = await databaseNow(this.db);
       const page = await this.call(
@@ -599,7 +601,7 @@ export class RemotePeopleService {
         `/people/${this.nameOf(person)}/photos?${query}`,
         remotePostPhotoPageSchema,
       );
-      await this.keepNamed(viewer, person, page, cursor, asked);
+      await this.keepNamed(viewer, person, page, cursor, asked, budget);
       return page;
     });
     const uris = [...new Set(page.items.map((item) => item.postUri))];
@@ -647,7 +649,9 @@ export class RemotePeopleService {
    * (RemoteWallPosts.keep): read from their wall as their server shows it
    * to `viewer`, from the same place (both page by the ids of their posts
    * there, newest first), until each is found or the wall is past them,
-   * a few pages at most.
+   * a few pages at most, within the request's `budget`. A page of the
+   * wall that doesn't come in it ends the reading: the page of photos
+   * shows what is kept by then.
    */
   private async keepNamed(
     viewer: Viewer,
@@ -655,6 +659,7 @@ export class RemotePeopleService {
     page: RemotePostPhotoPage,
     cursor: string | undefined,
     asked: Date,
+    budget: Budget,
   ): Promise<void> {
     const named = new Set(page.items.map((item) => item.postUri));
     if (named.size === 0) return;
@@ -670,17 +675,23 @@ export class RemotePeopleService {
       )
       .getRawMany<{ uri: string }>();
     for (const { uri } of pictured) named.delete(uri);
-    const budget = new Budget();
     let at = cursor;
-    for (let n = 0; n < WALL_PAGES && named.size > 0; n++) {
+    for (let n = 0; n < WALL_PAGES && named.size > 0 && !budget.spent(); n++) {
       const query = new URLSearchParams({ limit: String(WALL_PAGE) });
       if (at) query.set('cursor', at);
-      const wall = await this.call(
-        viewer,
-        person,
-        `/people/${this.nameOf(person)}/posts?${query}`,
-        remoteWallPostPageSchema,
-      );
+      let wall: RemoteWallPostPage;
+      try {
+        wall = await this.call(
+          viewer,
+          person,
+          `/people/${this.nameOf(person)}/posts?${query}`,
+          remoteWallPostPageSchema,
+          budget.left(),
+        );
+      } catch (error) {
+        if (error instanceof Unreachable) return;
+        throw error;
+      }
       for (const item of wall.items) {
         if (named.delete(item.uri))
           await this.wallPosts.keep(person, item, budget, asked);
@@ -967,6 +978,7 @@ export class RemotePeopleService {
     person: Actor,
     path: string,
     schema: S,
+    timeoutMs?: number,
   ): Promise<z.infer<S>> {
     return this.servers.call(
       viewer,
@@ -976,6 +988,8 @@ export class RemotePeopleService {
       path,
       schema,
       RELAYED_ERRORS,
+      undefined,
+      timeoutMs,
     );
   }
 }

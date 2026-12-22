@@ -573,19 +573,21 @@ export class PostsService {
   ): Promise<CommentPage> {
     const { post } = await this.visible(postId, viewer);
     if (post.replyToPostId) throw postNotFound();
-    // On a group of another server: everyone's, as its server shows them.
-    if (viewer && (await this.remoteGroups.onRemoteWall(post))) {
-      const found = await this.remoteGroups.comments(viewer, post, {
-        cursor,
-        limit,
-      });
+    // On a group of another server, or a person's whose server answers
+    // for its people: everyone's, as its server shows them.
+    const found =
+      viewer &&
+      (await this.remoteGroups.comments(viewer, post, { cursor, limit }));
+    if (found) {
       const views = await this.commentViews(found.comments, viewer);
       return {
         items: views.map((view) => ({
           ...view,
           likes: found.likes.get(view.id) ?? view.likes,
           // Edited there, if at all.
-          permissions: { ...view.permissions, edit: false },
+          permissions: found.editedThere
+            ? { ...view.permissions, edit: false }
+            : view.permissions,
         })),
         nextCursor: found.nextCursor,
       };
@@ -1332,7 +1334,8 @@ export class PostsService {
     viewer: Viewer | null,
   ): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    // Posts of groups of other servers: their likes and comments as counted there.
+    // Posts of groups and people of other servers: their likes and
+    // comments as counted there.
     const remote = await this.remoteGroups.states(viewer, posts);
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];

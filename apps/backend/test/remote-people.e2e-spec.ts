@@ -970,6 +970,490 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         (list.body.fromPosts.previews as { id: string }[]).map((i) => i.id),
       ).toEqual([photo.image.id]);
     });
+
+    it('answers a page of photos from what is kept when a later page of the wall doesn’t come', async () => {
+      const p = person();
+      const [first, second] = await servePictures(2);
+      const found = postBy(p, '<p>На першій сторінці</p>', [image(first)]);
+      const further = postBy(p, '<p>Далі</p>', [image(second)]);
+      // The first page of their wall names one of the two; the next never
+      // comes.
+      a.serveWith(`/people-api/people/${p.name}/posts`, (url) =>
+        url.searchParams.get('cursor')
+          ? new Promise<object>(() => undefined)
+          : { items: [found], nextCursor: newId() },
+      );
+      a.serveWith(`/people-api/people/${p.name}/photos`, () => ({
+        items: [found, further].map((post, n) => ({
+          postUri: post.uri,
+          image: image([first, second][n]),
+          createdAt: post.createdAt,
+        })),
+        nextCursor: null,
+      }));
+      const olena = await registerUser(t);
+
+      const started = Date.now();
+      const res = await photos(p.handle, olena).expect(200);
+      // Within the request's time: no more than its budget waits for it.
+      expect(Date.now() - started).toBeLessThan(12_000);
+      expect(res.body.items).toHaveLength(1);
+      const post = await http()
+        .get(`/api/v1/posts/${res.body.items[0].postId}`)
+        .set(olena.auth)
+        .expect(200);
+      expect(post.body.url).toBe(found.uri);
+    }, 30_000);
+  });
+
+  describe('likes and comments, as their server counts them', () => {
+    /** What A counts of a post for whoever asks (their key id); null leaves it out. */
+    const counted = new Map<
+      string,
+      (
+        signedBy: string | null,
+      ) => { likes: number; comments: number; liked: boolean } | null
+    >();
+    /** The comments A shows under a post to whoever asks, newest first. */
+    const listed = new Map<string, (signedBy: string | null) => object[]>();
+    const stateAsks = () =>
+      a.sent.filter((r) => r.path === '/group-members-api/posts/state');
+    const commentAsks = () =>
+      a.gets.filter((g) =>
+        g.path.startsWith('/group-members-api/posts/comments'),
+      );
+
+    beforeAll(() => {
+      a.answer(
+        'POST',
+        '/group-members-api/posts/state',
+        (_url, body, signedBy) => ({
+          status: 200,
+          body: {
+            items: (body as { uris: string[] }).uris.flatMap((uri) => {
+              const state = counted.get(uri)?.(signedBy);
+              return state ? [{ uri, ...state }] : [];
+            }),
+          },
+        }),
+      );
+      a.serveWith('/group-members-api/posts/comments', (url, signedBy) => ({
+        items: listed.get(url.searchParams.get('uri')!)?.(signedBy) ?? [],
+        nextCursor: null,
+      }));
+      // Answered, so a request that should never come is seen (`sent`).
+      for (const method of ['PUT', 'DELETE'] as const)
+        a.answer(method, '/group-members-api/posts/like', () => ({
+          status: 200,
+          body: { likes: 0, liked: method === 'PUT' },
+        }));
+      a.answer('POST', '/group-members-api/posts/comments', () => ({
+        status: 404,
+        body: { errorCode: 'POST_NOT_FOUND' },
+      }));
+    });
+
+    /** A comment on A under `postUri`, by `author` (A's own actor unless given). */
+    const remoteComment = (
+      postUri: string,
+      content: string,
+      changes: Record<string, unknown> = {},
+    ) => ({
+      uri: `${a.origin}/comments/${newId()}`,
+      postUri,
+      author: {
+        uri: a.actorId,
+        handle: remoteHandle(a),
+        name: 'Remote Person',
+        type: 'person',
+      },
+      contentHtml: `<p>${content}</p>`,
+      media: [],
+      likes: 0,
+      liked: false,
+      createdAt: new Date(Date.now() - 30_000).toISOString(),
+      editedAt: null,
+      mine: false,
+      ...changes,
+    });
+
+    /** The posts of the wall of A's own actor as `who` sees them here, by uri. */
+    const wallOf = async (who: Person) =>
+      new Map(
+        (
+          (await wall(remoteHandle(a), who).expect(200)).body.items as {
+            id: string;
+            url: string;
+            likes: { count: number; liked: boolean };
+            comments: number;
+          }[]
+        ).map((post) => [post.url, post]),
+      );
+    const postOf = async (who: Person, id: string) =>
+      (await http().get(`/api/v1/posts/${id}`).set(who.auth).expect(200))
+        .body as { likes: { count: number; liked: boolean }; comments: number };
+    const commentsOf = (who: Person, id: string) =>
+      http().get(`/api/v1/posts/${id}/comments`).set(who.auth);
+
+    it('a relayed person post shows the likes and comments its server counts', async () => {
+      const friend = await registerUser(t);
+      await befriendRemote(t, friend, a);
+      const stranger = await registerUser(t);
+      const forAll = wallPost('<p>Порахуйте мене</p>', 'public');
+      const forFriends = wallPost('<p>Порахуйте мене, друзі</p>', 'followers');
+      a.serveWith('/people-api/people/remote/posts', (_url, signedBy) => ({
+        items: signedBy === keyOf(friend) ? [forFriends, forAll] : [forAll],
+        nextCursor: null,
+      }));
+      counted.set(forAll.uri, (signedBy) =>
+        signedBy === keyOf(friend)
+          ? { likes: 7, comments: 3, liked: false }
+          : { likes: 4, comments: 1, liked: false },
+      );
+      counted.set(forFriends.uri, (signedBy) =>
+        signedBy === keyOf(friend)
+          ? { likes: 2, comments: 5, liked: false }
+          : null,
+      );
+
+      const before = stateAsks().length;
+      const theirs = await wallOf(friend);
+      expect(theirs.get(forAll.uri)).toMatchObject({
+        likes: { count: 7, liked: false },
+        comments: 3,
+      });
+      expect(theirs.get(forFriends.uri)).toMatchObject({
+        likes: { count: 2, liked: false },
+        comments: 5,
+      });
+      // Asked once for the page, in the friend's name.
+      const asks = stateAsks().slice(before);
+      expect(asks).toHaveLength(1);
+      expect(asks[0].signedBy).toBe(keyOf(friend));
+      expect((asks[0].body as { uris: string[] }).uris.sort()).toEqual(
+        [forAll.uri, forFriends.uri].sort(),
+      );
+      const forAllId = theirs.get(forAll.uri)!.id;
+      expect(await postOf(friend, forAllId)).toMatchObject({
+        likes: { count: 7 },
+        comments: 3,
+      });
+
+      // Someone else here: what their server counts for them, asked in
+      // their name; never the friend's counts, nor the post for friends.
+      const strangers = await wallOf(stranger);
+      expect([...strangers.keys()]).toEqual([forAll.uri]);
+      expect(strangers.get(forAll.uri)).toMatchObject({
+        likes: { count: 4, liked: false },
+        comments: 1,
+      });
+      expect(stateAsks().at(-1)?.signedBy).toBe(keyOf(stranger));
+      expect(await postOf(stranger, forAllId)).toMatchObject({
+        likes: { count: 4 },
+        comments: 1,
+      });
+      await http()
+        .get(`/api/v1/posts/${theirs.get(forFriends.uri)!.id}`)
+        .set(stranger.auth)
+        .expect(404);
+
+      // Left out by their server: what is kept here.
+      counted.set(forAll.uri, () => null);
+      expect(await postOf(stranger, forAllId)).toMatchObject({
+        likes: { count: 0, liked: false },
+        comments: 0,
+      });
+    }, 30_000);
+
+    it('its comments page comes from its server', async () => {
+      const friend = await registerUser(t);
+      await befriendRemote(t, friend, a);
+      const stranger = await registerUser(t);
+      const forFriends = wallPost('<p>Обговорімо, друзі</p>', 'followers');
+      const forAll = wallPost('<p>Обговорімо всі</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', (_url, signedBy) => ({
+        items: signedBy === keyOf(friend) ? [forFriends, forAll] : [forAll],
+        nextCursor: null,
+      }));
+      const kept = await wallOf(friend);
+      const forFriendsId = kept.get(forFriends.uri)!.id;
+      const forAllId = kept.get(forAll.uri)!.id;
+      // The friend's own comment, written here: over ActivityPub to their
+      // server, which lists it then.
+      const own = await http()
+        .post(`/api/v1/posts/${forFriendsId}/comments`)
+        .set(friend.auth)
+        .send({ content: 'Мій коментар' })
+        .expect(201);
+      const [{ uri: ownUri }] = await db().query<{ uri: string }[]>(
+        'SELECT uri FROM posts WHERE id = $1',
+        [own.body.id],
+      );
+      const byAuthor = remoteComment(forFriends.uri, 'Від автора', {
+        likes: 2,
+      });
+      const ownThere = remoteComment(forFriends.uri, 'Як його бачать там', {
+        uri: ownUri,
+        author: {
+          uri: actorUri(t, friend),
+          handle: `@${friend.account.username}@here`,
+          name: null,
+          type: 'person',
+        },
+        likes: 1,
+        createdAt: new Date().toISOString(),
+        mine: true,
+      });
+      // Words their server may not put in the mouth of someone here, or of
+      // a third server; never kept.
+      const forged = remoteComment(forFriends.uri, 'Підробка', {
+        author: {
+          uri: actorUri(t, stranger),
+          handle: '@stranger@here',
+          name: null,
+          type: 'person',
+        },
+      });
+      const elsewhere = remoteComment(forFriends.uri, 'З третього сервера', {
+        uri: 'https://third.example/notes/1',
+        author: {
+          uri: 'https://third.example/users/olha',
+          handle: '@olha@third.example',
+          name: 'Ольга',
+          type: 'person',
+        },
+      });
+      listed.set(forFriends.uri, (signedBy) =>
+        signedBy === keyOf(friend)
+          ? [ownThere, byAuthor, forged, elsewhere]
+          : [],
+      );
+
+      const res = await commentsOf(friend, forFriendsId).expect(200);
+      const items = res.body.items as {
+        id: string;
+        content: string;
+        likes: { count: number; liked: boolean };
+        author: { handle: string };
+        permissions: { edit: boolean };
+      }[];
+      expect(items.map((c) => c.content)).toEqual([
+        expect.stringContaining('Мій коментар'),
+        expect.stringContaining('Від автора'),
+      ]);
+      // Their own, as written here, theirs to edit here.
+      expect(items[0]).toMatchObject({
+        id: own.body.id,
+        likes: { count: 1, liked: false },
+        permissions: { edit: true },
+      });
+      expect(items[1]).toMatchObject({
+        author: { handle: remoteHandle(a) },
+        likes: { count: 2, liked: false },
+        permissions: { edit: false },
+      });
+      // Asked in the friend's name, for that post.
+      const ask = commentAsks().at(-1)!;
+      expect(ask.signedBy).toBe(keyOf(friend));
+      expect(new URL(ask.path, a.origin).searchParams.get('uri')).toBe(
+        forFriends.uri,
+      );
+      expect(
+        await db().query(
+          `SELECT 1 FROM posts WHERE content_source IN ('Підробка', 'З третього сервера')`,
+        ),
+      ).toEqual([]);
+
+      // Kept under the post for friends: whoever may not read it reads
+      // none of it.
+      const [keptComment] = await db().query<
+        { id: string; visibility: string }[]
+      >('SELECT id, visibility FROM posts WHERE uri = $1', [byAuthor.uri]);
+      expect(keptComment.visibility).toBe('followers');
+      const asked = commentAsks().length;
+      await commentsOf(stranger, forFriendsId).expect(404);
+      await http()
+        .get(`/api/v1/posts/${keptComment.id}`)
+        .set(stranger.auth)
+        .expect(404);
+      expect(commentAsks().length).toBe(asked);
+
+      // A post for everyone: each asked in their own name.
+      const byAuthorOnPublic = remoteComment(
+        forAll.uri,
+        'Для друзів у відповідь',
+      );
+      listed.set(forAll.uri, (signedBy) =>
+        signedBy === keyOf(friend) ? [byAuthorOnPublic] : [],
+      );
+      const friendsPage = await commentsOf(friend, forAllId).expect(200);
+      expect(friendsPage.body.items).toHaveLength(1);
+      const strangersPage = await commentsOf(stranger, forAllId).expect(200);
+      expect(strangersPage.body.items).toEqual([]);
+      expect(commentAsks().at(-1)?.signedBy).toBe(keyOf(stranger));
+
+      // While their server is silent: what is kept here, as before.
+      a.hang('/group-members-api/posts/comments');
+      try {
+        const silent = await commentsOf(friend, forFriendsId).expect(200);
+        expect(
+          (silent.body.items as { content: string }[]).map((c) => c.content),
+        ).toEqual([
+          expect.stringContaining('Мій коментар'),
+          expect.stringContaining('Від автора'),
+        ]);
+        await commentsOf(stranger, forFriendsId).expect(404);
+      } finally {
+        a.unhang('/group-members-api/posts/comments');
+      }
+    }, 40_000);
+
+    it('liking it sends a Like to the author’s inbox, as before', async () => {
+      const olena = await registerUser(t);
+      const post = wallPost('<p>Вподобайте</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [post],
+        nextCursor: null,
+      }));
+      const id = (await wallOf(olena)).get(post.uri)!.id;
+      // Not there yet.
+      counted.set(post.uri, () => ({ likes: 4, comments: 0, liked: false }));
+      const sent = a.sent.length;
+
+      const res = await http()
+        .put(`/api/v1/posts/${id}/like`)
+        .set(olena.auth)
+        .expect(200);
+      expect(res.body).toEqual({ count: 1, liked: true });
+      const like = await a.waitFor(
+        (activity) =>
+          activity.type === 'Like' &&
+          activity.actor === actorUri(t, olena) &&
+          activity.object === post.uri,
+      );
+      expect(like.id).toMatch(`${actorUri(t, olena)}#likes/`);
+      // Their own like is the one made here, while it is on its way there.
+      expect((await postOf(olena, id)).likes).toEqual({
+        count: 5,
+        liked: true,
+      });
+      // Counted there once it came.
+      counted.set(post.uri, () => ({ likes: 5, comments: 0, liked: true }));
+      expect((await postOf(olena, id)).likes).toEqual({
+        count: 5,
+        liked: true,
+      });
+
+      // Commenting goes there over ActivityPub too.
+      await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Гарно' })
+        .expect(201);
+      await a.waitFor(
+        (activity) =>
+          activity.type === 'Create' &&
+          (activity.object as { inReplyTo?: string } | undefined)?.inReplyTo ===
+            post.uri,
+      );
+      // Taken back here first; their count, less it, until the Undo comes.
+      await http()
+        .delete(`/api/v1/posts/${id}/like`)
+        .set(olena.auth)
+        .expect(200);
+      expect((await postOf(olena, id)).likes).toEqual({
+        count: 4,
+        liked: false,
+      });
+      // Nothing of it asked of the API between servers.
+      expect(
+        a.sent
+          .slice(sent)
+          .filter((r) => r.path !== '/group-members-api/posts/state'),
+      ).toEqual([]);
+    }, 30_000);
+
+    it('asks nothing of a server that doesn’t answer for its people, or is silent about it, or is blocked', async () => {
+      const olena = await registerUser(t);
+      const old = await RemoteServer.start();
+      old.speaksPletyvo({ profiles: false });
+      const quiet = await RemoteServer.start();
+      // NodeInfo that says nothing yet: whether it answers is unknown.
+      quiet.serveWith('/.well-known/nodeinfo', () => 503);
+      try {
+        for (const server of [old, quiet]) {
+          server.answer('POST', '/group-members-api/posts/state', () => ({
+            status: 200,
+            body: { items: [] },
+          }));
+          const serverHost = new URL(server.origin).host;
+          const [actor] = await db().query<{ id: string }[]>(
+            `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+             VALUES ('person', 'stara', $1, $2, $3, 'Стара') RETURNING id`,
+            [
+              serverHost,
+              `${server.origin}/users/stara`,
+              `${server.origin}/inbox`,
+            ],
+          );
+          const id = newId();
+          await db().query(
+            `INSERT INTO posts (id, uri, author_actor_id, wall_actor_id, visibility, content_source, content_html)
+             VALUES ($1, $2, $3, $3, 'public', 'Стара', '<p>Стара</p>')`,
+            [id, `${server.origin}/notes/${id}`, actor.id],
+          );
+          await db().query(
+            'INSERT INTO post_likes (post_id, actor_id) VALUES ($1, $2)',
+            [id, actor.id],
+          );
+          const shown = await postOf(olena, id);
+          expect(shown).toMatchObject({ likes: { count: 1 }, comments: 0 });
+          await commentsOf(olena, id).expect(200);
+          expect(server.sent).toEqual([]);
+          expect(
+            server.gets.some((g) => g.path.startsWith('/group-members-api')),
+          ).toBe(false);
+        }
+      } finally {
+        await old.stop();
+        await quiet.stop();
+      }
+
+      // Blocked: never asked, whatever it answered before.
+      const post = wallPost('<p>Із заблокованого</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [post],
+        nextCursor: null,
+      }));
+      const id = (await wallOf(olena)).get(post.uri)!.id;
+      counted.set(post.uri, () => ({ likes: 9, comments: 9, liked: false }));
+      expect((await postOf(olena, id)).likes.count).toBe(9);
+      const blocks = t.app.get(FederationBlocks);
+      const admin = { id: newId(), actorId: newId() } as User;
+      await blocks.block(admin, new URL(a.origin).hostname);
+      try {
+        const sent = a.sent.length;
+        const gets = a.gets.length;
+        const res = await http()
+          .get(`/api/v1/posts/${id}`)
+          .set(olena.auth)
+          .expect(200);
+        expect(res.body).toMatchObject({ likes: { count: 0 }, comments: 0 });
+        await commentsOf(olena, id).expect(200);
+        expect(a.sent.length).toBe(sent);
+        expect(
+          a.gets
+            .slice(gets)
+            .filter(
+              (g) =>
+                g.path.startsWith('/group-members-api') ||
+                g.path.includes('nodeinfo'),
+            ),
+        ).toEqual([]);
+      } finally {
+        await blocks.unblock(admin, new URL(a.origin).hostname);
+      }
+    }, 30_000);
   });
 
   describe('who may ask', () => {

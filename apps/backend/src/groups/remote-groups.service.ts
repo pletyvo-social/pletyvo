@@ -35,6 +35,7 @@ import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { deletePost } from '../posts/delete-post.js';
 import { MAX_COMMENT_LENGTH } from '../posts/post-options.js';
+import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
 import type { PageQuery } from '../posts/post.schemas.js';
 import { renderPlainText } from '../posts/render-post.js';
@@ -43,6 +44,7 @@ import { User } from '../users/user.entity.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import {
   type RemoteComment,
+  type RemoteCommentPage,
   remoteCommentPageSchema,
   remoteCommentSchema,
   type RemoteGroupCard,
@@ -77,11 +79,48 @@ const groupNotFound = () =>
 /** How long a page waits for its posts' likes and comments: past it, what is kept here shows. */
 const STATES_TIMEOUT_MS = 2_000;
 
-/** A post's likes and comments, as its group's server counts them. */
+/** Posts asked about at once: the most the API between servers takes. */
+const STATES_AT_ONCE = 50;
+
+/** A post's likes and comments, as the server of its wall counts them. */
 export interface RemotePostState {
   likes: number;
   comments: number;
   liked: boolean;
+}
+
+/** A page of a post's comments, as the server of its wall shows them. */
+export interface RemoteComments {
+  comments: Post[];
+  likes: Map<string, { count: number; liked: boolean }>;
+  nextCursor: string | null;
+  /** Edited there, if at all (a group's): none can be edited here. */
+  editedThere: boolean;
+}
+
+/**
+ * Likes counted on another server, with the asking person's own like as
+ * made here (`likedHere`): theirs of a person's post goes there over
+ * ActivityPub, so one on its way, or its Undo, isn't counted there yet.
+ */
+function withOwnLike(
+  likes: number,
+  likedThere: boolean,
+  likedHere: boolean,
+): { count: number; liked: boolean } {
+  const others = Math.max(likes - (likedThere ? 1 : 0), 0);
+  return { count: others + (likedHere ? 1 : 0), liked: likedHere };
+}
+
+/** `work`'s answer, or `otherwise` once `ms` have passed. */
+function inTime<T>(work: Promise<T>, ms: number, otherwise: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    work,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(resolve, Math.max(ms, 0), otherwise);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** People looked up at once, for a list of members. */
@@ -116,6 +155,12 @@ const RELAYED_ERRORS: Record<string, I18nKey> = {
  * While its server is silent, the group shows as last known, saying so
  * (`unreachable`); what would change something there answers 502
  * REMOTE_SERVER_UNREACHABLE.
+ *
+ * The same API counts the likes and comments of posts on the walls of
+ * people of other Pletyvo servers, and pages their comments (`states()`,
+ * `comments()`), when their server answers for its people: read only, as
+ * it shows them to the viewer; liking and commenting those still go over
+ * ActivityPub. While it is silent, what is kept here shows.
  */
 @Injectable()
 export class RemoteGroupsService {
@@ -361,10 +406,14 @@ export class RemoteGroupsService {
   }
 
   /**
-   * The likes and comments of those of `posts` on walls of groups of other
-   * servers, as their servers count them for `viewer`: one request per
-   * server, within STATES_TIMEOUT_MS. A server silent by then is left out:
-   * what is kept here shows for its posts.
+   * The likes and comments of those of `posts` on walls of other servers,
+   * as their servers count them for `viewer`: one request per server,
+   * within STATES_TIMEOUT_MS, of the posts of groups there, and of the
+   * posts of people there that are their server's, when it answers for its
+   * people (`answersForPeople()`). A server silent by then is left out, as
+   * is a blocked one, never asked: what is kept here shows for its posts.
+   * The viewer's own like of a person's post is the one made here
+   * (`withOwnLike()`).
    */
   async states(
     viewer: Viewer | null,
@@ -374,52 +423,102 @@ export class RemoteGroupsService {
     if (!viewer?.id || posts.length === 0) return found;
     const walls = await this.actorRows.findBy({
       id: In([...new Set(posts.map((post) => post.wallActorId))]),
-      type: 'group',
+      type: In(['group', 'person']),
       domain: Not(IsNull()),
     });
     if (walls.length === 0) return found;
     const wallOf = new Map(walls.map((wall) => [wall.id, wall]));
-    const byServer = new Map<string, { group: Actor; posts: Post[] }>();
+    const byServer = new Map<
+      string,
+      { target: Actor; groups: Post[]; people: Post[] }
+    >();
     for (const post of posts) {
-      const group = wallOf.get(post.wallActorId);
-      if (!group) continue;
-      const server = new URL(group.uri).origin;
-      const entry = byServer.get(server) ?? { group, posts: [] };
-      entry.posts.push(post);
+      const wall = wallOf.get(post.wallActorId);
+      if (!wall) continue;
+      // On a person's wall, one of another server than theirs (come over
+      // ActivityPub): theirs knows nothing of it.
+      if (wall.type === 'person' && !ofServer(wall, post.uri)) continue;
+      const server = new URL(wall.uri).origin;
+      const entry = byServer.get(server) ?? {
+        target: wall,
+        groups: [],
+        people: [],
+      };
+      (wall.type === 'group' ? entry.groups : entry.people).push(post);
       byServer.set(server, entry);
     }
     await Promise.all(
-      [...byServer.values()].map(async ({ group, posts: theirs }) => {
+      [...byServer.values()].map(async ({ target, groups, people }) => {
+        const until = Date.now() + STATES_TIMEOUT_MS;
         try {
+          if (await this.blocks.isBlockedUrl(target.uri)) return;
+          // Whether it answers for its people, waited for no longer than
+          // its answer would be.
+          const theirs = [
+            ...groups,
+            ...(people.length > 0 &&
+            (await inTime(
+              this.answersForPeople(target),
+              STATES_TIMEOUT_MS,
+              false,
+            ))
+              ? people
+              : []),
+          ].slice(0, STATES_AT_ONCE);
+          if (theirs.length === 0) return;
           const answer: RemotePostStates = await this.call(
             viewer,
-            group,
+            target,
             'POST',
             '/posts/state',
             remotePostStatesSchema,
-            { uris: theirs.slice(0, 50).map((post) => post.uri) },
-            STATES_TIMEOUT_MS,
+            { uris: theirs.map((post) => post.uri) },
+            Math.max(until - Date.now(), 1),
           );
-          const byUri = new Map(theirs.map((post) => [post.uri, post.id]));
-          for (const item of answer.items) {
-            const id = byUri.get(item.uri);
-            if (id)
-              found.set(id, {
+          const byUri = new Map(theirs.map((post) => [post.uri, post]));
+          const answered = answer.items.flatMap((item) => {
+            const post = byUri.get(item.uri);
+            return post ? [{ item, post }] : [];
+          });
+          const ownLikes = await this.likedHere(
+            viewer,
+            answered
+              .filter(
+                ({ post }) => wallOf.get(post.wallActorId)!.type !== 'group',
+              )
+              .map(({ post }) => post.id),
+          );
+          for (const { item, post } of answered) {
+            if (wallOf.get(post.wallActorId)!.type === 'group') {
+              found.set(post.id, {
                 likes: item.likes,
                 comments: item.comments,
                 liked: item.liked,
               });
+              continue;
+            }
+            const likes = withOwnLike(
+              item.likes,
+              item.liked,
+              ownLikes.has(post.id),
+            );
+            found.set(post.id, {
+              likes: likes.count,
+              comments: item.comments,
+              liked: likes.liked,
+            });
           }
           // Left out though kept here for members: the person may be no
           // longer one there (a Remove that never came). Their membership
           // is read again, in the background.
-          const answered = new Set(answer.items.map((item) => item.uri));
+          const asked = new Set(answer.items.map((item) => item.uri));
           const doubtful = new Set(
             theirs
-              .slice(0, 50)
               .filter(
                 (post) =>
-                  post.visibility === 'followers' && !answered.has(post.uri),
+                  wallOf.get(post.wallActorId)!.type === 'group' &&
+                  post.visibility === 'followers' &&
+                  !asked.has(post.uri),
               )
               .map((post) => post.wallActorId),
           );
@@ -431,6 +530,26 @@ export class RemoteGroupsService {
       }),
     );
     return found;
+  }
+
+  /**
+   * Whether the server of `actor` (on another server) answers for its
+   * people (NodeInfo): only one that says so is asked about their posts;
+   * one that says no, or is silent about it, is not.
+   */
+  private async answersForPeople(actor: Actor): Promise<boolean> {
+    const host = new URL(actor.uri).host;
+    return (await this.peers.status(host, 'profiles')) === 'yes';
+  }
+
+  /** Those of the posts (or comments) `ids` that `viewer` likes here. */
+  private async likedHere(viewer: Viewer, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db.getRepository(PostLike).find({
+      select: { postId: true },
+      where: { actorId: viewer.actorId, postId: In(ids) },
+    });
+    return new Set(rows.map((row) => row.postId));
   }
 
   /**
@@ -488,45 +607,82 @@ export class RemoteGroupsService {
   }
 
   /**
-   * The comments under the post, as its group's server shows them to
+   * The comments under the post, as the server of its wall shows them to
    * `viewer`, kept here by uri (for their ids here), each with its likes
-   * as that server counts them.
+   * as that server counts them: on the wall of a group of another server
+   * (its silence a 502), or of a person of another server, for a post of
+   * theirs, when it answers for its people (`answersForPeople()`), asked
+   * in `viewer`'s name. Null for any other post, for a blocked server, and
+   * while a person's server is silent (or not known yet to answer for its
+   * people): what is kept here shows, as before.
    */
   async comments(
     viewer: Viewer,
     post: Post,
     { cursor, limit }: PageQuery,
-  ): Promise<{
-    comments: Post[];
-    likes: Map<string, { count: number; liked: boolean }>;
-    nextCursor: string | null;
-  }> {
-    const group = await this.wallOf(post);
+  ): Promise<RemoteComments | null> {
+    const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+    if (!wall || wall.domain === null) return null;
+    const group = wall.type === 'group';
+    if (
+      !group &&
+      (wall.type !== 'person' ||
+        !viewer.id ||
+        !ofServer(wall, post.uri) ||
+        (await this.blocks.isBlockedUrl(wall.uri)) ||
+        // Not waited for longer than for counts: what is kept here shows
+        // until it is known.
+        !(await inTime(this.answersForPeople(wall), STATES_TIMEOUT_MS, false)))
+    )
+      return null;
     const query = new URLSearchParams({
       uri: post.uri,
       limit: String(limit),
     });
     if (cursor) query.set('cursor', cursor);
     const asked = await databaseNow(this.db);
-    const page = await this.act(viewer, group, () =>
+    const ask = () =>
       this.call(
         viewer,
-        group,
+        wall,
         'GET',
         `/posts/comments?${query}`,
         remoteCommentPageSchema,
-      ),
-    );
+      );
+    let page: RemoteCommentPage;
+    if (group) {
+      page = await this.act(viewer, wall, ask);
+    } else {
+      try {
+        page = await ask();
+      } catch (error) {
+        if (error instanceof Unreachable) return null;
+        throw error;
+      }
+    }
     const comments: Post[] = [];
     const likes = new Map<string, { count: number; liked: boolean }>();
     const budget = new Budget();
     for (const item of page.items) {
-      const kept = await this.keepComment(post, item, budget, { asked });
+      const kept = await this.keepComment(wall, post, item, budget, { asked });
       if (!kept) continue;
       comments.push(kept);
       likes.set(kept.id, { count: item.likes, liked: item.liked });
     }
-    return { comments, likes, nextCursor: page.nextCursor };
+    if (!group) {
+      const own = await this.likedHere(
+        viewer,
+        comments.map((comment) => comment.id),
+      );
+      for (const [id, there] of likes)
+        likes.set(id, withOwnLike(there.count, there.liked, own.has(id)));
+    }
+    return {
+      comments,
+      likes,
+      nextCursor: page.nextCursor,
+      editedThere: group,
+    };
   }
 
   /** Comments on the post on its group's server; the comment, kept here. */
@@ -538,7 +694,7 @@ export class RemoteGroupsService {
         content,
       }),
     );
-    const kept = await this.keepComment(post, made, new Budget(), {
+    const kept = await this.keepComment(group, post, made, new Budget(), {
       relayedFor: viewer.actorId,
     });
     if (!kept) throw this.unreachable(group);
@@ -647,22 +803,37 @@ export class RemoteGroupsService {
   }
 
   /**
-   * Keeps a comment under the post here, by uri, its words read as plain
-   * text. By someone here only when this server relayed it for them
-   * (`relayedFor`, their actor): the group's server names nobody here as
-   * the author of anything else. One forgotten with its post for members
-   * comes back with it, unless it was deleted after its page was `asked`
-   * for (its server's deletion came meanwhile); a later edit here stays.
+   * Keeps a comment under the post (on `wall`) here, by uri, its words
+   * read as plain text. By someone here only when this server relayed it
+   * for them (`relayedFor`, their actor): the group's server names nobody
+   * here as the author of anything else. One forgotten with its post for
+   * members (or friends) comes back with it, unless it was deleted after
+   * its page was `asked` for (its server's deletion came meanwhile); a
+   * later edit here stays. On a person's wall, comments of their server
+   * are kept as written there by its people; one of this server or a
+   * third one came over ActivityPub, and is shown as it came, if it did.
    */
   private async keepComment(
+    wall: Actor,
     post: Post,
     item: RemoteComment,
     budget: Budget,
     { relayedFor, asked }: { relayedFor?: string; asked?: Date } = {},
   ): Promise<Post | null> {
-    // A comment kept on the group's server (whoever wrote it).
-    const group = await this.wallOf(post);
-    if (!ofServer(group, item.uri)) return null;
+    if (!ofServer(wall, item.uri)) {
+      // A group's are all kept on its server (whoever wrote them).
+      if (wall.type === 'group') return null;
+      const known = await this.posts.findOneBy({
+        uri: item.uri,
+        deletedAt: IsNull(),
+      });
+      return known?.replyToPostId === post.id &&
+        known.wallActorId === post.wallActorId
+        ? known
+        : null;
+    }
+    // Their server names only its own people as the authors of its own.
+    if (wall.type !== 'group' && !ofServer(wall, item.author.uri)) return null;
     const text = htmlToPlainText(item.contentHtml, MAX_COMMENT_LENGTH);
     const html = renderPlainText(text);
     const known = await this.posts.findOneBy({ uri: item.uri });
