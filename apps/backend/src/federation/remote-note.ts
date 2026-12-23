@@ -81,6 +81,8 @@ export interface RemoteNote {
   inReplyTo: string | null;
   /** The ids in its `to` and `cc`. */
   addressedTo: string[];
+  /** Its `audience`: whose wall it is on, as Pletyvo servers say it; null on its author's own. */
+  audience: string | null;
   /** When it was written, by its server's word; null if it doesn't say. */
   published: Date | null;
   /** When it was last edited, by its server's word; null if it doesn't say. */
@@ -174,6 +176,7 @@ export async function readRemoteNote(
     authorUri: fields.authorUri,
     inReplyTo: fields.inReplyTo,
     addressedTo: fields.addressedTo,
+    audience: note.audienceId?.href ?? null,
     published: fields.published,
     updated: fields.updated,
     text,

@@ -57,6 +57,7 @@ import {
   type RemoteWallPostPage,
   remoteWallPostPageSchema,
 } from './people-api.views.js';
+import { User } from '../users/user.entity.js';
 import { ProfileAppearance } from './profile-appearance.entity.js';
 import type { ProfileLayout } from './profile-options.js';
 import type { ProfileView } from './profile.views.js';
@@ -98,6 +99,10 @@ const PICTURES_AT_ONCE = 4;
 const PREVIEWS = 3;
 /** Posts of a wall asked at once, to keep the posts a page of photos names: the most their server gives. */
 const WALL_PAGE = 50;
+/** Posts of a new friend's wall brought here: a page of the feed. */
+const FRIEND_WALL_POSTS = 20;
+/** How long bringing them may take, with their pictures. */
+const FRIEND_WALL_BUDGET_MS = 60_000;
 /** Pages of the wall asked at most for one page of photos. */
 const WALL_PAGES = 3;
 
@@ -276,6 +281,7 @@ export class RemotePeopleService {
     viewer: Viewer | null,
     name: string,
     { cursor, limit }: PageQuery,
+    budget = new Budget(),
   ): Promise<{
     person: Actor;
     posts: Post[];
@@ -297,7 +303,6 @@ export class RemotePeopleService {
         remoteWallPostPageSchema,
       );
       const posts: Post[] = [];
-      const budget = new Budget();
       // As their server gave it: `public`, or `followers` (their friends).
       for (const item of page.items) {
         const post = await this.wallPosts.keep(person, item, budget, asked);
@@ -311,6 +316,40 @@ export class RemotePeopleService {
         error.errorCode === 'PROFILE_NOT_FOUND'
       )
         throw wallNotFound();
+      throw error;
+    }
+  }
+
+  /**
+   * Brings here, in the background, the newest posts of the wall of
+   * `friendId`, a new friend of `actorId` on another server
+   * (FriendWallsJobs), as opening their page would. Whether their server
+   * was silent: to be tried again. Nothing when they are no friends any
+   * more, or when that server shows no such wall or is blocked.
+   */
+  async bringWall(actorId: string, friendId: string): Promise<boolean> {
+    const [user, friend] = await Promise.all([
+      this.db.manager.findOneBy(User, { actorId }),
+      this.actorRows.findOneBy({ id: friendId }),
+    ]);
+    if (
+      !user ||
+      !friend?.domain ||
+      !friend.username ||
+      (await this.follows.friendship(actorId, friendId)) !== 'friends' ||
+      !(await this.mayAnswerForPeople(friend))
+    )
+      return false;
+    try {
+      const { unreachable } = await this.wall(
+        user,
+        this.handleOf(friend),
+        { limit: FRIEND_WALL_POSTS },
+        new Budget(FRIEND_WALL_BUDGET_MS),
+      );
+      return unreachable;
+    } catch (error) {
+      if (error instanceof AppException) return false;
       throw error;
     }
   }

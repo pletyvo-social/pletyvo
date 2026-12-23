@@ -142,8 +142,8 @@ export class RemoteWallPosts {
    * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
    * server sends: its words read as plain text (its HTML is not trusted),
    * dated when it says it was written but never later than now. A share
-   * as its Note: of a post here, a share of it, without the line naming
-   * it (RemotePosts.sharedPostOf()); of anything else, its words and that
+   * as its Note: of a post that can be had, a share of it, without the line
+   * naming it (RemotePosts.quotedPost()); of anything else, its words and that
    * line. One for followers only while someone here may read it
    * (`readHere()`): an active member of the group whose wall it is, or a
    * friend of its author. Null when its author can't be read.
@@ -182,10 +182,11 @@ export class RemoteWallPosts {
     }
     const author = await this.servers.actorAt(item.author.uri, budget);
     if (!author) return null;
-    // A quote of a post here is a share of it, as RemotePosts.created()
+    // A quote of a post is a share of it, as RemotePosts.created()
     // keeps the Note.
     const shared =
-      item.quote && (await this.remotePosts.sharedPostOf(item.quote, author));
+      item.quote &&
+      (await this.remotePosts.quotedPost(item.quote, author, budget));
     const { text, html } =
       shared && item.quote
         ? shareWordsOf(item.contentHtml, item.quote)

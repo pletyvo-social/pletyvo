@@ -5,6 +5,7 @@ import { newId } from '../src/common/ids.js';
 import { FederationBlocks } from '../src/federation-blocks/federation-blocks.service.js';
 import { MediaCleanup } from '../src/media/media.cleanup.js';
 import type { User } from '../src/users/user.entity.js';
+import { RemotePeopleService } from '../src/profiles/remote-people.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
   actorUri,
@@ -427,6 +428,62 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         );
         return row.fresh;
       });
+    });
+  });
+
+  describe('a new friend’s wall', () => {
+    const feedOf = async (who: Person) =>
+      (
+        (await http().get('/api/v1/feed').set(who.auth).expect(200)).body
+          .items as { url: string }[]
+      ).map((item) => item.url);
+
+    it('fills the feed with their posts from before, once, without opening their page', async () => {
+      const older = wallPost('<p>Давніше</p>', 'public');
+      const forFriends = wallPost('<p>Для друзів</p>', 'followers');
+      const askedBy: (string | null)[] = [];
+      a.serveWith('/people-api/people/remote/posts', (_, signedBy) => {
+        askedBy.push(signedBy);
+        return { items: [forFriends, older], nextCursor: null };
+      });
+      const olena = await registerUser(t);
+      expect(await feedOf(olena)).toEqual([]);
+      await befriendRemote(t, olena, a);
+      // In her name, whoever else's new friend they are.
+      await until(
+        async () =>
+          askedBy.includes(keyOf(olena)) && (await feedOf(olena)).length === 2,
+      );
+      expect((await feedOf(olena)).toSorted()).toEqual(
+        [older.uri, forFriends.uri].toSorted(),
+      );
+      expect(askedBy.filter((key) => key === keyOf(olena))).toHaveLength(1);
+    }, 15_000);
+
+    it('is asked for again while their server is silent, and not once they are friends no more', async () => {
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, a);
+      const people = t.app.get(RemotePeopleService);
+      const rows = await db().query<{ id: string }[]>(
+        `SELECT id FROM actors WHERE uri = ANY($1) ORDER BY domain NULLS FIRST`,
+        [[actorUri(t, olena), a.actorId]],
+      );
+      const [me, friend] = rows.map((row) => row.id);
+      a.serveWith('/people-api/people/remote/posts', () => 503);
+      expect(await people.bringWall(me, friend)).toBe(true);
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [],
+        nextCursor: null,
+      }));
+      expect(await people.bringWall(me, friend)).toBe(false);
+
+      await http()
+        .delete(`/api/v1/friends/${encodeURIComponent(remoteHandle(a))}`)
+        .set(olena.auth)
+        .expect(204);
+      const before = asked('/people-api/people/remote/posts?limit=20');
+      expect(await people.bringWall(me, friend)).toBe(false);
+      expect(asked('/people-api/people/remote/posts?limit=20')).toBe(before);
     });
   });
 

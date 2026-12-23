@@ -36,10 +36,12 @@ import { FederationHandOffs, type HandOff } from './hand-offs.js';
  * change in the outbox (`postChange()`), with the change. Only posts other
  * servers may see (`whereFederable`) go out:
  *
- * - new: Create from the author to their followers; on a group's wall, the
- *   group also Announces it to its followers.
- * - edited: Update, to the same followers.
- * - deleted: Delete with a Tombstone, to the same followers.
+ * - new: Create from the author to their followers, and on someone else's
+ *   wall to that person's too; on a group's wall, the group also Announces
+ *   it to its followers.
+ * - edited: Update, to the same followers, and to those of the people here
+ *   who shared it: their servers show it in the share.
+ * - deleted: Delete with a Tombstone, to the same.
  *
  * A post for friends goes the same way to the author's friends on other
  * servers alone (`FollowsService.remoteFriends()`), as they are when the
@@ -204,6 +206,22 @@ export class FederationDelivery {
         ? await this.follows.remoteFollowers([author.actor.id])
         : await this.follows.remoteFriends(author.actor.id);
     const forEveryone = elsewhere === 'public';
+    // On someone else's wall, always public: their friends elsewhere read
+    // it in their feeds, as those here do.
+    const wallFollowers =
+      !group && post.wallActorId !== post.authorActorId && !forMembers
+        ? await this.follows.remoteFollowers([post.wallActorId])
+        : [];
+    // An edit or a deletion of a public post, also to who has it in a share.
+    const sharers =
+      change !== 'created' &&
+      post.visibility === 'public' &&
+      (elsewhere === 'public' || change === 'deleted')
+        ? await this.sharersOf(post.id)
+        : [];
+    const sharersFollowers = sharers.length
+      ? await this.follows.remoteFollowers(sharers)
+      : [];
     const groupFollowers =
       group && !forMembers
         ? await this.follows.remoteFollowers([group.actor.id])
@@ -215,12 +233,19 @@ export class FederationDelivery {
       signal,
       hidden: new Set(author.hidden ? [author.actor.id] : []),
     });
+    const everyone = [
+      ...authorFollowers,
+      ...wallFollowers,
+      ...groupFollowers,
+      ...memberServers,
+      ...sharersFollowers,
+    ];
     if (change === 'deleted') {
       await this.send(
         handOff,
         post,
         author,
-        [...authorFollowers, ...groupFollowers, ...memberServers],
+        everyone,
         this.posts.delete(post, note),
         { forEveryone },
       );
@@ -231,7 +256,7 @@ export class FederationDelivery {
         handOff,
         post,
         author,
-        [...authorFollowers, ...groupFollowers, ...memberServers],
+        everyone,
         this.posts.update(post, note),
         { forEveryone },
       );
@@ -260,7 +285,7 @@ export class FederationDelivery {
       handOff,
       post,
       author,
-      [...authorFollowers, ...memberServers],
+      [...authorFollowers, ...wallFollowers, ...memberServers],
       this.posts.create(post, note),
       { forEveryone },
     );
@@ -380,7 +405,7 @@ export class FederationDelivery {
   /**
    * Whom to send what is said under a post, for the servers that have it:
    * its author, when the post is from another server; else the remote
-   * followers it went to, its author's and its group's, or its author's
+   * followers it went to, its author's and its wall's owner's, or its author's
    * friends, for a post for friends there (`elsewhere`).
    */
   private async serversOf(
@@ -399,11 +424,22 @@ export class FederationDelivery {
       ];
     }
     if (elsewhere !== 'public') return this.follows.remoteFriends(author.id);
-    const group = await this.groupOf(post);
+    // Its wall's owner's too, a person or a group.
     return this.follows.remoteFollowers([
-      author.id,
-      ...(group ? [group.actor.id] : []),
+      ...new Set([author.id, post.wallActorId]),
     ]);
+  }
+
+  /**
+   * Who here shared the post, those who deleted the share since too: other
+   * servers keep the post they read for it.
+   */
+  private async sharersOf(postId: string): Promise<string[]> {
+    const shares = await this.postRows.find({
+      select: { id: true, authorActorId: true },
+      where: { sharedPostId: postId },
+    });
+    return [...new Set(shares.map((share) => share.authorActorId))];
   }
 
   /**

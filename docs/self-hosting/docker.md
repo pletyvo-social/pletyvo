@@ -104,6 +104,7 @@ Start the worker before turning the work off on the backend, so the work never s
    docker compose exec redis redis-cli LLEN pletyvo:bull:push:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:remote-actor-pictures:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:remote-post-pictures:wait
+   docker compose exec redis redis-cli LLEN pletyvo:bull:friend-walls:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
 

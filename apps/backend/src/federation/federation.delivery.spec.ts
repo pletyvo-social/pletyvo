@@ -92,8 +92,8 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
-    // Read for comments only, which these posts aren't.
-    {} as Repository<Post>,
+    // Nobody shared these posts, and they are no comments.
+    { find: () => Promise.resolve([]) } as unknown as Repository<Post>,
     // A person's wall.
     { existsBy: () => Promise.resolve(false) } as unknown as Repository<Actor>,
   );

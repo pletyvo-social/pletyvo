@@ -582,6 +582,148 @@ describe('Posts from other servers (e2e)', () => {
       });
     });
 
+    describe('of posts elsewhere', () => {
+      const shareNote = (uri: string, words = 'Look') =>
+        noteBy(remote, {
+          quoteUrl: uri,
+          content: `<p>${words}</p>${reLine(uri)}`,
+        });
+      const shareOf = async (uri: string) =>
+        (await inFeed(olena, uri)) as unknown as {
+          text: string;
+          share: { post: { url: string; content: string } | null } | null;
+        };
+      const pathOf = (uri: string) => new URL(uri).pathname;
+      const serveNote = (from: RemoteServer, note: { id: string }) =>
+        from.serve(pathOf(note.id), { '@context': QUOTE_CONTEXT, ...note });
+
+      it('shows a post of the sharer’s server, read from there, and follows its edits and deletion', async () => {
+        const original = noteBy(remote, {
+          attributedTo: remote.neighbourId,
+          cc: [`${remote.neighbourId}/followers`],
+          content: '<p>The original</p>',
+        });
+        serveNote(remote, original);
+        const created = watch('created');
+        const share = shareNote(original.id);
+        await sendQuoting('Create', share);
+        await handled(created, 1);
+        expect(await shareOf(share.id)).toMatchObject({
+          text: 'Look',
+          share: { post: { url: original.id, content: '<p>The original</p>' } },
+        });
+        // For the share alone: nobody here follows who wrote it.
+        expect(await inFeed(olena, original.id)).toBeUndefined();
+
+        const byNeighbour = (type: string, object: object) =>
+          deliver(
+            t,
+            remote,
+            '/inbox',
+            {
+              ...remoteActivity(remote, type, object),
+              actor: remote.neighbourId,
+            },
+            remote.neighbourKeyId,
+          );
+        const updated = watch('updated');
+        await byNeighbour('Update', {
+          ...original,
+          content: '<p>Reworded</p>',
+          updated: '2026-12-02T10:00:00Z',
+        });
+        await handled(updated, 1);
+        expect((await shareOf(share.id)).share?.post?.content).toBe(
+          '<p>Reworded</p>',
+        );
+        const deleted = watch('deleted');
+        await byNeighbour('Delete', { id: original.id, type: 'Tombstone' });
+        await handled(deleted, 1);
+        expect((await shareOf(share.id)).share).toEqual({ post: null });
+      });
+
+      it('asks no third server, and takes nothing that isn’t public or isn’t the post quoted', async () => {
+        const third = noteBy(other);
+        serveNote(other, third);
+        const forFriends = noteBy(remote, {
+          attributedTo: remote.neighbourId,
+          to: [`${remote.neighbourId}/followers`],
+          cc: [],
+        });
+        serveNote(remote, forFriends);
+        // Its address answers a Note attributed to someone of another server.
+        const forged = noteBy(remote, { attributedTo: other.actorId });
+        serveNote(remote, forged);
+        const missing = `${remote.origin}/notes/missing`;
+
+        const created = watch('created');
+        const uris = [third.id, forFriends.id, forged.id, missing];
+        const shares = uris.map((uri) => shareNote(uri));
+        for (const share of shares) await sendQuoting('Create', share);
+        await handled(created, shares.length);
+        for (const [i, share] of shares.entries())
+          expect(await shareOf(share.id)).toMatchObject({
+            text: `Look\n\nRE: ${uris[i]}`,
+            share: null,
+          });
+        expect(other.gets.some((get) => get.path === pathOf(third.id))).toBe(
+          false,
+        );
+        for (const uri of uris) expect(await storedText(uri)).toBeUndefined();
+
+        // Stored here only since: an edit of the share still counts.
+        await send(other, 'Create', third);
+        await handled(created, shares.length + 1);
+        const updated = watch('updated');
+        await sendQuoting('Update', {
+          ...shares[0],
+          content: `<p>Look again</p>${reLine(third.id)}`,
+        });
+        await handled(updated, 1);
+        expect((await shareOf(shares[0].id)).text).toBe(
+          `Look again\n\nRE: ${third.id}`,
+        );
+      });
+
+      it('tells the servers that have a share here of a post’s edits and deletion', async () => {
+        const maria = await registerUser(t);
+        const own = await write(maria, 'Shared by Olena');
+        await t
+          .http()
+          .post(`/api/v1/posts/${own.id}/shares`)
+          .set(olena.auth)
+          .send({ content: 'See' })
+          .expect(201);
+        const about = (type: string) =>
+          remote.waitFor(
+            (activity) =>
+              activity.type === type &&
+              (activity.object as Received | undefined)?.id === own.url,
+          );
+        await t
+          .http()
+          .patch(`/api/v1/posts/${own.id}`)
+          .set(maria.auth)
+          .send({ content: 'Reworded' })
+          .expect(200);
+        await about('Update');
+        await t
+          .http()
+          .delete(`/api/v1/posts/${own.id}`)
+          .set(maria.auth)
+          .expect(204);
+        await about('Delete');
+        // Nobody there follows Maria: the post itself never went.
+        expect(
+          remote.received.some(
+            (activity) =>
+              activity.type === 'Create' &&
+              (activity.object as Received | undefined)?.id === own.url,
+          ),
+        ).toBe(false);
+      });
+    });
+
     it('takes no edit that changes what a post shares', async () => {
       const own = await write(olena, 'Share me');
       const another = await write(olena, 'Not this one');
@@ -1372,6 +1514,117 @@ describe('Posts from other servers (e2e)', () => {
     );
     expect((await fetchNote()).status).toBe(500);
     await fetchNote().expect(200);
+  });
+
+  describe('posts on someone else’s wall', () => {
+    it('sends what is written on her wall to her friends’ servers, with what becomes of it', async () => {
+      const wallPolicy = (value: string) =>
+        t
+          .http()
+          .patch('/api/v1/profiles/me/settings')
+          .set(olena.auth)
+          .send({ wallPolicy: value })
+          .expect(200);
+      await wallPolicy('signed_in');
+      const name = olena.account.username;
+      const { id, url } = (
+        await t
+          .http()
+          .post(`/api/v1/walls/${name}/posts`)
+          .set(taras.auth)
+          .send({ content: 'On her wall' })
+          .expect(201)
+      ).body as { id: string; url: string };
+      const about = (type: string) =>
+        remote.waitFor(
+          (activity) =>
+            activity.type === type &&
+            (activity.object as Received | undefined)?.id === url,
+        );
+      expect(await about('Create')).toMatchObject({
+        actor: actorUri(t, taras),
+        object: { audience: actorUri(t, olena) },
+      });
+      const said = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${id}/comments`)
+          .set(taras.auth)
+          .send({ content: 'And this' })
+          .expect(201)
+      ).body as { id: string };
+      await remote.waitFor(
+        (activity) =>
+          activity.type === 'Create' &&
+          String((activity.object as Received | undefined)?.id).endsWith(
+            said.id,
+          ),
+      );
+      // She takes it off her wall.
+      await t.http().delete(`/api/v1/posts/${id}`).set(olena.auth).expect(204);
+      await about('Delete');
+    });
+
+    it('shows what others wrote on a friend’s wall there, edits too, and only what that server says is there', async () => {
+      const by = (
+        from: RemoteServer,
+        type: string,
+        object: object,
+        actor: string,
+        key: string,
+      ) =>
+        deliver(
+          t,
+          from,
+          '/inbox',
+          { ...remoteActivity(from, type, object), actor },
+          key,
+        );
+      const created = watch('created');
+      const onWall = noteBy(remote, {
+        attributedTo: remote.neighbourId,
+        audience: remote.actorId,
+        cc: [remote.actorId],
+        content: '<p>Hello, neighbour</p>',
+      });
+      const send = (type: string, note: object) =>
+        by(remote, type, note, remote.neighbourId, remote.neighbourKeyId);
+      await send('Create', onWall);
+      // Another server says it is on that wall; or it isn't for everyone.
+      const claimed = noteBy(stranger, { audience: remote.actorId });
+      await by(stranger, 'Create', claimed, stranger.actorId, stranger.keyId);
+      const quiet = noteBy(remote, {
+        attributedTo: remote.neighbourId,
+        audience: remote.actorId,
+        to: [remote.actorId],
+        cc: [],
+      });
+      await send('Create', quiet);
+      await handled(created, 3);
+      expect(await inFeed(olena, onWall.id)).toMatchObject({
+        text: 'Hello, neighbour',
+        wall: { handle: remoteHandle(remote) },
+      });
+      expect(await storedText(claimed.id)).toBeUndefined();
+      expect(await storedText(quiet.id)).toBeUndefined();
+      // Not a friend of the wall's owner.
+      expect(await inFeed(taras, onWall.id)).toBeUndefined();
+
+      const updated = watch('updated');
+      await send('Update', {
+        ...onWall,
+        content: '<p>Edited</p>',
+        updated: '2026-12-02T10:00:00Z',
+      });
+      await send('Update', {
+        ...onWall,
+        audience: undefined,
+        content: '<p>Moved</p>',
+        updated: '2026-12-03T10:00:00Z',
+      });
+      await handled(updated, 2);
+      expect((await inFeed(olena, onWall.id))?.text).toBe('Edited');
+    });
   });
 
   describe('likes of posts on other servers', () => {

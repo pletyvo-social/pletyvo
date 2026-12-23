@@ -25,7 +25,7 @@ import {
   type RemoteActorInput,
 } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
-import { newId } from '../common/ids.js';
+import { newId, newIdAt } from '../common/ids.js';
 import { deletePost } from '../posts/delete-post.js';
 import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import type { PostVisibility } from '../posts/post-options.js';
@@ -33,10 +33,13 @@ import { GroupMember } from '../groups/group-member.entity.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
+import { BetweenServers } from './between-servers.js';
 import { FederatedPosts } from './federated-posts.service.js';
+import { FederationService } from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
+import { Budget } from './relay-budget.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 import { RemotePostPicturesJobs } from './remote-post-pictures.jobs.js';
 
@@ -74,6 +77,8 @@ export class RemotePosts {
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
     private readonly pictures: RemotePostPicturesJobs,
+    private readonly federation: FederationService,
+    private readonly servers: BetweenServers,
   ) {}
 
   /**
@@ -81,9 +86,10 @@ export class RemotePosts {
    * server, attributed to them. A post (no reply) is taken when someone
    * here follows them, and one for their friends only when a friend of
    * theirs is here; a reply goes under what it replies to (`commented()`).
-   * A post that quotes one here they may share is a share of it, as if
-   * made here, and its author is told (`sharedPostOf()`). A group of
-   * another server writes on its own wall as itself, from its own actor.
+   * A post that quotes one they may share is a share of it, as if made
+   * here (`quotedPost()`), and its author here is told. One on the wall of
+   * someone else on their server goes on that wall (`personWallOf()`). A
+   * group of another server writes on its own wall as itself, from its own actor.
    * Stored once, however often it comes (`store()`).
    */
   async created(ctx: InboxContext<void>, create: Create): Promise<void> {
@@ -109,7 +115,8 @@ export class RemotePosts {
     // On the wall of a group of its own server that people here are
     // members of: kept for them, whoever follows its author.
     const group = await this.groupWallOf(note);
-    if (!group && !(await this.followedHere(actorUri.href)))
+    const wall = group ? null : await this.personWallOf(note);
+    if (!group && !wall && !(await this.followedHere(actorUri.href)))
       return this.inbox.ignore(create, 'nobody here follows its actor');
 
     // What the group writes as itself comes from the group.
@@ -131,9 +138,10 @@ export class RemotePosts {
     }
 
     const author = await this.actors.upsertRemote(sender.input);
-    // A quote of a post here is a share of it, as one made here is: the
-    // post shows under its words, without the line that names it.
-    const shared = note.quote && (await this.sharedPostOf(note.quote, author));
+    // A quote of a post is a share of it, as one made here is: the post
+    // shows under its words, without the line that names it.
+    const shared =
+      note.quote && (await this.quotedPost(note.quote, author, new Budget()));
     const id = newId();
     const store = (manager: EntityManager) =>
       this.store(
@@ -142,7 +150,7 @@ export class RemotePosts {
         {
           id,
           authorActorId: author.id,
-          wallActorId: group ? group.actor.id : author.id,
+          wallActorId: group ? group.actor.id : (wall?.id ?? author.id),
           visibility,
           replyToPostId: null,
           sharedPostId: shared ? shared.id : null,
@@ -447,7 +455,14 @@ export class RemotePosts {
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
     if (wall?.type === 'group')
       return groupAudienceOf(note, wall) === post.visibility ? 'same' : null;
-    if (post.wallActorId !== post.authorActorId) return null;
+    // On someone else's wall: public, as all that leaves its server from
+    // there, and still on that wall.
+    if (post.wallActorId !== post.authorActorId)
+      return post.visibility === 'public' &&
+        note.audience === wall?.uri &&
+        note.addressedTo.includes(PUBLIC_COLLECTION.href)
+        ? 'same'
+        : null;
     let audience: PostVisibility | null = 'public';
     if (!note.addressedTo.includes(PUBLIC_COLLECTION.href)) {
       const actor = await update.getActor({
@@ -472,19 +487,27 @@ export class RemotePosts {
    * their server leaves out the quote of what it can't show, as Pletyvo
    * does (FederatedPosts.notes()); while they may share it, a share without
    * its quote is somewhere else. A post of its own still quotes nothing
-   * here it could share (`sharedPostOf()`).
+   * someone here wrote that it could share (`sharedPostOf()`); one of
+   * another server may have come here only since, and it keeps the line
+   * that names it.
    */
   private async sharesWhatItShared(
     post: Post,
     note: RemoteNote,
   ): Promise<boolean> {
     if (!post.sharedPostId) {
-      return (
-        !note.quote ||
-        !(await this.sharedPostOf(
+      const quoted =
+        note.quote &&
+        (await this.sharedPostOf(
           note.quote,
           await this.actorRows.findOneByOrFail({ id: post.authorActorId }),
-        ))
+        ));
+      return (
+        !quoted ||
+        !(await this.actorRows.existsBy({
+          id: quoted.authorActorId,
+          domain: IsNull(),
+        }))
       );
     }
     if (!note.quote) {
@@ -689,25 +712,87 @@ export class RemotePosts {
   }
 
   /**
-   * The post a quote of `uri` shares, as a share made here would
-   * (PostsService.share()): a post of someone here that `sharer` may share
-   * (`isShareableBy()`); for a share, what it shares, if they may share
+   * The wall of someone else on the Note's own server it was written on
+   * (`audience`), when it is public and someone here follows them: their
+   * friends here read it in their feeds, as those there do. Only on that
+   * server, which speaks for both. Null for any other Note: then it is
+   * kept on its author's wall, if someone here follows them.
+   */
+  private async personWallOf(note: RemoteNote): Promise<Actor | null> {
+    if (
+      !note.audience ||
+      note.audience === note.authorUri ||
+      !note.addressedTo.includes(PUBLIC_COLLECTION.href) ||
+      new URL(note.audience).origin !== new URL(note.uri).origin
+    )
+      return null;
+    const wall = await this.actors.findRemote(note.audience);
+    return wall?.type === 'person' && (await this.followedHere(wall.uri))
+      ? wall
+      : null;
+  }
+
+  /**
+   * The post a quote of `uri` by `sharer` shares: one kept here
+   * (`sharedPostOf()`), or one of the sharer's own server not seen here
+   * yet, read from there and kept as its author's, public only. Not from a
+   * third server: the sharer's tells this one of the post's edits and
+   * deletion (FederationDelivery), a third one wouldn't, and nobody has
+   * this server ask another by quoting it. Null when it can't be had: the
+   * quote stays a post of its own, whose words name what it quotes.
+   */
+  async quotedPost(
+    uri: string,
+    sharer: Actor,
+    budget: Budget,
+  ): Promise<Post | null> {
+    const kept = await this.sharedPostOf(uri, sharer);
+    if (kept || new URL(uri).origin !== new URL(sharer.uri).origin) return kept;
+    if (budget.spent() || (await this.posts.existsBy({ uri }))) return null;
+    const ctx = this.federation.context();
+    const signal = AbortSignal.timeout(budget.left());
+    const object = await ctx
+      .lookupObject(uri, {
+        signal,
+        documentLoader: (url: string) => ctx.documentLoader(url, { signal }),
+      })
+      .catch(() => null);
+    if (!(object instanceof Note)) return null;
+    const note = await readRemoteNote(object, 'post');
+    if (
+      !note ||
+      note.uri !== uri ||
+      note.inReplyTo ||
+      new URL(note.authorUri).origin !== new URL(uri).origin ||
+      !note.addressedTo.includes(PUBLIC_COLLECTION.href)
+    )
+      return null;
+    const author = await this.servers.actorAt(note.authorUri, budget);
+    if (!author || author.domain === null) return null;
+    // Where it was written among the rest, not when it came.
+    const id = newIdAt(note.published ?? new Date());
+    const stored = await this.store(this.db.manager, note, {
+      id,
+      authorActorId: author.id,
+      wallActorId: (await this.personWallOf(note))?.id ?? author.id,
+      visibility: 'public',
+      replyToPostId: null,
+    });
+    if (stored) await this.queuePictures(id, note, null);
+    return this.sharedPostOf(uri, sharer);
+  }
+
+  /**
+   * The post kept here that a quote of `uri` shares, as a share made here
+   * would (PostsService.share()): a post, of someone here or elsewhere,
+   * that `sharer` may share (`isShareableBy()`); for a share, what it shares, if they may share
    * that. Null for anything else: the quote stays a post of its own, whose
    * words name what it quotes. Also for the posts of walls on other
    * Pletyvo servers (RemoteWallPosts), kept as their Notes are.
    */
   async sharedPostOf(uri: string, sharer: Actor): Promise<Post | null> {
     const quoted = await this.posts.findOneBy({ uri });
-    if (
-      !quoted ||
-      !(await this.actorRows.existsBy({
-        id: quoted.authorActorId,
-        domain: IsNull(),
-      })) ||
-      !(await this.isShareableBy(quoted, sharer))
-    ) {
-      return null;
-    }
+    if (!quoted || !(await this.isShareableBy(quoted, sharer))) return null;
     if (!quoted.sharedPostId) return quoted;
     const original = await this.posts.findOneBy({ id: quoted.sharedPostId });
     return original && (await this.isShareableBy(original, sharer))

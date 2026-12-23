@@ -41,6 +41,7 @@ describe('readRemoteNote', () => {
       authorUri: AUTHOR,
       inReplyTo: null,
       addressedTo: [PUBLIC_COLLECTION.href, `${AUTHOR}/followers`],
+      audience: null,
       published: new Date('2026-12-01T10:00:00Z'),
       updated: null,
       text: 'Hi there https://example.org/x\n\n<i>',
