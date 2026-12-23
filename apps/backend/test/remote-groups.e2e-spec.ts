@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import sharp from 'sharp';
-import type { Repository } from 'typeorm';
+import { DataSource, type Repository } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { ActivityLog } from '../src/common/activity-log.js';
 import { Post } from '../src/posts/post.entity.js';
@@ -217,6 +217,34 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         (g2) => g2.path === `/group-members-api/groups/${g.slug}`,
       );
       expect(asked.at(-1)?.signedBy).toBe(`${actorUri(t, olena)}#main-key`);
+    });
+
+    it('opens a group at an address kept here for a person who had it before, and its wall', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      // A person had the name there before, and is kept here with it.
+      await t.app.get(DataSource).query(
+        `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+         VALUES ('person', $1, $2, $3, $4, 'Колишній')`,
+        [
+          g.slug,
+          host(),
+          `${a.origin}/users/${g.slug}`,
+          `${a.origin}/users/${g.slug}/inbox`,
+        ],
+      );
+
+      const res = await view(g, olena).expect(200);
+      expect(res.body).toMatchObject({ handle: g.handle, url: g.id });
+      // The name is the group's now: its wall opens too.
+      const wall = await http()
+        .get(`/api/v1/walls/${encodeURIComponent(g.handle)}/posts`)
+        .set(olena.auth)
+        .expect(200);
+      expect(
+        (wall.body.items as { content: string }[]).map((p) => p.content),
+      ).toEqual([expect.stringContaining('For everyone')]);
+      await view(g, olena).expect(200);
     });
 
     it('shows, joins and lists nothing of a group known here once its server is blocked', async () => {

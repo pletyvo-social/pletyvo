@@ -820,7 +820,9 @@ export class RemotePeopleService {
     if (!address) throw notFound();
     let actor: Actor;
     try {
-      actor = await this.remoteActors.find(viewer, address.name, address.host);
+      actor = await this.remoteActors.find(viewer, address.name, address.host, {
+        type: 'person',
+      });
     } catch (error) {
       if (error instanceof AppException && error.getStatus() === 404)
         throw notFound();

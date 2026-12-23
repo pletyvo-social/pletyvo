@@ -986,7 +986,9 @@ export class RemoteGroupsService {
     if ((await this.peers.status(address.host)) === 'no') throw groupNotFound();
     let actor: Actor;
     try {
-      actor = await this.remoteActors.find(viewer, address.name, address.host);
+      actor = await this.remoteActors.find(viewer, address.name, address.host, {
+        type: 'group',
+      });
     } catch (error) {
       if (error instanceof AppException && error.getStatus() === 404)
         throw groupNotFound();

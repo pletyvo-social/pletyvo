@@ -2169,6 +2169,28 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       }
     });
 
+    it('opens a person at an address kept here for a group that had it before, and their wall', async () => {
+      const oksana = person();
+      const olena = await registerUser(t);
+      // A group had the name there before, and is kept here with it.
+      await db().query(
+        `INSERT INTO actors (type, username, domain, uri, inbox_url, display_name)
+         VALUES ('group', $1, $2, $3, $4, 'Колишня група')`,
+        [
+          oksana.name,
+          host(),
+          `${a.origin}/groups/${oksana.name}`,
+          `${a.origin}/groups/${oksana.name}/inbox`,
+        ],
+      );
+
+      const res = await profile(oksana.handle, olena).expect(200);
+      expect(res.body).toMatchObject({ handle: oksana.handle });
+      // The name is theirs now: their wall opens too.
+      await wall(oksana.handle, olena).expect(200);
+      await profile(oksana.handle, olena).expect(200);
+    });
+
     it('finds no person at the address of a group', async () => {
       const id = `${a.origin}/groups/kino`;
       a.webFinger('kino', id);

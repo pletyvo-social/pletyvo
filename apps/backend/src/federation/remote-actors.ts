@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
@@ -91,23 +91,53 @@ export class RemoteActors {
    * The actor at `@name@host` for someone signed in here (`viewer`): the
    * one known here, else `resolve()`d, with the same 403, 404 and 502. On
    * a blocked server, a 403 for one known here too, and nothing is asked.
-   * One not known here is looked up only when `worthAsking()` says so
-   * (asked after the block is checked): a 404 otherwise.
+   * One known here of another `type` than the one asked for (when given)
+   * may be of who had the name there before: looked up as one not known
+   * here, and, when the address names someone else now, the name is
+   * theirs here too (`handOver()`). One not known here is looked up only
+   * when `worthAsking()` says so (asked after the block is checked): a 404
+   * otherwise.
    */
   async find(
     viewer: Viewer,
     name: string,
     host: string,
-    worthAsking?: () => Promise<boolean>,
+    {
+      type,
+      worthAsking,
+    }: {
+      type?: 'group' | 'person';
+      worthAsking?: () => Promise<boolean>;
+    } = {},
   ): Promise<Actor> {
     if (await this.blocks.isBlocked(host)) throw serverBlocked();
     const known = await this.known(name, host);
-    if (!known) {
-      if (worthAsking && !(await worthAsking())) throw notFound();
-      return this.resolve(viewer, name, host);
-    }
-    if (await this.blocks.isBlockedUrl(known.uri)) throw serverBlocked();
-    return known;
+    if (known && (await this.blocks.isBlockedUrl(known.uri)))
+      throw serverBlocked();
+    if (known && (!type || known.type === type)) return known;
+    if (worthAsking && !(await worthAsking())) throw notFound();
+    const actor = await this.resolve(viewer, name, host);
+    if (known && actor.id !== known.id) return this.handOver(known, actor);
+    return actor;
+  }
+
+  /**
+   * Gives `actor`, whom the address of `previous` names now (WebFinger),
+   * that address's name: `previous` keeps theirs no longer, so `known()`
+   * finds `actor` from then on. `actor` as it is then.
+   */
+  private async handOver(previous: Actor, actor: Actor): Promise<Actor> {
+    if (actor.username !== null || previous.domain !== actor.domain)
+      return actor;
+    await this.rows.manager.transaction(async (manager) => {
+      await manager.update(Actor, { id: previous.id }, { username: null });
+      await manager.update(
+        Actor,
+        { id: actor.id, username: IsNull() },
+        { username: previous.username },
+      );
+    });
+    return (await this.rows.findOneBy({ id: actor.id })) ?? actor;
   }
 
   /** A remote actor already stored, by its name (any case) and server. */

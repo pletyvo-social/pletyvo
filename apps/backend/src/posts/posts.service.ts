@@ -294,16 +294,21 @@ export class PostsService {
       if (!viewer?.id) throw wallNotFound();
       let actor: Actor;
       try {
+        // Either type: the wall is of whoever is known by that name here
+        // (a group's or a person's), each read below with its own type.
         actor = await this.remoteActors.find(
           viewer,
           address.name,
           address.host,
-          // Someone not known here, on a server that answers neither for
-          // groups nor for people: no wall there for people here, and
-          // nobody is looked up.
-          async () =>
-            (await this.peers.status(address.host, 'groupMembers')) !== 'no' ||
-            (await this.peers.status(address.host, 'profiles')) !== 'no',
+          {
+            // Someone not known here, on a server that answers neither for
+            // groups nor for people: no wall there for people here, and
+            // nobody is looked up.
+            worthAsking: async () =>
+              (await this.peers.status(address.host, 'groupMembers')) !==
+                'no' ||
+              (await this.peers.status(address.host, 'profiles')) !== 'no',
+          },
         );
       } catch (error) {
         if (error instanceof AppException && error.getStatus() === 404)
