@@ -26,6 +26,11 @@ const FOR_NOW = (status: number) =>
 
 /** What a server is: one that takes group members, one that doesn't, or silent. */
 export type PeerStatus = 'yes' | 'no' | 'unknown';
+/** What a Pletyvo server announces in `metadata.pletyvo`. */
+export type PeerCapability = 'groupMembers' | 'profiles';
+/** What one NodeInfo read says; a server that is not Pletyvo has none. */
+type Capabilities = Record<PeerCapability, boolean>;
+const NONE: Capabilities = { groupMembers: false, profiles: false };
 const USER_AGENT = getUserAgent({ software: `Pletyvo/${SOFTWARE.version}` });
 
 /** `/.well-known/nodeinfo`: where the NodeInfo document is. */
@@ -38,16 +43,34 @@ const NODEINFO_SCHEMAS = [
 ];
 
 /**
- * What NodeInfo says of a server that takes members of groups on other
- * servers: Pletyvo, with `metadata.pletyvo.groupMembers` (1 for this
- * version of it; later versions count up).
+ * What NodeInfo says of a Pletyvo server: `metadata.pletyvo.groupMembers`
+ * (it takes members of groups on other servers) and `profiles` (it answers
+ * for its people's profiles); each 1 for this version, later versions count up.
  */
-const groupMembersSchema = z.object({
+const pletyvoSchema = z.object({
   software: z.object({ name: z.literal(SOFTWARE.name) }),
   metadata: z.object({
-    pletyvo: z.object({ groupMembers: z.int().min(1) }),
+    pletyvo: z.object({
+      groupMembers: z.int().min(1).optional(),
+      profiles: z.int().min(1).optional(),
+    }),
   }),
 });
+
+/** A server in mind: its answer, until when it is believed. */
+interface Known {
+  until: number;
+  answer: Promise<Capabilities | 'unknown'>;
+  /** The answer once it is in. */
+  settled?: Capabilities | 'unknown';
+}
+
+/** What a server's answer says of `capability`. */
+const statusOf = (
+  answer: Capabilities | 'unknown',
+  capability: PeerCapability,
+): PeerStatus =>
+  answer === 'unknown' ? 'unknown' : answer[capability] ? 'yes' : 'no';
 
 /** A request that never reached the server, or got no answer in time. */
 class Unreachable extends Error {
@@ -70,10 +93,7 @@ class Unreachable extends Error {
  */
 @Injectable()
 export class GroupPeers {
-  private readonly known = new Map<
-    string,
-    { until: number; answer: Promise<PeerStatus> }
-  >();
+  private readonly known = new Map<string, Known>();
 
   constructor(
     @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
@@ -81,23 +101,51 @@ export class GroupPeers {
   ) {}
 
   /** Whether the server at `host` (a name, with a port in development) takes group members. */
-  async supports(host: string): Promise<boolean> {
-    return (await this.status(host)) === 'yes';
+  async supports(
+    host: string,
+    capability: PeerCapability = 'groupMembers',
+  ): Promise<boolean> {
+    return (await this.status(host, capability)) === 'yes';
   }
 
   /**
-   * What the server at `host` is: `yes`, it takes group members; `no`, its
+   * What the server at `host` is: `yes`, it has `capability`; `no`, its
    * NodeInfo says otherwise (or it has none); `unknown`, it didn't answer,
    * or answered nothing yet (a server error, too many requests). Silence is
    * never remembered as a no.
    */
-  status(host: string): Promise<PeerStatus> {
+  async status(
+    host: string,
+    capability: PeerCapability = 'groupMembers',
+  ): Promise<PeerStatus> {
+    return statusOf(await this.lookup(host), capability);
+  }
+
+  /**
+   * What `status()` says of the server at `host` when its answer is in
+   * mind now; null when it isn't, and then it is asked in the background,
+   * for the next time. Never waits: for what a page shows without waiting
+   * for another server (counts and likes, RemoteGroupsService.states()).
+   */
+  cached(
+    host: string,
+    capability: PeerCapability = 'groupMembers',
+  ): PeerStatus | null {
+    const known = this.known.get(host.toLowerCase());
+    if (known?.settled && this.clock.now() < known.until)
+      return statusOf(known.settled, capability);
+    // Shared with a lookup already running; never throws (`ask()`).
+    void this.lookup(host);
+    return null;
+  }
+
+  private lookup(host: string): Promise<Capabilities | 'unknown'> {
     const key = host.toLowerCase();
     const known = this.known.get(key);
     if (known && this.clock.now() < known.until) return known.answer;
     // Kept while it runs, so questions at once share one lookup; its
     // lifetime is set once the answer is in.
-    const entry = { until: Infinity, answer: this.ask(key) };
+    const entry: Known = { until: Infinity, answer: this.ask(key) };
     this.known.delete(key);
     this.known.set(key, entry);
     // The oldest answers go once too many servers are in mind.
@@ -105,14 +153,15 @@ export class GroupPeers {
       const oldest = this.known.keys().next().value!;
       this.known.delete(oldest);
     }
-    void entry.answer.then((status) => {
+    void entry.answer.then((answer) => {
+      entry.settled = answer;
       entry.until =
         this.clock.now() +
-        (status === 'yes'
-          ? YES_TTL_MS
-          : status === 'no'
-            ? NO_TTL_MS
-            : UNKNOWN_TTL_MS);
+        (answer === 'unknown'
+          ? UNKNOWN_TTL_MS
+          : answer.groupMembers || answer.profiles
+            ? YES_TTL_MS
+            : NO_TTL_MS);
     });
     return entry.answer;
   }
@@ -122,32 +171,35 @@ export class GroupPeers {
     return this.known.size;
   }
 
-  private async ask(host: string): Promise<PeerStatus> {
+  private async ask(host: string): Promise<Capabilities | 'unknown'> {
     const plain = this.settings.allowInsecure && this.settings.httpLookup;
     for (const scheme of plain ? ['https', 'http'] : ['https']) {
       try {
-        return (await this.read(`${scheme}://${host}`)) ? 'yes' : 'no';
+        return await this.read(`${scheme}://${host}`);
       } catch (error) {
         // Refused (no TLS there, in development): plain http next, when allowed.
-        if (!(error instanceof Unreachable)) return 'no';
+        if (!(error instanceof Unreachable)) return NONE;
         if (!error.refused) return 'unknown';
       }
     }
     return 'unknown';
   }
 
-  /** Whether `origin`'s NodeInfo says it takes group members. */
-  private async read(origin: string): Promise<boolean> {
+  /** What `origin`'s NodeInfo says it does. */
+  private async read(origin: string): Promise<Capabilities> {
     const discovery = discoverySchema.safeParse(
       await this.json(new URL('/.well-known/nodeinfo', origin)),
     );
-    if (!discovery.success) return false;
+    if (!discovery.success) return NONE;
     const link = discovery.data.links.find((l) =>
       NODEINFO_SCHEMAS.includes(l.rel),
     );
     const href = link && new URL(link.href);
-    if (!href || href.origin !== new URL(origin).origin) return false;
-    return groupMembersSchema.safeParse(await this.json(href)).success;
+    if (!href || href.origin !== new URL(origin).origin) return NONE;
+    const info = pletyvoSchema.safeParse(await this.json(href));
+    if (!info.success) return NONE;
+    const { groupMembers, profiles } = info.data.metadata.pletyvo;
+    return { groupMembers: !!groupMembers, profiles: !!profiles };
   }
 
   /**

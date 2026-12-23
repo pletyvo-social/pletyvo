@@ -8,9 +8,12 @@ import { ProfileAppearance } from './profile-appearance.entity.js';
 import { ProfileSettings } from './profile-settings.entity.js';
 import { Profile } from './profile.entity.js';
 import { ProfilePolicy } from './profile.policy.js';
-import { ProfilesController } from './profiles.controller.js';
 import { ProfilesService } from './profiles.service.js';
 
+/**
+ * People's profiles here. Their client routes (ProfilesController) are
+ * RemotePeopleModule's, which answers for people elsewhere too.
+ */
 @Module({
   imports: [
     TypeOrmModule.forFeature([Profile, ProfileAppearance, ProfileSettings]),
@@ -19,7 +22,6 @@ import { ProfilesService } from './profiles.service.js';
     InstanceModule,
     MediaModule,
   ],
-  controllers: [ProfilesController],
   providers: [ProfilesService, ProfilePolicy],
   exports: [ProfilesService],
 })

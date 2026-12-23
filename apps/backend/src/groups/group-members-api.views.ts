@@ -12,7 +12,7 @@ import {
 /** A time, as JSON carries it: read back into a Date by the asking server. */
 const time = () => z.coerce.date();
 /** An address on the web: http(s) only, whatever else a URL may be. */
-const webUrl = () => z.url({ protocol: /^https?$/ }).max(2048);
+export const webUrl = () => z.url({ protocol: /^https?$/ }).max(2048);
 /** Safe HTML, as long as the asking server reads (it reads it as text). */
 const html = () => z.string().max(100_000);
 
@@ -103,6 +103,11 @@ export const remoteGroupPostSchema = z
     pinned: z.boolean(),
     createdAt: time(),
     editedAt: time().nullable(),
+    quote: webUrl()
+      .optional()
+      .describe(
+        "For a share, the ActivityPub id of the post it shares, as its Note names it (`quoteUrl`); its `contentHtml` ends with the line naming it then, as the Note's content does. Left out otherwise.",
+      ),
   })
   .meta({ id: 'RemoteGroupPost' });
 export type RemoteGroupPost = z.infer<typeof remoteGroupPostSchema>;
@@ -139,6 +144,13 @@ export const remotePostStateSchema = z
     likes: z.int().min(0),
     comments: z.int().min(0),
     liked: z.boolean().describe('Whether the asking person likes it.'),
+    commentsFromAskingServer: z
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Of `comments`, those written by people of the asking person's server, so that it counts its own as it keeps them. Older servers leave it out.",
+      ),
   })
   .meta({ id: 'RemotePostState' });
 export type RemotePostState = z.infer<typeof remotePostStateSchema>;

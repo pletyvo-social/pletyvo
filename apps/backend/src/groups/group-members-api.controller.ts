@@ -17,7 +17,6 @@ import type { Request, Response } from 'express';
 import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import { SignedRequests } from '../federation/signed-requests.js';
-import { parseAddress } from '../instance/address.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { type PageQuery, pageQuerySchema } from '../posts/post.schemas.js';
 import { GROUP_MEMBERS_API_THROTTLE } from '../rate-limit/rate-limit.module.js';
@@ -74,13 +73,21 @@ const POST_NOT_FOUND = {
       "No such post or comment on a group's wall here, or the person may not read it.",
   },
 };
+/** What is only read: a person's wall here too (PeopleApiController). */
+const SHARED_POST_NOT_FOUND = {
+  [HttpStatus.NOT_FOUND]: {
+    POST_NOT_FOUND:
+      "No such post on a group's or a person's wall here, or the person may not read it.",
+  },
+};
 
 /**
  * The API between Pletyvo servers for members of groups here who live on
  * another server (docs/urls.md, docs/guide/federation.md): their server
  * relays what they ask, signed with their key, and this server answers as
- * the group's authority. Outside the client API; nothing in it may be kept
- * by a shared cache.
+ * the group's authority. Its counts and comments of posts serve people's
+ * walls here too (PeopleApiController), read only. Outside the client
+ * API; nothing in it may be kept by a shared cache.
  */
 @Throttle(GROUP_MEMBERS_API_THROTTLE)
 @Controller({ path: 'group-members-api', version: VERSION_NEUTRAL })
@@ -204,7 +211,7 @@ export class GroupMembersApiController {
 
   @ApiRoute({
     summary: 'How posts stand, for another server',
-    description: `${BETWEEN_SERVERS} Likes and comments of up to 50 group posts, and whether the person likes each; those they may not read are left out.`,
+    description: `${BETWEEN_SERVERS} Likes and comments of up to 50 posts on groups' or people's walls here, and whether the person likes each; those they may not read are left out.`,
     access: 'public',
     response: {
       status: HttpStatus.OK,
@@ -255,11 +262,11 @@ export class GroupMembersApiController {
   }
 
   @ApiRoute({
-    summary: "A group post's comments, for another server",
-    description: `${BETWEEN_SERVERS} Newest first, as the person may read them.`,
+    summary: "A post's comments, for another server",
+    description: `${BETWEEN_SERVERS} Of a post on a group's or a person's wall here, newest first, as the person may read them.`,
     access: 'public',
     response: { description: 'A page.', schema: remoteCommentPageSchema },
-    errors: { ...SIGNED, ...POST_NOT_FOUND },
+    errors: { ...SIGNED, ...SHARED_POST_NOT_FOUND },
   })
   @Get('posts/comments')
   async comments(
@@ -325,20 +332,13 @@ export class GroupMembersApiController {
   }
 
   /**
-   * Who asks: a person of another server whose key signed the request; 401
-   * otherwise. One with an address only: moderators here name members by
-   * it, so a group, or someone without one, would be a member nobody here
-   * could remove.
+   * Who asks: a person of another server whose key signed the request, one
+   * with an address (`SignedRequests.person()`); 401 otherwise.
    */
   private async signer(req: Request, res: Response): Promise<Actor> {
     res.setHeader('Cache-Control', 'private, no-store');
-    const signer = await this.signed.signer(req);
-    if (
-      !signer ||
-      signer.type !== 'person' ||
-      !signer.username ||
-      !parseAddress(`@${signer.username}@${signer.domain}`)
-    )
+    const signer = await this.signed.person(req);
+    if (!signer)
       throw new AppException(
         HttpStatus.UNAUTHORIZED,
         'SIGNATURE_REQUIRED',

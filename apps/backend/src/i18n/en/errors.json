@@ -42,7 +42,8 @@
     "failed": "Some fields are filled in incorrectly."
   },
   "profiles": {
-    "notFound": "This profile doesn't exist."
+    "notFound": "This profile doesn't exist.",
+    "remoteUnreachable": "Can't reach {server} right now."
   },
   "posts": {
     "commentTooLong": "A comment can be at most {max} characters long.",
@@ -64,7 +65,7 @@
     "lastOwner": "The group needs an owner. Make someone else an owner first.",
     "banned": "You've been banned from this group.",
     "inviteOnly": "This group is by invitation only.",
-    "remoteUnreachable": "Can't reach {{server}} right now.",
+    "remoteUnreachable": "Can't reach {server} right now.",
     "remoteMemberRole": "Roles above member are for people of this server, for now.",
     "remoteUnsupported": "This server can't join groups here yet.",
     "membershipExists": "This person is already a member, has asked to join, is invited or is banned.",

@@ -22,6 +22,8 @@ import {
   postChange,
   reactionChange,
 } from '../federation/federation-outbox.js';
+import { GroupPeers } from '../federation/group-peers.js';
+import { RemoteActors } from '../federation/remote-actors.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
 import { RemoteGroupsService } from '../groups/remote-groups.service.js';
@@ -34,6 +36,7 @@ import { PersonasService } from '../personas/personas.service.js';
 import { type PostAuthor, PostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { RemotePeopleService } from '../profiles/remote-people.service.js';
 import { atLeast, type GroupRole } from '../groups/group-options.js';
 import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
@@ -84,6 +87,13 @@ const postNotFound = () =>
     HttpStatus.NOT_FOUND,
     'POST_NOT_FOUND',
     'errors.posts.notFound',
+  );
+
+const wallNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'WALL_NOT_FOUND',
+    'errors.posts.wallNotFound',
   );
 
 const NO_LIKES: LikesView = { count: 0, liked: false };
@@ -145,6 +155,9 @@ export class PostsService {
     private readonly walls: WallsService,
     private readonly groups: GroupsService,
     private readonly remoteGroups: RemoteGroupsService,
+    private readonly remotePeople: RemotePeopleService,
+    private readonly remoteActors: RemoteActors,
+    private readonly peers: GroupPeers,
     private readonly profiles: ProfilesService,
     private readonly personas: PersonasService,
     private readonly postAs: PostAs,
@@ -274,16 +287,41 @@ export class PostsService {
     viewer: Viewer | null,
     page: PageQuery,
   ): Promise<PostPage> {
-    // A group of another Pletyvo server: what its server shows the viewer,
-    // kept here; what is kept here while it is silent.
-    if (this.remoteGroups.address(wallName)) {
-      if (!viewer)
-        throw new AppException(
-          HttpStatus.NOT_FOUND,
-          'WALL_NOT_FOUND',
-          'errors.posts.wallNotFound',
+    // A group or a person of another Pletyvo server: what their server
+    // shows the viewer, kept here; what is kept here while it is silent.
+    const address = this.remotePeople.address(wallName);
+    if (address) {
+      if (!viewer?.id) throw wallNotFound();
+      let actor: Actor;
+      try {
+        // Either type: the wall is of whoever is known by that name here
+        // (a group's or a person's), each read below with its own type.
+        actor = await this.remoteActors.find(
+          viewer,
+          address.name,
+          address.host,
+          {
+            // Someone not known here, on a server that answers neither for
+            // groups nor for people: no wall there for people here, and
+            // nobody is looked up.
+            worthAsking: async () =>
+              (await this.peers.status(address.host, 'groupMembers')) !==
+                'no' ||
+              (await this.peers.status(address.host, 'profiles')) !== 'no',
+          },
         );
-      const found = await this.remoteGroups.wall(viewer, wallName, page);
+      } catch (error) {
+        if (error instanceof AppException && error.getStatus() === 404)
+          throw wallNotFound();
+        throw error;
+      }
+      const found =
+        actor.type === 'group'
+          ? await this.remoteGroups.wall(viewer, wallName, page)
+          : actor.type === 'person'
+            ? await this.remotePeople.wall(viewer, wallName, page)
+            : null;
+      if (!found) throw wallNotFound();
       if (!found.unreachable) {
         return {
           items: await this.views(found.posts, viewer),
@@ -294,7 +332,7 @@ export class PostsService {
         whereTopLevel(
           this.posts
             .createQueryBuilder('post')
-            .where('post.wallActorId = :wall', { wall: found.group.id }),
+            .where('post.wallActorId = :wall', { wall: actor.id }),
           'post',
         ),
         viewer,
@@ -540,19 +578,21 @@ export class PostsService {
   ): Promise<CommentPage> {
     const { post } = await this.visible(postId, viewer);
     if (post.replyToPostId) throw postNotFound();
-    // On a group of another server: everyone's, as its server shows them.
-    if (viewer && (await this.remoteGroups.onRemoteWall(post))) {
-      const found = await this.remoteGroups.comments(viewer, post, {
-        cursor,
-        limit,
-      });
+    // On a group of another server, or a person's whose server answers
+    // for its people: everyone's, as its server shows them.
+    const found =
+      viewer &&
+      (await this.remoteGroups.comments(viewer, post, { cursor, limit }));
+    if (found) {
       const views = await this.commentViews(found.comments, viewer);
       return {
         items: views.map((view) => ({
           ...view,
           likes: found.likes.get(view.id) ?? view.likes,
           // Edited there, if at all.
-          permissions: { ...view.permissions, edit: false },
+          permissions: found.editedThere
+            ? { ...view.permissions, edit: false }
+            : view.permissions,
         })),
         nextCursor: found.nextCursor,
       };
@@ -612,7 +652,7 @@ export class PostsService {
       return row;
     });
     if (added) this.recordLike(post, 'liked', user, added.uri);
-    return this.likesOf(post.id, user);
+    return this.likesAfter(user, post);
   }
 
   /**
@@ -657,7 +697,20 @@ export class PostsService {
       if (liked) this.recordLike(liked, 'unliked', user, removed.uri);
     }
     const { post } = await this.visible(id, user);
-    return this.likesOf(post.id, user);
+    return this.likesAfter(user, post);
+  }
+
+  /**
+   * A post's or comment's likes as the user sees them now that they liked
+   * it or took it back, as a reload shows them: on the wall of a person of
+   * another server, as counted there with their own like (`views()`,
+   * `comments()`); otherwise, or while that server doesn't say, here.
+   */
+  private async likesAfter(user: Viewer, post: Post): Promise<LikesView> {
+    return (
+      (await this.remoteGroups.likesThere(user, post)) ??
+      this.likesOf(post.id, user)
+    );
   }
 
   /**
@@ -1299,7 +1352,8 @@ export class PostsService {
     viewer: Viewer | null,
   ): Promise<PostView[]> {
     if (posts.length === 0) return [];
-    // Posts of groups of other servers: their likes and comments as counted there.
+    // Posts of groups and people of other servers: their likes and
+    // comments as counted there.
     const remote = await this.remoteGroups.states(viewer, posts);
     const shared = await this.sharedPosts(posts, viewer);
     const originals = [...shared.values()];

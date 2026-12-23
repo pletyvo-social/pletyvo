@@ -219,6 +219,9 @@ describe('NotificationListeners (database)', () => {
       inboxUrl: `https://remote.example/users/r${people}/inbox`,
       sharedInboxUrl: null,
       displayName: null,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
   };

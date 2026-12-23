@@ -61,6 +61,10 @@ export class ProfileAppearance {
   })
   avatar?: Media;
 
+  /** Remote actors: the address the avatar copy came from. */
+  @Column('text', { name: 'avatar_source', nullable: true })
+  avatarSource: string | null;
+
   /** A `cover` picture. */
   @Column('uuid', { name: 'cover_media_id', nullable: true })
   coverMediaId: string | null;
@@ -71,6 +75,10 @@ export class ProfileAppearance {
     foreignKeyConstraintName: 'profile_appearance_cover_media_id_fkey',
   })
   cover?: Media;
+
+  /** Remote actors: the address the cover copy came from. */
+  @Column('text', { name: 'cover_source', nullable: true })
+  coverSource: string | null;
 
   /** Checked by `layoutSchema` on the way in. */
   @Column('jsonb', {

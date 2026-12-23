@@ -27,9 +27,12 @@ import {
   type ProfileView,
   profileViewSchema,
 } from './profile.views.js';
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { ApiRoute } from '../openapi/api-route.js';
+import { ThrottleAddress } from '../rate-limit/rate-limit.module.js';
 import { ProfilesService } from './profiles.service.js';
+import { RemotePeopleService } from './remote-people.service.js';
 
 /** The raw `:username` (the guard runs before pipes); anything else becomes '' and is refused. */
 const usernameOf = (context: ExecutionContext): string =>
@@ -37,11 +40,15 @@ const usernameOf = (context: ExecutionContext): string =>
     .catch('')
     .parse(context.switchToHttp().getRequest<Request>().params.username);
 
-/** People's profiles. `me` stands for the signed-in user. */
+/**
+ * People's profiles. `me` stands for the signed-in user; `@name@server`, a
+ * person of another server (RemotePeopleService).
+ */
 @Controller('profiles')
 export class ProfilesController {
   constructor(
     private readonly profiles: ProfilesService,
+    private readonly remote: RemotePeopleService,
     private readonly follows: FollowsService,
   ) {}
 
@@ -106,22 +113,31 @@ export class ProfilesController {
   @ApiRoute({
     summary: "A person's profile",
     description:
-      "Open to anyone; what it shows depends on who asks and the owner's settings.",
+      "Open to anyone; what it shows depends on who asks and the owner's settings. `:username` may be the address of a person of another server (`@name@server`), for people signed in here: their page is asked of their server in the user's name, and shows what it shows them. While it is silent, what their public actor document carries (`unreachable`); for a server that doesn't answer for its people, the basics (`elsewhere`).",
     access: 'optional',
     response: { description: 'The profile.', schema: profileViewSchema },
     errors: {
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.NOT_FOUND]: {
         PROFILE_NOT_FOUND:
-          'No local person by that name, or their profile is for signed-in people only.',
+          'No local person by that name, or their profile is for signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user.',
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE:
+          "The server of an address of another server didn't answer, and nobody by that address is known here (one known shows what is known here instead, `unreachable`).",
       },
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'username' })
   @Get(':username')
   view(
     @Param('username', { schema: usernameParamSchema }) username: string,
     @CurrentUser() viewer: User | undefined,
   ): Promise<ProfileView> {
+    // `@name@server` of another server: asked there, in the viewer's name.
+    if (this.remote.address(username))
+      return this.remote.view(viewer ?? null, username);
     return this.profiles.view(username, viewer ?? null);
   }
 

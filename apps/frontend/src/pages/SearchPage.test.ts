@@ -186,6 +186,13 @@ describe('SearchPage', () => {
     await open('/search?q=bob&tab=people')
 
     const [bobRow, bandRow] = [...host.querySelectorAll('li')]
+    // His name opens his page in the app, by his address; the group's, its own server's page.
+    const bobName = [...bobRow.querySelectorAll('a')].find((a) => a.textContent === 'Bob')!
+    expect(bobName.getAttribute('href')).toBe('/u/@bob@b.localhost:3102')
+    expect(bobName.target).toBe('')
+    const bandName = [...bandRow.querySelectorAll('a')].find((a) => a.textContent === 'Bob’s band')!
+    expect(bandName.getAttribute('href')).toBe('https://b.localhost:3102/users/bobs_band')
+    expect(bandName.target).toBe('_blank')
     expect(bobRow.querySelector('button')?.textContent).toBe('Додати в друзі')
     const bobServer = [...bobRow.querySelectorAll('a')].find((a) => a.textContent === 'Відкрити на b.localhost:3102')
     expect(bobServer?.href).toBe('https://b.localhost:3102/users/bob')
@@ -209,7 +216,12 @@ describe('SearchPage', () => {
     await open('/search?q=@myroslava@hromada.example')
     expect(calls).toEqual(['/search/address?address=%40myroslava%40hromada.example'])
     expect(text()).toContain('За адресою')
-    expect(text()).toContain('Знайдено на hromada.example')
+    expect(text()).toContain('Знайдено на hromada.example.')
+    // Their page opens here, asked of their server through this one.
+    expect(text()).not.toContain('Сторінка відкриється на тому сервері')
+    const name = [...host.querySelectorAll('a')].find((a) => a.textContent === 'Мирослава')!
+    expect(name.getAttribute('href')).toBe('/u/@myroslava@hromada.example')
+    expect(name.target).toBe('')
   })
 
   it('tells a missing person from a silent server, and offers to try the server again', async () => {

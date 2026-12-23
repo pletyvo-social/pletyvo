@@ -11,7 +11,7 @@ docker compose run --rm migrate && docker compose up -d
 
 With `PLETYVO_VERSION=latest` in `.env`, `pull` fetches the newest release. With a release's tag, change it to the new one first.
 
-The reverse proxy's configuration isn't in the images: `caddy/Caddyfile` is your own copy. When a release changes it (its notes say so), take the new `caddy/Caddyfile` from the release, keeping what you changed in yours, and restart Caddy so it reads it: `docker compose restart caddy`. The release that brings group profiles adds `/personas/*` to the paths sent to the backend; without it, other servers can't reach them.
+The reverse proxy's configuration isn't in the images: `caddy/Caddyfile` is your own copy. When a release changes it (its notes say so), take the new `caddy/Caddyfile` from the release, keeping what you changed in yours, and restart Caddy so it reads it: `docker compose restart caddy`. The release that brings group profiles adds `/personas/*` to the paths sent to the backend; without it, other servers can't reach them. The release that opens profiles to people of other servers adds `/people-api/*`; without it, people elsewhere can't open the profiles of people here.
 
 People who have Pletyvo open don't need to reload it themselves. An open tab or installed app looks for a new web app every hour and whenever it comes back to the front. Once it has one, it shows "A new version of Pletyvo is ready" with a Reload button, and loads the new version by itself on the next move to another page, or once it's in the background with nothing unsent in it (typed text or pictures picked for a post). The upgrade to the release that brings this is the exception: a tab or installed app opened before it keeps the old web app, which can't move by itself. It needs reloading or reopening by hand, sometimes twice (the first time can still bring up the old version), and moves by itself on every later upgrade.
 
@@ -47,7 +47,7 @@ Back up three things:
 
 The `caddy-data` volume holds the TLS certificate; without it Caddy simply asks Let's Encrypt for a new one. CrowdSec's volumes hold its bans and settings, which it rebuilds too.
 
-Redis holds a cache, the queue of activities waiting to be delivered to other servers, and the Web Push notifications waiting to be sent. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
+Redis holds a cache, the queue of activities waiting to be delivered to other servers, the Web Push notifications waiting to be sent, and the pictures of people on other servers waiting to be copied. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
 
 ```bash
 # Database

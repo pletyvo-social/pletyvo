@@ -725,14 +725,9 @@ export class FederatedPosts {
               ],
               ccs: [],
             };
-      const quote = post.sharedPostId && quotes.get(post.sharedPostId);
-      // A share without words whose post is gone or hidden from other
-      // servers says so in a line rather than as an empty Note; the same
-      // line whichever it is, so it tells nothing about why. A post of
-      // pictures alone has no words: its attachments are what it says.
-      const content = quote
-        ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
-        : post.contentHtml || (post.sharedPostId ? this.unavailableHtml() : '');
+      const quote =
+        (post.sharedPostId && quotes.get(post.sharedPostId)) || null;
+      const content = this.contentOf(post, quote);
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
@@ -837,6 +832,55 @@ export class FederatedPosts {
       tos: note.toIds,
       ccs: note.ccIds,
     });
+  }
+
+  /**
+   * What the Notes of the posts `ids` say (`notes()`), by post: their
+   * words, and for a share the post it quotes as its Note names it
+   * (`quote`, its id), for the APIs between servers, which answer a post
+   * as other servers read it over ActivityPub. Posts that aren't there are
+   * left out.
+   */
+  async said(
+    ids: string[],
+  ): Promise<Map<string, { content: string; quote: string | null }>> {
+    if (ids.length === 0) return new Map();
+    const posts = await this.posts.find({
+      select: { id: true, contentHtml: true, sharedPostId: true },
+      where: { id: In(ids) },
+    });
+    const sharedIds = [
+      ...new Set(posts.flatMap((post) => post.sharedPostId ?? [])),
+    ];
+    const quotes = new Map(
+      (sharedIds.length > 0 ? await this.quotable(sharedIds) : []).map(
+        (post) => [post.id, post.uri],
+      ),
+    );
+    return new Map(
+      posts.map((post) => {
+        const quote =
+          (post.sharedPostId && quotes.get(post.sharedPostId)) || null;
+        return [post.id, { content: this.contentOf(post, quote), quote }];
+      }),
+    );
+  }
+
+  /**
+   * A Note's content: the post's words, and for a share that quotes a post
+   * (`quote`, `quotable()`) the line naming it, for servers that show no
+   * quotes. A share without words whose post is gone or hidden from other
+   * servers says so in a line rather than as an empty Note; the same line
+   * whichever it is, so it tells nothing about why. A post of pictures
+   * alone has no words: its attachments are what it says.
+   */
+  private contentOf(
+    post: Pick<Post, 'contentHtml' | 'sharedPostId'>,
+    quote: string | null,
+  ): string {
+    return quote
+      ? `${post.contentHtml}<p class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></p>`
+      : post.contentHtml || (post.sharedPostId ? this.unavailableHtml() : '');
   }
 
   /**

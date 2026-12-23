@@ -99,6 +99,9 @@ describe('Reaching blocked servers (e2e)', () => {
       inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: null,
       displayName: null,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     await blocks.block(admin, 'blocked-alias.example');
@@ -128,6 +131,9 @@ describe('Reaching blocked servers (e2e)', () => {
       inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: null,
       displayName: null,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     await blocks.block(admin, 'blocked-messages.example');

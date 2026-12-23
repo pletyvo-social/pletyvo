@@ -74,3 +74,5 @@ export const MAX_MUSIC_LENGTH = 500;
 
 /** A favourite quote. */
 export const MAX_QUOTE_LENGTH = 300;
+/** The longest bio, local or kept from another server. */
+export const MAX_SUMMARY_LENGTH = 2000;

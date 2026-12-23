@@ -1,7 +1,7 @@
 import { api, ApiError } from './api'
 import { uploadImage } from './media'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
-import type { Image } from './views'
+import { type Image, personPath } from './views'
 
 /*
  * Photo albums: the backend's `/albums` and `/profiles/{username}/albums`
@@ -72,7 +72,7 @@ export type PostPhoto = { image: Image; postId: string; createdAt: string }
 
 /** Where a person's photos are: `/me/photos` for the user, else `/u/:username/photos`. */
 export function photosPath(username: string | undefined): string {
-  return username ? `/u/${encodeURIComponent(username)}/photos` : '/me/photos'
+  return username ? `${personPath(username)}/photos` : '/me/photos'
 }
 
 export const albumPath = (id: string) => `/albums/${id}`

@@ -132,6 +132,9 @@ describe('ActorsService (database)', () => {
       inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: null,
       displayName: null,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     const first = await actors.upsertRemote(
@@ -155,6 +158,46 @@ describe('ActorsService (database)', () => {
       displayName: 'Олена',
     });
     expect(await db.getRepository(Actor).countBy({ domain })).toBe(2);
+  });
+
+  it('upsertRemote keeps the summary and pictures, and sets documentReadAt', async () => {
+    const domain = 'pictures.example';
+    const input = {
+      type: 'person' as const,
+      uri: `https://${domain}/users/1`,
+      username: 'pic',
+      domain,
+      inboxUrl: `https://${domain}/users/1/inbox`,
+      sharedInboxUrl: null,
+      displayName: 'Pic',
+      summary: 'About me',
+      iconUrl: `https://${domain}/a.webp`,
+      imageUrl: `https://${domain}/c.webp`,
+      publicKeyPem: null,
+    };
+    const stored = await actors.upsertRemote(input);
+    expect(stored).toMatchObject({
+      summary: 'About me',
+      iconUrl: input.iconUrl,
+      imageUrl: input.imageUrl,
+    });
+    expect(stored.documentReadAt).toBeInstanceOf(Date);
+
+    // A later document without them clears them.
+    const cleared = await actors.upsertRemote({
+      ...input,
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
+    });
+    expect(cleared).toMatchObject({
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
+    });
+    expect(cleared.documentReadAt!.getTime()).toBeGreaterThanOrEqual(
+      stored.documentReadAt!.getTime(),
+    );
   });
 
   it('refuses a local actor whose name is not lower-case or has no name', async () => {
@@ -188,6 +231,9 @@ describe('ActorsService (database)', () => {
       inboxUrl: `https://${domain}/inbox`,
       sharedInboxUrl: null,
       displayName: 'Віра',
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     for (const actor of [person, group, remote]) {

@@ -38,7 +38,9 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { i18nOptions } from './i18n/i18n.options.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 import { PostsModule } from './posts/posts.module.js';
+import { PeopleApiModule } from './profiles/people-api.module.js';
 import { ProfilesModule } from './profiles/profiles.module.js';
+import { RemotePeopleModule } from './profiles/remote-people.module.js';
 import { SearchModule } from './search/search.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -93,6 +95,8 @@ import { UsersModule } from './users/users.module.js';
     NotificationsModule,
     FederationModule,
     SearchModule,
+    PeopleApiModule,
+    RemotePeopleModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

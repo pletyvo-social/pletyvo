@@ -193,7 +193,10 @@
       "quote": "Quote"
     },
     "banned": "This account is banned on this server.",
-    "bannedName": "Banned User"
+    "bannedName": "Banned User",
+    "unreachable": "{{server}} isn't answering; showing what this server knows.",
+    "elsewhere": "Their full page is on {{server}}.",
+    "openElsewhere": "Open it on {{server}}"
   },
   "profileEdit": {
     "title": "Edit profile",
@@ -1066,7 +1069,7 @@
       "unreachable": "{{server}} isn't answering. It may be down. Try again later.",
       "self": "This is your address. Share it so people can find you.",
       "here": "This person is on your server.",
-      "elsewhere": "Found on {{server}}. Their page opens on that server."
+      "elsewhere": "Found on {{server}}."
     }
   },
   "postPage": {

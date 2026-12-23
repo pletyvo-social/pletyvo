@@ -235,7 +235,7 @@ To check what systemd makes of the units before starting them:
 
 ## A worker beside the backend
 
-By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push and the cleanups of old data. That work can run in containers of its own instead, workers, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, workers, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
 
 The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` installs one backend that does it all. Start the worker before turning the work off on the backend, so the work never stops:
 
@@ -267,16 +267,19 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    journalctl --user -u pletyvo-backend -o cat | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, and the sign-up emails (with `SMTP_HOST` set):
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, the pictures to copy, and the sign-up emails (with `SMTP_HOST` set):
 
    ```bash
    podman exec pletyvo-postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
    podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:remote-actor-pictures:wait
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
 
    With `REQUIRE_EMAIL_CONFIRMATION=true`, also sign up with an address of yours and check the code arrives: the worker sends it, and only a worker that reaches the mail server can.
+
+   The first start after the upgrade that brought copies of pictures from other servers reads again every person there who follows someone here or whom someone here follows. So for a while after it the pictures list can hold hundreds of jobs or more: they are done at most two a second, however many workers run. That list should only shrink.
 
    If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
 

@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
+import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { logFailure } from './federation-logging.js';
 import {
@@ -54,5 +55,22 @@ export class SignedRequests {
       logFailure(this.logger, 'Reading who signed a request failed', error);
       return null;
     }
+  }
+
+  /**
+   * Who asks through an API between Pletyvo servers (for groups, for
+   * people): a person of another server whose key signed the request, one
+   * with an address; null otherwise. Group moderators here name members by
+   * that address, so a group, or someone without one, would be a member
+   * nobody here could remove; and what a person may see goes by who they
+   * are, which only a person is.
+   */
+  async person(req: Request): Promise<Actor | null> {
+    const signer = await this.signer(req);
+    return signer?.type === 'person' &&
+      signer.username &&
+      parseAddress(`@${signer.username}@${signer.domain}`)
+      ? signer
+      : null;
   }
 }

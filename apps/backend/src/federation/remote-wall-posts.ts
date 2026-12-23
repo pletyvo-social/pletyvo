@@ -1,0 +1,415 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import {
+  type DataSource,
+  type EntityManager,
+  IsNull,
+  LessThan,
+  Repository,
+} from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
+import { newIdAt } from '../common/ids.js';
+import type {
+  RemoteGroupPost,
+  RemoteImage,
+} from '../groups/group-members-api.views.js';
+import { GroupMember } from '../groups/group-member.entity.js';
+import { removeCopiedPictures } from '../media/media.cleanup.js';
+import { MAX_POST_LENGTH, MAX_POST_MEDIA } from '../posts/post-options.js';
+import { PostMedia } from '../posts/post-media.entity.js';
+import { Post } from '../posts/post.entity.js';
+import { renderPlainText } from '../posts/render-post.js';
+import { BetweenServers } from './between-servers.js';
+import { lockBefriendedHere } from './posts-for-friends.js';
+import { type Budget, inTurns, LATER } from './relay-budget.js';
+import { withoutQuoteLine } from './remote-note.js';
+import { RemotePictures } from './remote-pictures.js';
+import { RemotePosts } from './remote-posts.js';
+import { cutPlainText, htmlToPlainText } from './remote-text.js';
+
+/** Pictures of one post fetched at once. */
+const PICTURES_AT_ONCE = 4;
+
+/**
+ * A line naming the post a Note quotes, as servers write it for those
+ * that show no quotes (FederatedPosts.contentOf()), in plain text.
+ */
+const QUOTE_LINE = /^RE: https?:\/\/\S+$/;
+
+/** The lines of plain text naming what it quotes. */
+const quoteLines = (text: string): Set<string> =>
+  new Set(text.split('\n').filter((line) => QUOTE_LINE.test(line)));
+
+/** The words of a post of a wall elsewhere, as RemotePosts keeps a Note's. */
+const wordsOf = (contentHtml: string) => {
+  const text = htmlToPlainText(contentHtml, MAX_POST_LENGTH);
+  return { text, html: renderPlainText(text) };
+};
+
+/** The words of a share of a post here, without the line naming it. */
+const shareWordsOf = (contentHtml: string, quote: string) => {
+  const text = cutPlainText(
+    withoutQuoteLine(contentHtml, quote, MAX_POST_LENGTH),
+    MAX_POST_LENGTH,
+  );
+  return { text, html: text ? renderPlainText(text) : '' };
+};
+
+/**
+ * A post of a wall on another Pletyvo server, as its server answers it,
+ * with the visibility it gets here (a group's `members` is `followers`).
+ */
+export type KeptWallPost = Omit<RemoteGroupPost, 'visibility'> & {
+  visibility: 'public' | 'followers' | 'wall_only';
+};
+
+/** A time another server gives, never later than now. */
+export const notLater = (time: Date | null): Date | null =>
+  time && new Date(Math.min(time.getTime(), Date.now()));
+
+/** Whether `uri` is an address of `actor`'s own server. */
+export function ofServer(actor: Actor, uri: string): boolean {
+  try {
+    return new URL(uri).origin === new URL(actor.uri).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The posts of walls on other Pletyvo servers that their servers show
+ * people here, kept here by uri (as RemotePosts keeps those its server
+ * sends), with their pictures copied here.
+ */
+@Injectable()
+export class RemoteWallPosts {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @InjectRepository(Post) private readonly posts: Repository<Post>,
+    @InjectRepository(Actor) private readonly actorRows: Repository<Actor>,
+    private readonly servers: BetweenServers,
+    private readonly pictures: RemotePictures,
+    private readonly remotePosts: RemotePosts,
+  ) {}
+
+  /**
+   * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
+   * server sends: its words read as plain text (its HTML is not trusted),
+   * dated when it says it was written but never later than now. A share
+   * as its Note: of a post here, a share of it, without the line naming
+   * it (RemotePosts.sharedPostOf()); of anything else, its words and that
+   * line. One for followers only while someone here may read it
+   * (`readHere()`): an active member of the group whose wall it is, or a
+   * friend of its author. Null when its author can't be read.
+   */
+  async keep(
+    wall: Actor,
+    item: KeptWallPost,
+    budget: Budget,
+    asked: Date,
+  ): Promise<Post | null> {
+    // Only a post of the wall's own server, written there (phase 1: its
+    // people write there): never one of this server or a third one.
+    if (!ofServer(wall, item.uri) || !ofServer(wall, item.author.uri))
+      return null;
+    const known = await this.posts.findOneBy({ uri: item.uri });
+    if (known) {
+      // Kept for this wall alone: a post, never a comment.
+      if (known.replyToPostId !== null) return null;
+      if (
+        known.wallActorId !== wall.id &&
+        !(await this.moveToWall(wall, known, item))
+      )
+        return null;
+      const words = await this.wordsOfKnown(known, item);
+      // An answer that drops what it quotes changes nothing of its words.
+      const now = words ? item : { ...item, editedAt: known.editedAt };
+      const { text, html } = words ?? {
+        text: known.contentSource,
+        html: known.contentHtml,
+      };
+      // Forgotten when nobody here was a member (RemoteGroupMemberships
+      // .forget()): back, as its server shows it now.
+      if (known.deletedAt)
+        return this.revive(wall, known, now, text, html, budget, asked);
+      return this.refreshContent(known, now, budget, text, html);
+    }
+    const author = await this.servers.actorAt(item.author.uri, budget);
+    if (!author) return null;
+    // A quote of a post here is a share of it, as RemotePosts.created()
+    // keeps the Note.
+    const shared =
+      item.quote && (await this.remotePosts.sharedPostOf(item.quote, author));
+    const { text, html } =
+      shared && item.quote
+        ? shareWordsOf(item.contentHtml, item.quote)
+        : wordsOf(item.contentHtml);
+    const { visibility } = item;
+    const insert = (manager: EntityManager) =>
+      manager
+        .createQueryBuilder()
+        .insert()
+        .into(Post)
+        .values({
+          // Where it was written among the rest, not when it came.
+          id: newIdAt(item.createdAt),
+          uri: item.uri,
+          authorActorId: author.id,
+          wallActorId: wall.id,
+          visibility,
+          replyToPostId: null,
+          sharedPostId: shared ? shared.id : null,
+          contentSource: text,
+          contentHtml: html,
+          createdAt: () => 'LEAST(CAST(:published AS timestamptz), now())',
+          editedAt: notLater(item.editedAt),
+        })
+        .setParameter('published', item.createdAt)
+        .orIgnore()
+        .returning('id')
+        .execute();
+    // Whether this request stored it (one at the same time found it stored).
+    let stored: boolean;
+    if (visibility === 'followers') {
+      const kept = await this.db.transaction(async (manager) => {
+        if (!(await this.readHere(manager, wall, author.id))) return null;
+        return (await insert(manager)).raw.length > 0;
+      });
+      if (kept === null) return null;
+      stored = kept;
+    } else {
+      stored = (await insert(this.db.manager)).raw.length > 0;
+    }
+    const post = await this.posts.findOneBy({ uri: item.uri });
+    if (post && stored)
+      await this.keepPictures(post, author, item.media, budget);
+    return post;
+  }
+
+  /**
+   * The words a post kept here takes from what its server answers now, as
+   * its Note would bring them (RemotePosts.updated()); null when the
+   * answer drops what it quotes, which never takes the words it has. A
+   * share of a post here keeps its words without the line naming it while
+   * the answer quotes what it shares (or a share of that); any other post
+   * keeps every line naming what it quotes (`RE: {link}`, `QUOTE_LINE`).
+   * What it shares gone there since, or an answer that leaves the quote
+   * out, would blank or cut it.
+   */
+  private async wordsOfKnown(
+    known: Post,
+    item: KeptWallPost,
+  ): Promise<{ text: string; html: string } | null> {
+    if (known.sharedPostId) {
+      const quoted = item.quote
+        ? await this.posts.findOneBy({ uri: item.quote })
+        : null;
+      return quoted &&
+        item.quote &&
+        (quoted.id === known.sharedPostId ||
+          quoted.sharedPostId === known.sharedPostId)
+        ? shareWordsOf(item.contentHtml, item.quote)
+        : null;
+    }
+    const words = wordsOf(item.contentHtml);
+    const lines = quoteLines(words.text);
+    return [...quoteLines(known.contentSource ?? '')].every((line) =>
+      lines.has(line),
+    )
+      ? words
+      : null;
+  }
+
+  /**
+   * A newer revision can remove a picture without changing the text.
+   * Keep later Updates and retry missing pictures only for the current revision.
+   */
+  async refreshContent(
+    known: Post,
+    item: Pick<KeptWallPost, 'editedAt' | 'media'>,
+    budget: Budget,
+    text = known.contentSource,
+    html = known.contentHtml,
+  ) {
+    const { editedAt, media } = item;
+    if (known.editedAt && (!editedAt || editedAt < known.editedAt))
+      return known;
+    if (
+      known.contentSource !== text ||
+      (editedAt && (!known.editedAt || editedAt > known.editedAt))
+    ) {
+      await this.db.transaction(async (manager) => {
+        const query = manager
+          .getRepository(Post)
+          .createQueryBuilder()
+          .update(Post)
+          .set({
+            contentSource: text,
+            contentHtml: html,
+            editedAt: notLater(editedAt),
+          })
+          .where({ id: known.id, deletedAt: IsNull() });
+        if (editedAt)
+          query.andWhere(
+            '(edited_at IS NULL OR edited_at < LEAST(CAST(:edited AS timestamptz), now()))',
+            { edited: editedAt },
+          );
+        else query.andWhere('edited_at IS NULL');
+        const result = await query.execute();
+        if (result.affected && !media.length)
+          await removeCopiedPictures(manager, known.id);
+      });
+      known = await this.posts.findOneByOrFail({ id: known.id });
+    }
+    if (
+      media.length &&
+      !known.deletedAt &&
+      !(known.editedAt && (!editedAt || editedAt < known.editedAt)) &&
+      !(await this.db.manager.existsBy(PostMedia, { postId: known.id }))
+    ) {
+      const author = await this.actorRows.findOneBy({
+        id: known.authorActorId,
+      });
+      if (author) await this.keepPictures(known, author, media, budget);
+    }
+    return known;
+  }
+
+  /**
+   * A post forgotten here (deleted when nobody here was a member of its
+   * group, or a friend of its author: one for followers) brought back as
+   * its server shows it: words, pictures, its place. Only while someone
+   * here may read it again (`readHere()`), and only when it was forgotten
+   * before its page was `asked` for: deleted since, its server's deletion
+   * came meanwhile. Null when it can't be.
+   */
+  private async revive(
+    wall: Actor,
+    known: Post,
+    item: KeptWallPost,
+    text: string | null,
+    html: string,
+    budget: Budget,
+    asked: Date,
+  ): Promise<Post | null> {
+    if (known.visibility !== 'followers') return null;
+    const revived = await this.db.transaction(async (manager) => {
+      if (
+        known.visibility === 'followers' &&
+        !(await this.readHere(manager, wall, known.authorActorId))
+      )
+        return false;
+      const { affected } = await manager.update(
+        Post,
+        { id: known.id, deletedAt: LessThan(asked) },
+        {
+          deletedAt: null,
+          contentSource: text,
+          contentHtml: html,
+          editedAt: notLater(item.editedAt),
+        },
+      );
+      return !!affected;
+    });
+    if (!revived) return null;
+    const post = await this.posts.findOneByOrFail({ id: known.id });
+    const author = await this.actorRows.findOneBy({ id: post.authorActorId });
+    if (author) await this.keepPictures(post, author, item.media, budget);
+    return post;
+  }
+
+  /**
+   * Whether someone here may read a post for followers on `wall` by
+   * `authorId`, held so until `manager`'s transaction ends: on a group's
+   * wall, an active member of the group (its row read `FOR SHARE`, so the
+   * last member leaving meanwhile either comes first or waits and takes
+   * the post with the rest: RemoteGroupMemberships.forget()); on a
+   * person's, a friend of its author (`lockBefriendedHere()`, as
+   * RemotePosts keeps the posts for friends their server sends, and
+   * `forgetPostsForFriends()` forgets them).
+   */
+  private async readHere(
+    manager: EntityManager,
+    wall: Actor,
+    authorId: string,
+  ): Promise<boolean> {
+    if (wall.type !== 'group') return lockBefriendedHere(manager, authorId);
+    await manager.query('SELECT id FROM actors WHERE id = $1 FOR SHARE', [
+      wall.id,
+    ]);
+    return manager.existsBy(GroupMember, {
+      groupActorId: wall.id,
+      status: 'active',
+    });
+  }
+
+  /**
+   * A public post of the wall kept here on its author's own wall, before
+   * anyone here was a member (RemotePosts, for someone who follows them),
+   * moved onto the wall's: its server lists it there. Whether it is on
+   * the wall now.
+   */
+  private async moveToWall(
+    wall: Actor,
+    known: Post,
+    item: KeptWallPost,
+  ): Promise<boolean> {
+    if (
+      known.wallActorId !== known.authorActorId ||
+      known.visibility !== 'public' ||
+      item.visibility !== 'public'
+    )
+      return false;
+    const author = await this.actorRows.findOneBy({ uri: item.author.uri });
+    if (author?.id !== known.authorActorId) return false;
+    const { affected } = await this.posts.update(
+      { id: known.id, wallActorId: known.authorActorId },
+      { wallActorId: wall.id },
+    );
+    if (!affected) return false;
+    known.wallActorId = wall.id;
+    return true;
+  }
+
+  /**
+   * Copies a kept post's pictures here, in order, as its own (post_media),
+   * unless it has some already: all of them at once, or none while one may
+   * still come (LATER: the next request copies them again), leaving out
+   * those that can't be had. Once, however many requests copy them at the
+   * same time: the first to write them wins. What isn't written is left
+   * unattached, for the media cleanup.
+   */
+  private async keepPictures(
+    post: Post,
+    author: Actor,
+    pictures: RemoteImage[],
+    budget: Budget,
+  ): Promise<void> {
+    const copied = await inTurns(
+      pictures.slice(0, MAX_POST_MEDIA),
+      PICTURES_AT_ONCE,
+      (picture) => this.pictures.copy(author, picture, 'post_image', budget),
+    );
+    if (copied.includes(LATER)) return;
+    const ids = copied.filter((id) => typeof id === 'string');
+    if (ids.length === 0) return;
+    await this.db.transaction(async (manager) => {
+      // Held until written, so of two requests the second finds them.
+      const current = await manager.findOne(Post, {
+        where: { id: post.id, deletedAt: IsNull() },
+        lock: { mode: 'for_no_key_update' },
+      });
+      if (!current || current.editedAt?.getTime() !== post.editedAt?.getTime())
+        return;
+      if (await manager.existsBy(PostMedia, { postId: post.id })) return;
+      await manager.insert(
+        PostMedia,
+        ids.map((mediaId, position) => ({
+          postId: post.id,
+          mediaId,
+          position,
+        })),
+      );
+    });
+  }
+}

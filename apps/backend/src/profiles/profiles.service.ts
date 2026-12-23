@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -19,10 +20,15 @@ import { ActivityLog } from '../common/activity-log.js';
 import { FollowsService } from '../follows/follows.service.js';
 import { AppException } from '../common/app.exception.js';
 import { updateIfAny } from '../common/update-if-any.js';
+import { actorUpdated } from '../federation/federation-outbox.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
-import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
+import {
+  whereShownElsewhere,
+  whereTopLevel,
+  whereVisible,
+} from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import type { Viewer } from '../common/viewer.js';
 import { User } from '../users/user.entity.js';
@@ -63,6 +69,7 @@ export class ProfilesService {
     private readonly activity: ActivityLog,
     private readonly media: MediaService,
     private readonly follows: FollowsService,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** The default rows for a new local person, in the registration's transaction. */
@@ -73,10 +80,12 @@ export class ProfilesService {
   }
 
   /**
-   * A local person's profile for `viewer` (null: not signed in). A profile
-   * the viewer may not see is a 404, like one that doesn't exist.
+   * A local person's profile for `viewer` (null: not signed in; one without
+   * an account here: a person of another server, who sees what a visitor
+   * sees). A profile the viewer may not see is a 404, like one that
+   * doesn't exist.
    */
-  async view(username: string, viewer: User | null): Promise<ProfileView> {
+  async view(username: string, viewer: Viewer | null): Promise<ProfileView> {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
     // A ban replaces the whole profile with a notice, for everyone who may
@@ -93,7 +102,7 @@ export class ProfilesService {
   /** The settings of `actorId`'s profile, if the viewer may see it; a 404 otherwise. */
   async visibleSettings(
     actorId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<ProfileSettings> {
     const settings = await this.settingsIfShown(actorId, viewer);
     if (!settings) throw notFound();
@@ -210,6 +219,13 @@ export class ProfilesService {
       birthDateVisibility,
     } = input;
     const { accent, coverPattern, layout, avatarMediaId, coverMediaId } = input;
+    // What other servers show of them (FederatedActors.document()).
+    const shownElsewhere = [
+      displayName,
+      summary,
+      avatarMediaId,
+      coverMediaId,
+    ].some((value) => value !== undefined);
     await this.db.transaction(async (manager) => {
       if (avatarMediaId)
         await this.media.claim(manager, actor.id, [avatarMediaId], 'avatar');
@@ -233,7 +249,10 @@ export class ProfilesService {
         { actorId: actor.id },
         { accent, coverPattern, layout, avatarMediaId, coverMediaId },
       );
+      if (shownElsewhere)
+        await this.outbox.add(manager, actorUpdated({ actorId: actor.id }));
     });
+    if (shownElsewhere) this.outbox.notify();
     this.activity.record('profile.updated', {
       userId: user.id,
       actorId: actor.id,
@@ -253,12 +272,12 @@ export class ProfilesService {
     input: UpdateSettingsInput,
   ): Promise<ProfileSettingsView> {
     const { profileVisibility, wallPolicy, locale, colorScheme } = input;
-    await this.db.transaction(async (manager) => {
+    const told = await this.db.transaction(async (manager) => {
       await updateIfAny(
         manager,
         ProfileSettings,
         { actorId: user.actorId },
-        { profileVisibility, wallPolicy },
+        { wallPolicy },
       );
       await updateIfAny(
         manager,
@@ -266,7 +285,31 @@ export class ProfilesService {
         { id: user.id },
         { locale, colorScheme },
       );
+      // Only a change: setting it to what it is tells other servers nothing.
+      const changed =
+        profileVisibility !== undefined &&
+        (
+          await manager.update(
+            ProfileSettings,
+            {
+              actorId: user.actorId,
+              profileVisibility: Not(profileVisibility),
+            },
+            { profileVisibility },
+          )
+        ).affected === 1;
+      if (!changed) return false;
+      // Hidden: their hidden document goes out this once (ActorFederation).
+      await this.outbox.add(
+        manager,
+        actorUpdated({
+          actorId: user.actorId,
+          ...(profileVisibility === 'signed_in' && { hidden: true }),
+        }),
+      );
+      return true;
     });
+    if (told) this.outbox.notify();
     this.activity.record('profile.settings_updated', {
       userId: user.id,
       actorId: user.actorId,
@@ -294,11 +337,14 @@ export class ProfilesService {
   /** `settings`: the profile's, already read for this viewer. */
   private async viewOf(
     actor: Actor,
-    viewer: User | null,
+    viewer: Viewer | null,
     settings?: ProfileSettings,
   ): Promise<ProfileView> {
     settings ??= await this.visibleSettings(actor.id, viewer);
     const isOwner = viewer?.actorId === actor.id;
+    // Someone of another server is not signed in here: they see what a
+    // visitor sees.
+    const signedIn = viewer !== null && viewer.id !== null;
     const [
       profile,
       appearance,
@@ -316,16 +362,20 @@ export class ProfilesService {
         .getRepository(GroupMember)
         .countBy({ memberActorId: actor.id, status: 'active' }),
       this.follows.friendCount(actor.id),
-      whereVisible(
-        whereTopLevel(
-          this.db
-            .getRepository(Post)
-            .createQueryBuilder('post')
-            .where('post.wallActorId = :wall', { wall: actor.id }),
+      whereShownElsewhere(
+        whereVisible(
+          whereTopLevel(
+            this.db
+              .getRepository(Post)
+              .createQueryBuilder('post')
+              .where('post.wallActorId = :wall', { wall: actor.id }),
+            'post',
+          ),
           'post',
+          viewer?.actorId ?? null,
         ),
         'post',
-        viewer?.actorId ?? null,
+        viewer,
       ).getCount(),
       this.db.manager.countBy(StickerPack, {
         ownerActorId: actor.id,
@@ -338,7 +388,7 @@ export class ProfilesService {
         .innerJoin('photo.album', 'album')
         .where('album.ownerActorId = :owner', { owner: actor.id })
         .getCount(),
-      postPhotos(this.db, actor.id, viewer?.actorId ?? null).getCount(),
+      postPhotos(this.db, actor.id, viewer).getCount(),
       viewer && !isOwner
         ? this.follows.friendship(viewer.actorId, actor.id)
         : undefined,
@@ -353,7 +403,7 @@ export class ProfilesService {
     const birthDateShown =
       isOwner ||
       profile.birthDateVisibility === 'everyone' ||
-      (profile.birthDateVisibility === 'signed_in' && viewer !== null);
+      (profile.birthDateVisibility === 'signed_in' && signedIn);
     // A block the owner took off the page stays theirs to edit, unseen by others.
     const blockShown = (section: 'music' | 'quote') =>
       isOwner || appearance.layout.sections.includes(section);
@@ -387,10 +437,10 @@ export class ProfilesService {
       isOwner,
       banned: false,
       // Their own page only: what the app needs to show the Moderation page.
-      ...(isOwner && { admin: viewer.role === 'admin' }),
+      ...(isOwner && 'role' in viewer && { admin: viewer.role === 'admin' }),
       ...(friendship && { friendship }),
       permissions: {
-        post: viewer !== null && canPostOnWall(settings.wallPolicy, isOwner),
+        post: signedIn && canPostOnWall(settings.wallPolicy, isOwner),
       },
       createdAt: actor.createdAt,
     };

@@ -466,6 +466,9 @@ describe('E2EE account (e2e)', () => {
         inboxUrl: `${uri}/inbox`,
         sharedInboxUrl: null,
         displayName: null,
+        summary: null,
+        iconUrl: null,
+        imageUrl: null,
         publicKeyPem: null,
       });
       const input = async (keyVersion: number) =>

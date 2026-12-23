@@ -11,5 +11,8 @@ export default defineConfig({
     include: ['test/**/*.e2e-spec.ts', 'src/**/*.db-spec.ts'],
     globalSetup: ['test/support/global-setup.ts'],
     setupFiles: ['test/support/setup-database.ts'],
+    // An app starting (its queue workers, the backfill read at startup)
+    // or closing in a hook, while other files run beside it.
+    hookTimeout: 30_000,
   },
 });

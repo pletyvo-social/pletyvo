@@ -54,6 +54,7 @@ export class RemoteServer {
     string,
     (
       url: URL,
+      signedBy: string | null,
     ) => number | object | Uint8Array | Promise<number | object | Uint8Array>
   >();
   /** Paths that never answer (`hang()`), until `unhang()`. */
@@ -76,6 +77,11 @@ export class RemoteServer {
     body: unknown;
     signedBy: string | null;
   }[] = [];
+  /**
+   * Fields over the actor's own document (`/actor`), as its server would
+   * change them: an avatar (`icon`), a cover (`image`), a bio (`summary`).
+   */
+  actorFields: Record<string, unknown> = {};
   private server!: Server;
   private keys!: CryptoKeyPair;
   private publicKeyPem!: string;
@@ -92,7 +98,9 @@ export class RemoteServer {
       if (remote.hanging.has(new URL(req.url!, 'http://x').pathname)) return;
       if (req.method === 'GET' && req.url === '/actor') {
         res.writeHead(200, { 'Content-Type': 'application/activity+json' });
-        res.end(JSON.stringify(remote.actorDocument()));
+        res.end(
+          JSON.stringify({ ...remote.actorDocument(), ...remote.actorFields }),
+        );
         return;
       }
       if (req.method === 'GET' && req.url === '/neighbour') {
@@ -143,22 +151,26 @@ export class RemoteServer {
       const compute =
         req.method === 'GET' && remote.computed.get(asked.pathname);
       if (compute) {
-        void Promise.resolve(compute(asked)).then((answer) => {
-          if (typeof answer === 'number') {
-            res.writeHead(answer).end();
-          } else if (answer instanceof Reply) {
-            res.writeHead(answer.status, {
-              'Content-Type': 'application/json',
-            });
-            res.end(JSON.stringify(answer.body));
-          } else if (answer instanceof Uint8Array) {
-            res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-            res.end(answer);
-          } else {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(answer));
-          }
-        });
+        void Promise.resolve(compute(asked, signerOf(req.headers))).then(
+          (answer) => {
+            if (typeof answer === 'number') {
+              res.writeHead(answer).end();
+            } else if (answer instanceof Reply) {
+              res.writeHead(answer.status, {
+                'Content-Type': 'application/json',
+              });
+              res.end(JSON.stringify(answer.body));
+            } else if (answer instanceof Uint8Array) {
+              res.writeHead(200, {
+                'Content-Type': 'application/octet-stream',
+              });
+              res.end(answer);
+            } else {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify(answer));
+            }
+          },
+        );
         return;
       }
       const answer =
@@ -240,12 +252,16 @@ export class RemoteServer {
 
   /**
    * GETs of `path`, whatever their query, answer what `answer` makes of
-   * the address asked: a status code, or JSON (200); once it resolves, when
-   * it is a promise (something done while this server answers).
+   * the address asked and of who signed the request (the key id, null when
+   * unsigned): a status code, or JSON (200); once it resolves, when it is a
+   * promise (something done while this server answers).
    */
   serveWith(
     path: string,
-    answer: (url: URL) => number | object | Promise<number | object>,
+    answer: (
+      url: URL,
+      signedBy: string | null,
+    ) => number | object | Promise<number | object>,
   ): void {
     this.computed.set(path, answer);
   }
@@ -333,11 +349,13 @@ export class RemoteServer {
   /**
    * Answers NodeInfo as a Pletyvo server does, taking members of groups on
    * other servers (`metadata.pletyvo.groupMembers`) unless `groupMembers`
-   * is false: then as an older Pletyvo.
+   * is false, and answering for its people's profiles
+   * (`metadata.pletyvo.profiles`) unless `profiles` is false.
    */
   speaksPletyvo({
     groupMembers = true,
-  }: { groupMembers?: boolean } = {}): void {
+    profiles = true,
+  }: { groupMembers?: boolean; profiles?: boolean } = {}): void {
     this.serveWith('/.well-known/nodeinfo', () => ({
       links: [
         {
@@ -353,7 +371,15 @@ export class RemoteServer {
       services: { inbound: [], outbound: [] },
       openRegistrations: true,
       usage: { users: {}, localPosts: 0 },
-      metadata: groupMembers ? { pletyvo: { groupMembers: 1 } } : {},
+      metadata:
+        groupMembers || profiles
+          ? {
+              pletyvo: {
+                ...(groupMembers && { groupMembers: 1 }),
+                ...(profiles && { profiles: 1 }),
+              },
+            }
+          : {},
     }));
   }
 

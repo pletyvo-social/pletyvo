@@ -79,6 +79,16 @@ export type ProfileView = {
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
   friendship?: Friendship
   permissions: { post: boolean }
+  /**
+   * A person of another Pletyvo server whose server didn't answer: only what
+   * this server knows of them (name, bio, avatar, maybe the cover), no counts.
+   */
+  unreachable?: boolean
+  /**
+   * A person of another server that doesn't answer for its people: only the
+   * name, handle, avatar and bio; their full page is at `url`.
+   */
+  elsewhere?: boolean
 }
 
 /**
@@ -218,20 +228,44 @@ export type NotificationView = {
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
-/** The name to show: the display name, else the username or handle. */
+/**
+ * The name to show: the display name, else the username. A person of
+ * another server goes by their address (`@olena@b.example`) where a username
+ * would be, and is named by its name part (`olena`), as one here is.
+ */
 export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle' | 'banned'>): string {
   // Banned: the name goes with the avatar; the handle still says which account it is.
   if (actor.banned) return i18n.t('profile.bannedName')
-  return actor.displayName?.trim() || actor.username || actor.handle || '?'
+  const username = actor.username || actor.handle || ''
+  return actor.displayName?.trim() || (/^@(.+)@[^@]+$/.exec(username)?.[1] ?? username) || '?'
+}
+
+/**
+ * A name as one segment of a path: an address of another server stays
+ * readable (`@`, and `:` of a port), while what its server allows in a name
+ * (`?`, `#`, `%`, `/`) can't end the path or lead to another page.
+ */
+const segment = (name: string) => encodeURIComponent(name).replace(/%40|%3A/g, decodeURIComponent)
+
+/** A person's page: `/u/:username`, or `/u/@name@server` for a person of another server. */
+export function personPath(username: string): string {
+  return `/u/${segment(username)}`
+}
+
+/** A group's page: `/g/:slug`, or `/g/@name@server` for a group of another server. */
+export function groupPath(slug: string): string {
+  return `/g/${segment(slug)}`
 }
 
 /** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
-  // A group of another Pletyvo server opens here too, by its full address.
-  if (actor.type === 'group')
-    return serverOf(actor.handle) !== serverOf(myHandle) && actor.handle ? `/g/${actor.handle}` : `/g/${actor.username}`
   if (actor.type === 'persona') return `/persona/${actor.username}`
-  return actor.handle === myHandle ? '/me' : `/u/${actor.username}`
+  // A group or person of another server opens here too, by their full address.
+  const elsewhere = !!actor.handle && serverOf(actor.handle) !== serverOf(myHandle)
+  const name = (elsewhere ? actor.handle : actor.username) ?? ''
+  if (actor.type === 'group') return groupPath(name)
+  if (elsewhere) return personPath(name)
+  return actor.handle === myHandle ? '/me' : personPath(name)
 }
 
 // Not `header`: an avatar in the header would vanish into it.

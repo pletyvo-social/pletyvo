@@ -179,7 +179,7 @@ export class FederationDelivery {
     const { ctx, signal } = handOff;
     // Whatever is on a group's wall goes to the servers of its members on
     // other servers too; a post for its members, to them alone.
-    const memberServers = await this.remoteMembers(post.wallActorId);
+    const memberServers = await this.follows.remoteMembers(post.wallActorId);
     const forMembers =
       post.visibility === 'followers' &&
       (await this.actorRows.existsBy({ id: post.wallActorId, type: 'group' }));
@@ -343,30 +343,6 @@ export class FederationDelivery {
       author.id,
       ...(group ? [group.actor.id] : []),
     ]);
-  }
-
-  /**
-   * The active members of the group `groupActorId` who live on other
-   * servers (none when it is no group): their servers get what is on its
-   * wall, posts for its members too (GroupMembershipFederation told them
-   * of the membership).
-   */
-  private async remoteMembers(groupActorId: string): Promise<RemoteFollower[]> {
-    const actors = await this.actorRows
-      .createQueryBuilder('actor')
-      .where('actor.domain IS NOT NULL')
-      .andWhere(
-        `actor.id IN (SELECT "m"."member_actor_id" FROM "group_members" "m"
-          WHERE "m"."group_actor_id" = :group AND "m"."status" = 'active')`,
-        { group: groupActorId },
-      )
-      .orderBy('actor.id')
-      .getMany();
-    return actors.map((actor) => ({
-      uri: actor.uri,
-      inboxUrl: actor.inboxUrl,
-      sharedInboxUrl: actor.sharedInboxUrl,
-    }));
   }
 
   /**

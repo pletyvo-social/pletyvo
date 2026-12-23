@@ -11,8 +11,11 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
+import { SERVER_BLOCKED } from '../federation/remote-actors.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { usernameParamSchema } from '../profiles/profile.schemas.js';
+import { RemotePeopleService } from '../profiles/remote-people.service.js';
+import { ThrottleAddress } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import {
   MAX_ALBUM_PHOTOS,
@@ -46,54 +49,76 @@ import { AlbumsService } from './albums.service.js';
 const PROFILE_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
     PROFILE_NOT_FOUND:
-      'No local person by that name, or their profile is hidden from the user.',
+      'No local person by that name, or their profile is hidden from the user. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user.',
   },
 };
 const ALBUM_NOT_FOUND = {
   ALBUM_NOT_FOUND:
-    'No such album, or its owner’s profile is hidden from the user.',
+    'No such album, or its owner’s profile is hidden from the user. For one of a person of another server: not signed in, or their server no longer shows it to the user.',
 };
+/** What a person of another server's albums and photos may answer besides. */
+const ELSEWHERE = {
+  [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
+  [HttpStatus.BAD_GATEWAY]: {
+    REMOTE_SERVER_UNREACHABLE:
+      "The server of the person (another Pletyvo server) didn't answer, or not as it should. What is kept here of their albums isn't shown in its place.",
+    SERVER_UNREACHABLE:
+      "The server of an address of another server didn't answer, and nobody by that address is known here.",
+  },
+};
+const ADDRESS_NOTE =
+  ' `:username` may be the address of a person of another Pletyvo server (`@name@server`), for people signed in here: asked of their server in the user’s name, it shows what that server shows them (none when it doesn’t answer for its people).';
 const NOT_OWNER = {
   [HttpStatus.FORBIDDEN]: { FORBIDDEN: 'It’s someone else’s album.' },
 };
 
-/** A person's photos: their albums, and the pictures of their own posts. */
+/**
+ * A person's photos: their albums, and the pictures of their own posts.
+ * `@name@server`: a person of another server (RemotePeopleService).
+ */
 @Controller('profiles')
 export class ProfilePhotosController {
-  constructor(private readonly albums: AlbumsService) {}
+  constructor(
+    private readonly albums: AlbumsService,
+    private readonly remote: RemotePeopleService,
+  ) {}
 
   @ApiRoute({
     summary: "A person's photo albums",
-    description:
-      'For whoever may see the profile. Also counts and previews the pictures of their own posts on their wall that the viewer may read.',
+    description: `For whoever may see the profile. Also counts and previews the pictures of their own posts on their wall that the viewer may read.${ADDRESS_NOTE}`,
     access: 'optional',
     response: { description: 'The albums.', schema: albumListSchema },
-    errors: PROFILE_NOT_FOUND,
+    errors: { ...PROFILE_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'username' })
   @Get(':username/albums')
   list(
     @Param('username', { schema: usernameParamSchema }) username: string,
     @CurrentUser() viewer: User | undefined,
   ): Promise<AlbumList> {
+    if (this.remote.address(username))
+      return this.remote.albums(viewer ?? null, username);
     return this.albums.list(username, viewer ?? null);
   }
 
   @ApiRoute({
     summary: "The pictures of a person's own posts",
-    description:
-      'Those on their own wall that the viewer may read, a page of posts at a time, newest first.',
+    description: `Those on their own wall that the viewer may read, a page of posts at a time, newest first.${ADDRESS_NOTE}`,
     access: 'optional',
     response: { description: 'A page of photos.', schema: postPhotoPageSchema },
-    errors: PROFILE_NOT_FOUND,
+    errors: { ...PROFILE_NOT_FOUND, ...ELSEWHERE },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'username' })
   @Get(':username/photos')
   postPhotos(
     @Param('username', { schema: usernameParamSchema }) username: string,
     @Query({ schema: postPhotosQuerySchema }) query: PostPhotosQuery,
     @CurrentUser() viewer: User | undefined,
   ): Promise<PostPhotoPage> {
+    if (this.remote.address(username))
+      return this.remote.postPhotos(viewer ?? null, username, query);
     return this.albums.postPhotos(username, viewer ?? null, query);
   }
 }
@@ -128,11 +153,21 @@ export class AlbumsController {
 
   @ApiRoute({
     summary: 'An album and its photos',
+    description:
+      'One of a person of another Pletyvo server is asked of their server in the user’s name, for people signed in here, and shows what it shows them.',
     access: 'optional',
     response: { description: 'The album.', schema: albumViewSchema },
-    errors: { [HttpStatus.NOT_FOUND]: ALBUM_NOT_FOUND },
+    errors: {
+      [HttpStatus.NOT_FOUND]: ALBUM_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
+      [HttpStatus.BAD_GATEWAY]: {
+        REMOTE_SERVER_UNREACHABLE:
+          ELSEWHERE[HttpStatus.BAD_GATEWAY].REMOTE_SERVER_UNREACHABLE,
+      },
+    },
   })
   @Can.Anyone()
+  @ThrottleAddress({ album: 'id' })
   @Get(':id')
   get(
     @Param('id', { schema: albumIdParamSchema }) id: string,

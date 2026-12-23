@@ -13,6 +13,8 @@ import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { RemotePeopleService } from '../profiles/remote-people.service.js';
+import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { MAX_ALBUM_PHOTOS, MAX_ALBUMS } from './album-options.js';
 import { AlbumPhoto } from './album-photo.entity.js';
@@ -71,7 +73,10 @@ interface PreviewRow {
  * People's photo albums. Whoever may see a profile may see its albums;
  * only the owner changes them. A photo lives in one album: taken out (or
  * with its album deleted) it is attached nowhere, and the media cleanup
- * deletes it within a day or so.
+ * deletes it within a day or so. Those of people of other servers are
+ * kept here as their server lists them, shown only through it
+ * (RemotePeopleService), and changed by nobody here: their owner has no
+ * account here (`ownAlbum()`).
  */
 @Injectable()
 export class AlbumsService {
@@ -79,6 +84,7 @@ export class AlbumsService {
     @InjectDataSource() private readonly db: DataSource,
     private readonly actors: ActorsService,
     private readonly profiles: ProfilesService,
+    private readonly remotePeople: RemotePeopleService,
     private readonly media: MediaService,
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
@@ -86,13 +92,13 @@ export class AlbumsService {
   ) {}
 
   /** A person's albums, and the photos of their own posts. */
-  async list(username: string, viewer: User | null): Promise<AlbumList> {
+  async list(username: string, viewer: Viewer | null): Promise<AlbumList> {
     const owner = await this.visiblePerson(username, viewer);
     const albums = await this.db.getRepository(PhotoAlbum).find({
       where: { ownerActorId: owner.id },
       order: { updatedAt: 'DESC', id: 'DESC' },
     });
-    const fromPosts = postPhotos(this.db, owner.id, viewer?.actorId ?? null);
+    const fromPosts = postPhotos(this.db, owner.id, viewer);
     const [summaries, postCount, postRows, albumRows] = await Promise.all([
       this.summaries(albums),
       fromPosts.clone().getCount(),
@@ -166,11 +172,11 @@ export class AlbumsService {
   /** The pictures of a person's own posts, a page of posts at a time. */
   async postPhotos(
     username: string,
-    viewer: User | null,
+    viewer: Viewer | null,
     { cursor, limit }: PostPhotosQuery,
   ): Promise<PostPhotoPage> {
     const owner = await this.visiblePerson(username, viewer);
-    const posts = postPhotos(this.db, owner.id, viewer?.actorId ?? null)
+    const posts = postPhotos(this.db, owner.id, viewer)
       .select('post.id', 'id')
       .addSelect('MAX(post.createdAt)', 'created_at')
       .groupBy('post.id')
@@ -180,7 +186,7 @@ export class AlbumsService {
     const rows = await posts.getRawMany<{ id: string; created_at: Date }>();
     const page = rows.slice(0, limit);
     if (page.length === 0) return { items: [], nextCursor: null };
-    const media = await postPhotos(this.db, owner.id, viewer?.actorId ?? null)
+    const media = await postPhotos(this.db, owner.id, viewer)
       .select(['pm.postId', 'pm.mediaId', 'pm.position'])
       .andWhere('post.id IN (:...ids)', { ids: page.map((row) => row.id) })
       .orderBy('pm.postId', 'DESC')
@@ -205,10 +211,14 @@ export class AlbumsService {
     };
   }
 
-  /** One album with its photos. */
-  async get(id: string, viewer: User | null): Promise<AlbumView> {
+  /**
+   * One album with its photos. One of a person of another server: as
+   * their server shows it to the viewer (RemotePeopleService).
+   */
+  async get(id: string, viewer: Viewer | null): Promise<AlbumView> {
     const album = await this.db.getRepository(PhotoAlbum).findOneBy({ id });
     if (!album) throw albumNotFound();
+    if (album.sourceId !== null) return this.remotePeople.album(viewer, album);
     const owner = await this.actors.findById(album.ownerActorId);
     if (!owner || !(await this.profiles.settingsIfShown(owner.id, viewer))) {
       throw albumNotFound();
@@ -432,11 +442,14 @@ export class AlbumsService {
   /** A local person whose profile the viewer may see; 404 otherwise. */
   private async visiblePerson(
     username: string,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<Actor> {
+    // `me` is for someone signed in here; one of another server has no `me`.
     const actor =
       username === 'me'
-        ? (viewer?.actor ?? null)
+        ? viewer?.id != null
+          ? await this.actors.findById(viewer.actorId)
+          : null
         : await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') {
       throw new AppException(
@@ -451,7 +464,8 @@ export class AlbumsService {
 
   /**
    * Locks the user's album `id` for the change; someone else's is a 403
-   * (for one the user may see) or a 404.
+   * (for one the user may see) or a 404 (always for one of another
+   * server: its owner has no profile here).
    */
   private async ownAlbum(
     manager: EntityManager,
@@ -537,7 +551,7 @@ export class AlbumsService {
   private async view(
     album: PhotoAlbum,
     owner: Actor,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<AlbumView> {
     const photos = await this.db.getRepository(AlbumPhoto).find({
       where: { albumId: album.id },

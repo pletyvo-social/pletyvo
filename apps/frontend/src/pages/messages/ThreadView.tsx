@@ -115,7 +115,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         </Link>
         <ActorAvatar actor={other} size={36} />
         <div className={styles.threadWho}>
-          {remote || !other.username ? (
+          {!other.username ? (
             <span className={styles.threadName}>{name}</span>
           ) : (
             <Link to={actorPath(other, profile.handle)} className={styles.threadName}>

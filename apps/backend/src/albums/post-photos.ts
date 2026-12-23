@@ -1,17 +1,19 @@
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
-import { whereVisible } from '../posts/post-visibility.js';
+import type { Viewer } from '../common/viewer.js';
+import { whereShownElsewhere, whereVisible } from '../posts/post-visibility.js';
 
 /**
  * The pictures of `actorId`'s own posts (not comments) on their own wall
  * that the viewer may read (alias `pm` for post_media, `post` for the post): the photos
- * «З дописів» and part of the profile's photo count.
+ * «З дописів» and part of the profile's photo count. For someone of
+ * another server, not those of posts that stay on the wall here.
  */
 export function postPhotos(
   db: DataSource,
   actorId: string,
-  viewerActorId: string | null,
+  viewer: Viewer | null,
 ): SelectQueryBuilder<PostMedia> {
   const query = db
     .getRepository(PostMedia)
@@ -20,5 +22,9 @@ export function postPhotos(
     .where('post.authorActorId = :actorId', { actorId })
     .andWhere('post.wallActorId = :actorId')
     .andWhere('post.replyToPostId IS NULL');
-  return whereVisible(query, 'post', viewerActorId);
+  return whereShownElsewhere(
+    whereVisible(query, 'post', viewer?.actorId ?? null),
+    'post',
+    viewer,
+  );
 }

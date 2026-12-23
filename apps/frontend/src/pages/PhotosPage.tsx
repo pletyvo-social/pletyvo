@@ -13,7 +13,7 @@ import { ApiError, errorText } from '../lib/api'
 import { initialOf } from '../lib/myProfile'
 import { formatDay } from '../lib/time'
 import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, type ProfileView } from '../lib/views'
+import { actorName, avatarColorOf, personPath, type ProfileView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PhotosPage.module.css'
 
@@ -70,7 +70,7 @@ export function PhotosPage() {
   return (
     <main className={page.stack}>
       <div className={styles.heading}>
-        <Link to={username ? `/u/${who}` : '/me'} className={styles.back}>
+        <Link to={username ? personPath(username) : '/me'} className={styles.back}>
           <Icon name="chevronLeft" size={16} />
           {name}
         </Link>

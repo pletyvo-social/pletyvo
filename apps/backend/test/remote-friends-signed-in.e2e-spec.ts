@@ -106,6 +106,9 @@ describe('Friends on other servers of a person whose profile is for signed-in pe
       inboxUrl: `${uri}/inbox`,
       sharedInboxUrl: `${server.origin}/inbox`,
       displayName: 'Remote Person',
+      summary: null,
+      iconUrl: null,
+      imageUrl: null,
       publicKeyPem: null,
     });
     const [{ id: local }] = (await t.app

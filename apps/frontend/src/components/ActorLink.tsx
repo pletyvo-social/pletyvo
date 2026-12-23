@@ -7,16 +7,16 @@ type Props = { actor: ActorSummary; className?: string; title?: string; children
 
 /**
  * A person's or group's page: in the app when they're on this server
- * (`/me` for the viewer), and for a group of another server (asked there
- * through this one; the group page links to its own page, passed along,
- * when its server takes no members from here); else their own server's
- * page.
+ * (`/me` for the viewer), and for a person or group of another server, by
+ * their address (asked there through this one; the group page links to
+ * its own page, passed along, when its server takes no members from here);
+ * else, for a persona of another server, its own server's page.
  */
 export function ActorLink({ actor, className, title, children }: Props) {
   const { profile: mine } = useMyProfile()
   const here = serverOf(actor.handle) === serverOf(mine.handle)
-  const local = actor.username && (actor.type === 'group' || here)
-  if (!local) {
+  const inApp = actor.username && (here || actor.type === 'group' || (actor.type === 'person' && actor.handle))
+  if (!inApp) {
     return (
       <a href={actor.url} className={className} title={title} target="_blank" rel="noopener noreferrer">
         {children}

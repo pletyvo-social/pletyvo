@@ -153,7 +153,23 @@ export const profileViewSchema = z
           .describe("Post on the wall, by the owner's `wallPolicy`."),
       })
       .describe('What the viewer may do; nothing when signed out.'),
-    createdAt: z.date(),
+    createdAt: z
+      .date()
+      .describe(
+        'When they joined; for a person of another server, when this server first knew of them.',
+      ),
+    unreachable: z
+      .boolean()
+      .optional()
+      .describe(
+        "A person of another Pletyvo server whose server didn't answer: only what their public actor document carries is filled in (name, bio, avatar, and the cover when the document has it), with no counts or profile fields. Left out otherwise.",
+      ),
+    elsewhere: z
+      .boolean()
+      .optional()
+      .describe(
+        "A person of another server that doesn't answer for its people (not Pletyvo, or an older one): only the name, handle, avatar and bio are filled in, and their full page is at `url`. Left out otherwise.",
+      ),
   })
   .meta({ id: 'Profile' });
 export type ProfileView = z.infer<typeof profileViewSchema>;

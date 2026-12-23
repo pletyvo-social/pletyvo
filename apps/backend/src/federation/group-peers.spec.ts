@@ -171,6 +171,28 @@ describe('GroupPeers.supports', () => {
     expect(asked).toHaveLength(8);
   });
 
+  describe('profiles', () => {
+    it('says yes for a server with profiles: 1', async () => {
+      nodeInfo = pletyvo({ pletyvo: { groupMembers: 1, profiles: 1 } });
+      expect(await peers().supports(host, 'profiles')).toBe(true);
+    });
+
+    it('says no for a server with groupMembers only', async () => {
+      const asking = peers();
+      expect(await asking.supports(host, 'profiles')).toBe(false);
+      expect(await asking.status(host, 'profiles')).toBe('no');
+      expect(await asking.supports(host)).toBe(true);
+    });
+
+    it('answers both capabilities from one NodeInfo read', async () => {
+      nodeInfo = pletyvo({ pletyvo: { groupMembers: 1, profiles: 1 } });
+      const asking = peers();
+      expect(await asking.supports(host)).toBe(true);
+      expect(await asking.supports(host, 'profiles')).toBe(true);
+      expect(asked).toHaveLength(2);
+    });
+  });
+
   it('asks once for many questions at the same time', async () => {
     const asking = peers();
     expect(
@@ -219,6 +241,25 @@ describe('GroupPeers.supports', () => {
       const asking = peers();
       expect(await asking.status('127.0.0.1:1')).toBe('unknown');
       expect(await asking.status('127.0.0.1:1')).toBe('unknown');
+    });
+
+    it('cached() never waits: null until the answer is in, which it asks for once', async () => {
+      nodeInfo = pletyvo({ pletyvo: { groupMembers: 1, profiles: 1 } });
+      const asking = peers();
+      expect(asking.cached(host, 'profiles')).toBeNull();
+      expect(asking.cached(host, 'profiles')).toBeNull();
+      // The lookup it started, shared with a question that waits.
+      expect(await asking.status(host, 'profiles')).toBe('yes');
+      expect(asked).toHaveLength(2);
+      expect(asking.cached(host, 'profiles')).toBe('yes');
+      expect(asking.cached(host)).toBe('yes');
+      // Out of date: null again, and asked again in the background.
+      now += 61 * 60_000;
+      nodeInfo = pletyvo({});
+      expect(asking.cached(host, 'profiles')).toBeNull();
+      expect(await asking.status(host, 'profiles')).toBe('no');
+      expect(asking.cached(host, 'profiles')).toBe('no');
+      expect(asked).toHaveLength(4);
     });
 
     it('keeps at most a thousand servers in mind', async () => {

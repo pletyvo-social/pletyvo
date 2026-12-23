@@ -79,6 +79,8 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   };
   const follows = {
     remoteFollowers: vi.fn(async () => [options.remote ?? follower]),
+    // A group with no members on other servers.
+    remoteMembers: vi.fn(async () => []),
   };
   const federation = {
     context: () => ctx,
@@ -92,19 +94,8 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
     follows as unknown as FollowsService,
     // Read for comments only, which these posts aren't.
     {} as Repository<Post>,
-    // A person's wall, and a group with no members on other servers.
-    {
-      existsBy: () => Promise.resolve(false),
-      createQueryBuilder: () => {
-        const query = {
-          where: () => query,
-          andWhere: () => query,
-          orderBy: () => query,
-          getMany: () => Promise.resolve([]),
-        };
-        return query;
-      },
-    } as unknown as Repository<Actor>,
+    // A person's wall.
+    { existsBy: () => Promise.resolve(false) } as unknown as Repository<Actor>,
   );
   return { delivery, sent, recipients, release, posts };
 }

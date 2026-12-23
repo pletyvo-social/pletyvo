@@ -17,7 +17,7 @@ import { deletePost, type Post } from '../lib/posts'
 import { addressOf, type PersonResult, SEARCH_TABS, type SearchTab, searchPaths } from '../lib/search'
 import { usePaged } from '../lib/usePaged'
 import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf, type GroupSummary, serverOf } from '../lib/views'
+import { actorName, actorPath, avatarColorOf, type GroupSummary, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './SearchPage.module.css'
 
@@ -303,11 +303,17 @@ function PeopleList({ list, paged = false }: { list: List<PersonResult>; paged?:
 /** A person found: their page, where the user stands with them, and the next step. */
 function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendship: (f: PersonResult['friendship']) => void }) {
   const { t } = useTranslation()
+  const { profile: mine } = useMyProfile()
   const { actor } = result
   const name = actorName(actor)
   const server = serverOf(actor.handle)
   const nameLink = result.local ? (
     <Link to={result.self ? '/me' : actor.type === 'group' ? `/g/${actor.username}` : `/u/${actor.username}`} className={styles.name}>
+      {name}
+    </Link>
+  ) : actor.type === 'person' && actor.handle ? (
+    // A person of another server: their page here, asked of their server through this one.
+    <Link to={actorPath(actor, mine.handle)} state={{ url: actor.url }} className={styles.name}>
       {name}
     </Link>
   ) : (
@@ -326,7 +332,7 @@ function PersonRow({ result, onFriendship }: { result: PersonResult; onFriendshi
         </span>
         <span className={`${page.mutedText} ${styles.handle}`}>{actor.handle}</span>
       </div>
-      {/* Someone on another server: asked there by their full address, and their page is there. */}
+      {/* Someone on another server: asked there by their full address, and their own server's page is a link away. */}
       <div className={result.local ? styles.actions : `${styles.actions} ${styles.remoteActions}`}>
         {result.self ? (
           <span className={styles.you}>{t('search.you')}</span>

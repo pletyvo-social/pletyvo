@@ -584,6 +584,9 @@ describe('Friends (e2e)', () => {
           inboxUrl: 'https://remote.example/groups/club/inbox',
           sharedInboxUrl: null,
           displayName: 'Club',
+          summary: null,
+          iconUrl: null,
+          imageUrl: null,
           publicKeyPem: null,
         },
       });

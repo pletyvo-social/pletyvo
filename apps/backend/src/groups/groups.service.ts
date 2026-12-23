@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuthorizationService } from '@nestjs/authorization';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
@@ -16,6 +17,7 @@ import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
 import { updateIfAny } from '../common/update-if-any.js';
+import { actorUpdated } from '../federation/federation-outbox.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { MediaService } from '../media/media.service.js';
 import { whereTopLevel, whereVisible } from '../posts/post-visibility.js';
@@ -107,6 +109,7 @@ export class GroupsService {
     private readonly media: MediaService,
     private readonly clock: Clock,
     private readonly remoteGroups: RemoteGroupsService,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** A local group by slug or handle, any case; a 404 otherwise. */
@@ -302,6 +305,14 @@ export class GroupsService {
     const { hiddenFromSearch } = input;
     const { accent, coverPattern } = input;
     const { avatarMediaId, coverMediaId } = input;
+    // What other servers show of it (FederatedActors.document()).
+    const shownElsewhere = [
+      displayName,
+      summary,
+      avatarMediaId,
+      coverMediaId,
+      hiddenFromSearch,
+    ].some((value) => value !== undefined);
     await this.db.transaction(async (manager) => {
       await lockGroup(manager, actor.id);
       const role = await this.roleOf(actor.id, user.actorId, manager);
@@ -343,7 +354,10 @@ export class GroupsService {
         { actorId: actor.id },
         { accent, coverPattern, avatarMediaId, coverMediaId },
       );
+      if (shownElsewhere)
+        await this.outbox.add(manager, actorUpdated({ actorId: actor.id }));
     });
+    if (shownElsewhere) this.outbox.notify();
     this.activity.record('group.updated', {
       userId: user.id,
       actorId: user.actorId,

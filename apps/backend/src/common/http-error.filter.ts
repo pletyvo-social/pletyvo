@@ -12,6 +12,15 @@ import type { Request, Response } from 'express';
 import { AppException } from './app.exception.js';
 import type { ErrorBody } from './error-body.js';
 
+/** The codes of a 502 for another server that didn't answer. */
+const SILENT_SERVER = new Set([
+  'REMOTE_SERVER_UNREACHABLE',
+  'SERVER_UNREACHABLE',
+]);
+
+/** The host of the server that didn't answer, when the error names it. */
+const silentServerArgs = z.object({ server: z.string() });
+
 /**
  * Answers every error as `{ statusCode, errorCode, message }`.
  *
@@ -20,6 +29,10 @@ import type { ErrorBody } from './error-body.js';
  *   status name as the code (`NOT_FOUND`) and a generic translated message.
  *   Their English texts never reach the client.
  * - Anything else: logged, answered as a generic 500.
+ *
+ * A 5xx is logged as an error with its stack, but for another server that
+ * doesn't answer (`SILENT_SERVER`): servers go quiet, so that is a warning,
+ * with the route, the code and the server's host alone.
  *
  * Errors raised before the i18n middleware ran (the body parser's malformed
  * JSON or oversized body) have no request locale yet: the filter reads
@@ -45,10 +58,21 @@ export class HttpErrorFilter implements ExceptionFilter {
       // The route pattern, not the URL: no usernames, ids or tokens from the path or query.
       const route =
         (request.route as { path?: string } | undefined)?.path ?? '(no route)';
-      this.logger.error(
-        `${request.method} ${route} failed`,
-        exception instanceof Error ? exception.stack : String(exception),
-      );
+      if (
+        exception instanceof AppException &&
+        SILENT_SERVER.has(exception.errorCode)
+      ) {
+        const args = silentServerArgs.safeParse(exception.messageArgs);
+        const server = args.success ? args.data.server : 'another server';
+        this.logger.warn(
+          `${request.method} ${route}: ${server} didn't answer (${exception.errorCode})`,
+        );
+      } else {
+        this.logger.error(
+          `${request.method} ${route} failed`,
+          exception instanceof Error ? exception.stack : String(exception),
+        );
+      }
     }
     if (response.headersSent) return;
     response.status(body.statusCode).json(body);
