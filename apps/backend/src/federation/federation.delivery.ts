@@ -214,9 +214,7 @@ export class FederationDelivery {
         : [];
     // An edit or a deletion of a public post, also to who has it in a share.
     const sharers =
-      change !== 'created' &&
-      post.visibility === 'public' &&
-      (elsewhere === 'public' || change === 'deleted')
+      change !== 'created' && post.visibility === 'public'
         ? await this.sharersOf(post.id)
         : [];
     const sharersFollowers = sharers.length
@@ -238,7 +236,8 @@ export class FederationDelivery {
       ...wallFollowers,
       ...groupFollowers,
       ...memberServers,
-      ...sharersFollowers,
+      // Not an edit now for its hidden author's friends alone.
+      ...(forEveryone || change === 'deleted' ? sharersFollowers : []),
     ];
     if (change === 'deleted') {
       await this.send(
@@ -261,15 +260,16 @@ export class FederationDelivery {
         { forEveryone },
       );
       // A sticker taken down: who followed its hidden author from before
-      // and isn't their friend may still have the post as it was, to
+      // and isn't their friend, or follows who shared the post, may still have the post as it was, to
       // withdraw (they get no edits). Not on a server the Update went to:
       // a Delete ends its one copy there, for the friend too, and the
       // Update keeps it for friends alone.
       if (stickerRemoved && elsewhere !== post.visibility) {
         const updated = new Set(authorFollowers.map((f) => serverOf(f)));
-        const others = (
-          await this.follows.remoteFollowers([author.actor.id])
-        ).filter((follower) => !updated.has(serverOf(follower)));
+        const others = [
+          ...(await this.follows.remoteFollowers([author.actor.id])),
+          ...sharersFollowers,
+        ].filter((follower) => !updated.has(serverOf(follower)));
         await this.send(
           handOff,
           post,

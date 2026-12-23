@@ -1,3 +1,6 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
+import { FRIEND_WALLS_QUEUE } from '../src/profiles/friend-walls.jobs.js';
 import { ConfigService } from '@nestjs/config';
 import sharp from 'sharp';
 import { DataSource } from 'typeorm';
@@ -15,7 +18,7 @@ import {
   remoteHandle,
   until,
 } from './support/remote-friends.js';
-import { RemoteServer } from './support/remote-server.js';
+import { Reply, RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -476,6 +479,32 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         nextCursor: null,
       }));
       expect(await people.bringWall(me, friend)).toBe(false);
+      // It doesn't know of the friendship yet, and shows them to friends only.
+      a.serveWith(
+        '/people-api/people/remote/posts',
+        () => new Reply(404, { errorCode: 'PROFILE_NOT_FOUND' }),
+      );
+      expect(await people.bringWall(me, friend)).toBe(true);
+      // A picture that may still come: the post waits for it.
+      const photo = {
+        ...wallPost('', 'public'),
+        media: [image('/files/late.png')],
+      };
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [photo],
+        nextCursor: null,
+      }));
+      a.serveWith('/files/late.png', () => 503);
+      expect(await people.bringWall(me, friend)).toBe(true);
+      a.serveBytes('/files/late.png', await picture());
+      expect(await people.bringWall(me, friend)).toBe(false);
+      const { items } = (await wall(remoteHandle(a), olena).expect(200))
+        .body as { items: { url: string; media: unknown[] }[] };
+      expect(items.find((i) => i.url === photo.uri)?.media).toHaveLength(1);
+
+      // And read once more later on, whatever the first read got.
+      const queue = t.app.get<Queue>(getQueueToken(FRIEND_WALLS_QUEUE));
+      expect(await queue.getJob(`wall_${me}_${friend}_later`)).toBeTruthy();
 
       await http()
         .delete(`/api/v1/friends/${encodeURIComponent(remoteHandle(a))}`)
@@ -716,6 +745,51 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         text: `Про це\n\nRE: ${elsewhere}`,
         shared: null,
       });
+    });
+
+    it('a share whose post can’t be had yet becomes one on a later view, and what it shares goes once its server hasn’t it', async () => {
+      const olena = await registerUser(t);
+      const id = newId();
+      const uri = `${a.origin}/posts/${id}`;
+      // Followed by nobody here.
+      const author = person().uri;
+      const note = {
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        id: uri,
+        type: 'Note',
+        attributedTo: author,
+        to: ['https://www.w3.org/ns/activitystreams#Public'],
+        content: '<p>Оригінал</p>',
+        published: '2026-12-01T10:00:00Z',
+      };
+      const share = shareOf(uri, '<p>Гляньте</p>');
+      let item: Record<string, unknown> = share;
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [item],
+        nextCursor: null,
+      }));
+      const shown = async () =>
+        (await wall(remoteHandle(a), olena).expect(200)).body.items[0] as {
+          text: string;
+          share: { post: { content: string } | null } | null;
+        };
+      a.serve(`/posts/${id}`, 503);
+      expect(await shown()).toMatchObject({
+        text: `Гляньте\n\nRE: ${uri}`,
+        share: null,
+      });
+      a.serve(`/posts/${id}`, note);
+      expect(await shown()).toMatchObject({
+        text: 'Гляньте',
+        share: { post: { content: '<p>Оригінал</p>' } },
+      });
+
+      // Deleted there; nobody here follows its author, so nobody was told.
+      item = { ...share, contentHtml: '<p>Гляньте</p>', quote: undefined };
+      a.serve(`/posts/${id}`, 503);
+      expect((await shown()).share?.post).toBeTruthy();
+      a.serve(`/posts/${id}`, 410);
+      expect((await shown()).share).toEqual({ post: null });
     });
 
     it('a share their server pushed keeps its text when their wall is relayed, even without its quote', async () => {

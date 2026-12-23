@@ -22,15 +22,24 @@ export interface FriendWallData {
 }
 
 /**
- * A moment first: the friend's server hears of the friendship by an
- * activity, and shows posts for friends only then. Tried again about 30 s,
- * 1, 2 and 4 minutes apart while that server is silent. Gone once done or
+ * When the wall is read. A moment first: the friend's server hears of the
+ * friendship by an activity, and shows posts for friends only then. Once
+ * more later: when that activity took longer, the first read got only what
+ * everyone sees, and nothing tells the two apart.
+ */
+const READS = [
+  { name: 'soon', delay: 3_000 },
+  { name: 'later', delay: 10 * 60_000 },
+];
+
+/**
+ * Tried again from 30 s to 32 minutes apart, an hour in all, while that
+ * server is silent or some of the wall may still come. Gone once done or
  * given up on: one kept would keep a later friendship of the two from
  * being queued.
  */
 export const FRIEND_WALLS_JOB_OPTIONS = {
-  delay: 3_000,
-  attempts: 5,
+  attempts: 8,
   backoff: { type: 'exponential', delay: 30_000 },
   removeOnComplete: true,
   removeOnFail: true,
@@ -65,11 +74,13 @@ export class FriendWallsJobs {
       const here = two.find((actor) => actor.domain === null);
       const friend = two.find((actor) => actor.domain !== null);
       if (!here || !friend) return;
-      await this.queue.add(
-        'wall',
-        { actorId: here.id, friendId: friend.id },
-        // Once while one waits. BullMQ refuses ':' in ids.
-        { jobId: `wall_${here.id}_${friend.id}` },
+      await this.queue.addBulk(
+        READS.map(({ name, delay }) => ({
+          name: 'wall' as const,
+          data: { actorId: here.id, friendId: friend.id },
+          // Once while one waits. BullMQ refuses ':' in ids.
+          opts: { delay, jobId: `wall_${here.id}_${friend.id}_${name}` },
+        })),
       );
     } catch (error) {
       this.logger.error(

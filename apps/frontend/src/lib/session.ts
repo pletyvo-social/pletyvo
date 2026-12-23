@@ -24,6 +24,11 @@ let switched = false
  * never ends in a later one, where it would act for another account.
  */
 let generation = 0
+/**
+ * Whether this tab knows nobody is signed in: its last sign-in ended, or a
+ * refresh said so. A page load knows nothing yet.
+ */
+let over = false
 const signedOutListeners = new Set<(reason: SignOutReason) => void>()
 
 /** The app's other tabs: signing out in one signs them all out. */
@@ -38,6 +43,7 @@ function end(reason: SignOutReason) {
   account = null
   switched = false
   generation++
+  over = true
   for (const listener of signedOutListeners) listener(reason)
 }
 
@@ -47,6 +53,7 @@ function end(reason: SignOutReason) {
  */
 function keep({ accessToken, expiresIn }: AccessToken) {
   current = { token: accessToken, expiresAt: Date.now() + expiresIn * 1000 - EARLY_MS }
+  over = false
 }
 
 /** Signed in or up here: this tab is now that account's. */
@@ -90,6 +97,11 @@ export function refreshed(access: AccessToken): boolean {
 /** A refresh brought another account's token: no more refreshes until a reload or a sign-in here. */
 export function switchedAccount(): boolean {
   return switched
+}
+
+/** Whether nobody is signed in, as far as this tab was told (see `over`). */
+export function knownSignedOut(): boolean {
+  return over
 }
 
 /** The access token while it's still good, else null. */

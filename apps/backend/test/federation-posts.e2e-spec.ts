@@ -5,6 +5,7 @@ import { FetchError } from '@fedify/fedify';
 import { Like, Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
+import { GroupMember } from '../src/groups/group-member.entity.js';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { ActivityLog } from '../src/common/activity-log.js';
 import type { Env } from '../src/config/env.schema.js';
@@ -583,8 +584,33 @@ describe('Posts from other servers (e2e)', () => {
     });
 
     describe('of posts elsewhere', () => {
+      /** Olena's friend too, on a Pletyvo server. */
+      let pletyvo: RemoteServer;
+      beforeAll(async () => {
+        pletyvo = await RemoteServer.start();
+        pletyvo.speaksPletyvo();
+        await befriendRemote(t, olena, pletyvo);
+      });
+      afterAll(async () => {
+        await t
+          .http()
+          .delete(
+            `/api/v1/friends/${encodeURIComponent(remoteHandle(pletyvo))}`,
+          )
+          .set(olena.auth)
+          .expect(204);
+        await pletyvo.stop();
+      });
+
+      const sendShare = async (type: string, note: object, from = pletyvo) =>
+        expect(
+          await deliver(t, from, '/inbox', {
+            ...remoteActivity(from, type, note),
+            '@context': QUOTE_CONTEXT,
+          }),
+        ).toBe(202);
       const shareNote = (uri: string, words = 'Look') =>
-        noteBy(remote, {
+        noteBy(pletyvo, {
           quoteUrl: uri,
           content: `<p>${words}</p>${reLine(uri)}`,
         });
@@ -596,17 +622,29 @@ describe('Posts from other servers (e2e)', () => {
       const pathOf = (uri: string) => new URL(uri).pathname;
       const serveNote = (from: RemoteServer, note: { id: string }) =>
         from.serve(pathOf(note.id), { '@context': QUOTE_CONTEXT, ...note });
+      /** A public Note of the sharer's neighbour, whom nobody here follows. */
+      const neighbours = (fields: Record<string, unknown> = {}) =>
+        noteBy(pletyvo, {
+          attributedTo: pletyvo.neighbourId,
+          cc: [`${pletyvo.neighbourId}/followers`],
+          content: '<p>The original</p>',
+          ...fields,
+        });
+      const asDocument = (note: object) => ({
+        '@context': QUOTE_CONTEXT,
+        ...note,
+      });
 
       it('shows a post of the sharer’s server, read from there, and follows its edits and deletion', async () => {
-        const original = noteBy(remote, {
-          attributedTo: remote.neighbourId,
-          cc: [`${remote.neighbourId}/followers`],
+        const original = noteBy(pletyvo, {
+          attributedTo: pletyvo.neighbourId,
+          cc: [`${pletyvo.neighbourId}/followers`],
           content: '<p>The original</p>',
         });
-        serveNote(remote, original);
+        serveNote(pletyvo, original);
         const created = watch('created');
         const share = shareNote(original.id);
-        await sendQuoting('Create', share);
+        await sendShare('Create', share);
         await handled(created, 1);
         expect(await shareOf(share.id)).toMatchObject({
           text: 'Look',
@@ -618,13 +656,13 @@ describe('Posts from other servers (e2e)', () => {
         const byNeighbour = (type: string, object: object) =>
           deliver(
             t,
-            remote,
+            pletyvo,
             '/inbox',
             {
-              ...remoteActivity(remote, type, object),
-              actor: remote.neighbourId,
+              ...remoteActivity(pletyvo, type, object),
+              actor: pletyvo.neighbourId,
             },
-            remote.neighbourKeyId,
+            pletyvo.neighbourKeyId,
           );
         const updated = watch('updated');
         await byNeighbour('Update', {
@@ -645,21 +683,21 @@ describe('Posts from other servers (e2e)', () => {
       it('asks no third server, and takes nothing that isn’t public or isn’t the post quoted', async () => {
         const third = noteBy(other);
         serveNote(other, third);
-        const forFriends = noteBy(remote, {
-          attributedTo: remote.neighbourId,
-          to: [`${remote.neighbourId}/followers`],
+        const forFriends = noteBy(pletyvo, {
+          attributedTo: pletyvo.neighbourId,
+          to: [`${pletyvo.neighbourId}/followers`],
           cc: [],
         });
-        serveNote(remote, forFriends);
+        serveNote(pletyvo, forFriends);
         // Its address answers a Note attributed to someone of another server.
-        const forged = noteBy(remote, { attributedTo: other.actorId });
-        serveNote(remote, forged);
-        const missing = `${remote.origin}/notes/missing`;
+        const forged = noteBy(pletyvo, { attributedTo: other.actorId });
+        serveNote(pletyvo, forged);
+        const missing = `${pletyvo.origin}/notes/missing`;
 
         const created = watch('created');
         const uris = [third.id, forFriends.id, forged.id, missing];
         const shares = uris.map((uri) => shareNote(uri));
-        for (const share of shares) await sendQuoting('Create', share);
+        for (const share of shares) await sendShare('Create', share);
         await handled(created, shares.length);
         for (const [i, share] of shares.entries())
           expect(await shareOf(share.id)).toMatchObject({
@@ -675,7 +713,7 @@ describe('Posts from other servers (e2e)', () => {
         await send(other, 'Create', third);
         await handled(created, shares.length + 1);
         const updated = watch('updated');
-        await sendQuoting('Update', {
+        await sendShare('Update', {
           ...shares[0],
           content: `<p>Look again</p>${reLine(third.id)}`,
         });
@@ -683,6 +721,174 @@ describe('Posts from other servers (e2e)', () => {
         expect((await shareOf(shares[0].id)).text).toBe(
           `Look again\n\nRE: ${third.id}`,
         );
+      });
+
+      it('keeps the link to a post of a server that isn’t known to tell of its changes', async () => {
+        const original = noteBy(remote, { attributedTo: remote.neighbourId });
+        serveNote(remote, original);
+        const share = noteBy(remote, {
+          quoteUrl: original.id,
+          content: `<p>Look</p>${reLine(original.id)}`,
+        });
+        const created = watch('created');
+        await sendShare('Create', share, remote);
+        await handled(created, 1);
+        expect(await shareOf(share.id)).toMatchObject({
+          text: `Look\n\nRE: ${original.id}`,
+          share: null,
+        });
+        expect(await storedText(original.id)).toBeUndefined();
+      });
+
+      it('waits for a post its server can’t give right now', async () => {
+        vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+        const original = neighbours();
+        pletyvo.serve(pathOf(original.id), 503, asDocument(original));
+        const share = shareNote(original.id);
+        await sendShare('Create', share);
+        await until(async () => !!(await shareOf(share.id)));
+        expect(await shareOf(share.id)).toMatchObject({
+          text: 'Look',
+          share: { post: { url: original.id } },
+        });
+      }, 30_000);
+
+      it('stores it as edited when it was, and takes no older edit after', async () => {
+        const original = neighbours({
+          content: '<p>Second words</p>',
+          updated: '2026-12-02T10:00:00Z',
+        });
+        serveNote(pletyvo, original);
+        const created = watch('created');
+        const share = shareNote(original.id);
+        await sendShare('Create', share);
+        await handled(created, 1);
+        const [row] = await t.app
+          .get(DataSource)
+          .query<{ at: Date }[]>(
+            'SELECT edited_at AS at FROM posts WHERE uri = $1',
+            [original.id],
+          );
+        expect(row.at.toISOString()).toBe('2026-12-02T10:00:00.000Z');
+        const updated = watch('updated');
+        await deliver(
+          t,
+          pletyvo,
+          '/inbox',
+          {
+            ...remoteActivity(pletyvo, 'Update', {
+              ...original,
+              content: '<p>First words</p>',
+              updated: '2026-12-01T12:00:00Z',
+            }),
+            actor: pletyvo.neighbourId,
+          },
+          pletyvo.neighbourKeyId,
+        );
+        await handled(updated, 1);
+        expect(await storedText(original.id)).toBe('Second words');
+      });
+
+      it('takes what became of a post while it was being kept: a deletion, an edit', async () => {
+        const gone = neighbours();
+        pletyvo.serve(pathOf(gone.id), asDocument(gone), 410);
+        const edited = neighbours();
+        pletyvo.serve(
+          pathOf(edited.id),
+          asDocument(edited),
+          asDocument({
+            ...edited,
+            content: '<p>Edited meanwhile</p>',
+            updated: '2026-12-02T10:00:00Z',
+          }),
+        );
+        const created = watch('created');
+        const [ofGone, ofEdited] = [shareNote(gone.id), shareNote(edited.id)];
+        await sendShare('Create', ofGone);
+        await sendShare('Create', ofEdited);
+        await handled(created, 2);
+        expect((await shareOf(ofGone.id)).share).toBeNull();
+        expect((await shareOf(ofEdited.id)).share?.post?.content).toBe(
+          '<p>Edited meanwhile</p>',
+        );
+      });
+
+      it('keeps a post of a group on the group’s wall, and one that shares a post here as a share', async () => {
+        const group = await t.app.get(ActorsService).upsertRemote({
+          type: 'group',
+          uri: `${pletyvo.origin}/groups/club`,
+          domain: new URL(pletyvo.origin).host,
+          username: 'club',
+          inboxUrl: `${pletyvo.origin}/groups/club/inbox`,
+          sharedInboxUrl: null,
+          displayName: 'Club',
+          summary: null,
+          iconUrl: null,
+          imageUrl: null,
+          publicKeyPem: null,
+        });
+        const [me] = await t.app
+          .get(DataSource)
+          .query<{ id: string }[]>('SELECT id FROM actors WHERE uri = $1', [
+            actorUri(t, olena),
+          ]);
+        await t.app.get(DataSource).getRepository(GroupMember).insert({
+          groupActorId: group.id,
+          memberActorId: me.id,
+          role: 'member',
+          status: 'active',
+          joinedAt: new Date(),
+        });
+        const inGroup = neighbours({ cc: [group.uri], audience: group.uri });
+        serveNote(pletyvo, inGroup);
+        const own = await write(olena, 'Shared twice');
+        const between = neighbours({
+          quoteUrl: own.url,
+          content: `<p>Between</p>${reLine(own.url)}`,
+        });
+        serveNote(pletyvo, between);
+        const created = watch('created');
+        await sendShare('Create', shareNote(inGroup.id));
+        const last = shareNote(between.id);
+        await sendShare('Create', last);
+        await handled(created, 2);
+        const [row] = await t.app
+          .get(DataSource)
+          .query<{ wall: string }[]>(
+            'SELECT wall_actor_id AS wall FROM posts WHERE uri = $1',
+            [inGroup.id],
+          );
+        expect(row.wall).toBe(group.id);
+        expect(await storedText(between.id)).toBe('Between');
+        expect((await shareOf(last.id)).share?.post).toMatchObject({
+          id: own.id,
+        });
+      });
+
+      it('takes the edits of a post that names a share, elsewhere, of a post here', async () => {
+        const own = await write(olena, 'At the bottom');
+        const between = noteBy(remote, {
+          quoteUrl: own.url,
+          content: `<p>Between</p>${reLine(own.url)}`,
+        });
+        const created = watch('created');
+        // It comes before what it names, so it is no share.
+        const early = noteBy(other, {
+          quoteUrl: between.id,
+          content: `<p>Early</p>${reLine(between.id)}`,
+        });
+        await sendShare('Create', early, other);
+        await handled(created, 1);
+        await sendShare('Create', between, remote);
+        await handled(created, 2);
+        const updated = watch('updated');
+        await sendShare(
+          'Update',
+          { ...early, content: `<p>Later</p>${reLine(between.id)}` },
+          other,
+        );
+        await handled(updated, 1);
+        expect(await storedText(early.id)).toBe(`Later\n\nRE: ${between.id}`);
       });
 
       it('tells the servers that have a share here of a post’s edits and deletion', async () => {
@@ -1562,6 +1768,37 @@ describe('Posts from other servers (e2e)', () => {
       );
       // She takes it off her wall.
       await t.http().delete(`/api/v1/posts/${id}`).set(olena.auth).expect(204);
+      await about('Delete');
+    });
+
+    it('withdraws a post from her wall after she hid her profile from other servers', async () => {
+      const maria = await registerUser(t);
+      await befriendRemote(t, maria, remote);
+      const settings = (fields: object) =>
+        t
+          .http()
+          .patch('/api/v1/profiles/me/settings')
+          .set(maria.auth)
+          .send(fields)
+          .expect(200);
+      await settings({ wallPolicy: 'signed_in' });
+      const { id, url } = (
+        await t
+          .http()
+          .post(`/api/v1/walls/${maria.account.username}/posts`)
+          .set(taras.auth)
+          .send({ content: 'Soon gone' })
+          .expect(201)
+      ).body as { id: string; url: string };
+      const about = (type: string) =>
+        remote.waitFor(
+          (activity) =>
+            activity.type === type &&
+            (activity.object as Received | undefined)?.id === url,
+        );
+      await about('Create');
+      await settings({ profileVisibility: 'signed_in' });
+      await t.http().delete(`/api/v1/posts/${id}`).set(maria.auth).expect(204);
       await about('Delete');
     });
 

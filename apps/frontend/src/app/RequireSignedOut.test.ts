@@ -37,6 +37,9 @@ async function open(path: string) {
   )
 }
 
+/** This tab's token ran out, and nobody told it that the sign-in is over: as after a reload, the refresh cookie says. */
+const outOfToken = () => signedIn({ accessToken: tokenFor('olena'), expiresIn: 0 })
+
 const answer = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }))
 
 afterEach(() => {
@@ -56,26 +59,38 @@ describe('RequireSignedOut', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['/login', '/register'])('leads them from %s after a reload too, by the refresh cookie', async (path) => {
+  it.each(['/login', '/register'])('leads them from %s with no token in memory, by the refresh cookie', async (path) => {
+    outOfToken()
     vi.stubGlobal('fetch', answer({ accessToken: tokenFor('olena'), expiresIn: 900 }))
     await open(path)
     expect(container.textContent).toBe('the feed')
   })
 
-  it('shows the form to someone signed out', async () => {
+  it('shows the form at once when this tab knows nobody is signed in', async () => {
+    clearSession('signedOut')
+    const fetch = answer({})
+    vi.stubGlobal('fetch', fetch)
+    await open('/login')
+    expect(container.textContent).toBe('the login form')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('shows the form to someone whose sign-in is over', async () => {
+    outOfToken()
     vi.stubGlobal('fetch', answer({ statusCode: 401, errorCode: 'SESSION_ENDED', message: 'Ended.' }, 401))
     await open('/login')
     expect(container.textContent).toBe('the login form')
   })
 
   it('shows the form when the server can’t be asked', async () => {
+    outOfToken()
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
     await open('/register')
     expect(container.textContent).toBe('the sign-up form')
   })
 
   it('shows the form when another tab signed in as someone else', async () => {
-    signedIn({ accessToken: tokenFor('olena'), expiresIn: 0 })
+    outOfToken()
     vi.stubGlobal('fetch', answer({ accessToken: tokenFor('taras'), expiresIn: 900 }))
     await open('/login')
     expect(container.textContent).toBe('the login form')

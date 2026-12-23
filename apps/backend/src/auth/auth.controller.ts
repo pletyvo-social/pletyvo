@@ -17,7 +17,10 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { CAPTCHA_ERRORS, CaptchaGuard } from '../captcha/captcha.guard.js';
 import { AppException } from '../common/app.exception.js';
-import { AUTH_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import {
+  AUTH_THROTTLE,
+  REFRESH_THROTTLE,
+} from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
 import { RegistrationOpenGuard } from './registration-open.guard.js';
@@ -238,7 +241,7 @@ export class AuthController {
       [HttpStatus.FORBIDDEN]: ORIGIN_CHECK,
     },
   })
-  @Throttle(AUTH_THROTTLE)
+  @Throttle(REFRESH_THROTTLE)
   @UseGuards(AllowedOriginGuard)
   @Post('refresh')
   async refresh(

@@ -49,7 +49,7 @@ export class FriendWallsProcessor
     this.worker.run().then(() => ended(), ended);
   }
 
-  /** Throws while the friend's server is silent, to be tried again. */
+  /** Throws while some of the wall may still come, to be tried again. */
   async process({ data }: Job<FriendWallData, void>): Promise<void> {
     if (await this.people.bringWall(data.actorId, data.friendId))
       throw new Error(`The wall of ${data.friendId} may still come`);

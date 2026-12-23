@@ -276,21 +276,31 @@ export class RemotePeopleService {
    * The posts of the person's wall their server shows `viewer`, kept here
    * (in its order); `unreachable` when it is silent, or doesn't answer for
    * its people, for the caller to show what is kept here instead.
+   * `incomplete` when some of it (a picture, what a share shares) may
+   * still come. `budgetMs`: how long bringing what the page names may take
+   * (Budget).
    */
   async wall(
     viewer: Viewer | null,
     name: string,
     { cursor, limit }: PageQuery,
-    budget = new Budget(),
+    budgetMs?: number,
   ): Promise<{
     person: Actor;
     posts: Post[];
     nextCursor: string | null;
     unreachable: boolean;
+    incomplete: boolean;
   }> {
     if (!viewer?.id) throw wallNotFound();
     const person = await this.person(viewer, name, wallNotFound);
-    const kept = { person, posts: [], nextCursor: null, unreachable: true };
+    const kept = {
+      person,
+      posts: [],
+      nextCursor: null,
+      unreachable: true,
+      incomplete: true,
+    };
     if (!(await this.mayAnswerForPeople(person))) return kept;
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
@@ -303,12 +313,20 @@ export class RemotePeopleService {
         remoteWallPostPageSchema,
       );
       const posts: Post[] = [];
+      // For what the page brings, once it is here.
+      const budget = new Budget(budgetMs);
       // As their server gave it: `public`, or `followers` (their friends).
       for (const item of page.items) {
         const post = await this.wallPosts.keep(person, item, budget, asked);
         if (post) posts.push(post);
       }
-      return { person, posts, nextCursor: page.nextCursor, unreachable: false };
+      return {
+        person,
+        posts,
+        nextCursor: page.nextCursor,
+        unreachable: false,
+        incomplete: budget.incomplete,
+      };
     } catch (error) {
       if (error instanceof Unreachable) return kept;
       if (
@@ -323,9 +341,11 @@ export class RemotePeopleService {
   /**
    * Brings here, in the background, the newest posts of the wall of
    * `friendId`, a new friend of `actorId` on another server
-   * (FriendWallsJobs), as opening their page would. Whether their server
-   * was silent: to be tried again. Nothing when they are no friends any
-   * more, or when that server shows no such wall or is blocked.
+   * (FriendWallsJobs), as opening their page would. Whether to try again:
+   * their server was silent, or some of it may still come, or it shows no
+   * such wall (yet: a person who shows their profile to signed-in people
+   * only is found by friends, once it knows of the friendship). Nothing
+   * when they are no friends any more, or when that server is blocked.
    */
   async bringWall(actorId: string, friendId: string): Promise<boolean> {
     const [user, friend] = await Promise.all([
@@ -341,15 +361,16 @@ export class RemotePeopleService {
     )
       return false;
     try {
-      const { unreachable } = await this.wall(
+      const { incomplete } = await this.wall(
         user,
         this.handleOf(friend),
         { limit: FRIEND_WALL_POSTS },
-        new Budget(FRIEND_WALL_BUDGET_MS),
+        FRIEND_WALL_BUDGET_MS,
       );
-      return unreachable;
+      return incomplete;
     } catch (error) {
-      if (error instanceof AppException) return false;
+      if (error instanceof AppException)
+        return error.errorCode === 'WALL_NOT_FOUND';
       throw error;
     }
   }
