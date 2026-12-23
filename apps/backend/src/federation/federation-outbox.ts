@@ -56,7 +56,11 @@ import type { Post } from '../posts/post.entity.js';
  *
  * A message is recorded last in its transaction: recording one locks its
  * key until the commit, and nothing waits while holding that lock. One
- * transaction records one message at most.
+ * transaction records one message with a key at most.
+ *
+ * Two kinds send nothing: the wall of a new friend to be read
+ * (`friendWall()`), and a post read for a share to be checked
+ * (`quotedPostKept()`). They are here to be done as surely.
  *
  * Notifications and other listeners in this process still take the
  * events (`@nestjs/event-emitter`), emitted after the commit.
@@ -86,6 +90,40 @@ export function friendRemoved(
     pairKey(event.actorId, event.otherActorId),
     event,
   );
+}
+
+/** Topic of a new friend's wall, on another server, to be read (FriendWallsJobs). */
+export const FRIEND_WALL_TOPIC = 'friend.wall';
+
+/** By reference: whoever reads the wall reads both as they are by then. */
+export interface FriendWall {
+  /** The person here, in whose name the wall is asked for. */
+  actorId: string;
+  /** Their new friend on another server. */
+  friendId: string;
+}
+
+/**
+ * Someone here and a person on another server became friends, whoever of
+ * them made it so: recorded with the friendship.
+ */
+export function friendWall(wall: FriendWall): NewOutboxMessage<FriendWall> {
+  // No key: nothing it does has to come before or after anything else.
+  return message(FRIEND_WALL_TOPIC, null, wall);
+}
+
+/** Topic of a post kept here for a share of it, to be checked (RemotePosts). */
+export const QUOTED_POST_TOPIC = 'post.quoted_kept';
+
+/** A post of another server was read and kept for a share of it. */
+export interface QuotedPostKept {
+  postId: string;
+}
+
+export function quotedPostKept(
+  kept: QuotedPostKept,
+): NewOutboxMessage<QuotedPostKept> {
+  return message(QUOTED_POST_TOPIC, null, kept);
 }
 
 /** The topic of each change to a post, or to a comment (FederationDelivery). */

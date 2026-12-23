@@ -96,7 +96,7 @@ Start the worker before turning the work off on the backend, so the work never s
    docker compose logs backend | grep BackgroundJobs
    ```
 
-   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, the pictures to copy, and the sign-up emails (with `SMTP_HOST` set):
+   The backend's log says `Background jobs off`, and the channel has one listener left, the worker. What waits for the work stays near zero (run them again a minute later if not): what other servers must be told, federation's tasks, the pushes to send, the pictures to copy, and the sign-up emails (with `SMTP_HOST` set). The walls of new friends are read a few seconds and ten minutes after the friendship, so the `ZCOUNT` line counts only the reads that are overdue:
 
    ```bash
    docker compose exec postgres psql -U pletyvo -d pletyvo -tAc 'SELECT count(*) FROM nest_outbox.messages'
@@ -104,6 +104,8 @@ Start the worker before turning the work off on the backend, so the work never s
    docker compose exec redis redis-cli LLEN pletyvo:bull:push:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:remote-actor-pictures:wait
    docker compose exec redis redis-cli LLEN pletyvo:bull:remote-post-pictures:wait
+   docker compose exec redis redis-cli LLEN pletyvo:bull:friend-walls:wait
+   docker compose exec redis redis-cli ZCOUNT pletyvo:bull:friend-walls:delayed -inf $(( $(date +%s) * 4096000 ))
    docker compose exec redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
 

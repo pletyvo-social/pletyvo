@@ -4,6 +4,7 @@ import { AppShell } from './app/AppShell'
 import { AuthLayout } from './app/AuthLayout'
 import { RequireAdmin } from './app/RequireAdmin'
 import { RequireSession } from './app/RequireSession'
+import { RequireSignedOut } from './app/RequireSignedOut'
 import { AlbumPage } from './pages/AlbumPage'
 import { CreateGroupPage } from './pages/CreateGroupPage'
 import { FeedPage } from './pages/FeedPage'
@@ -37,8 +38,10 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route element={<AuthLayout />}>
-            <Route path="login" element={<LoginPage />} />
-            <Route path="register" element={<RegisterPage />} />
+            <Route element={<RequireSignedOut />}>
+              <Route path="login" element={<LoginPage />} />
+              <Route path="register" element={<RegisterPage />} />
+            </Route>
             <Route path="rules" element={<RulesPage />} />
           </Route>
           {/* The app needs a sign-in; its pages read the person's own profile. */}

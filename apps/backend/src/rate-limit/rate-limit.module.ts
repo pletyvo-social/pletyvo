@@ -18,10 +18,17 @@ import { addressSchema } from '../instance/address.js';
 export const DEFAULT_THROTTLE = { ttl: 60_000, limit: 300 };
 
 /**
- * The stricter limit for sign-in, registration and token refresh:
+ * The stricter limit for sign-in and registration:
  * `@Throttle(AUTH_THROTTLE)` on those routes.
  */
 export const AUTH_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
+
+/**
+ * Token refresh, 60 a minute per IP: every page load of the app asks for
+ * one, by everyone behind one address. Its token can't be guessed, so the
+ * limit is for load alone. `@Throttle(REFRESH_THROTTLE)`.
+ */
+export const REFRESH_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
 
 /**
  * Creating a group makes its key pairs, which costs CPU:

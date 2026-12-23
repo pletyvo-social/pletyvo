@@ -11,6 +11,7 @@ import { newId } from '../common/ids.js';
 import {
   friendChange,
   friendRemoved,
+  friendWall,
 } from '../federation/federation-outbox.js';
 import { forgetPostsForFriends } from '../federation/posts-for-friends.js';
 import { RemoteActors } from '../federation/remote-actors.js';
@@ -623,6 +624,12 @@ export class FriendsService {
     if (other.domain !== null) {
       const { name, ...event } = change;
       await this.outbox.add(manager, friendChange(name, event));
+      // Friends now: the friend's wall is read here too (FriendWallsJobs).
+      if (name === FRIEND_EVENTS.accepted)
+        await this.outbox.add(
+          manager,
+          friendWall({ actorId: event.toActorId, friendId: other.id }),
+        );
     }
     return change;
   }

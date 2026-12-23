@@ -39,7 +39,15 @@ const follower: Follower = {
 };
 
 /** The post is live when the first delivery reads it, deleted afterwards. */
-function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
+function setUp(
+  options: {
+    allowInsecure?: boolean;
+    remote?: Follower;
+    /** Who here shared the post, and who follows them elsewhere. */
+    sharers?: Record<string, Follower>;
+  } = {},
+) {
+  const sharers = options.sharers ?? {};
   let release!: () => void;
   const authorLookup = new Promise<void>((resolve) => (release = resolve));
   const sent: { type: string; orderingKey?: string }[] = [];
@@ -78,7 +86,10 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
       .mockResolvedValue(author),
   };
   const follows = {
-    remoteFollowers: vi.fn(async () => [options.remote ?? follower]),
+    remoteFollowers: vi.fn(async ([id]: string[]) => [
+      sharers[id] ?? options.remote ?? follower,
+    ]),
+    remoteFriends: vi.fn(async () => []),
     // A group with no members on other servers.
     remoteMembers: vi.fn(async () => []),
   };
@@ -92,12 +103,17 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
-    // Read for comments only, which these posts aren't.
-    {} as Repository<Post>,
+    // These posts are no comments: read for who shared them only.
+    {
+      find: () =>
+        Promise.resolve(
+          Object.keys(sharers).map((authorActorId) => ({ authorActorId })),
+        ),
+    } as unknown as Repository<Post>,
     // A person's wall.
     { existsBy: () => Promise.resolve(false) } as unknown as Repository<Actor>,
   );
-  return { delivery, sent, recipients, release, posts };
+  return { delivery, sent, recipients, release, posts, actors };
 }
 
 /** One try of the hand-off of the message of `postId`'s change. */
@@ -137,6 +153,30 @@ describe('FederationDelivery', () => {
       { type: 'Create', orderingKey: live.uri },
       { type: 'Delete', orderingKey: live.uri },
     ]);
+  });
+
+  it('withdraws a post whose sticker is taken down from who has it in a share, once its author hid their profile', async () => {
+    const elsewhere = {
+      uri: 'https://shares.test/users/s',
+      inboxUrl: 'https://shares.test/users/s/inbox',
+      sharedInboxUrl: null,
+    };
+    const { delivery, posts, actors, recipients, sent } = setUp({
+      sharers: { s1: elsewhere },
+    });
+    posts.find.mockReset().mockResolvedValue(live);
+    actors.findById.mockReset().mockResolvedValue({ ...author, hidden: true });
+    await delivery.edited(
+      { postId: live.id, stickerRemoved: true },
+      attempt(live.id),
+    );
+    const deletion = sent.findIndex(({ type }) => type === 'Delete');
+    expect(JSON.stringify(recipients[deletion])).toContain(elsewhere.inboxUrl);
+    // The edit is for its author's friends alone.
+    const update = sent.findIndex(({ type }) => type === 'Update');
+    expect(JSON.stringify(recipients[update] ?? null)).not.toContain(
+      elsewhere.inboxUrl,
+    );
   });
 
   describe('a comment', () => {

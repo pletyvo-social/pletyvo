@@ -55,14 +55,14 @@ const followersUrlSchema = z.url({ protocol: /^https?$/ });
 
 // profile_visibility as ProfilePolicy.view reads it for no viewer; a group,
 // and a persona (deleted too: what it wrote and kept stays), are open as any
-// group is. The actor the column `openAnyway` names counts as open whatever
-// theirs says.
+// group is. The actors the columns `openAnyway` lists name count as open
+// whatever theirs says.
 const openProfile = (column: string, as: string, openAnyway?: string) => {
   const open = `(EXISTS (SELECT 1 FROM "profile_settings" "${as}"
       WHERE "${as}"."actor_id" = ${column} AND "${as}"."profile_visibility" = 'everyone')
     OR EXISTS (SELECT 1 FROM "groups" "${as}_g" WHERE "${as}_g"."actor_id" = ${column})
     OR EXISTS (SELECT 1 FROM "personas" "${as}_p" WHERE "${as}_p"."actor_id" = ${column}))`;
-  return openAnyway ? `(${column} = ${openAnyway} OR ${open})` : open;
+  return openAnyway ? `(${column} IN ${openAnyway} OR ${open})` : open;
 };
 
 /**
@@ -110,11 +110,12 @@ const openAuthorAndWall = (
  * friend of theirs on another server. Posts from other servers themselves
  * never are: their authors have no profile here.
  *
- * With `withHiddenAuthor`, the post's (or comment's) own author counts as
- * open to everyone wherever the rules above name them (as its author, as
- * the author of the post a comment is under, as a wall's owner): for its
- * deletion, which a person who hid their profile since still sends, so
- * that what other servers had of them goes there too (FederationDelivery).
+ * With `withHiddenAuthor`, the post's (or comment's) own author and the
+ * owner of its wall count as open to everyone wherever the rules above name
+ * them (as its author, as the author of the post a comment is under, as a
+ * wall's owner), and so does the author of the post a comment is under: for
+ * its deletion, which goes out though any of them hid their profile since,
+ * so that what other servers had goes there too (FederationDelivery).
  * Anyone else it names still has to be open to everyone.
  */
 export function whereFederable<T extends ObjectLiteral>(
@@ -131,24 +132,30 @@ export function whereFederable<T extends ObjectLiteral>(
     groupMembers?: boolean;
   } = {},
 ): SelectQueryBuilder<T> {
-  const openAnyway = withHiddenAuthor ? `${alias}.authorActorId` : undefined;
+  const openAnyway = withHiddenAuthor
+    ? `(${alias}.authorActorId, ${alias}.wallActorId)`
+    : undefined;
   // A post's own rules, its columns as `columns` name them.
   const federablePost = (
     columns: { visibility: string; author: string; wall: string },
     as: string,
+    openToo = openAnyway,
   ) => {
     const open = `(${columns.visibility} = 'public'
-      AND ${openAuthorAndWall(columns, as, openAnyway)})`;
+      AND ${openAuthorAndWall(columns, as, openToo)})`;
     if (!friends) return open;
     return `(${open}
       OR (${columns.visibility} = 'followers'
         AND ${columns.wall} = ${columns.author}
-        AND ${openProfile(columns.author, `${as}_friends`, openAnyway)})
+        AND ${openProfile(columns.author, `${as}_friends`, openToo)})
       OR (${columns.visibility} IN ('public', 'followers')
         AND ${columns.wall} = ${columns.author}
         AND ${hiddenElsewhereSql(columns.author, `${as}_hidden`)}))`;
   };
   const parent = '"federable_parent"';
+  const parentOpenAnyway = withHiddenAuthor
+    ? `(${alias}.authorActorId, ${alias}.wallActorId, ${parent}."author_actor_id")`
+    : undefined;
   const own = {
     visibility: `${alias}.visibility`,
     author: `${alias}.authorActorId`,
@@ -173,6 +180,7 @@ export function whereFederable<T extends ObjectLiteral>(
       wall: `${parent}."wall_actor_id"`,
     },
     'federable_parent',
+    parentOpenAnyway,
   );
   const parentRemote = `(${parent}."deleted_at" IS NULL
     AND EXISTS (SELECT 1 FROM "actors" "federable_parent_remote"

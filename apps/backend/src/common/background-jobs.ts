@@ -16,7 +16,8 @@ import type { Env } from '../config/env.schema.js';
  * (FederationService), the Web Push sender (PushProcessor), the mail
  * sender (SignupCodeProcessor), the copiers of remote pictures
  * (RemoteActorPicturesProcessor, with its backfill, and
- * RemotePostPicturesProcessor) and the scheduled
+ * RemotePostPicturesProcessor), the reader of new friends' walls
+ * (FriendWallsProcessor) and the scheduled
  * cleanups (ScheduledJobsSwitch). Off, it answers HTTP only and
  * still records that work (outbox messages, queued activities and pushes)
  * for a worker, an instance with it on, to do. Tests replace it:

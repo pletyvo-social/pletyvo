@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import type { Env } from '../src/config/env.schema.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
 import { RemotePostPicturesProcessor } from '../src/federation/remote-post-pictures.processor.js';
+import { FriendWallsProcessor } from '../src/profiles/friend-walls.processor.js';
 import { PushProcessor } from '../src/notifications/push.processor.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { TEST_VAPID } from './support/push.js';
@@ -97,6 +98,7 @@ describe('Background jobs (e2e)', () => {
     expect(web.app.get(RemotePostPicturesProcessor).worker.isRunning()).toBe(
       false,
     );
+    expect(web.app.get(FriendWallsProcessor).worker.isRunning()).toBe(false);
     expect(await queueListeners()).toBe(0);
   });
 
@@ -129,6 +131,9 @@ describe('Background jobs (e2e)', () => {
     );
     await until(async () =>
       worker!.app.get(RemotePostPicturesProcessor).worker.isRunning(),
+    );
+    await until(async () =>
+      worker!.app.get(FriendWallsProcessor).worker.isRunning(),
     );
     await until(async () => (await queueListeners()) === 1);
 

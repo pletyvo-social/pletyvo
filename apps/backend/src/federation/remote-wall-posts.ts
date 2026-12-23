@@ -5,6 +5,7 @@ import {
   type EntityManager,
   IsNull,
   LessThan,
+  Raw,
   Repository,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
@@ -24,7 +25,7 @@ import { Budget, inTurns, LATER } from './relay-budget.js';
 import { type NotePicture, withoutQuoteLine } from './remote-note.js';
 import { RemotePictures } from './remote-pictures.js';
 import type { RemotePostPicturesData } from './remote-post-pictures.jobs.js';
-import { RemotePosts } from './remote-posts.js';
+import { QuoteLater, RemotePosts } from './remote-posts.js';
 import { cutPlainText, htmlToPlainText } from './remote-text.js';
 
 /** Pictures of one post fetched at once. */
@@ -142,8 +143,8 @@ export class RemoteWallPosts {
    * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
    * server sends: its words read as plain text (its HTML is not trusted),
    * dated when it says it was written but never later than now. A share
-   * as its Note: of a post here, a share of it, without the line naming
-   * it (RemotePosts.sharedPostOf()); of anything else, its words and that
+   * as its Note: of a post that can be had, a share of it, without the line
+   * naming it (RemotePosts.quotedPost()); of anything else, its words and that
    * line. One for followers only while someone here may read it
    * (`readHere()`): an active member of the group whose wall it is, or a
    * friend of its author. Null when its author can't be read.
@@ -167,6 +168,7 @@ export class RemoteWallPosts {
         !(await this.moveToWall(wall, known, item))
       )
         return null;
+      if (!known.deletedAt) await this.checkQuote(known, item, budget);
       const words = await this.wordsOfKnown(known, item);
       // An answer that drops what it quotes changes nothing of its words.
       const now = words ? item : { ...item, editedAt: known.editedAt };
@@ -180,12 +182,15 @@ export class RemoteWallPosts {
         return this.revive(wall, known, now, text, html, budget, asked);
       return this.refreshContent(known, now, budget, text, html);
     }
-    const author = await this.servers.actorAt(item.author.uri, budget);
+    const author = await this.servers.actorOrLater(item.author.uri, budget);
+    if (author === LATER) {
+      budget.incomplete = true;
+      return null;
+    }
     if (!author) return null;
-    // A quote of a post here is a share of it, as RemotePosts.created()
+    // A quote of a post is a share of it, as RemotePosts.created()
     // keeps the Note.
-    const shared =
-      item.quote && (await this.remotePosts.sharedPostOf(item.quote, author));
+    const shared = await this.quotedBy(item, author, budget);
     const { text, html } =
       shared && item.quote
         ? shareWordsOf(item.contentHtml, item.quote)
@@ -230,6 +235,83 @@ export class RemoteWallPosts {
     if (post && stored)
       await this.keepPictures(post, author, item.media, budget);
     return post;
+  }
+
+  /**
+   * What `item` shares (RemotePosts.quotedPost()), or null: also while it
+   * can't be had yet, and then the next view of the wall asks again
+   * (`checkQuote()`).
+   */
+  private async quotedBy(
+    item: KeptWallPost,
+    author: Actor,
+    budget: Budget,
+  ): Promise<Post | null> {
+    if (!item.quote) return null;
+    try {
+      return await this.remotePosts.quotedPost(item.quote, author, budget);
+    } catch (error) {
+      if (!(error instanceof QuoteLater)) throw error;
+      budget.incomplete = true;
+      return null;
+    }
+  }
+
+  /**
+   * Sets right what a post kept here shares, by what its server answers
+   * now: one kept with a line naming a post of another server, which
+   * couldn't be had then, becomes a share of it once it can; and what a
+   * share shares is checked once the answer leaves it out
+   * (RemotePosts.checkShared()). `known` is changed as its row is.
+   */
+  private async checkQuote(
+    known: Post,
+    item: KeptWallPost,
+    budget: Budget,
+  ): Promise<void> {
+    if (known.sharedPostId) {
+      if (!item.quote) await this.remotePosts.checkShared(known, budget);
+      return;
+    }
+    if (
+      !item.quote ||
+      (known.editedAt && (!item.editedAt || item.editedAt < known.editedAt))
+    )
+      return;
+    const author = await this.actorRows.findOneBy({ id: known.authorActorId });
+    const shared = author && (await this.quotedBy(item, author, budget));
+    // A quote of a post here that was no share when it came stays none.
+    if (
+      !shared ||
+      (await this.actorRows.existsBy({
+        id: shared.authorActorId,
+        domain: IsNull(),
+      }))
+    )
+      return;
+    const { text, html } = shareWordsOf(item.contentHtml, item.quote);
+    const { affected } = await this.posts.update(
+      {
+        id: known.id,
+        sharedPostId: IsNull(),
+        deletedAt: IsNull(),
+        contentSource: known.contentSource ?? IsNull(),
+        // Not over an edit that came meanwhile, though it left the words.
+        // To the millisecond, as `known` has it.
+        editedAt: known.editedAt
+          ? Raw((at) => `date_trunc('milliseconds', ${at}) = :revision`, {
+              revision: known.editedAt,
+            })
+          : IsNull(),
+      },
+      { sharedPostId: shared.id, contentSource: text, contentHtml: html },
+    );
+    if (affected)
+      Object.assign(known, {
+        sharedPostId: shared.id,
+        contentSource: text,
+        contentHtml: html,
+      });
   }
 
   /**
@@ -438,7 +520,10 @@ export class RemoteWallPosts {
       PICTURES_AT_ONCE,
       (picture) => this.pictures.copy(author, picture, 'post_image', budget),
     );
-    if (copied.includes(LATER)) return true;
+    if (copied.includes(LATER)) {
+      budget.incomplete = true;
+      return true;
+    }
     const ids = copied.filter((id) => typeof id === 'string');
     if (ids.length === 0) return false;
     await this.db.transaction(async (manager) => {

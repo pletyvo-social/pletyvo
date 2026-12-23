@@ -12,6 +12,11 @@ export const LATER: unique symbol = Symbol('later');
  * list), so a slow server holds no request for long.
  */
 export class Budget {
+  /**
+   * Whether something wasn't had that may still come: work in the
+   * background is then done again (RemotePeopleService.bringWall()).
+   */
+  incomplete = false;
   private readonly until: number;
 
   /** `ms`: longer for work in the background, which holds no request. */
