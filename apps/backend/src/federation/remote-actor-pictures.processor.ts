@@ -24,12 +24,10 @@ import { Budget, LATER } from './relay-budget.js';
 import { toRemoteActor } from './remote-actor.js';
 import {
   REMOTE_ACTOR_PICTURES_QUEUE,
-  type RemoteActorJob,
+  type RemoteActorJobData,
   type RemoteActorJobName,
-  type RemotePicturesJobData,
 } from './remote-actor-pictures.jobs.js';
 import { RemotePictures } from './remote-pictures.js';
-import { RemoteWallPosts } from './remote-wall-posts.js';
 import { UnusablePictures } from './unusable-pictures.js';
 
 /** How long an actor's document may take to come. */
@@ -61,8 +59,6 @@ type Copy = { mediaId: string | null; source: string | null };
  *   goes. Nothing is asked of a blocked server.
  * - `document`: reads the actor's document again and stores it
  *   (`upsertRemote`), which queues the copy of its pictures.
- * - `post`: copies the pictures of a post or comment another Pletyvo
- *   server sent (RemoteWallPosts.copyPictures()), so feeds show them.
  *
  * Runs only where the background jobs run (BACKGROUND_JOBS): elsewhere
  * these are only queued, for a worker to do.
@@ -92,7 +88,6 @@ export class RemoteActorPicturesProcessor
     private readonly blocks: FederationBlocks,
     @Inject(BACKGROUND_JOBS) private readonly jobs: BackgroundJobsSettings,
     private readonly failures: ConsumerFailures,
-    private readonly wallPosts: RemoteWallPosts,
   ) {
     super();
   }
@@ -109,14 +104,10 @@ export class RemoteActorPicturesProcessor
   }
 
   async process(
-    job: Job<RemotePicturesJobData, void, RemoteActorJobName>,
+    job: Job<RemoteActorJobData, void, RemoteActorJobName>,
   ): Promise<void> {
-    const { name, data } = job as RemoteActorJob;
-    if (name === 'post') {
-      if (await this.wallPosts.copyPictures(data))
-        throw new Error(`Pictures of post ${data.postId} may still come`);
-    } else if (name === 'pictures') await this.pictures(data.actorId);
-    else await this.document(data.actorId);
+    if (job.name === 'pictures') await this.pictures(job.data.actorId);
+    else await this.document(job.data.actorId);
   }
 
   /**
@@ -125,7 +116,7 @@ export class RemoteActorPicturesProcessor
    */
   @OnWorkerEvent('failed')
   onFailed(
-    job: Job<RemotePicturesJobData, void, RemoteActorJobName> | undefined,
+    job: Job<RemoteActorJobData, void, RemoteActorJobName> | undefined,
     error: Error,
   ): void {
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;

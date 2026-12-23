@@ -21,9 +21,9 @@ import { BetweenServers } from './between-servers.js';
 import { lockBefriendedHere } from './posts-for-friends.js';
 import { GroupPeers } from './group-peers.js';
 import { Budget, inTurns, LATER } from './relay-budget.js';
-import type { RemotePostPicturesData } from './remote-actor-pictures.jobs.js';
 import { type NotePicture, withoutQuoteLine } from './remote-note.js';
 import { RemotePictures } from './remote-pictures.js';
+import type { RemotePostPicturesData } from './remote-post-pictures.jobs.js';
 import { RemotePosts } from './remote-posts.js';
 import { cutPlainText, htmlToPlainText } from './remote-text.js';
 
@@ -100,12 +100,14 @@ export class RemoteWallPosts {
    * Copies here the pictures of a post or comment its server sent
    * (RemotePosts), in the background, and takes the link to the original
    * out of its words once all of them are here (`words`). Only of Pletyvo
-   * servers, not blocked; not of a post edited or deleted since. Whether
-   * one may still come: to be tried again.
+   * servers, not blocked; not of a post edited or deleted since: it is
+   * dated `revision` and says `text`, or `words` as its wall page shows it.
+   * Whether one may still come: to be tried again.
    */
   async copyPictures({
     postId,
     revision,
+    text,
     pictures,
     words,
   }: RemotePostPicturesData): Promise<boolean> {
@@ -113,7 +115,12 @@ export class RemoteWallPosts {
       id: postId,
       deletedAt: IsNull(),
     });
-    if (!post || (post.editedAt?.getTime() ?? null) !== revision) return false;
+    if (
+      !post ||
+      (post.editedAt?.getTime() ?? null) !== revision ||
+      (post.contentSource !== text && post.contentSource !== words?.text)
+    )
+      return false;
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
     if (!author?.domain || (await this.blocks.isBlockedUrl(author.uri)))
       return false;
@@ -415,7 +422,7 @@ export class RemoteWallPosts {
    * unless it has some already: all of them at once, or none while one may
    * still come (LATER: the next request copies them again), leaving out
    * those that can't be had. Once, however many requests copy them at the
-   * same time: the first to write them wins. What isn't written is left
+   * same time: the first to write them all wins. What isn't written is left
    * unattached, for the media cleanup. With `words`, the post says those
    * from then on, when none was left out. Whether one may still come.
    */
@@ -426,25 +433,27 @@ export class RemoteWallPosts {
     budget: Budget,
     words: { text: string; html: string } | null = null,
   ): Promise<boolean> {
-    // Its words may still link to pictures it has (an edit since).
-    const had =
-      words !== null &&
-      (await this.db.manager.existsBy(PostMedia, { postId: post.id }));
     const copied = await inTurns(
-      had ? [] : pictures.slice(0, MAX_POST_MEDIA),
+      pictures.slice(0, MAX_POST_MEDIA),
       PICTURES_AT_ONCE,
       (picture) => this.pictures.copy(author, picture, 'post_image', budget),
     );
     if (copied.includes(LATER)) return true;
     const ids = copied.filter((id) => typeof id === 'string');
-    if (ids.length === 0 && !had) return false;
+    if (ids.length === 0) return false;
     await this.db.transaction(async (manager) => {
       // Held until written, so of two requests the second finds them.
       const current = await manager.findOne(Post, {
         where: { id: post.id, deletedAt: IsNull() },
         lock: { mode: 'for_no_key_update' },
       });
-      if (!current || current.editedAt?.getTime() !== post.editedAt?.getTime())
+      // Two edits may have one date: its words tell them apart.
+      if (
+        !current ||
+        current.editedAt?.getTime() !== post.editedAt?.getTime() ||
+        (current.contentSource !== post.contentSource &&
+          current.contentSource !== words?.text)
+      )
         return;
       if (words && ids.length === copied.length)
         await manager.update(
@@ -452,8 +461,10 @@ export class RemoteWallPosts {
           { id: post.id },
           { contentSource: words.text, contentHtml: words.html },
         );
-      if (await manager.existsBy(PostMedia, { postId: post.id })) return;
-      if (ids.length === 0) return;
+      // Those it has stay, unless some were missing and fewer are now.
+      const had = await manager.countBy(PostMedia, { postId: post.id });
+      if (had >= ids.length) return;
+      if (had > 0) await removeCopiedPictures(manager, post.id);
       await manager.insert(
         PostMedia,
         ids.map((mediaId, position) => ({

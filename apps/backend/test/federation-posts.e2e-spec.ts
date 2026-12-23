@@ -24,6 +24,7 @@ import {
   deliver,
   remoteActivity,
   remoteHandle,
+  settled,
   signedGet,
   until,
 } from './support/remote-friends.js';
@@ -1681,7 +1682,7 @@ describe('Posts from other servers (e2e)', () => {
         remote.neighbourKeyId,
       );
       await deliver(t, remote, '/inbox', remove(remote, elsewhere.note.id));
-      await until(async () => handledRemovals.mock.settledResults.length === 3);
+      await until(async () => settled(handledRemovals) === 3);
       expect(await commentsOf(olena, id)).toHaveLength(1);
 
       await deliver(t, remote, '/inbox', remove(remote, note.id));

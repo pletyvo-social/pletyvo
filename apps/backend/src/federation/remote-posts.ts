@@ -37,8 +37,8 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
-import { RemoteActorPicturesJobs } from './remote-actor-pictures.jobs.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
+import { RemotePostPicturesJobs } from './remote-post-pictures.jobs.js';
 
 /**
  * Posts of people on other servers, as their activities bring them: a
@@ -73,7 +73,7 @@ export class RemotePosts {
     private readonly inbox: InboxHandlers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
-    private readonly pictures: RemoteActorPicturesJobs,
+    private readonly pictures: RemotePostPicturesJobs,
   ) {}
 
   /**
@@ -178,7 +178,7 @@ export class RemotePosts {
       shared ? 'federation.shared' : 'federation.post_received',
       { actorId: author.id, postId: id },
     );
-    if (!shared) await this.queuePictures(id, note);
+    if (!shared) await this.queuePictures(id, note, null);
     // Once stored: the author of what it shares is told (NotificationListeners).
     if (shared) {
       this.events.emit(POST_EVENTS.shared, { postId: id } satisfies PostEvent);
@@ -245,7 +245,7 @@ export class RemotePosts {
       postId: post.id,
       commentId: id,
     });
-    await this.queuePictures(id, note);
+    await this.queuePictures(id, note, null);
     // Once committed: its post's author is told (NotificationListeners).
     this.events.emit(POST_EVENTS.commented, {
       postId: id,
@@ -286,14 +286,16 @@ export class RemotePosts {
       return this.inbox.ignore(update, 'it changes its object’s place');
     // A share keeps its words without the line that names what it shares.
     const said = (post.sharedPostId && note.shareWords) || note;
-    const change = await this.db.transaction(async (manager) => {
-      // With its pictures copied here already, it needs no link to them.
-      const words =
+    const { change, revision } = await this.db.transaction(async (manager) => {
+      // With all its pictures copied here already, it needs no link to
+      // them; with some, it keeps it. An edit here changes words alone, so
+      // as many are the same ones.
+      const copied =
         !post.sharedPostId &&
-        note.pictured?.words &&
-        (await manager.existsBy(PostMedia, { postId: post.id }))
-          ? note.pictured.words
-          : said;
+        !!note.pictured &&
+        (await manager.countBy(PostMedia, { postId: post.id })) >=
+          note.pictured.pictures.length;
+      const words = (copied && note.pictured?.words) || said;
       const result =
         place === 'same'
           ? (await this.edit(manager, post, words, note.updated)) &&
@@ -301,14 +303,20 @@ export class RemotePosts {
           : await this.narrow(manager, post, words, note.updated, place);
       if (result === 'updated' && !note.attached)
         await removeCopiedPictures(manager, post.id);
-      return result;
+      // The date this edit stored, read while its row is still held, for
+      // the copies of its pictures still to make.
+      const edited =
+        result === 'updated' && note.pictured && !post.sharedPostId && !copied
+          ? await manager.findOneBy(Post, { id: post.id })
+          : null;
+      return { change: result, revision: edited?.editedAt?.getTime() };
     });
     // Deleted meanwhile, it stays deleted.
     if (!change)
       return this.inbox.ignore(update, 'its object is deleted or edited later');
     this.record(change, post);
-    if (change === 'updated' && !post.sharedPostId)
-      await this.queuePictures(post.id, note);
+    if (revision !== undefined)
+      await this.queuePictures(post.id, note, revision);
     // Once committed: notifications about it go (NotificationListeners).
     if (change === 'deleted') this.deletedHere(post);
   }
@@ -349,15 +357,20 @@ export class RemotePosts {
 
   /**
    * Has the pictures `note` brought copied here for the post or comment
-   * `id`, as it is stored now (RemoteWallPosts.copyPictures()).
+   * `id` (RemoteWallPosts.copyPictures()). `revision` is what the write
+   * that stored the note's words set, never read later: an edit since would
+   * pass for the one these pictures are of.
    */
-  private async queuePictures(id: string, note: RemoteNote): Promise<void> {
+  private async queuePictures(
+    id: string,
+    note: RemoteNote,
+    revision: number | null,
+  ): Promise<void> {
     if (!note.pictured) return;
-    const stored = await this.posts.findOneBy({ id, deletedAt: IsNull() });
-    if (!stored) return;
-    await this.pictures.post({
+    await this.pictures.add({
       postId: id,
-      revision: stored.editedAt?.getTime() ?? null,
+      revision,
+      text: note.text,
       ...note.pictured,
     });
   }

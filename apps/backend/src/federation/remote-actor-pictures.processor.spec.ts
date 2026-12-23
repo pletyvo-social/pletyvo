@@ -15,12 +15,11 @@ import type {
 } from './federation.service.js';
 import { Budget, LATER } from './relay-budget.js';
 import type {
+  RemoteActorJobData,
   RemoteActorJobName,
-  RemotePicturesJobData,
 } from './remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from './remote-actor-pictures.processor.js';
 import type { RemotePictures } from './remote-pictures.js';
-import type { RemoteWallPosts } from './remote-wall-posts.js';
 import type { UnusablePictures } from './unusable-pictures.js';
 
 const ICON = 'https://elsewhere.example/media/icon.webp';
@@ -50,7 +49,7 @@ const remote = (fields: Partial<Actor> = {}): Actor =>
 
 const job = (name: RemoteActorJobName, actorId = 'actor-1') =>
   ({ name, data: { actorId }, id: `${name}_${actorId}` }) as Job<
-    RemotePicturesJobData,
+    RemoteActorJobData,
     void,
     RemoteActorJobName
   >;
@@ -97,7 +96,6 @@ describe('RemoteActorPicturesProcessor', () => {
       context: () => ({ lookupObject, documentLoader }),
     };
     const blocks = { isBlockedUrl: vi.fn().mockResolvedValue(blocked) };
-    const copyPictures = vi.fn().mockResolvedValue(false);
     const processor = new RemoteActorPicturesProcessor(
       actors as unknown as Repository<Actor>,
       appearances as unknown as Repository<ProfileAppearance>,
@@ -114,11 +112,9 @@ describe('RemoteActorPicturesProcessor', () => {
       blocks as unknown as FederationBlocks,
       { enabled: true },
       { stopped: vi.fn() } as unknown as ConsumerFailures,
-      { copyPictures } as unknown as RemoteWallPosts,
     );
     return {
       processor,
-      copyPictures,
       actors,
       appearances,
       cards,
@@ -135,26 +131,6 @@ describe('RemoteActorPicturesProcessor', () => {
     [appearances.upsert, appearances.update, cards.update].some(
       (write) => write.mock.calls.length > 0,
     );
-
-  it('copies the pictures of a post, tried again while one may still come', async () => {
-    const made = make();
-    const data = {
-      postId: 'post-1',
-      revision: null,
-      pictures: [],
-      words: null,
-    };
-    const post = { name: 'post', data } as unknown as Parameters<
-      typeof made.processor.process
-    >[0];
-    await made.processor.process(post);
-    expect(made.copyPictures).toHaveBeenCalledExactlyOnceWith(data);
-
-    made.copyPictures.mockResolvedValue(true);
-    await expect(made.processor.process(post)).rejects.toThrow(
-      'may still come',
-    );
-  });
 
   describe('pictures', () => {
     it('copies a new avatar and notes its source', async () => {
@@ -535,7 +511,7 @@ describe('RemoteActorPicturesProcessor', () => {
         data: { actorId: 'actor-1' },
         attemptsMade,
         opts: { attempts: 6 },
-      }) as Job<RemotePicturesJobData, void, RemoteActorJobName>;
+      }) as Job<RemoteActorJobData, void, RemoteActorJobName>;
 
     it('is logged once, after its last try, with ids only', () => {
       const warn = vi

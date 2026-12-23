@@ -10,6 +10,7 @@ import {
 import { RemoteActorPicturesBackfill } from '../src/federation/remote-actor-pictures.backfill.js';
 import { RemoteActorPicturesJobs } from '../src/federation/remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
+import { RemotePostPicturesJobs } from '../src/federation/remote-post-pictures.jobs.js';
 import { RemoteWallPosts } from '../src/federation/remote-wall-posts.js';
 import { MAX_UPLOAD_BYTES } from '../src/media/media-options.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -18,6 +19,7 @@ import {
   befriendRemote,
   deliver,
   remoteActivity,
+  settled,
   until,
 } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
@@ -162,7 +164,8 @@ describe('Pictures of people on other servers (e2e)', () => {
       let item: FeedItem | undefined;
       await until(async () => {
         item = await inFeed(olena, note.id);
-        return !!item?.media.length;
+        // Both: a feed read as they are written may have the picture alone.
+        return !!item?.media.length && item.text === 'Дивись';
       });
       expect(item!.media).toHaveLength(1);
       expect(item!.media[0].url.startsWith(base())).toBe(true);
@@ -193,7 +196,7 @@ describe('Pictures of people on other servers (e2e)', () => {
       });
     });
 
-    it('aren’t copied from software that isn’t Pletyvo, nor for a post edited since', async () => {
+    it('aren’t copied from software that isn’t Pletyvo', async () => {
       const mastodon = await RemoteServer.start();
       try {
         const olena = await registerUser(t);
@@ -213,7 +216,7 @@ describe('Pictures of people on other servers (e2e)', () => {
             remoteActivity(mastodon, 'Create', note),
           ),
         ).toBe(202);
-        await until(async () => copy.mock.settledResults.length > 0);
+        await until(async () => settled(copy) > 0);
         expect(copy.mock.settledResults[0]).toEqual({
           type: 'fulfilled',
           value: false,
@@ -221,20 +224,105 @@ describe('Pictures of people on other servers (e2e)', () => {
         const item = await inFeed(olena, note.id);
         expect(item?.media).toEqual([]);
         expect(item?.text).toContain(note.id);
-
-        const before = remote.gets.length;
-        expect(
-          await t.app.get(RemoteWallPosts).copyPictures({
-            postId: item!.id,
-            revision: 1,
-            pictures: [{ url: `${remote.origin}/media/post.webp`, alt: null }],
-            words: null,
-          }),
-        ).toBe(false);
-        expect(remote.gets).toHaveLength(before);
       } finally {
         await mastodon.stop();
       }
+    });
+
+    /** What is stored of the post `uri` names. */
+    const storedOf = async (uri: string) => {
+      const [row] = await db().query<
+        { id: string; text: string; edited: Date | null; pictures: number }[]
+      >(
+        `SELECT p.id, content_source AS text, edited_at AS edited,
+                (SELECT count(*)::int FROM post_media WHERE post_id = p.id) AS pictures
+           FROM posts p WHERE p.uri = $1`,
+        [uri],
+      );
+      return row;
+    };
+
+    it('aren’t copied for a post edited since, even with the same date', async () => {
+      remote.serveBytes('/media/stale.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      // Its jobs are held, to be run by hand.
+      const add = vi
+        .spyOn(t.app.get(RemotePostPicturesJobs), 'add')
+        .mockResolvedValue(undefined);
+      const note = noteWith('/media/stale.webp');
+      const updated = '2026-12-20T11:00:00Z';
+      const edit = (content: string, fields = {}) =>
+        send('Update', { ...note, content, updated, ...fields });
+      await send('Create', note);
+      await until(async () => add.mock.calls.length === 1);
+      await edit('<p>Перше</p>');
+      await until(async () => add.mock.calls.length === 2);
+      await edit('<p>Друге</p>');
+      await until(async () => add.mock.calls.length === 3);
+      const [created, first, second] = add.mock.calls.map(([data]) => data);
+      // Each with what its own write stored.
+      expect(created.revision).toBeNull();
+      expect(first.revision).toBe(Date.parse(updated));
+      expect(second.revision).toBe(first.revision);
+
+      const wallPosts = t.app.get(RemoteWallPosts);
+      const before = await storedOf(note.id);
+      expect(await wallPosts.copyPictures(created)).toBe(false);
+      expect(await wallPosts.copyPictures(first)).toBe(false);
+      expect(asked('/media/stale.webp')).toBe(0);
+      expect(await storedOf(note.id)).toEqual(before);
+
+      // Edited while its pictures come, with the same date.
+      const bytes = await picture();
+      remote.serveWith('/media/stale.webp', async () => {
+        await db().query(
+          `UPDATE posts SET content_source = 'Третє' WHERE uri = $1`,
+          [note.id],
+        );
+        return bytes;
+      });
+      expect(await wallPosts.copyPictures(second)).toBe(false);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: 'Третє',
+        pictures: 0,
+      });
+    });
+
+    it('keep the link while one is missing, and an edit has it asked for again', async () => {
+      remote.serveBytes('/media/one.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      const attachment = ['one', 'two'].map((name) => ({
+        type: 'Document',
+        mediaType: 'image/webp',
+        url: `${remote.origin}/media/${name}.webp`,
+      }));
+      const note = noteWith('', { attachment });
+      const copy = vi.spyOn(t.app.get(RemoteWallPosts), 'copyPictures');
+      await send('Create', note);
+      await until(async () => settled(copy) === 1);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: `Дивись\n\n${note.id}`,
+        pictures: 1,
+      });
+
+      const edit = async (content: string, updated: string, jobs: number) => {
+        await send('Update', { ...note, content, updated });
+        await until(async () => settled(copy) === jobs);
+      };
+      await edit('<p>Ще</p>', '2026-12-20T11:00:00Z', 2);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: `Ще\n\n${note.id}`,
+        pictures: 1,
+      });
+
+      remote.serveBytes('/media/two.webp', await picture());
+      await edit('<p>Обидві</p>', '2026-12-20T12:00:00Z', 3);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: 'Обидві',
+        pictures: 2,
+      });
     });
   });
 

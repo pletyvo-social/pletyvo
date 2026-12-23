@@ -274,6 +274,7 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
    podman exec pletyvo-redis redis-cli ZCARD pletyvo:fedify:queue
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:push:wait
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:remote-actor-pictures:wait
+   podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:remote-post-pictures:wait
    podman exec pletyvo-redis redis-cli LLEN pletyvo:bull:mail:wait
    ```
 
