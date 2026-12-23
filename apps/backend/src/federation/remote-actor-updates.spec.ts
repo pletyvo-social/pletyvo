@@ -2,7 +2,10 @@ import type { InboxContext } from '@fedify/fedify';
 import { Group, Note, Person, Update } from '@fedify/vocab';
 import type { ActorsService } from '../actors/actors.service.js';
 import type { InstanceUrls } from '../instance/instance-urls.js';
-import type { FederationSettings } from './federation.service.js';
+import type {
+  FederationService,
+  FederationSettings,
+} from './federation.service.js';
 import type { InboxHandlers } from './inbox.handlers.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
 
@@ -27,6 +30,7 @@ describe('RemoteActorUpdates', () => {
     upsertRemote: ReturnType<typeof vi.fn>;
   };
   let inbox: { ignore: ReturnType<typeof vi.fn> };
+  let federation: { forgetDocument: ReturnType<typeof vi.fn> };
   let updates: RemoteActorUpdates;
 
   beforeEach(() => {
@@ -35,10 +39,12 @@ describe('RemoteActorUpdates', () => {
       upsertRemote: vi.fn().mockResolvedValue({}),
     };
     inbox = { ignore: vi.fn() };
+    federation = { forgetDocument: vi.fn().mockResolvedValue(undefined) };
     updates = new RemoteActorUpdates(
       actors as unknown as ActorsService,
       inbox as unknown as InboxHandlers,
       { domain: 'pletyvo.example' } as InstanceUrls,
+      federation as unknown as FederationService,
       { allowInsecure: false } as FederationSettings,
     );
   });
@@ -58,6 +64,35 @@ describe('RemoteActorUpdates', () => {
     );
   });
 
+  it('forgets the cached document of the actor before it is stored', async () => {
+    await updates.updated(ctx, update(person()));
+    expect(federation.forgetDocument).toHaveBeenCalledWith(new URL(ID));
+    expect(federation.forgetDocument.mock.invocationCallOrder[0]).toBeLessThan(
+      actors.upsertRemote.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('forgets it before reading an Update that names the actor by id', async () => {
+    const loaded: { url: string; forgotten: boolean }[] = [];
+    const reading = {
+      documentLoader: (url: string) => {
+        loaded.push({
+          url,
+          forgotten: federation.forgetDocument.mock.calls.length > 0,
+        });
+        return Promise.reject(new Error('no network in unit tests'));
+      },
+    } as unknown as InboxContext<void>;
+    const byId = new Update({
+      id: new URL(`${ID}#u2`),
+      actor: new URL(ID),
+      object: new URL(ID),
+    });
+    await expect(updates.updated(reading, byId)).rejects.toThrow();
+    expect(federation.forgetDocument).toHaveBeenCalledWith(new URL(ID));
+    expect(loaded).toEqual([{ url: ID, forgotten: true }]);
+  });
+
   it('clears the bio an Update leaves out', async () => {
     await updates.updated(ctx, update(person()));
     expect(actors.upsertRemote).toHaveBeenCalledWith(
@@ -69,6 +104,7 @@ describe('RemoteActorUpdates', () => {
     const other = 'https://social.example/users/other';
     expect(await updates.updated(ctx, update(person(other)))).toBe(true);
     expect(actors.upsertRemote).not.toHaveBeenCalled();
+    expect(federation.forgetDocument).not.toHaveBeenCalled();
     expect(inbox.ignore).toHaveBeenCalledWith(
       expect.anything(),
       'it updates another actor',
@@ -105,5 +141,6 @@ describe('RemoteActorUpdates', () => {
     expect(await updates.updated(ctx, update(note))).toBe(false);
     expect(actors.upsertRemote).not.toHaveBeenCalled();
     expect(inbox.ignore).not.toHaveBeenCalled();
+    expect(federation.forgetDocument).not.toHaveBeenCalled();
   });
 });

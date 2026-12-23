@@ -5,6 +5,7 @@ import { ActorsService } from '../actors/actors.service.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import {
   FEDERATION_SETTINGS,
+  FederationService,
   type FederationSettings,
 } from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
@@ -18,6 +19,12 @@ import { toRemoteActor } from './remote-actor.js';
  * out is cleared; the pictures are copied once stored (`actor.remote_stored`).
  * Only an actor stored here is refreshed: an Update does not bring in
  * someone no one here has met. Anyone's Update of another actor is dropped.
+ *
+ * The copy of their document the document cache keeps (Fedify's, read a
+ * few minutes ago) is older than the Update, and is dropped first. Every
+ * later read of them then asks their server, so what they send next (a
+ * post, a like, a follow, a signed request), or the pictures job, stores
+ * their newer document, not the older one over the Update.
  */
 @Injectable()
 export class RemoteActorUpdates {
@@ -25,6 +32,7 @@ export class RemoteActorUpdates {
     private readonly actors: ActorsService,
     private readonly inbox: InboxHandlers,
     private readonly urls: InstanceUrls,
+    private readonly federation: FederationService,
     @Inject(FEDERATION_SETTINGS)
     private readonly settings: FederationSettings,
   ) {}
@@ -35,6 +43,9 @@ export class RemoteActorUpdates {
    */
   async updated(ctx: InboxContext<void>, update: Update): Promise<boolean> {
     if (!update.actorId || !update.objectId) return false;
+    // Before the object is read: one named by its id alone is fetched.
+    if (update.objectId.href === update.actorId.href)
+      await this.federation.forgetDocument(update.actorId);
     const object = await objectOf(ctx, update);
     if (!isActor(object)) return false;
     if (object.id?.href !== update.actorId.href) {

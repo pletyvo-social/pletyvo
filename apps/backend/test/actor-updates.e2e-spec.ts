@@ -1,10 +1,13 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Activity } from '@fedify/vocab';
+import type { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { newId } from '../src/common/ids.js';
 import { ACTOR_TOPICS } from '../src/federation/federation-outbox.js';
 import { FederationService } from '../src/federation/federation.service.js';
+import { REMOTE_ACTOR_PICTURES_QUEUE } from '../src/federation/remote-actor-pictures.jobs.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { geotaggedJpeg } from './support/images.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -181,6 +184,108 @@ describe('Updates of people on other servers (e2e)', () => {
       );
       await until(async () => (await card())?.source === icon);
       expect((await card()).media).not.toBeNull();
+    } finally {
+      await g.stop();
+    }
+  });
+
+  it('a post soon after an Update keeps the profile the Update brought', async () => {
+    const g = await RemoteServer.start();
+    try {
+      const picture = (name: string) => ({
+        type: 'Image',
+        url: `${g.origin}/media/${name}.jpg`,
+      });
+      g.serveBytes('/media/before.jpg', await geotaggedJpeg(40, 30));
+      g.serveBytes('/media/after.jpg', await geotaggedJpeg(30, 40));
+      const before = {
+        name: 'Олена',
+        summary: '<p>Гончарка зі Львова</p>',
+        icon: picture('before'),
+      };
+      const after = {
+        name: 'Олена Коваль',
+        summary: '<p>Тепер у синьому</p>',
+        icon: picture('after'),
+      };
+      const db = t.app.get(DataSource);
+      const stored = async () =>
+        (
+          await db.query<
+            {
+              display_name: string | null;
+              summary: string | null;
+              icon_url: string | null;
+              avatar_source: string | null;
+            }[]
+          >(
+            `SELECT a.display_name, a.summary, a.icon_url, p.avatar_source
+               FROM actors a
+               LEFT JOIN profile_appearance p ON p.actor_id = a.id
+              WHERE a.uri = $1`,
+            [g.actorId],
+          )
+        )[0];
+      const post = async (n: number) => {
+        const id = `${g.origin}/notes/${n}`;
+        const create = remoteActivity(g, 'Create', {
+          id,
+          type: 'Note',
+          attributedTo: g.actorId,
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          cc: [g.followersId],
+          content: `<p>Допис ${n}</p>`,
+          published: '2026-12-22T10:00:00Z',
+        });
+        expect(await deliver(t, g, '/inbox', create)).toBe(202);
+        await until(
+          async () =>
+            (await db.query(`SELECT 1 FROM posts WHERE uri = $1`, [id]))
+              .length === 1,
+        );
+      };
+      const pictures: Queue = t.app.get(
+        getQueueToken(REMOTE_ACTOR_PICTURES_QUEUE),
+      );
+      const picturesCopied = () =>
+        until(async () => {
+          const counts = await pictures.getJobCounts(
+            'waiting',
+            'active',
+            'delayed',
+          );
+          return counts.waiting + counts.active + counts.delayed === 0;
+        });
+
+      // Someone here befriends her and reads her posts: her document is
+      // read, and kept a while by the document cache.
+      g.actorFields = before;
+      await befriendRemote(t, await registerUser(t), g);
+      await post(1);
+      await until(
+        async () => (await stored()).avatar_source === before.icon.url,
+      );
+
+      // She changes her profile, and posts at once.
+      g.actorFields = after;
+      await deliver(
+        t,
+        g,
+        '/inbox',
+        remoteActivity(g, 'Update', g.personAt('/actor', after)),
+      );
+      await until(
+        async () => (await stored()).avatar_source === after.icon.url,
+      );
+      await post(2);
+      await picturesCopied();
+
+      expect(await stored()).toEqual({
+        display_name: 'Олена Коваль',
+        summary: 'Тепер у синьому',
+        icon_url: after.icon.url,
+        avatar_source: after.icon.url,
+      });
     } finally {
       await g.stop();
     }

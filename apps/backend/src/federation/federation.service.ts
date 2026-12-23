@@ -98,6 +98,13 @@ const contentLengthSchema = z
   .pipe(z.number().max(MAX_BODY_BYTES));
 
 /**
+ * Where Fedify's document cache keeps what it read of other servers (for
+ * five minutes), each document under its URL: Fedify's default, named here
+ * so `forgetDocument()` finds it.
+ */
+const REMOTE_DOCUMENT_PREFIX = ['_fedify', 'remoteDocument'] as const;
+
+/**
  * The Fedify federation: ActivityPub, WebFinger and NodeInfo at the
  * instance's root (docs/urls.md), with its cache and queue in Redis. Routes
  * are registered by `FederationRoutes`; this owns the plumbing.
@@ -113,6 +120,7 @@ export class FederationService
   private readonly logger = new Logger('Federation');
   readonly federation: Federation<void>;
   private readonly redis: Redis;
+  private readonly kv: RedisKvStore;
   private readonly queue: FederationQueue;
   private readonly base: URL;
   /** Whether plain-http inboxes are delivered to (FederationSettings). */
@@ -137,6 +145,7 @@ export class FederationService
         this.logger.warn(`Redis: ${error.message}`),
       );
     this.redis = connect();
+    this.kv = new RedisKvStore(this.redis, { keyPrefix: `${prefix}fedify::` });
     // A queue worker needs connections of its own: one waits for messages.
     this.queue = new FederationQueue(
       new RedisMessageQueue(connect, {
@@ -146,7 +155,8 @@ export class FederationService
       }),
     );
     this.federation = createFederation<void>({
-      kv: new RedisKvStore(this.redis, { keyPrefix: `${prefix}fedify::` }),
+      kv: this.kv,
+      kvPrefixes: { remoteDocument: [...REMOTE_DOCUMENT_PREFIX] },
       queue: this.queue,
       // Started in onApplicationBootstrap where the background jobs run
       // (elsewhere only enqueued to, for a worker to take), and stopped
@@ -161,6 +171,14 @@ export class FederationService
 
   onModuleInit(): void {
     configureFederationLogging();
+  }
+
+  /**
+   * Drops what the document cache keeps of `url`, so the next read of it
+   * asks its server: for a document that changed there since it was read.
+   */
+  async forgetDocument(url: URL): Promise<void> {
+    await this.kv.delete([...REMOTE_DOCUMENT_PREFIX, url.href]);
   }
 
   /** A context outside any request, to send activities. */
