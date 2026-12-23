@@ -40,9 +40,10 @@ and personas share its one actor route, `/{+identifier}`.
 A post's address doesn't depend on its author or wall, so it stays the same
 wherever the post is shown.
 
-A comment by someone on another server, deleted here from a post on a
-person's wall, is told to its author's inbox with a `Remove` by the post's
-author (object: the comment, target: the post), whose id is
+A comment by someone on another server, deleted here from a post, is told
+to its author's inbox with a `Remove` by the post's author, or by the group
+when the post is on a group's wall (object: the comment, target: the post),
+whose id is
 `{post}#removes/{comment id}`.
 
 ## Encrypted messages

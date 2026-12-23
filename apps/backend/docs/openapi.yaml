@@ -11779,10 +11779,15 @@ components:
               mine:
                 type: boolean
                 description: The asking person's reaction.
+              fromAskingServer:
+                type: integer
+                minimum: 0
+                description: "How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent."
             required:
               - emoji
               - count
               - mine
+              - fromAskingServer
             additionalProperties: false
         createdAt:
           type: string
@@ -11825,10 +11830,15 @@ components:
               mine:
                 type: boolean
                 description: The asking person's reaction.
+              fromAskingServer:
+                type: integer
+                minimum: 0
+                description: "How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent."
             required:
               - emoji
               - count
               - mine
+              - fromAskingServer
             additionalProperties: false
           description: All reactions to the comment, counted.
         items:
@@ -12167,6 +12177,9 @@ components:
               - mine
             additionalProperties: false
           description: The most given first, then the first given; at most 20, and the viewer's own after them when it is not among them.
+        partial:
+          description: "True in the answer to a reaction when the comment's server, which counts them, didn't say in time: `items` then lacks people of other servers. Show the counts known before, with the viewer's change."
+          type: boolean
       required:
         - items
       additionalProperties: false
@@ -12186,7 +12199,7 @@ components:
               - actor
               - emoji
             additionalProperties: false
-          description: The newest first.
+          description: The newest first; for a comment on another server's wall, people here before the rest.
         nextCursor:
           nullable: true
           description: Pass as `cursor` for the next, older page; null on the last one.

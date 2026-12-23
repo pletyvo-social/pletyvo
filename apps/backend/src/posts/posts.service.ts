@@ -15,6 +15,7 @@ import {
 import { Actor } from '../actors/actor.entity.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { KeyedTurns } from '../common/keyed-turns.js';
 import { likePattern } from '../common/like-pattern.js';
 import { newId } from '../common/ids.js';
 import {
@@ -126,6 +127,9 @@ const wallClosed = () =>
     'errors.posts.wallClosed',
   );
 
+/** What a group's server answers when a post is not, or no longer, for the person. */
+const GONE_THERE = ['POST_NOT_FOUND', 'GROUP_NOT_FOUND', 'NOT_A_MEMBER'];
+
 const notAMember = () =>
   new AppException(
     HttpStatus.FORBIDDEN,
@@ -142,6 +146,8 @@ const invalidMedia = () =>
 
 @Injectable()
 export class PostsService {
+  private readonly likesThereInTurn = new KeyedTurns();
+
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
@@ -623,12 +629,8 @@ export class PostsService {
     const { post } = await this.visible(id, user);
     // On a group of another server: liked there, and kept here only to
     // tell its author (`tellLikeThere()`).
-    if (await this.remoteGroups.onRemoteWall(post)) {
-      const likes = await this.remoteGroups.like(user, post, true);
-      await this.tellLikeThere(post, 'liked', user);
-      this.recordLikeThere(post, 'liked', user);
-      return likes;
-    }
+    if (await this.remoteGroups.onRemoteWall(post))
+      return this.likeThere(user, post, 'liked');
     const uri = await this.likeUri(post, user);
     // Deleted since it was read (or its post was), it's a 404: a like
     // stored now would outlive the deletion that cleared its likes.
@@ -669,9 +671,7 @@ export class PostsService {
     if (kept && (await this.remoteGroups.onRemoteWall(kept))) {
       // Taken back there first, as one here is below, whether or not the
       // post is still for them; its likes only for who may read it.
-      const likes = await this.remoteGroups.like(user, kept, false);
-      await this.tellLikeThere(kept, 'unliked', user);
-      this.recordLikeThere(kept, 'unliked', user);
+      const likes = await this.likeThere(user, kept, 'unliked');
       await this.visible(id, user);
       return likes;
     }
@@ -808,10 +808,10 @@ export class PostsService {
     user: Viewer,
     comment: Post,
   ): Promise<ReactionsView> {
-    return (
-      (await this.remoteGroups.reactionsThere(user, comment)) ??
-      this.reactionsOf(comment.id, user)
-    );
+    const there = await this.remoteGroups.reactionsThere(user, comment);
+    if (there && there !== 'silent') return there;
+    const here = await this.reactionsOf(comment.id, user);
+    return there ? { ...here, partial: true } : here;
   }
 
   /** Who reacted to a comment the viewer can read, and with what: the newest first. */
@@ -1092,6 +1092,8 @@ export class PostsService {
         postId: post.replyToPostId,
         commentId: post.id,
       });
+      // What was told about it goes (NotificationListeners).
+      this.emit(POST_EVENTS.commentDeleted, post.id);
       return;
     }
     // Of concurrent deletions, one empties the row; the others find nothing.
@@ -1129,6 +1131,40 @@ export class PostsService {
     }
     this.activity.record(`post.${change}`, { ...ids, postId: post.id });
     this.emit(POST_EVENTS[change], post.id);
+  }
+
+  /**
+   * Likes a post or comment on a group of another server, or takes it
+   * back, there and then here (`tellLikeThere()`): one at a time for each
+   * person and post, so what is kept here is what was last done there.
+   */
+  private likeThere(
+    user: Viewer,
+    post: Post,
+    change: 'liked' | 'unliked',
+  ): Promise<LikesView> {
+    return this.likesThereInTurn.run(`${user.actorId} ${post.id}`, async () => {
+      try {
+        const likes = await this.remoteGroups.like(
+          user,
+          post,
+          change === 'liked',
+        );
+        await this.tellLikeThere(post, change, user);
+        this.recordLikeThere(post, change, user);
+        return likes;
+      } catch (error) {
+        // Taken back there, though its likes aren't for them any more
+        // (they left the group), or gone there with what was liked.
+        if (
+          change === 'unliked' &&
+          error instanceof AppException &&
+          GONE_THERE.includes(error.errorCode)
+        )
+          await this.tellLikeThere(post, change, user);
+        throw error;
+      }
+    });
   }
 
   /**

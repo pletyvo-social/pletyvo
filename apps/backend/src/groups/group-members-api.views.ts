@@ -182,6 +182,12 @@ const remoteReactionsSchema = z
       emoji: remoteEmoji(),
       count: z.int().min(1),
       mine: z.boolean().describe("The asking person's reaction."),
+      fromAskingServer: z
+        .int()
+        .min(0)
+        .describe(
+          'How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent.',
+        ),
     }),
   )
   .max(MAX_REACTION_KINDS + 1);

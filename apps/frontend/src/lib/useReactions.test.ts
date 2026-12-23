@@ -83,6 +83,21 @@ describe('useReactions', () => {
     expect(fetch.mock.calls[0][1].method).toBe('DELETE')
   })
 
+  it('keeps the counts it knew when the answer lacks other servers’ people', async () => {
+    server(() => new Response(JSON.stringify({ items: [{ emoji: '👍', count: 1, mine: true }], partial: true })))
+    const initial = [
+      { emoji: '🔥', count: 2, mine: false },
+      { emoji: '👍', count: 1, mine: false },
+    ]
+    act(() => root.render(createElement(Probe, { initial })))
+    await act(async () => state.set('👍'))
+    expect(state.items).toEqual([
+      { emoji: '🔥', count: 2, mine: false },
+      { emoji: '👍', count: 2, mine: true },
+    ])
+    expect(state.failed).toBe(false)
+  })
+
   it('goes back and says so when the server refuses', async () => {
     server(() => new Response(JSON.stringify({ statusCode: 500, errorCode: 'X', message: 'no' }), { status: 500 }))
     const initial = [{ emoji: '👍', count: 1, mine: true }]

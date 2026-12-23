@@ -303,12 +303,11 @@ export class FederationDelivery {
 
   /**
    * A comment of someone on another server, deleted here from a post on a
-   * person's wall: their server keeps it and shows it under the post, so it
-   * is told with a Remove of the comment from the post, to its author's own
-   * inbox. By the post's author, whoever deleted it: that server knows the
-   * post as theirs, and takes it from nobody else (RemotePosts
-   * .commentRemoved()). A comment on a group's wall is written here, by the
-   * API between servers, and shown there as asked for: nothing to tell.
+   * wall here: their server keeps it, with what its author was told of it,
+   * so it is told with a Remove of the comment from the post, to its
+   * author's own inbox. By the post's author, whoever deleted it, or on a
+   * group's wall by the group: that server takes it from nobody else
+   * (RemotePosts.commentRemoved()).
    * Only a deletion made here is recorded in the outbox, never the one its
    * author's server sent.
    */
@@ -324,16 +323,17 @@ export class FederationDelivery {
     ]);
     if (!commenter || commenter.domain === null || !post) return;
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
-    if (wall?.type !== 'person') return;
+    if (!wall || wall.domain !== null) return;
     // Hidden from other servers since or not, as for a deletion.
-    const author = await this.actors.findById(post.authorActorId, {
-      withHidden: true,
-    });
-    if (!author) return;
+    const remover = await this.actors.findById(
+      wall.type === 'group' ? wall.id : post.authorActorId,
+      { withHidden: true },
+    );
+    if (!remover) return;
     await this.send(
       handOff,
       comment,
-      author,
+      remover,
       [
         {
           uri: commenter.uri,
@@ -343,7 +343,7 @@ export class FederationDelivery {
       ],
       new Remove({
         id: new URL(`#removes/${comment.id}`, post.uri),
-        actor: handOff.ctx.getActorUri(author.identifier),
+        actor: handOff.ctx.getActorUri(remover.identifier),
         to: new URL(commenter.uri),
         object: new URL(comment.uri),
         target: new URL(post.uri),

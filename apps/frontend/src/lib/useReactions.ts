@@ -9,7 +9,8 @@ const mineOf = (items: ReactionCount[]) => items.find((item) => item.mine)?.emoj
  * reach the server before an earlier one, and only the last wanted state
  * is sent after it. Refused, the reactions go back to what the server last
  * took, and `failed` says so until the next pick. Picking one's own emoji
- * again takes it back.
+ * again takes it back. A partial answer (the comment's server was silent)
+ * leaves the counts known before, with the pick in them.
  */
 export function useReactions(commentId: string, initial: ReactionCount[]) {
   const [items, setItems] = useState(initial)
@@ -29,7 +30,7 @@ export function useReactions(commentId: string, initial: ReactionCount[]) {
         const target = wanted.current
         const view = await setReaction(commentId, target)
         held.current = target
-        server.current = view.items
+        server.current = view.partial ? applyReaction(server.current, target) : view.items
         show()
       }
     } catch {

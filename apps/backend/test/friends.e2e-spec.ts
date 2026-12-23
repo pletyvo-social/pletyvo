@@ -998,7 +998,11 @@ describe('Friends (e2e)', () => {
       const accept = await sent(olena, 'Accept');
       expect(accept.object).toMatchObject({ id: theirs.id });
       const follow = await sent(olena, 'Follow');
-      expect(sentBy(olena)).toEqual([accept, follow]);
+      // Hiding her profile may be told too, if they follow her by then.
+      expect(sentBy(olena).filter((a) => a.type !== 'Update')).toEqual([
+        accept,
+        follow,
+      ]);
     });
 
     it('still ends a friendship on another server once the user hides their profile, and tells that server', async () => {

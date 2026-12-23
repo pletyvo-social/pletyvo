@@ -1844,7 +1844,7 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       }
     }, 40_000);
 
-    it('shows a comment’s reactions as its server counts them, with the viewer’s own as given here', async () => {
+    it('shows a comment’s reactions as its server counts them, with those of people here as given here', async () => {
       const olena = await registerUser(t);
       const post = wallPost('<p>Реагуйте</p>', 'public');
       a.serveWith('/people-api/people/remote/posts', () => ({
@@ -1856,14 +1856,26 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         { emoji: '🔥', count: 2, mine: false },
         { emoji: '👍', count: 1, mine: false },
       ];
+      const counted = (list: typeof there, here: string[] = []) =>
+        list.map((one) => ({
+          ...one,
+          fromAskingServer: here.includes(one.emoji) ? 1 : 0,
+        }));
       const item = {
         ...remoteComment(post.uri, 'Від автора'),
-        reactions: there,
+        reactions: counted(there),
       };
       listed.set(post.uri, () => [item]);
       a.serveWith('/group-members-api/comments/reactions', () => ({
         reactions: item.reactions,
-        items: [{ actor: item.author, emoji: '🔥' }],
+        items: [
+          { actor: item.author, emoji: '🔥' },
+          // She gave no such thing.
+          {
+            actor: { ...item.author, uri: actorUri(t, olena) },
+            emoji: '🤮',
+          },
+        ],
         nextCursor: null,
       }));
       const shown = async () =>
@@ -1892,11 +1904,43 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         ).map((one) => one.emoji);
       expect(await who()).toEqual(['👍', '🔥']);
       // There too by now, then taken back here.
-      item.reactions = after;
+      item.reactions = counted(after, ['👍']);
       expect((await shown()).reactions.items).toEqual(after);
       const back = await http().delete(url).set(olena.auth).expect(200);
       expect(back.body.items).toEqual(there);
       expect(await who()).toEqual(['🔥']);
+
+      // A neighbour's, never sent there: Olena sees it, and them.
+      item.reactions = counted(there);
+      const taras = await registerUser(t);
+      await http().put(url).set(taras.auth).send({ emoji: '😮' }).expect(200);
+      expect((await shown()).reactions.items).toEqual([
+        ...there,
+        { emoji: '😮', count: 1, mine: false },
+      ]);
+      expect(await who()).toEqual(['😮', '🔥']);
+      // A page of people here goes on with the rest.
+      const page = await http()
+        .get(`${url}s`)
+        .query({ limit: 1 })
+        .set(olena.auth)
+        .expect(200);
+      expect(page.body.items).toMatchObject([{ emoji: '😮' }]);
+      const next = await http()
+        .get(`${url}s`)
+        .query({ limit: 1, cursor: page.body.nextCursor })
+        .set(olena.auth)
+        .expect(200);
+      expect(next.body.items).toMatchObject([{ emoji: '🔥' }]);
+
+      // Its server doesn't say: the answer says it lacks its people.
+      a.serveWith('/group-members-api/comments/reactions', () => 503);
+      const partial = await http()
+        .put(url)
+        .set(olena.auth)
+        .send({ emoji: '👍' })
+        .expect(200);
+      expect(partial.body.partial).toBe(true);
     });
 
     it('shows a comment written here before their server lists it, counted once', async () => {

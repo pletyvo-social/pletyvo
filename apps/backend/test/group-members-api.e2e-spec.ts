@@ -499,7 +499,9 @@ describe('The API between servers for group members (e2e)', () => {
           `/posts/comments?uri=${encodeURIComponent(g.closed)}`,
         ).expect(200)
       ).body.items as { uri: string; reactions: object[] }[];
-      const reactions = [{ emoji: '🔥', count: 2, mine: false }];
+      const reactions = [
+        { emoji: '🔥', count: 2, mine: false, fromAskingServer: 0 },
+      ];
       expect(comment.reactions).toEqual(reactions);
       const who = (uri: string, server = b) =>
         api(

@@ -972,8 +972,8 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       const item = {
         ...comment(post.url, 'Реагуйте', false),
         reactions: [
-          { emoji: '🔥', count: 2, mine: false },
-          { emoji: 'not one', count: 1, mine: false },
+          { emoji: '🔥', count: 2, mine: false, fromAskingServer: 0 },
+          { emoji: 'not one', count: 1, mine: false, fromAskingServer: 0 },
         ],
       };
       comments.set(post.url, [item]);
@@ -999,14 +999,30 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         url.searchParams.get('uri') === item.uri
           ? {
               reactions: item.reactions,
-              items: [{ actor: item.author, emoji: '🔥' }],
-              nextCursor: null,
+              // Olena gave none: she can't, in a group there.
+              items: [
+                item.author,
+                { ...item.author, uri: actorUri(t, olena) },
+              ].map((actor) => ({ actor, emoji: '🔥' })),
+              nextCursor: newId(),
             }
           : 404,
       );
-      expect((await who()).items).toMatchObject([
+      const first = (await who()) as unknown as {
+        items: object[];
+        nextCursor: string;
+      };
+      expect(first.items).toHaveLength(1);
+      expect(first.items).toMatchObject([
         { actor: { handle: `@ivan@${host()}` }, emoji: '🔥' },
       ]);
+      // The next page doesn't come: an error, never the end of the list.
+      a.serveWith('/group-members-api/comments/reactions', () => 503);
+      await http()
+        .get(`/api/v1/posts/${shown.id}/reactions`)
+        .query({ cursor: first.nextCursor })
+        .set(olena.auth)
+        .expect(502);
     });
 
     it('tells who wrote a comment there of the likes and reactions to it, taken back too', async () => {
@@ -1110,7 +1126,81 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       await until(async () => (await told()).length === 1);
       await mine('delete');
       await until(async () => (await told()).length === 0);
+
+      // Taken back there, and no longer for him: he left meanwhile.
+      await mine('put');
+      await until(async () => (await told()).length === 1);
+      const path = '/group-members-api/posts/like';
+      const before = a.answers.get(`DELETE ${path}`)!;
+      a.answer('DELETE', path, () => ({
+        status: 404,
+        body: { statusCode: 404, errorCode: 'POST_NOT_FOUND', message: 'No' },
+      }));
+      try {
+        await http()
+          .delete(`/api/v1/posts/${made.id}/like`)
+          .set(taras.auth)
+          .expect(404);
+      } finally {
+        a.answers.set(`DELETE ${path}`, before);
+      }
+      await until(async () => (await told()).length === 0);
     }, 20_000);
+
+    it.each(['its author', 'the group, there'])(
+      'takes back what was told of a comment there once %s deletes it',
+      async (by) => {
+        const {
+          g,
+          olena,
+          kept: [post],
+        } = await memberWithPosts();
+        const made = (
+          await http()
+            .post(`/api/v1/posts/${post.id}/comments`)
+            .set(olena.auth)
+            .send({ content: 'Ненадовго' })
+            .expect(201)
+        ).body as { id: string };
+        const uri = comments.get(post.url)![0].uri;
+        const unread = async () =>
+          (
+            await http()
+              .get('/api/v1/notifications/unread-count')
+              .set(olena.auth)
+              .expect(200)
+          ).body.count as number;
+        await deliver(t, a, '/inbox', {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${a.origin}/likes/${made.id}`,
+          type: 'Like',
+          actor: a.actorId,
+          object: uri,
+        });
+        await until(async () => (await unread()) === 1);
+        if (by === 'its author')
+          await http()
+            .delete(`/api/v1/posts/${made.id}`)
+            .set(olena.auth)
+            .expect(204);
+        else
+          await deliver(
+            t,
+            a,
+            '/inbox',
+            {
+              '@context': 'https://www.w3.org/ns/activitystreams',
+              id: `${post.url}#removes/${made.id}`,
+              type: 'Remove',
+              actor: g.id,
+              object: uri,
+              target: post.url,
+            },
+            `${g.id}#main-key`,
+          );
+        await until(async () => (await unread()) === 0);
+      },
+    );
 
     it('keeps no comment its server says someone here wrote, unless relayed for them', async () => {
       const { olena, kept } = await memberWithPosts();

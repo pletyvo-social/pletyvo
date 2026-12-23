@@ -36,6 +36,12 @@ export const reactionsViewSchema = z
       .describe(
         `The most given first, then the first given; at most ${MAX_REACTION_KINDS}, and the viewer's own after them when it is not among them.`,
       ),
+    partial: z
+      .boolean()
+      .optional()
+      .describe(
+        "True in the answer to a reaction when the comment's server, which counts them, didn't say in time: `items` then lacks people of other servers. Show the counts known before, with the viewer's change.",
+      ),
   })
   .meta({ id: 'Reactions' });
 export type ReactionsView = z.infer<typeof reactionsViewSchema>;
@@ -45,7 +51,9 @@ export const reactorPageSchema = z
   .object({
     items: z
       .array(z.object({ actor: actorSummarySchema, emoji: z.string() }))
-      .describe('The newest first.'),
+      .describe(
+        "The newest first; for a comment on another server's wall, people here before the rest.",
+      ),
     nextCursor: z
       .uuid()
       .nullable()
