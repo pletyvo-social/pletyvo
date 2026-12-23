@@ -7149,9 +7149,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: |-
-            - `FRIEND_SELF`: The address is the user’s own.
-            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
+          description: "- `FRIEND_SELF`: The address is the user’s own."
           content:
             application/json:
               schema:
@@ -7214,9 +7212,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: |-
-            - `FRIEND_SELF`: The address is the user’s own.
-            - `PROFILE_NOT_FEDERATED`: The person is on another server, and other servers can’t see the user’s profile (it is for signed-in people only).
+          description: "- `FRIEND_SELF`: The address is the user’s own."
           content:
             application/json:
               schema:
@@ -8022,7 +8018,7 @@ paths:
         "422":
           description: |-
             - `CONVERSATION_WITH_SELF`: The handle is the user’s own.
-            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -8258,7 +8254,7 @@ paths:
         "422":
           description: |-
             - `CONVERSATION_WITH_SELF`: The handle is the user’s own.
-            - `MESSAGES_PROFILE_NOT_FEDERATED`: For a new conversation: the person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: For a new conversation: the person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -8684,7 +8680,7 @@ paths:
         "422":
           description: |-
             - `CHAT_KEY_INVALID`: The envelope isn’t the user’s own, names a key version they never had, isn’t for the conversation’s two people, or its key id belongs to another conversation.
-            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -8886,7 +8882,7 @@ paths:
           description: |-
             - `CHAT_KEY_UNKNOWN`: `keyId` names no chat key of this conversation.
             - `ATTACHMENT_INVALID`: A file doesn’t exist, isn’t the user’s upload for this conversation, or is in a message already.
-            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:
@@ -9194,7 +9190,7 @@ paths:
         "422":
           description: |-
             - `CHAT_KEY_UNKNOWN`: `keyId` names no chat key of this conversation.
-            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.
           content:
             application/json:
               schema:

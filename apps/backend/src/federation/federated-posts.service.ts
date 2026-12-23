@@ -29,7 +29,12 @@ import type { Env } from '../config/env.schema.js';
 import { StickersService } from '../stickers/stickers.service.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
-import { friendIdsSql, whereVisible } from '../posts/post-visibility.js';
+import type { PostVisibility } from '../posts/post-options.js';
+import {
+  friendIdsSql,
+  hiddenElsewhereSql,
+  whereVisible,
+} from '../posts/post-visibility.js';
 import { Post } from '../posts/post.entity.js';
 import { escapeHtml } from '../posts/render-post.js';
 import { actorIdentifier } from './actor-identifier.js';
@@ -88,15 +93,22 @@ const openAuthorAndWall = (
  * can't look up. With `friends`, also the `followers` ones such a person
  * wrote on their own wall, which their friends read: those go to their
  * friends on other servers alone (FederationDelivery), and are served to
- * them alone (`FederatedPosts.object()`). Without it (outboxes, counts,
- * quotes), public ones only.
+ * them alone (`FederatedPosts.object()`). So do, with `friends`, the
+ * `public` and `followers` posts a person who shows their profile to
+ * signed-in people only wrote on their own wall: their friends on other
+ * servers count as signed in, and read them as posts for friends
+ * (`visibilityElsewhere()`). Without it (outboxes, counts, quotes), public
+ * ones only.
  *
  * A comment: one written by a person whose profile is open to everyone,
  * on a post here other servers may see (with `friends`, one for friends
  * too), or on a live post from another server. That server has the post
  * and decides who reads it; a comment on one that isn't public goes to its
- * author alone, for the post's readers (`notes()`). Posts from other
- * servers themselves never are: their authors have no profile here.
+ * author alone, for the post's readers (`notes()`). With `friends`, also
+ * one by a person who shows their profile to signed-in people only, under
+ * the post for friends of someone who does too, or under a post of a
+ * friend of theirs on another server. Posts from other servers themselves
+ * never are: their authors have no profile here.
  *
  * With `withHiddenAuthor`, the post's (or comment's) own author counts as
  * open to everyone wherever the rules above name them (as its author, as
@@ -131,7 +143,10 @@ export function whereFederable<T extends ObjectLiteral>(
     return `(${open}
       OR (${columns.visibility} = 'followers'
         AND ${columns.wall} = ${columns.author}
-        AND ${openProfile(columns.author, `${as}_friends`, openAnyway)}))`;
+        AND ${openProfile(columns.author, `${as}_friends`, openAnyway)})
+      OR (${columns.visibility} IN ('public', 'followers')
+        AND ${columns.wall} = ${columns.author}
+        AND ${hiddenElsewhereSql(columns.author, `${as}_hidden`)}))`;
   };
   const parent = '"federable_parent"';
   const own = {
@@ -146,37 +161,93 @@ export function whereFederable<T extends ObjectLiteral>(
           WHERE "federable_members_group"."actor_id" = ${alias}.wallActorId)
         AND ${openAuthorAndWall(own, 'federable_members', openAnyway)})`
     : '';
+  const commenterOpen = openProfile(
+    `${alias}.authorActorId`,
+    'federable_commenter',
+    openAnyway,
+  );
+  const parentFederable = federablePost(
+    {
+      visibility: `${parent}."visibility"`,
+      author: `${parent}."author_actor_id"`,
+      wall: `${parent}."wall_actor_id"`,
+    },
+    'federable_parent',
+  );
+  const parentRemote = `(${parent}."deleted_at" IS NULL
+    AND EXISTS (SELECT 1 FROM "actors" "federable_parent_remote"
+      WHERE "federable_parent_remote"."id" = ${parent}."author_actor_id"
+        AND "federable_parent_remote"."domain" IS NOT NULL))`;
+  // With `friends`, a commenter who hid their profile too: under a post for
+  // the friends of a person who hid theirs (whose friends read all that is
+  // said under it), and under a post of a friend of theirs on another
+  // server (who counts as signed in, and whose server shows it to the
+  // post's readers).
+  const underParent = friends
+    ? `((${parentFederable}
+          AND (${commenterOpen}
+            OR (${parent}."visibility" IN ('public', 'followers')
+              AND ${parent}."wall_actor_id" = ${parent}."author_actor_id"
+              AND ${hiddenElsewhereSql(`${parent}."author_actor_id"`, 'federable_parent_hidden')})))
+        OR (${parentRemote}
+          AND (${commenterOpen}
+            OR ${friendsSql(`${alias}.authorActorId`, `${parent}."author_actor_id"`, 'federable_commenter_friend')})))`
+    : `(${commenterOpen} AND (${parentFederable} OR ${parentRemote}))`;
   return query.andWhere(
     `((${alias}.replyToPostId IS NULL
         AND (${federablePost(own, 'federable')} ${forMembers}))
       OR (${alias}.replyToPostId IS NOT NULL
-        AND ${openProfile(`${alias}.authorActorId`, 'federable_commenter', openAnyway)}
         AND EXISTS (SELECT 1 FROM "posts" ${parent}
           WHERE ${parent}."id" = ${alias}.replyToPostId
-            AND ((${federablePost(
-              {
-                visibility: `${parent}."visibility"`,
-                author: `${parent}."author_actor_id"`,
-                wall: `${parent}."wall_actor_id"`,
-              },
-              'federable_parent',
-            )})
-              OR (${parent}."deleted_at" IS NULL
-                AND EXISTS (SELECT 1 FROM "actors" "federable_parent_remote"
-                  WHERE "federable_parent_remote"."id" = ${parent}."author_actor_id"
-                    AND "federable_parent_remote"."domain" IS NOT NULL))))))`,
+            AND ${underParent})))`,
   );
+}
+
+/**
+ * SQL that is true when the actors the columns `a` and `b` name are friends:
+ * each follows the other, both follows accepted (`friendIdsSql()`).
+ */
+const friendsSql = (a: string, b: string, as: string) =>
+  `EXISTS (SELECT 1 FROM "follows" "${as}_mine"
+    JOIN "follows" "${as}_theirs"
+      ON "${as}_theirs"."follower_actor_id" = "${as}_mine"."followed_actor_id"
+     AND "${as}_theirs"."followed_actor_id" = "${as}_mine"."follower_actor_id"
+     AND "${as}_theirs"."status" = 'accepted'
+    WHERE "${as}_mine"."follower_actor_id" = ${a}
+      AND "${as}_mine"."followed_actor_id" = ${b}
+      AND "${as}_mine"."status" = 'accepted')`;
+
+/**
+ * Whom a post (or the post a comment is under) is for where other servers
+ * have it: as here, but a `public` one that a person who shows their
+ * profile to signed-in people only (`authorHidden`) wrote on their own wall
+ * is for their friends there alone, as one for friends: those friends
+ * count as signed in, and nobody else there does (`whereFederable`).
+ */
+export function visibilityElsewhere(
+  post: Pick<Post, 'visibility' | 'authorActorId' | 'wallActorId'>,
+  authorHidden: boolean,
+): PostVisibility {
+  return post.visibility === 'public' &&
+    authorHidden &&
+    post.wallActorId === post.authorActorId
+    ? 'followers'
+    : post.visibility;
 }
 
 /**
  * Limits a query on posts (`alias`) to those whose people other servers
  * may see (`openAuthorAndWall()`, as `whereFederable` asks of a post), so
- * what other servers send about a post never reaches one hidden from them.
- * A post stored from another server passes: its own server decides.
+ * what other servers send about a post never reaches one hidden from them;
+ * for `readerActorId`, a person on another server, also those on their own
+ * wall of a person here who shows their profile to signed-in people only,
+ * when the reader is their friend (who counts as signed in). A post stored
+ * from another server passes: its own server decides.
  */
 export function whereOpenToOtherServers<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
   alias: string,
+  readerActorId: string,
 ): SelectQueryBuilder<T> {
   return query.andWhere(
     `(EXISTS (SELECT 1 FROM "actors" "open_remote_author"
@@ -185,7 +256,11 @@ export function whereOpenToOtherServers<T extends ObjectLiteral>(
       OR (${openAuthorAndWall(
         { author: `${alias}.authorActorId`, wall: `${alias}.wallActorId` },
         'open',
-      )}))`,
+      )})
+      OR (${alias}.wallActorId = ${alias}.authorActorId
+        AND ${hiddenElsewhereSql(`${alias}.authorActorId`, 'open_hidden')}
+        AND ${alias}.authorActorId IN (${friendIdsSql('openReader', 'open_friend')})))`,
+    { openReader: readerActorId },
   );
 }
 
@@ -307,7 +382,9 @@ export class FederatedPosts {
    * Whether `reader`, a person on another server, may read the post (not a
    * comment): other servers may see its author and its wall
    * (`whereOpenToOtherServers()`: neither is for people signed in here
-   * only), and it is for them (`whereVisible()`, as for a person here).
+   * only, unless the reader is the friend of a person who wrote it on
+   * their own wall), and it is for them (`whereVisible()`, as for a person
+   * here).
    * Never a wall_only one: those stay here, so nobody elsewhere has them.
    * A post stored from another server is read by whom that server lets
    * read it: anyone on that server may, as it has the post and speaks for
@@ -331,6 +408,7 @@ export class FederatedPosts {
           .where('post.id = :id', { id: post.id })
           .andWhere(`post.visibility <> 'wall_only'`),
         'post',
+        reader.id,
       ),
       'post',
       reader.id,
@@ -340,10 +418,14 @@ export class FederatedPosts {
   /**
    * Whether a reply addressed to `addressedTo` (the ids in its `to` and
    * `cc`) is for whoever reads `post`, as a comment under it is read: for
-   * everyone (`as:Public`, listed or not); under a post that isn't public,
-   * also for its author's followers collection, its readers, as comments
-   * under those are addressed (`notes()`). Never one for the people it
-   * names alone, nor one for its own author's followers.
+   * everyone (`as:Public`, listed or not); under a post that isn't public
+   * where other servers have it (`visibilityElsewhere()`), also for its
+   * author's followers collection, its readers, as comments under those
+   * are addressed (`notes()`). So too under a public post a person here
+   * wrote on their own wall: what went out while they hid their profile
+   * stays for their friends where it went, after they open it again.
+   * Never one for the people it names alone, nor one for its own author's
+   * followers.
    */
   async isForReadersOf(
     ctx: Context<void>,
@@ -351,8 +433,17 @@ export class FederatedPosts {
     addressedTo: string[],
   ): Promise<boolean> {
     if (addressedTo.includes(PUBLIC_COLLECTION.href)) return true;
-    if (post.visibility === 'public') return false;
     const author = await this.actors.findOneBy({ id: post.authorActorId });
+    const sentForFriends =
+      author?.domain === null &&
+      author.type === 'person' &&
+      post.visibility === 'public' &&
+      post.wallActorId === post.authorActorId;
+    if (
+      !sentForFriends &&
+      (await this.visibilityElsewhereOf(post)) === 'public'
+    )
+      return false;
     const followers = author && (await this.followersOf(ctx, author));
     return !!followers && addressedTo.includes(followers.href);
   }
@@ -408,9 +499,13 @@ export class FederatedPosts {
     actor: ApActor,
   ): Promise<boolean> {
     const parsed = ctx.parseUri(collection);
+    // A person who hid their profile too: their friends read it all the
+    // same (`whereFederable`).
     const person =
       parsed?.type === 'followers'
-        ? await this.federatedActors.find(parsed.identifier)
+        ? await this.federatedActors.find(parsed.identifier, {
+            withHidden: true,
+          })
         : null;
     if (person?.actor.type !== 'person' || !actor.id) return false;
     return this.actors
@@ -476,11 +571,18 @@ export class FederatedPosts {
    * the followers collection that server names for the post's author
    * (`followersOf()`), and throws ReadersUnknownError while that can't be
    * fetched, or ReadersGoneError when it names none. `signal` aborts what is fetched.
+   * `hidden`: which of the authors of the posts, and of those they are
+   * under, show their profile to signed-in people only, as whoever sends
+   * them read it (`hiddenAmong()`), so that whom a Note is addressed to
+   * and whom it goes to agree; read here when left out.
    */
   async notes(
     ctx: Context<void>,
     posts: Post[],
-    { signal }: { signal?: AbortSignal } = {},
+    {
+      signal,
+      hidden: knownHidden,
+    }: { signal?: AbortSignal; hidden?: ReadonlySet<string> } = {},
   ): Promise<Note[]> {
     if (posts.length === 0) return [];
     const sharedIds = [
@@ -495,7 +597,7 @@ export class FederatedPosts {
         : []
       ).map((parent) => [parent.id, parent]),
     );
-    const [actors, attached, shared] = await Promise.all([
+    const [actors, attached, shared, hidden] = await Promise.all([
       this.actors.findBy({
         id: In([
           ...new Set([
@@ -509,6 +611,10 @@ export class FederatedPosts {
         order: { position: 'ASC' },
       }),
       sharedIds.length > 0 ? this.quotable(sharedIds) : [],
+      knownHidden ??
+        this.hiddenAmong(
+          [...posts, ...parents.values()].map((p) => p.authorActorId),
+        ),
     ]);
     const quotes = new Map(shared.map((post) => [post.id, post.uri]));
     const images = await this.media.images(attached.map((m) => m.mediaId));
@@ -574,8 +680,13 @@ export class FederatedPosts {
           ? null
           : uriOf(post.wallActorId);
       // Whom it is for is whom its post is for: the post itself, or the
-      // one a comment is under. Never as:Public when that isn't everyone.
+      // one a comment is under, as other servers have it. Never as:Public
+      // when that isn't everyone.
       const audience = parent ?? post;
+      const audienceVisibility = visibilityElsewhere(
+        audience,
+        hidden.has(audience.authorActorId),
+      );
       // A post for a group's members: to its members collection (not
       // served to anyone; the servers of its members read it), the group
       // named as its wall. Never as:Public, never anyone's followers.
@@ -588,7 +699,7 @@ export class FederatedPosts {
             tos: [new URL(`${uriOf(post.wallActorId).href}/members`)],
             ccs: [uriOf(post.wallActorId)],
           }
-        : audience.visibility === 'public'
+        : audienceVisibility === 'public'
           ? {
               tos: [PUBLIC_COLLECTION],
               ccs: [
@@ -598,7 +709,8 @@ export class FederatedPosts {
               ],
             }
           : // For the friends of a person, here or on another server, who
-            // wrote it on their own wall (`whereFederable`, RemotePosts):
+            // wrote it on their own wall (`whereFederable`, RemotePosts; a
+            // public one too, of a person here who hid their profile):
             // their followers collection, which only their friends read
             // (here `isFriendIn()`, there as their server decides), and the
             // person, for a comment someone else wrote. Never to the person
@@ -650,6 +762,17 @@ export class FederatedPosts {
         }),
       });
     });
+  }
+
+  /**
+   * `visibilityElsewhere()` of a post (not a comment) here: whom it is for
+   * where other servers have it, its author looked up.
+   */
+  async visibilityElsewhereOf(post: Post): Promise<PostVisibility> {
+    if (post.visibility !== 'public' || post.wallActorId !== post.authorActorId)
+      return post.visibility;
+    const hidden = await this.hiddenAmong([post.authorActorId]);
+    return visibilityElsewhere(post, hidden.has(post.authorActorId));
   }
 
   /** The author writing it, to their followers. */
@@ -796,6 +919,26 @@ export class FederatedPosts {
       locale: this.config.get('DEFAULT_LOCALE', { infer: true }),
     });
     return `<p>${escapeHtml(String(text))}</p>`;
+  }
+
+  /**
+   * Of the actors `ids`, the people here who show their profile to
+   * signed-in people only (`hiddenElsewhereSql`).
+   */
+  /**
+   * Which of the actors `ids` are people here who show their profile to
+   * signed-in people only (`hiddenElsewhereSql`).
+   */
+  async hiddenAmong(ids: readonly string[]): Promise<Set<string>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Set();
+    const rows = await this.actors
+      .createQueryBuilder('actor')
+      .select('actor.id', 'id')
+      .where('actor.id IN (:...ids)', { ids: unique })
+      .andWhere(hiddenElsewhereSql('actor.id'))
+      .getRawMany<{ id: string }>();
+    return new Set(rows.map((row) => row.id));
   }
 
   private tombstone(post: Post): Tombstone {

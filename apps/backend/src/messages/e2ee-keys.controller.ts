@@ -30,7 +30,7 @@ export const NOT_AVAILABLE =
   'The person hasn’t turned encrypted messages on, their server doesn’t offer them (it runs other software), or they blocked the user (which is not told apart).';
 export const PROFILE_NOT_FEDERATED = {
   MESSAGES_PROFILE_NOT_FEDERATED:
-    'The person is on another server, and the user’s profile is hidden from other servers (visible to people signed in here only): nothing is asked of or sent to another server in their name.',
+    'The person is on another server and isn’t the user’s friend, and the user’s profile is hidden from other servers (visible to people signed in here, and to the user’s friends elsewhere): nothing is asked of or sent to another server in their name.',
 };
 
 /**

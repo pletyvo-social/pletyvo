@@ -14,6 +14,7 @@ import { consumer } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
 import { FederationHandOffs, type HandOff } from './hand-offs.js';
 import { recipientOf } from './friend-activities.js';
+import { friendsToReach } from './like-federation.js';
 import { secureRecipients } from './secure-recipients.js';
 
 /**
@@ -74,8 +75,10 @@ export function reactionActivities(
  * server, which PostsService records in the outbox (`reactionChange()`).
  * In order per person and comment, as likes go (LikeFederation): the
  * outbox's `likeKey()`, and one ordering key per person and comment in
- * Fedify's queue. A person other servers can't see sends no reaction, but
- * still takes back one they gave while servers could see them.
+ * Fedify's queue. A person other servers can't see sends no reaction,
+ * unless the comment, or its post, is by a friend of theirs there
+ * (`friendsToReach()`), but still takes back one they gave while servers
+ * could see them.
  */
 @Injectable()
 export class ReactionFederation {
@@ -127,13 +130,16 @@ export class ReactionFederation {
     change: 'reacted' | 'unreacted',
     options: FindOptions,
   ): Promise<void> {
-    const reactor = await this.federated.findById(event.actorId, options);
-    if (!reactor) return;
     // Deleted there, and so here: there's nothing left to react to.
     const comment = await this.posts.findOneBy({ id: event.postId });
     if (!comment || comment.deletedAt) return;
     const author = await this.actors.findById(comment.authorActorId);
     if (!author || author.domain === null) return;
+    const reactor = await this.federated.findById(event.actorId, {
+      ...options,
+      friends: await friendsToReach(this.posts, comment),
+    });
+    if (!reactor) return;
     const [to] = secureRecipients(
       [recipientOf(author)],
       this.federation.allowInsecure,

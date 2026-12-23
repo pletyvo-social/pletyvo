@@ -60,6 +60,8 @@ function setUp(options: { allowInsecure?: boolean; remote?: Follower } = {}) {
   const posts = {
     find: vi.fn().mockResolvedValueOnce(live).mockResolvedValue(deleted),
     notes: vi.fn(async () => [{}]),
+    // The authors of these posts show their profile to everyone.
+    hiddenAmong: vi.fn(async () => new Set<string>()),
     create: vi.fn(() => ({ type: 'Create' }) as unknown as Activity),
     update: vi.fn(() => ({ type: 'Update' }) as unknown as Activity),
     delete: vi.fn(() => ({ type: 'Delete' }) as unknown as Activity),

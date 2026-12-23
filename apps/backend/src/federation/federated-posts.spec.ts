@@ -97,7 +97,19 @@ describe('FederatedPosts.notes', () => {
     const posts = new FederatedPosts(
       { findBy: async () => [parent] } as never,
       { find: async () => [] } as never,
-      { findBy: async () => [local, bob] } as never,
+      {
+        findBy: async () => [local, bob],
+        // Nobody of them hides their profile from other servers.
+        createQueryBuilder: () => {
+          const query = {
+            select: () => query,
+            where: () => query,
+            andWhere: () => query,
+            getRawMany: async () => [],
+          };
+          return query;
+        },
+      } as never,
       {} as never,
       { sent: async () => new Map() } as never,
       { images: async () => new Map() } as never,

@@ -32,7 +32,8 @@ import type { Post } from '../posts/post.entity.js';
  * message tried again sends the same activities. Its handler builds them
  * when the message's turn comes, from what is stored then: nothing for what
  * ended meanwhile, nothing new from a person other servers can't see any
- * more, and to whom a post is for at that moment.
+ * more (but to their friends there, who count as signed in), and to whom a
+ * post is for at that moment.
  *
  * Messages with the same key are handed off one at a time, in the order
  * their transactions committed, whichever instance recorded them, and

@@ -252,7 +252,6 @@ export class FriendsService {
     message?: string,
   ): Promise<FriendView> {
     const other = await this.person(user, address, 'resolve');
-    await this.refuseUnseen(user, other);
     const { friendship, since, event, sent, changed } =
       await this.db.transaction(async (manager) => {
         const { mine, theirs } = await this.follows.pair(
@@ -332,7 +331,6 @@ export class FriendsService {
    */
   async accept(user: User, handle: string): Promise<FriendView> {
     const other = await this.person(user, handle, 'known');
-    await this.refuseUnseen(user, other);
     const { since, accepted } = await this.db.transaction(async (manager) => {
       const { mine, theirs } = await this.follows.pair(
         manager,
@@ -526,24 +524,6 @@ export class FriendsService {
         : await this.remote.known(name, host);
     if (actor?.type !== 'person') throw personNotFound();
     return actor;
-  }
-
-  /**
-   * Refuses to make friends on another server while servers can't see the
-   * user's profile: their actor there shows nothing of them but their keys
-   * (FederatedActors), so a request or an answer from them would be lost
-   * without a word. What ends a friendship, or a request, still goes
-   * (FriendFederation).
-   */
-  private async refuseUnseen(user: User, other: Actor): Promise<void> {
-    if (other.domain === null) return;
-    // Seen as other servers see it: by nobody signed in (FederatedActors).
-    if (await this.profiles.settingsIfVisible(user.actorId, null)) return;
-    throw new AppException(
-      HttpStatus.UNPROCESSABLE_ENTITY,
-      'PROFILE_NOT_FEDERATED',
-      'errors.friends.profileNotFederated',
-    );
   }
 
   /**

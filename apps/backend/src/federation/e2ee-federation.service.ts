@@ -7,6 +7,7 @@ import { formatRetention } from '../conversations/message-retention.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
 import type { AccountRecordView } from '../e2ee/e2ee.views.js';
+import { FollowsService } from '../follows/follows.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { CatchUpPage, CatchUpQuery } from './e2ee-federation.schemas.js';
 
@@ -24,22 +25,22 @@ export class E2eeFederation {
     private readonly profiles: ProfilesService,
     private readonly accounts: E2eeAccounts,
     private readonly conversations: ConversationsService,
+    private readonly follows: FollowsService,
   ) {}
 
   /**
    * A person's public key record: the current version for anyone signed
    * whom they have not blocked (it is how a stranger starts a request),
    * an older one only for who has a chat key the person made under it.
-   * Nothing of a person other servers can't see.
+   * Nothing of a person other servers can't see, but to their friends,
+   * who count as signed in.
    */
   async keyRecord(
     signer: Actor,
     username: string,
     version?: number,
   ): Promise<AccountRecordView> {
-    const person = await this.person(username, signer);
-    if (!(await this.profiles.settingsIfVisible(person.id, null)))
-      throw new NotFoundException();
+    const person = await this.seenPerson(username, signer);
     const record =
       version === undefined
         ? await this.accounts.current(person.id)
@@ -73,14 +74,16 @@ export class E2eeFederation {
 
   /**
    * A page of what the person sent `signer`, oldest first, for a server
-   * that missed some: a deleted message is in it, empty.
+   * that missed some: a deleted message is in it, empty. Nothing of a
+   * person other servers can't see, but to their friends, as what
+   * MessageFederation sends: what it held back stays here.
    */
   async outbox(
     signer: Actor,
     username: string,
     { after, limit }: CatchUpQuery,
   ): Promise<CatchUpPage> {
-    const person = await this.person(username, signer);
+    const person = await this.seenPerson(username, signer);
     const conversation = await this.conversations.between(person.id, signer.id);
     if (!conversation) throw new NotFoundException();
     const { items, hasMore } = await this.conversations.sentAfter(
@@ -134,6 +137,20 @@ export class E2eeFederation {
     const sender = await this.localPersonOf(found.conversation, signer);
     if (sender.id !== found.file.uploaderActorId) throw new NotFoundException();
     return storageKey;
+  }
+
+  /**
+   * `person()`, when other servers can see them, or `signer` is their
+   * friend, who counts as signed in.
+   */
+  private async seenPerson(username: string, signer: Actor): Promise<Actor> {
+    const person = await this.person(username, signer);
+    if (
+      !(await this.profiles.settingsIfVisible(person.id, null)) &&
+      (await this.follows.friendship(person.id, signer.id)) !== 'friends'
+    )
+      throw new NotFoundException();
+    return person;
   }
 
   /** A person of this server by name, who has not blocked `signer`. */

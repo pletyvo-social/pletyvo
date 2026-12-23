@@ -3,6 +3,7 @@ import { ActivityLog } from '../src/common/activity-log.js';
 import { newId } from '../src/common/ids.js';
 import { FederatedActors } from '../src/federation/federated-actors.service.js';
 import { FederationService } from '../src/federation/federation.service.js';
+import { InboxHandlers } from '../src/federation/inbox.handlers.js';
 import { RemoteActorLookup } from '../src/federation/remote-actor-lookup.js';
 import { InstanceUrls } from '../src/instance/instance-urls.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -935,24 +936,69 @@ describe('Friends (e2e)', () => {
       expect((await friends(olena)).body.items).toEqual([]);
     });
 
-    it('refuses friends on other servers while they can’t see the user', async () => {
+    it('asks someone on another server while the user’s profile is for signed-in people only, and befriends them', async () => {
       const olena = await registerUser(t);
-      await asked(olena);
+      const actor = actorUri(t, olena);
       await hideProfile(olena);
 
-      await ask(olena, handle())
-        .expect(422)
-        .expect(errorCode('PROFILE_NOT_FEDERATED'));
-      await http()
-        .post(`/api/v1/friends/requests/${path()}/accept`)
-        .set(olena.auth)
-        .expect(422)
-        .expect(errorCode('PROFILE_NOT_FEDERATED'));
-      // Looking them up is still fine.
-      await lookup(olena, handle()).expect(200);
-      expect(await followsWith(olena)).toMatchObject([
-        { side: 'theirs', status: 'pending' },
+      await ask(olena, handle()).expect(200);
+      const follow = await sent(olena, 'Follow');
+      expect(
+        await deliver(
+          t,
+          remote,
+          inbox(olena),
+          remoteActivity(remote, 'Accept', follow.id),
+        ),
+      ).toBe(202);
+      // Their follow back answers the request: taken, and accepted.
+      const back = remoteActivity(remote, 'Follow', actor);
+      expect(await deliver(t, remote, inbox(olena), back)).toBe(202);
+      const accept = await sent(
+        olena,
+        'Accept',
+        (a) => (a.object as { id?: string })?.id === back.id,
+      );
+      expect(accept.object).toMatchObject({ type: 'Follow', id: back.id });
+      expect(await followsWith(olena)).toEqual([
+        { side: 'mine', status: 'accepted', uri: follow.id },
+        { side: 'theirs', status: 'accepted', uri: back.id },
       ]);
+    });
+
+    it('takes no request from another server for a user whose profile is for signed-in people only, once theirs is withdrawn', async () => {
+      const olena = await registerUser(t);
+      await hideProfile(olena);
+      // Their request was there when the Follow came, and is gone by the
+      // time it is stored.
+      vi.spyOn(
+        t.app.get(InboxHandlers) as unknown as {
+          answers: () => Promise<boolean>;
+        },
+        'answers',
+      ).mockResolvedValue(true);
+      const ignored = vi.spyOn(t.app.get(InboxHandlers), 'ignore');
+      const back = remoteActivity(remote, 'Follow', actorUri(t, olena));
+      expect(await deliver(t, remote, inbox(olena), back)).toBe(202);
+      await until(async () => ignored.mock.calls.length > 0);
+
+      expect(ignored).toHaveBeenCalledWith(
+        expect.objectContaining({ id: new URL(back.id) }),
+        'its object is no actor here',
+      );
+      expect(await followsWith(olena)).toEqual([]);
+    });
+
+    it('accepts a request from another server once the user’s profile is for signed-in people only, and tells that server', async () => {
+      const olena = await registerUser(t);
+      const theirs = await asked(olena);
+      await hideProfile(olena);
+
+      await acceptRemote(olena);
+      const accept = await sent(olena, 'Accept');
+      expect(accept.object).toMatchObject({ id: theirs.id });
+      const follow = await sent(olena, 'Follow');
+      expect(sentBy(olena)).toEqual([accept, follow]);
     });
 
     it('still ends a friendship on another server once the user hides their profile, and tells that server', async () => {

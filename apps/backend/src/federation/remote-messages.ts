@@ -57,8 +57,8 @@ export class RemoteMessages {
   /**
    * A person on another server writes to one here: a `ChatMessage` on
    * their server, theirs, as `buildChatMessage()` writes it, for one
-   * person of this server other servers can see who has turned messages
-   * on. Stored if the rules let it (`ConversationsService.receive()`), and
+   * person of this server other servers can see (or who hid their profile,
+   * from a friend of theirs) who has turned messages on. Stored if the rules let it (`ConversationsService.receive()`), and
    * once however often it comes. The chat key it names is fetched from
    * their server when it is not here; a message whose key can't be had
    * yet stays, and its key is asked for again when a device asks for the
@@ -97,6 +97,18 @@ export class RemoteMessages {
       await ctx.getDocumentLoader({ identifier: recipient.identifier }),
     );
     if (!sender) return true;
+    // To a person who hid their profile, only from a friend of theirs, who
+    // counts as signed in: known here already, by their friendship.
+    if (recipient.hidden) {
+      const known = await this.actors.findRemote(sender.input.uri);
+      const seen =
+        known &&
+        (await this.federated.findById(recipient.actor.id, {
+          friends: [known.id],
+        }));
+      if (!seen)
+        return ignore('it is for no one person here who takes messages');
+    }
     const from = await this.actors.upsertRemote(sender.input);
     const result = await this.conversations.receive({
       recipient: recipient.actor,
@@ -270,7 +282,10 @@ export class RemoteMessages {
     if (named.length !== 1) return null;
     const parsed = ctx.parseUri(named[0]);
     if (parsed?.type !== 'actor') return null;
-    const local = await this.federated.find(parsed.identifier);
+    // Hidden from other servers or not: `created()` checks who writes.
+    const local = await this.federated.find(parsed.identifier, {
+      withHidden: true,
+    });
     if (local?.actor.type !== 'person') return null;
     return (await this.accounts.current(local.actor.id)) ? local : null;
   }

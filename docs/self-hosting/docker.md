@@ -66,7 +66,7 @@ curl "https://social.example.org/.well-known/webfinger?resource=acct:yourname@so
 From Mastodon, search for `@yourname@social.example.org`: your profile appears if it's open to everyone.
 
 ::: tip Profiles other servers can see
-Other servers see only what a visitor who isn't signed in would see. They can't find a profile that is hidden from strangers by its name (WebFinger), and its address gives them the person's keys, inbox and shared inbox, and the address of their followers collection (which is not served), and nothing else. Nothing new goes out from that person: only what ends what they started there (the `Undo` of a follow or a like, a `Reject`, the `Delete` of their posts and comments), which those keys let other servers check.
+Other servers see only what a visitor who isn't signed in would see. They can't find a profile that is hidden from strangers by its name (WebFinger), and its address gives them the person's keys, inbox and shared inbox, and the address of their followers collection (which is not served), and nothing else. Their friends on other servers count as signed in: what goes out from that person goes to those friends alone, as for friends (posts, comments, likes, reactions, friend requests and encrypted messages), and what ends what they started still goes everywhere it went (the `Undo` of a follow or a like, a `Reject`, the `Delete` of their posts and comments). Those keys let other servers check all of it.
 :::
 
 ## A worker beside the backend

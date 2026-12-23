@@ -47,8 +47,9 @@ import { secureRecipients } from './secure-recipients.js';
  * happened (the outbox's `conversationKey()`), and leaves it in that order
  * (the same ordering key). Each is built when its turn comes, from what is
  * stored then: nothing for a message that is gone or deleted by then, and
- * nothing new from a person other servers can't see any more, who can
- * still take back what they sent while they could.
+ * nothing new from a person other servers can't see any more (unless to a
+ * friend of theirs, who counts as signed in), who can still take back what
+ * they sent while they could.
  */
 @Injectable()
 export class MessageFederation {
@@ -230,15 +231,15 @@ export class MessageFederation {
 
   /**
    * The local person `senderId` of the conversation, as other servers see
-   * them, and the other person, when that one is on another server.
+   * them (hidden from them too when the other person is their friend, who
+   * counts as signed in), and the other person, when that one is on
+   * another server.
    */
   private async people(
     conversationId: string,
     senderId: string,
     options: FindOptions = {},
   ): Promise<{ sender: FederatedActor; recipient: Actor } | null> {
-    const sender = await this.federated.findById(senderId, options);
-    if (!sender) return null;
     const conversation = await this.conversations.byId(conversationId);
     if (!conversation) return null;
     const { actorLowId, actorHighId } = conversation;
@@ -251,6 +252,11 @@ export class MessageFederation {
     const recipient = otherId && (await this.actors.findById(otherId));
     if (!recipient || recipient.domain === null || recipient.type !== 'person')
       return null;
+    const sender = await this.federated.findById(senderId, {
+      ...options,
+      friends: [recipient.id],
+    });
+    if (!sender) return null;
     return { sender, recipient };
   }
 
