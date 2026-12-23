@@ -158,7 +158,11 @@ export class FederationRoutes implements OnModuleInit {
       )
       .on(
         Remove,
-        unlessBlocked((ctx, remove) => this.remoteGroups.removed(ctx, remove)),
+        unlessBlocked(async (ctx, remove) => {
+          // A comment of someone here, taken off a post there.
+          if (await this.remotePosts.commentRemoved(remove)) return;
+          await this.remoteGroups.removed(ctx, remove);
+        }),
       )
       // Subtypes of the two above, which would reach their listeners: a
       // tentative answer is no answer yet.

@@ -1,7 +1,11 @@
-import { Link, type Note } from '@fedify/vocab';
+import { Document, Image, Link, type Note } from '@fedify/vocab';
 import { z } from 'zod';
 import { normalizePlainText } from '../common/plain-text.js';
-import { MAX_COMMENT_LENGTH, MAX_POST_LENGTH } from '../posts/post-options.js';
+import {
+  MAX_COMMENT_LENGTH,
+  MAX_POST_LENGTH,
+  MAX_POST_MEDIA,
+} from '../posts/post-options.js';
 import { renderPlainText } from '../posts/render-post.js';
 import { cutPlainText, htmlToPlainText } from './remote-text.js';
 
@@ -19,6 +23,16 @@ const MAX_LENGTH: Record<RemoteNoteKind, number> = {
  */
 const MAX_URI_LENGTH = 1000;
 const webUrl = z.url({ protocol: /^https?$/ }).max(MAX_URI_LENGTH);
+
+/** A picture among a Note's attachments. */
+const notePictureSchema = z.object({
+  url: webUrl,
+  alt: z
+    .string()
+    .transform((text) => text.slice(0, 1500))
+    .nullable(),
+});
+export type NotePicture = z.infer<typeof notePictureSchema>;
 
 /**
  * The media types of a link to an ActivityStreams object among a Note's
@@ -49,6 +63,16 @@ const remoteNoteSchema = z.object({
 /** A Note from another server, as a post or a comment stores it. */
 export interface RemoteNote {
   attached: boolean;
+  /**
+   * The pictures attached, as many as a post here may have, left out when
+   * there are none. `words` is what the post says once they are copied
+   * here, without the link to the original; null when something else is
+   * attached too, which only that link leads to.
+   */
+  pictured?: {
+    pictures: NotePicture[];
+    words: { text: string; html: string } | null;
+  };
   /** Its ActivityPub id: the stored post's `uri`. */
   uri: string;
   /** Whom it is attributed to (the first one, if it names several). */
@@ -87,10 +111,11 @@ export interface RemoteNote {
  * when it has no usable id or author. Its HTML is never kept: its content
  * warning (`summary`) and its content become plain text, in that order, a
  * paragraph each (`htmlToPlainText()`), cut to the length, then rendered as
- * our own posts are. Pictures from other servers aren't shown here yet
- * (LATER: a media proxy): a Note with attachments ends with a paragraph
- * linking to the original (its `url` when that is a web address, else its
- * id), which stays whole, and a Note with no words is that link alone.
+ * our own posts are. A Note with attachments ends with a paragraph linking
+ * to the original (its `url` when that is a web address, else its id),
+ * which stays whole, and a Note with no words is that link alone; that is
+ * what shows until its pictures (`pictured`) are copied here, which is done
+ * for Pletyvo servers only (RemoteWallPosts.copyPictures()).
  * A Note that quotes a post keeps its words twice: as they are, and as a
  * share of that post keeps them (`shareWords`).
  * Nothing is fetched: what it names only by id is never dereferenced.
@@ -122,18 +147,29 @@ export async function readRemoteNote(
   const link = fields.url ?? fields.uri;
   // The content warning, then the content's words (as plain text), cut to
   // the length; with room for the link, and the blank line before it.
-  const textOf = (words: string) => {
+  const textOf = (words: string, linked = attached) => {
     const kept = cutPlainText(
       [summary ? htmlToPlainText(summary, max) : '', words]
         .filter(Boolean)
         .join('\n\n'),
-      attached ? max - link.length - 2 : max,
+      linked ? max - link.length - 2 : max,
     );
-    return [kept, attached ? link : ''].filter(Boolean).join('\n\n');
+    return [kept, linked ? link : ''].filter(Boolean).join('\n\n');
   };
-  const text = textOf(content ? htmlToPlainText(content, max) : '') || link;
+  const words = content ? htmlToPlainText(content, max) : '';
+  const text = textOf(words) || link;
+  const { pictures, complete } = await picturesOf(note);
+  const alone = textOf(words, false);
   return {
     attached,
+    ...(pictures.length > 0 && {
+      pictured: {
+        pictures,
+        words: complete
+          ? { text: alone, html: alone ? renderPlainText(alone) : '' }
+          : null,
+      },
+    }),
     uri: fields.uri,
     authorUri: fields.authorUri,
     inReplyTo: fields.inReplyTo,
@@ -226,6 +262,38 @@ async function hasAttachments(note: Note): Promise<boolean> {
     [Symbol.asyncIterator]()
     .next();
   return !first.done;
+}
+
+/**
+ * The pictures a Note embeds, read as it came (nothing is fetched), as many
+ * as a post here may have; `complete` when they are all it has attached.
+ */
+async function picturesOf(
+  note: Note,
+): Promise<{ pictures: NotePicture[]; complete: boolean }> {
+  const pictures: NotePicture[] = [];
+  // Those named by an id may not be embedded: they can't be told apart.
+  let complete = note.attachmentIds.length === 0;
+  for await (const attachment of note.getAttachments({
+    documentLoader: refuse,
+    suppressError: true,
+  })) {
+    const picture =
+      attachment instanceof Document &&
+      (attachment instanceof Image ||
+        attachment.mediaType?.startsWith('image/'))
+        ? notePictureSchema.safeParse({
+            url: (attachment.url instanceof URL
+              ? attachment.url
+              : attachment.url?.href
+            )?.href,
+            alt: attachment.name?.toString() ?? null,
+          }).data
+        : undefined;
+    if (!picture || pictures.length >= MAX_POST_MEDIA) complete = false;
+    else pictures.push(picture);
+  }
+  return { pictures, complete };
 }
 
 function refuse(): Promise<never> {

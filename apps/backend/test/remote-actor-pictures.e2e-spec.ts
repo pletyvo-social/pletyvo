@@ -10,6 +10,8 @@ import {
 import { RemoteActorPicturesBackfill } from '../src/federation/remote-actor-pictures.backfill.js';
 import { RemoteActorPicturesJobs } from '../src/federation/remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
+import { RemotePostPicturesJobs } from '../src/federation/remote-post-pictures.jobs.js';
+import { RemoteWallPosts } from '../src/federation/remote-wall-posts.js';
 import { MAX_UPLOAD_BYTES } from '../src/media/media-options.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
@@ -17,6 +19,7 @@ import {
   befriendRemote,
   deliver,
   remoteActivity,
+  settled,
   until,
 } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
@@ -26,7 +29,10 @@ type Person = Awaited<ReturnType<typeof registerUser>>;
 const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
 
 interface FeedItem {
+  id: string;
   url: string;
+  text: string;
+  media: { url: string; altText: string | null }[];
   author: { handle: string; avatar: { url: string } | null };
 }
 
@@ -108,6 +114,216 @@ describe('Pictures of people on other servers (e2e)', () => {
     expect(item!.author.avatar!.url.startsWith(base())).toBe(true);
     // Copied once, however often the person was stored meanwhile.
     expect(asked('/media/remote-avatar.jpg')).toBe(1);
+  });
+
+  describe('pictures of posts', () => {
+    // Its own server: what the app remembers of `remote` is that it isn't
+    // Pletyvo, from before it says so.
+    let remote: RemoteServer;
+    const asked = (path: string) =>
+      remote.gets.filter((get) => get.path === path).length;
+
+    beforeAll(async () => {
+      remote = await RemoteServer.start();
+      remote.speaksPletyvo();
+    });
+    afterAll(() => remote.stop());
+
+    const noteWith = (path: string, fields: Record<string, unknown> = {}) => ({
+      id: `${remote.origin}/notes/${Math.random()}`,
+      type: 'Note',
+      attributedTo: remote.actorId,
+      to: [PUBLIC],
+      cc: [remote.followersId],
+      content: '<p>Дивись</p>',
+      published: '2026-12-20T10:00:00Z',
+      attachment: [
+        {
+          type: 'Document',
+          mediaType: 'image/webp',
+          url: `${remote.origin}${path}`,
+          name: 'Гора',
+        },
+      ],
+      ...fields,
+    });
+    const send = async (type: string, note: object) =>
+      expect(
+        await deliver(t, remote, '/inbox', remoteActivity(remote, type, note)),
+      ).toBe(202);
+    const inFeed = async (of: Person, uri: string) =>
+      (await feed(of)).find((post) => post.url === uri);
+
+    it('show in the feed and under a comment without opening the wall, and stay after an edit', async () => {
+      remote.serveBytes('/media/post.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      const note = noteWith('/media/post.webp');
+      await send('Create', note);
+
+      let item: FeedItem | undefined;
+      await until(async () => {
+        item = await inFeed(olena, note.id);
+        // Both: a feed read as they are written may have the picture alone.
+        return !!item?.media.length && item.text === 'Дивись';
+      });
+      expect(item!.media).toHaveLength(1);
+      expect(item!.media[0].url.startsWith(base())).toBe(true);
+      expect(item!.media[0].altText).toBe('Гора');
+      expect(item!.text).toBe('Дивись');
+
+      await send('Update', {
+        ...note,
+        content: '<p>Інакше</p>',
+        updated: '2026-12-20T11:00:00Z',
+      });
+      await until(async () => {
+        item = await inFeed(olena, note.id);
+        return item?.text === 'Інакше';
+      });
+      expect(item!.media).toHaveLength(1);
+      expect(asked('/media/post.webp')).toBe(1);
+
+      const reply = noteWith('/media/post.webp', { inReplyTo: note.id });
+      await send('Create', reply);
+      await until(async () => {
+        const rows = await db().query<{ content_source: string }[]>(
+          `SELECT content_source FROM posts p
+             JOIN post_media pm ON pm.post_id = p.id WHERE p.uri = $1`,
+          [reply.id],
+        );
+        return rows[0]?.content_source === 'Дивись';
+      });
+    });
+
+    it('aren’t copied from software that isn’t Pletyvo', async () => {
+      const mastodon = await RemoteServer.start();
+      try {
+        const olena = await registerUser(t);
+        await befriendRemote(t, olena, mastodon);
+        const note = {
+          ...noteWith('/media/x.webp'),
+          id: `${mastodon.origin}/notes/1`,
+          attributedTo: mastodon.actorId,
+          cc: [mastodon.followersId],
+        };
+        const copy = vi.spyOn(t.app.get(RemoteWallPosts), 'copyPictures');
+        expect(
+          await deliver(
+            t,
+            mastodon,
+            '/inbox',
+            remoteActivity(mastodon, 'Create', note),
+          ),
+        ).toBe(202);
+        await until(async () => settled(copy) > 0);
+        expect(copy.mock.settledResults[0]).toEqual({
+          type: 'fulfilled',
+          value: false,
+        });
+        const item = await inFeed(olena, note.id);
+        expect(item?.media).toEqual([]);
+        expect(item?.text).toContain(note.id);
+      } finally {
+        await mastodon.stop();
+      }
+    });
+
+    /** What is stored of the post `uri` names. */
+    const storedOf = async (uri: string) => {
+      const [row] = await db().query<
+        { id: string; text: string; edited: Date | null; pictures: number }[]
+      >(
+        `SELECT p.id, content_source AS text, edited_at AS edited,
+                (SELECT count(*)::int FROM post_media WHERE post_id = p.id) AS pictures
+           FROM posts p WHERE p.uri = $1`,
+        [uri],
+      );
+      return row;
+    };
+
+    it('aren’t copied for a post edited since, even with the same date', async () => {
+      remote.serveBytes('/media/stale.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      // Its jobs are held, to be run by hand.
+      const add = vi
+        .spyOn(t.app.get(RemotePostPicturesJobs), 'add')
+        .mockResolvedValue(undefined);
+      const note = noteWith('/media/stale.webp');
+      const updated = '2026-12-20T11:00:00Z';
+      const edit = (content: string, fields = {}) =>
+        send('Update', { ...note, content, updated, ...fields });
+      await send('Create', note);
+      await until(async () => add.mock.calls.length === 1);
+      await edit('<p>Перше</p>');
+      await until(async () => add.mock.calls.length === 2);
+      await edit('<p>Друге</p>');
+      await until(async () => add.mock.calls.length === 3);
+      const [created, first, second] = add.mock.calls.map(([data]) => data);
+      // Each with what its own write stored.
+      expect(created.revision).toBeNull();
+      expect(first.revision).toBe(Date.parse(updated));
+      expect(second.revision).toBe(first.revision);
+
+      const wallPosts = t.app.get(RemoteWallPosts);
+      const before = await storedOf(note.id);
+      expect(await wallPosts.copyPictures(created)).toBe(false);
+      expect(await wallPosts.copyPictures(first)).toBe(false);
+      expect(asked('/media/stale.webp')).toBe(0);
+      expect(await storedOf(note.id)).toEqual(before);
+
+      // Edited while its pictures come, with the same date.
+      const bytes = await picture();
+      remote.serveWith('/media/stale.webp', async () => {
+        await db().query(
+          `UPDATE posts SET content_source = 'Третє' WHERE uri = $1`,
+          [note.id],
+        );
+        return bytes;
+      });
+      expect(await wallPosts.copyPictures(second)).toBe(false);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: 'Третє',
+        pictures: 0,
+      });
+    });
+
+    it('keep the link while one is missing, and an edit has it asked for again', async () => {
+      remote.serveBytes('/media/one.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      const attachment = ['one', 'two'].map((name) => ({
+        type: 'Document',
+        mediaType: 'image/webp',
+        url: `${remote.origin}/media/${name}.webp`,
+      }));
+      const note = noteWith('', { attachment });
+      const copy = vi.spyOn(t.app.get(RemoteWallPosts), 'copyPictures');
+      await send('Create', note);
+      await until(async () => settled(copy) === 1);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: `Дивись\n\n${note.id}`,
+        pictures: 1,
+      });
+
+      const edit = async (content: string, updated: string, jobs: number) => {
+        await send('Update', { ...note, content, updated });
+        await until(async () => settled(copy) === jobs);
+      };
+      await edit('<p>Ще</p>', '2026-12-20T11:00:00Z', 2);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: `Ще\n\n${note.id}`,
+        pictures: 1,
+      });
+
+      remote.serveBytes('/media/two.webp', await picture());
+      await edit('<p>Обидві</p>', '2026-12-20T12:00:00Z', 3);
+      expect(await storedOf(note.id)).toMatchObject({
+        text: 'Обидві',
+        pictures: 2,
+      });
+    });
   });
 
   describe('an avatar that can’t be had safely', () => {

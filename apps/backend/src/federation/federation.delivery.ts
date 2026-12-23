@@ -1,7 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Activity, Note, Recipient } from '@fedify/vocab';
+import {
+  type Activity,
+  type Note,
+  type Recipient,
+  Remove,
+} from '@fedify/vocab';
 import { Repository } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import {
@@ -158,13 +163,18 @@ export class FederationDelivery {
       });
       change = 'deleted';
     }
+    if (!post && ending) return this.deliverRemoval(handOff, postId);
     if (!post || ending !== (post.deletedAt !== null)) return;
     // Hidden from other servers or not: `find()` (whereFederable) says
     // whether, and to whom, it goes.
     const author = await this.actors.findById(post.authorActorId, {
       withHidden: true,
     });
-    if (!author) return;
+    // `find()` finds a deleted comment of someone on another server too.
+    if (!author) {
+      if (ending) await this.deliverRemoval(handOff, postId);
+      return;
+    }
     if (post.replyToPostId) {
       await this.deliverComment(
         handOff,
@@ -264,6 +274,57 @@ export class FederationDelivery {
         { forEveryone },
       );
     }
+  }
+
+  /**
+   * A comment of someone on another server, deleted here from a post on a
+   * person's wall: their server keeps it and shows it under the post, so it
+   * is told with a Remove of the comment from the post, to its author's own
+   * inbox. By the post's author, whoever deleted it: that server knows the
+   * post as theirs, and takes it from nobody else (RemotePosts
+   * .commentRemoved()). A comment on a group's wall is written here, by the
+   * API between servers, and shown there as asked for: nothing to tell.
+   * Only a deletion made here is recorded in the outbox, never the one its
+   * author's server sent.
+   */
+  private async deliverRemoval(
+    handOff: HandOff,
+    commentId: string,
+  ): Promise<void> {
+    const comment = await this.postRows.findOneBy({ id: commentId });
+    if (!comment?.deletedAt || !comment.replyToPostId) return;
+    const [commenter, post] = await Promise.all([
+      this.actorRows.findOneBy({ id: comment.authorActorId }),
+      this.postRows.findOneBy({ id: comment.replyToPostId }),
+    ]);
+    if (!commenter || commenter.domain === null || !post) return;
+    const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+    if (wall?.type !== 'person') return;
+    // Hidden from other servers since or not, as for a deletion.
+    const author = await this.actors.findById(post.authorActorId, {
+      withHidden: true,
+    });
+    if (!author) return;
+    await this.send(
+      handOff,
+      comment,
+      author,
+      [
+        {
+          uri: commenter.uri,
+          inboxUrl: commenter.inboxUrl,
+          sharedInboxUrl: commenter.sharedInboxUrl,
+        },
+      ],
+      new Remove({
+        id: new URL(`#removes/${comment.id}`, post.uri),
+        actor: handOff.ctx.getActorUri(author.identifier),
+        to: new URL(commenter.uri),
+        object: new URL(comment.uri),
+        target: new URL(post.uri),
+      }),
+      { forEveryone: false, orderingKey: post.uri },
+    );
   }
 
   /** A local comment, from its author, to the servers that have its post. */

@@ -194,3 +194,12 @@ export async function signedApi(
     .set('Host', host);
   return signed.body === undefined ? req : req.send(signed.body);
 }
+
+/**
+ * How many calls of a spy have ended: `settledResults` lists one that is
+ * still running too, as `incomplete`.
+ */
+export const settled = (spy: {
+  mock: { settledResults: { type: string }[] };
+}): number =>
+  spy.mock.settledResults.filter(({ type }) => type !== 'incomplete').length;

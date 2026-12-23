@@ -60,6 +60,11 @@ import {
   RemoteActorPicturesJobs,
 } from './remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from './remote-actor-pictures.processor.js';
+import {
+  REMOTE_POST_PICTURES_QUEUE,
+  RemotePostPicturesJobs,
+} from './remote-post-pictures.jobs.js';
+import { RemotePostPicturesProcessor } from './remote-post-pictures.processor.js';
 import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteMessages } from './remote-messages.js';
@@ -89,7 +94,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
  * servers that groups and people elsewhere are asked through, with the
  * posts and pictures their answers bring kept here; and copies here of
  * the avatars of people and groups elsewhere, made by a queue of its own
- * (RemoteActorPicturesProcessor). Its middleware is mounted by
+ * (RemoteActorPicturesProcessor), and of the pictures of posts sent here,
+ * by another (RemotePostPicturesProcessor). Its middleware is mounted by
  * configureApp(), ahead of Nest's.
  */
 @Module({
@@ -108,10 +114,16 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       UndoneLike,
       User,
     ]),
-    BullModule.registerQueue({
-      name: REMOTE_ACTOR_PICTURES_QUEUE,
-      defaultJobOptions: REMOTE_ACTOR_PICTURES_JOB_OPTIONS,
-    }),
+    BullModule.registerQueue(
+      {
+        name: REMOTE_ACTOR_PICTURES_QUEUE,
+        defaultJobOptions: REMOTE_ACTOR_PICTURES_JOB_OPTIONS,
+      },
+      {
+        name: REMOTE_POST_PICTURES_QUEUE,
+        defaultJobOptions: REMOTE_ACTOR_PICTURES_JOB_OPTIONS,
+      },
+    ),
     ActorsModule,
     BackgroundJobsModule,
     ClockModule,
@@ -170,6 +182,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteWallPosts,
     RemoteActorPicturesJobs,
     RemoteActorPicturesProcessor,
+    RemotePostPicturesJobs,
+    RemotePostPicturesProcessor,
     RemoteActorPicturesBackfill,
     UnusablePictures,
   ],

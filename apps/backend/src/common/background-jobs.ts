@@ -14,8 +14,9 @@ import type { Env } from '../config/env.schema.js';
  * Whether this instance does the background work (BACKGROUND_JOBS): the
  * outbox's relay (DatabaseOutboxModule), federation's queue
  * (FederationService), the Web Push sender (PushProcessor), the mail
- * sender (SignupCodeProcessor), the copier of remote pictures
- * (RemoteActorPicturesProcessor, with its backfill) and the scheduled
+ * sender (SignupCodeProcessor), the copiers of remote pictures
+ * (RemoteActorPicturesProcessor, with its backfill, and
+ * RemotePostPicturesProcessor) and the scheduled
  * cleanups (ScheduledJobsSwitch). Off, it answers HTTP only and
  * still records that work (outbox messages, queued activities and pushes)
  * for a worker, an instance with it on, to do. Tests replace it:
