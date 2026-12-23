@@ -45,6 +45,8 @@ import {
   remoteMembershipSchema,
   type RemotePostStates,
   remotePostStatesSchema,
+  type RemoteReactorPage,
+  remoteReactorPageSchema,
 } from './group-members-api.views.js';
 import {
   groupParamSchema,
@@ -277,6 +279,24 @@ export class GroupMembersApiController {
   ): Promise<RemoteCommentPage> {
     const { uri, ...page } = query;
     return this.api.comments(await this.signer(req, res), uri, page);
+  }
+
+  @ApiRoute({
+    summary: 'Who reacted to a comment, for another server',
+    description: `${BETWEEN_SERVERS} Of a comment on a group's or a person's wall here the person may read: its reactions counted, and a page of who gave them.`,
+    access: 'public',
+    response: { description: 'A page.', schema: remoteReactorPageSchema },
+    errors: { ...SIGNED, ...SHARED_POST_NOT_FOUND },
+  })
+  @Get('comments/reactions')
+  async reactions(
+    @Query({ schema: postUriQuerySchema.extend(pageQuerySchema.shape) })
+    query: PostUriQuery & PageQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteReactorPage> {
+    const { uri, ...page } = query;
+    return this.api.reactions(await this.signer(req, res), uri, page);
   }
 
   @ApiRoute({

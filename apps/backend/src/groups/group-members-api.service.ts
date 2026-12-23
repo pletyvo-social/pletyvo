@@ -23,6 +23,7 @@ import type {
   RemoteLikes,
   RemoteMemberPage,
   RemotePostStates,
+  RemoteReactorPage,
 } from './group-members-api.views.js';
 import { GroupMembersService } from './group-members.service.js';
 import type { MembersQuery } from './group.schemas.js';
@@ -240,6 +241,28 @@ export class GroupMembersApiService {
     };
   }
 
+  /** The reactions to a comment the asking person may read, and who gave them. */
+  async reactions(
+    signer: Actor,
+    uri: string,
+    page: PageQuery,
+  ): Promise<RemoteReactorPage> {
+    const row = await this.byUri(uri, { comments: true, people: true });
+    if (!row.replyToPostId) throw postNotFound();
+    const viewer = viewerOf(signer);
+    // First: only who may read the comment learns its reactions.
+    const found = await this.posts.reactors(viewer, row.id, page);
+    const { items } = await this.posts.reactionsOf(row.id, viewer);
+    return {
+      reactions: items,
+      items: found.items.map((item) => ({
+        actor: actor(item.actor),
+        emoji: item.emoji,
+      })),
+      nextCursor: found.nextCursor,
+    };
+  }
+
   async comment(
     signer: Actor,
     uri: string,
@@ -313,6 +336,7 @@ export class GroupMembersApiService {
       ),
       likes: view.likes.count,
       liked: view.likes.liked,
+      reactions: view.reactions.items,
       createdAt: view.createdAt,
       editedAt: view.editedAt,
       mine: view.author.id === signer.id,

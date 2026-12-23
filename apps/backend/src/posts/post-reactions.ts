@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import { hiddenElsewhereSql } from './post-visibility.js';
 import { MAX_REACTION_KINDS, type ReactionsView } from './post.views.js';
 
 export const NO_REACTIONS: ReactionsView = { items: [] };
@@ -44,12 +45,18 @@ export async function reactionsOfMany(
 /**
  * Who reacted to the comment and with what, the newest first: a page of
  * `limit`, after the reaction of `cursor` (an actor's id) when given. A
- * cursor whose reaction was taken back meanwhile ends the list.
+ * cursor whose reaction was taken back meanwhile ends the list. For a person
+ * of another server (`shownElsewhere`), without the people here who show
+ * their profile to signed-in people only: they are only counted.
  */
 export async function reactorsOf(
   manager: EntityManager,
   postId: string,
-  { cursor, limit }: { cursor?: string; limit: number },
+  {
+    cursor,
+    limit,
+    shownElsewhere = false,
+  }: { cursor?: string; limit: number; shownElsewhere?: boolean },
 ): Promise<{ actorId: string; emoji: string }[]> {
   const rows = await manager.query<{ actor_id: string; emoji: string }[]>(
     `SELECT r.actor_id, r.emoji
@@ -58,6 +65,7 @@ export async function reactorsOf(
         AND ($2::uuid IS NULL OR (r.created_at, r.actor_id) < (
               SELECT c.created_at, c.actor_id FROM post_reactions c
                WHERE c.post_id = $1 AND c.actor_id = $2))
+        ${shownElsewhere ? `AND NOT ${hiddenElsewhereSql('r.actor_id')}` : ''}
       ORDER BY r.created_at DESC, r.actor_id DESC
       LIMIT $3`,
     [postId, cursor ?? null, limit],

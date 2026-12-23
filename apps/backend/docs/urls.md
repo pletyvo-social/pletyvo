@@ -108,6 +108,7 @@ rules. No answer may be kept by a shared cache.
 | Likes and comments of up to 50 posts | `POST {base}/group-members-api/posts/state`, `{"uris": [...]}` |
 | Like, take back a like | `PUT`, `DELETE {base}/group-members-api/posts/like?uri=` |
 | A post's comments | `GET {base}/group-members-api/posts/comments?uri=` |
+| Who reacted to a comment | `GET {base}/group-members-api/comments/reactions?uri=` (`?cursor=`, `?limit=`) |
 | Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content"}` |
 | Delete one's own comment | `DELETE {base}/group-members-api/comments?uri=` |
 
@@ -146,10 +147,11 @@ Posts that stay on the wall (`wall_only`) are never answered.
 | An album with its photos | `GET {base}/people-api/albums/{id}` |
 | The pictures of their posts | `GET {base}/people-api/people/{username}/photos` (`?cursor=`, `?limit=`) |
 
-The likes and comments of their posts, and a post's comments, are read
-from the group API's routes, which answer for posts on a person's wall
-here too: `POST {base}/group-members-api/posts/state` and
-`GET {base}/group-members-api/posts/comments?uri=`. Liking and commenting
+The likes and comments of their posts, a post's comments, and who reacted
+to a comment, are read from the group API's routes, which answer for posts on a person's wall
+here too: `POST {base}/group-members-api/posts/state`,
+`GET {base}/group-members-api/posts/comments?uri=` and
+`GET {base}/group-members-api/comments/reactions?uri=`. Liking and commenting
 go over ActivityPub, as for any post from another server; the group API's
 other post routes stay for groups' walls. So the asking server counts and
 shows its own people's comments as it keeps them (one still on its way,

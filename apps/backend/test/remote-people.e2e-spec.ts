@@ -1844,6 +1844,61 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       }
     }, 40_000);
 
+    it('shows a comment’s reactions as its server counts them, with the viewer’s own as given here', async () => {
+      const olena = await registerUser(t);
+      const post = wallPost('<p>Реагуйте</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [post],
+        nextCursor: null,
+      }));
+      const { id } = (await wallOf(olena)).get(post.uri)!;
+      const there = [
+        { emoji: '🔥', count: 2, mine: false },
+        { emoji: '👍', count: 1, mine: false },
+      ];
+      const item = {
+        ...remoteComment(post.uri, 'Від автора'),
+        reactions: there,
+      };
+      listed.set(post.uri, () => [item]);
+      a.serveWith('/group-members-api/comments/reactions', () => ({
+        reactions: item.reactions,
+        items: [{ actor: item.author, emoji: '🔥' }],
+        nextCursor: null,
+      }));
+      const shown = async () =>
+        (await commentsOf(olena, id).expect(200)).body.items[0] as {
+          id: string;
+          reactions: { items: object[] };
+        };
+      const { id: commentId, reactions } = await shown();
+      expect(reactions.items).toEqual(there);
+      const url = `/api/v1/posts/${commentId}/reaction`;
+      const after = [
+        { emoji: '🔥', count: 2, mine: false },
+        { emoji: '👍', count: 2, mine: true },
+      ];
+      const res = await http()
+        .put(url)
+        .set(olena.auth)
+        .send({ emoji: '👍' })
+        .expect(200);
+      expect(res.body.items).toEqual(after);
+      expect((await shown()).reactions.items).toEqual(after);
+      const who = async () =>
+        (
+          (await http().get(`${url}s`).set(olena.auth).expect(200)).body
+            .items as { emoji: string }[]
+        ).map((one) => one.emoji);
+      expect(await who()).toEqual(['👍', '🔥']);
+      // There too by now, then taken back here.
+      item.reactions = after;
+      expect((await shown()).reactions.items).toEqual(after);
+      const back = await http().delete(url).set(olena.auth).expect(200);
+      expect(back.body.items).toEqual(there);
+      expect(await who()).toEqual(['🔥']);
+    });
+
     it('shows a comment written here before their server lists it, counted once', async () => {
       const olena = await registerUser(t);
       const neighbour = await registerUser(t);
