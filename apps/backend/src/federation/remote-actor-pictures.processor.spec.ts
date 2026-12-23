@@ -218,6 +218,32 @@ describe('RemoteActorPicturesProcessor', () => {
       expect(wrote(changed)).toBe(false);
     });
 
+    it('runs again when a person’s cover goes while it runs, and drops its copy then', async () => {
+      // Hidden there while the job ran: stored again without an image, and
+      // its job not queued again, as this one was running.
+      const made = make({
+        actor: remote({ imageUrl: null }),
+        appearance: {
+          actorId: 'actor-1',
+          avatarSource: ICON,
+          coverMediaId: 'cover-old',
+          coverSource: IMAGE,
+        },
+      });
+      made.actors.findOneBy.mockResolvedValueOnce(remote({ imageUrl: IMAGE }));
+      await expect(made.processor.process(job('pictures'))).rejects.toThrow(
+        'Pictures of actor-1 changed meanwhile',
+      );
+      expect(made.appearances.update).not.toHaveBeenCalled();
+
+      // Its next try: the copy goes.
+      await made.processor.process(job('pictures'));
+      expect(made.appearances.update).toHaveBeenCalledExactlyOnceWith(
+        { actorId: 'actor-1', coverSource: Not(IsNull()) },
+        { coverMediaId: null, coverSource: null },
+      );
+    });
+
     it('retries when the picture may still come (LATER)', async () => {
       const made = make({ copied: [LATER] });
       await expect(made.processor.process(job('pictures'))).rejects.toThrow();

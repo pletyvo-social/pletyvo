@@ -137,12 +137,12 @@ export class RemoteActorPicturesProcessor
           : false;
     if (later) throw new Error(`Pictures of ${actorId} may still come`);
     // Stored again while this ran: its job wasn't queued again (this one
-    // was running), so this one runs again, with what it says now.
+    // was running), so this one runs again, with what it says now (a
+    // person's image too: one gone takes their cover copy along).
     const now = await this.actors.findOneBy({ id: actorId });
     if (
       now &&
-      (now.iconUrl !== actor.iconUrl ||
-        (actor.type === 'group' && now.imageUrl !== actor.imageUrl))
+      (now.iconUrl !== actor.iconUrl || now.imageUrl !== actor.imageUrl)
     )
       throw new Error(`Pictures of ${actorId} changed meanwhile`);
   }
