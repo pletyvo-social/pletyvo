@@ -186,4 +186,71 @@ describe('HttpErrorFilter', () => {
     );
     log.mockRestore();
   });
+
+  describe('another server that does not answer', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const logs = () => ({
+      warn: vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined),
+      error: vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined),
+    });
+
+    it('is a warning with its host, once, without a stack', () => {
+      const log = logs();
+      const body = respond(
+        new AppException(
+          HttpStatus.BAD_GATEWAY,
+          'REMOTE_SERVER_UNREACHABLE',
+          'errors.profiles.remoteUnreachable',
+          { server: 'a.example:3111' },
+        ),
+      );
+      expect(body).toMatchObject({
+        statusCode: 502,
+        errorCode: 'REMOTE_SERVER_UNREACHABLE',
+      });
+      expect(log.warn.mock.calls).toEqual([
+        [
+          "GET /api/v1/things/:id: a.example:3111 didn't answer (REMOTE_SERVER_UNREACHABLE)",
+        ],
+      ]);
+      expect(log.error).not.toHaveBeenCalled();
+    });
+
+    it('is a warning without a host when the error names none', () => {
+      const log = logs();
+      respond(
+        new AppException(
+          HttpStatus.BAD_GATEWAY,
+          'SERVER_UNREACHABLE',
+          'errors.search.serverUnreachable',
+        ),
+      );
+      expect(log.warn.mock.calls).toEqual([
+        [
+          "GET /api/v1/things/:id: another server didn't answer (SERVER_UNREACHABLE)",
+        ],
+      ]);
+      expect(log.error).not.toHaveBeenCalled();
+    });
+
+    it('leaves other server errors logged as errors, with their stack', () => {
+      const log = logs();
+      respond(
+        new AppException(
+          HttpStatus.SERVICE_UNAVAILABLE,
+          'CAPTCHA_UNAVAILABLE',
+          'errors.captcha.unavailable',
+        ),
+      );
+      expect(log.error).toHaveBeenCalledWith(
+        'GET /api/v1/things/:id failed',
+        expect.stringContaining('AppException'),
+      );
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+  });
 });
