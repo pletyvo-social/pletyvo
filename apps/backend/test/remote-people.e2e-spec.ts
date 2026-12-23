@@ -1307,12 +1307,24 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
     /** What A counts of a post for whoever asks (their key id); null leaves it out. */
     const counted = new Map<
       string,
+      (signedBy: string | null) => {
+        likes: number;
+        comments: number;
+        liked: boolean;
+        commentsFromAskingServer?: number;
+      } | null
+    >();
+    /**
+     * The comments A shows under a post to whoever asks, newest first: a
+     * page of them (`?cursor=`), or all of them on one.
+     */
+    const listed = new Map<
+      string,
       (
         signedBy: string | null,
-      ) => { likes: number; comments: number; liked: boolean } | null
+        cursor: string | null,
+      ) => object[] | { items: object[]; nextCursor: string | null }
     >();
-    /** The comments A shows under a post to whoever asks, newest first. */
-    const listed = new Map<string, (signedBy: string | null) => object[]>();
     const stateAsks = () =>
       a.sent.filter((r) => r.path === '/group-members-api/posts/state');
     const commentAsks = () =>
@@ -1334,10 +1346,15 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
           },
         }),
       );
-      a.serveWith('/group-members-api/posts/comments', (url, signedBy) => ({
-        items: listed.get(url.searchParams.get('uri')!)?.(signedBy) ?? [],
-        nextCursor: null,
-      }));
+      a.serveWith('/group-members-api/posts/comments', (url, signedBy) => {
+        const found = listed.get(url.searchParams.get('uri')!)?.(
+          signedBy,
+          url.searchParams.get('cursor'),
+        );
+        return Array.isArray(found) || !found
+          ? { items: found ?? [], nextCursor: null }
+          : found;
+      });
       // Answered, so a request that should never come is seen (`sent`).
       for (const method of ['PUT', 'DELETE'] as const)
         a.answer(method, '/group-members-api/posts/like', () => ({
@@ -1629,6 +1646,180 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         a.unhang('/group-members-api/posts/comments');
       }
     }, 40_000);
+
+    it('shows a comment written here before their server lists it, counted once', async () => {
+      const olena = await registerUser(t);
+      const neighbour = await registerUser(t);
+      const post = wallPost('<p>Що скажете?</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [post],
+        nextCursor: null,
+      }));
+      const id = (await wallOf(olena)).get(post.uri)!.id;
+      const byAuthor = remoteComment(post.uri, 'Від автора');
+      listed.set(post.uri, () => [byAuthor]);
+      counted.set(post.uri, () => ({
+        likes: 0,
+        comments: 1,
+        liked: false,
+        commentsFromAskingServer: 0,
+      }));
+      type Listed = {
+        id: string;
+        content: string;
+        permissions: { edit: boolean; delete: boolean };
+      }[];
+      const contents = async (who: Person) =>
+        ((await commentsOf(who, id).expect(200)).body.items as Listed).map(
+          (c) => c.content,
+        );
+
+      // On its way there over ActivityPub: not listed or counted there yet.
+      const own = await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Ще в дорозі' })
+        .expect(201);
+      const page = (await commentsOf(olena, id).expect(200)).body
+        .items as Listed;
+      expect(page.map((c) => c.content)).toEqual([
+        expect.stringContaining('Ще в дорозі'),
+        expect.stringContaining('Від автора'),
+      ]);
+      // Hers to edit and delete here.
+      expect(page[0]).toMatchObject({
+        id: own.body.id,
+        permissions: { edit: true, delete: true },
+      });
+      expect((await postOf(olena, id)).comments).toBe(2);
+      expect((await wallOf(olena)).get(post.uri)!.comments).toBe(2);
+      // Someone else here who reads the post reads it too, as before.
+      expect(await contents(neighbour)).toEqual([
+        expect.stringContaining('Ще в дорозі'),
+        expect.stringContaining('Від автора'),
+      ]);
+      expect((await postOf(neighbour, id)).comments).toBe(2);
+
+      // Come there: listed and counted there, once.
+      const [{ uri: ownUri }] = await db().query<{ uri: string }[]>(
+        'SELECT uri FROM posts WHERE id = $1',
+        [own.body.id],
+      );
+      const ownThere = remoteComment(post.uri, 'Ще в дорозі', {
+        uri: ownUri,
+        author: {
+          uri: actorUri(t, olena),
+          handle: `@${olena.account.username}@here`,
+          name: null,
+          type: 'person',
+        },
+        createdAt: new Date().toISOString(),
+      });
+      listed.set(post.uri, () => [ownThere, byAuthor]);
+      counted.set(post.uri, () => ({
+        likes: 0,
+        comments: 2,
+        liked: false,
+        commentsFromAskingServer: 1,
+      }));
+      expect(
+        ((await commentsOf(olena, id).expect(200)).body.items as Listed).map(
+          (c) => c.id,
+        )[0],
+      ).toBe(own.body.id);
+      expect(await contents(olena)).toHaveLength(2);
+      expect((await postOf(olena, id)).comments).toBe(2);
+
+      // Deleted here, while its Delete is on its way there: gone here.
+      await http()
+        .delete(`/api/v1/posts/${own.body.id}`)
+        .set(olena.auth)
+        .expect(204);
+      expect(await contents(olena)).toEqual([
+        expect.stringContaining('Від автора'),
+      ]);
+      expect((await postOf(olena, id)).comments).toBe(1);
+
+      // A server that doesn't say how many are of people here: its count.
+      await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(olena.auth)
+        .send({ content: 'Ще одна' })
+        .expect(201);
+      counted.set(post.uri, () => ({ likes: 0, comments: 1, liked: false }));
+      expect((await postOf(olena, id)).comments).toBe(1);
+    }, 30_000);
+
+    it('adds comments written here to the first page of theirs only, down to its oldest unless it is the only one', async () => {
+      const olena = await registerUser(t);
+      const post = wallPost('<p>Довга розмова</p>', 'public');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [post],
+        nextCursor: null,
+      }));
+      const id = (await wallOf(olena)).get(post.uri)!.id;
+      const write = async (content: string) =>
+        (
+          await http()
+            .post(`/api/v1/posts/${id}/comments`)
+            .set(olena.auth)
+            .send({ content })
+            .expect(201)
+        ).body.id as string;
+      // Neither come there: one written an hour ago, one now.
+      const older = await write('Давній');
+      await db().query(
+        `UPDATE posts SET created_at = now() - interval '1 hour' WHERE id = $1`,
+        [older],
+      );
+      await write('Свіжий');
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+      const first = [
+        remoteComment(post.uri, 'Перший там', { createdAt: ago(30_000) }),
+        remoteComment(post.uri, 'Другий там', { createdAt: ago(40_000) }),
+      ];
+      const next = newId();
+      const last = [
+        remoteComment(post.uri, 'Давнє там', { createdAt: ago(7_200_000) }),
+      ];
+      listed.set(post.uri, (_signedBy, cursor) =>
+        cursor === next
+          ? { items: last, nextCursor: null }
+          : { items: first, nextCursor: next },
+      );
+      const contents = async (query: Record<string, string> = {}) => {
+        const res = await commentsOf(olena, id).query(query).expect(200);
+        return {
+          contents: (res.body.items as { content: string }[]).map(
+            (c) => c.content,
+          ),
+          nextCursor: res.body.nextCursor as string | null,
+        };
+      };
+
+      // The first of several pages: those newer than its oldest.
+      expect(await contents()).toEqual({
+        contents: [
+          expect.stringContaining('Свіжий'),
+          expect.stringContaining('Перший там'),
+          expect.stringContaining('Другий там'),
+        ],
+        nextCursor: next,
+      });
+      // A later page: theirs only, so nothing shows twice.
+      expect(await contents({ cursor: next })).toEqual({
+        contents: [expect.stringContaining('Давнє там')],
+        nextCursor: null,
+      });
+      // Their only page: all of them, in time order.
+      listed.set(post.uri, () => first);
+      expect((await contents()).contents).toEqual([
+        expect.stringContaining('Свіжий'),
+        expect.stringContaining('Перший там'),
+        expect.stringContaining('Другий там'),
+        expect.stringContaining('Давній'),
+      ]);
+    }, 30_000);
 
     it('liking it sends a Like to the author’s inbox, as before', async () => {
       const olena = await registerUser(t);

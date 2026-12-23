@@ -38,6 +38,7 @@ import { MAX_COMMENT_LENGTH } from '../posts/post-options.js';
 import { PostLike } from '../posts/post-like.entity.js';
 import { Post } from '../posts/post.entity.js';
 import type { PageQuery } from '../posts/post.schemas.js';
+import { whereShownElsewhere } from '../posts/post-visibility.js';
 import { renderPlainText } from '../posts/render-post.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { User } from '../users/user.entity.js';
@@ -114,6 +115,40 @@ function withOwnLike(
 ): { count: number; liked: boolean } {
   const others = Math.max(likes - (likedThere ? 1 : 0), 0);
   return { count: others + (likedHere ? 1 : 0), liked: likedHere };
+}
+
+/**
+ * Comments counted on another server, with those of people here as kept
+ * here (`here`): theirs of a person's post go there over ActivityPub, so
+ * one on its way, or refused, or the Delete of one, isn't counted there
+ * yet. `fromHere` is how many of its count that server says are of people
+ * here; one that doesn't say (an older server) is taken at its word.
+ */
+function withOwnComments(
+  comments: number,
+  fromHere: number | undefined,
+  here: number,
+): number {
+  if (fromHere === undefined) return comments;
+  return Math.max(comments - fromHere, 0) + here;
+}
+
+/**
+ * `theirs` (a page of comments, as their server orders it) with `own`
+ * (newest first) each put before the first of theirs older than it.
+ */
+function newestFirst(theirs: Post[], own: Post[]): Post[] {
+  const merged: Post[] = [];
+  let next = 0;
+  for (const comment of theirs) {
+    while (
+      next < own.length &&
+      own[next].createdAt.getTime() > comment.createdAt.getTime()
+    )
+      merged.push(own[next++]);
+    merged.push(comment);
+  }
+  return [...merged, ...own.slice(next)];
 }
 
 /** `work`'s answer, or `otherwise` once `ms` have passed. */
@@ -418,7 +453,8 @@ export class RemoteGroupsService {
    * server not known yet counts here this time). A server silent by then
    * is left out, as is a blocked one, never asked: what is kept here shows
    * for its posts. The viewer's own like of a person's post is the one
-   * made here (`withOwnLike()`).
+   * made here (`withOwnLike()`), and its comments by people here are those
+   * kept here (`withOwnComments()`).
    */
   async states(
     viewer: Viewer | null,
@@ -478,14 +514,15 @@ export class RemoteGroupsService {
             const post = byUri.get(item.uri);
             return post ? [{ item, post }] : [];
           });
-          const ownLikes = await this.likedHere(
-            viewer,
-            answered
-              .filter(
-                ({ post }) => wallOf.get(post.wallActorId)!.type !== 'group',
-              )
-              .map(({ post }) => post.id),
-          );
+          const ofPeople = answered
+            .filter(
+              ({ post }) => wallOf.get(post.wallActorId)!.type !== 'group',
+            )
+            .map(({ post }) => post.id);
+          const [ownLikes, ownComments] = await Promise.all([
+            this.likedHere(viewer, ofPeople),
+            this.commentsHere(ofPeople),
+          ]);
           for (const { item, post } of answered) {
             if (wallOf.get(post.wallActorId)!.type === 'group') {
               found.set(post.id, {
@@ -502,7 +539,11 @@ export class RemoteGroupsService {
             );
             found.set(post.id, {
               likes: likes.count,
-              comments: item.comments,
+              comments: withOwnComments(
+                item.comments,
+                item.commentsFromAskingServer,
+                ownComments.get(post.id) ?? 0,
+              ),
               liked: likes.liked,
             });
           }
@@ -646,6 +687,62 @@ export class RemoteGroupsService {
     return this.peers.cached(host, 'profiles') === 'yes';
   }
 
+  /** Live comments of people here under each of the posts `postIds`, by post id. */
+  private async commentsHere(postIds: string[]): Promise<Map<string, number>> {
+    if (postIds.length === 0) return new Map();
+    const rows = await this.posts
+      .createQueryBuilder('comment')
+      .innerJoin(Actor, 'author', 'author.id = comment.authorActorId')
+      .select('comment.replyToPostId', 'postId')
+      .addSelect('COUNT(*)::int', 'count')
+      .where('comment.replyToPostId IN (:...postIds)', { postIds })
+      .andWhere('comment.deletedAt IS NULL')
+      .andWhere('author.domain IS NULL')
+      .groupBy('comment.replyToPostId')
+      .getRawMany<{ postId: string; count: number }>();
+    return new Map(rows.map((row) => [row.postId, row.count]));
+  }
+
+  /**
+   * Live comments of people here under `post` (on the wall of a person of
+   * another server, a post of theirs) that `page`, the first page of its
+   * comments there, lacks: theirs go there over ActivityPub, so one on its
+   * way, or refused there, isn't listed there. Those newer than the
+   * page's oldest, or all of them when it is the only page, so none shows
+   * again on a later page; at most `limit`, newest first. The rules are
+   * those of its comments kept here (`PostsService.comments()`).
+   */
+  private async ownNotThere(
+    viewer: Viewer,
+    post: Post,
+    page: RemoteCommentPage,
+    limit: number,
+  ): Promise<Post[]> {
+    const query = this.posts
+      .createQueryBuilder('comment')
+      .innerJoin(Actor, 'author', 'author.id = comment.authorActorId')
+      .where('comment.replyToPostId = :post', { post: post.id })
+      .andWhere('comment.deletedAt IS NULL')
+      .andWhere('author.domain IS NULL');
+    whereShownElsewhere(query, 'comment', viewer);
+    const uris = page.items.map((item) => item.uri);
+    if (uris.length > 0)
+      query.andWhere('comment.uri NOT IN (:...uris)', { uris });
+    if (page.nextCursor && page.items.length > 0) {
+      const oldest = Math.min(
+        ...page.items.map((item) => item.createdAt.getTime()),
+      );
+      query.andWhere('comment.createdAt > :oldest', {
+        oldest: new Date(oldest),
+      });
+    }
+    return query
+      .orderBy('comment.createdAt', 'DESC')
+      .addOrderBy('comment.id', 'DESC')
+      .limit(limit)
+      .getMany();
+  }
+
   /** Those of the posts (or comments) `ids` that `viewer` likes here. */
   private async likedHere(viewer: Viewer, ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
@@ -716,7 +813,8 @@ export class RemoteGroupsService {
    * as that server counts them: on the wall of a group of another server
    * (its silence a 502), or of a person of another server, for a post of
    * theirs, when it says it answers for its people (`readsFromPerson()`), asked
-   * in `viewer`'s name. Null for any other post, for a blocked server, and
+   * in `viewer`'s name, its first page with the comments of people here
+   * it lacks (`ownNotThere()`). Null for any other post, for a blocked server, and
    * while a person's server is silent (or not known yet to answer for its
    * people): what is kept here shows, as before.
    */
@@ -758,7 +856,7 @@ export class RemoteGroupsService {
         throw error;
       }
     }
-    const comments: Post[] = [];
+    let comments: Post[] = [];
     const likes = new Map<string, { count: number; liked: boolean }>();
     const budget = new Budget();
     for (const item of page.items) {
@@ -774,6 +872,12 @@ export class RemoteGroupsService {
       );
       for (const [id, there] of likes)
         likes.set(id, withOwnLike(there.count, there.liked, own.has(id)));
+      // Those of people here not there yet, with their likes here.
+      if (!cursor)
+        comments = newestFirst(
+          comments,
+          await this.ownNotThere(viewer, post, page, limit),
+        );
     }
     return {
       comments,

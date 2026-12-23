@@ -222,7 +222,13 @@ describe('The API between servers for people (e2e)', () => {
       uris: [friends],
     }).expect(200);
     expect(states.body.items).toEqual([
-      { uri: friends, likes: 0, comments: 0, liked: false },
+      {
+        uri: friends,
+        likes: 0,
+        comments: 0,
+        liked: false,
+        commentsFromAskingServer: 0,
+      },
     ]);
     await api(
       'GET',
@@ -315,7 +321,13 @@ describe('The API between servers for people (e2e)', () => {
     // Not their friend: the friends-only post is left out, and the
     // wall-only one is never for another server.
     expect(res.body.items).toEqual([
-      { uri: open, likes: 1, comments: 1, liked: false },
+      {
+        uri: open,
+        likes: 1,
+        comments: 1,
+        liked: false,
+        commentsFromAskingServer: 0,
+      },
     ]);
     const comments = await api(
       'GET',
@@ -334,6 +346,64 @@ describe('The API between servers for people (e2e)', () => {
         `/group-members-api/posts/comments?uri=${encodeURIComponent(hidden)}`,
       ).expect(404);
     }
+  });
+
+  it("posts/state says how many of a post's comments people of the asking server wrote", async () => {
+    const { person, open } = await someone();
+    const postId = open.split('/').pop()!;
+    await http()
+      .post(`/api/v1/posts/${postId}/comments`)
+      .set(person.auth)
+      .send({ content: 'From here' })
+      .expect(201);
+    const state = async () =>
+      (
+        await api('POST', '/group-members-api/posts/state', {
+          uris: [open],
+        }).expect(200)
+      ).body.items as object[];
+    expect(await state()).toEqual([
+      {
+        uri: open,
+        likes: 0,
+        comments: 1,
+        liked: false,
+        commentsFromAskingServer: 0,
+      },
+    ]);
+    // Two live comments of the asking server's people (come over
+    // ActivityPub), and one deleted since.
+    const db = t.app.get(DataSource);
+    const [author] = await db.query<{ id: string }[]>(
+      'SELECT id FROM actors WHERE uri = $1',
+      [b.actorId],
+    );
+    const [post] = await db.query<{ wall: string }[]>(
+      'SELECT wall_actor_id AS wall FROM posts WHERE id = $1',
+      [postId],
+    );
+    for (const deleted of [false, false, true])
+      await db.query(
+        `INSERT INTO posts (id, uri, author_actor_id, wall_actor_id, visibility, reply_to_post_id, content_source, content_html, deleted_at)
+         VALUES (uuidv7(), $1, $2, $3, 'public', $4, 'From there', '<p>From there</p>', $5)`,
+        [
+          `${b.origin}/notes/${Math.random()}`,
+          author.id,
+          post.wall,
+          postId,
+          deleted ? new Date() : null,
+        ],
+      );
+
+    expect(await state()).toEqual([
+      {
+        uri: open,
+        likes: 0,
+        comments: 3,
+        liked: false,
+        commentsFromAskingServer: 2,
+      },
+    ]);
   });
 
   it("posts/like still refuses a post on a person's wall", async () => {

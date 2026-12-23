@@ -148,7 +148,8 @@ export class GroupMembersApiService {
   /**
    * Counts and the asking person's like, of the posts among `uris` they may
    * read: those on a group's or a person's wall here (`onSharedWall`), in
-   * a few queries for all of them.
+   * a few queries for all of them; with how many of the comments people
+   * of the asking server wrote (`commentsFromServerOf()`).
    */
   async states(signer: Actor, uris: string[]): Promise<RemotePostStates> {
     const found = await this.rows.find({
@@ -166,10 +167,11 @@ export class GroupMembersApiService {
     const shared = found.filter((row) =>
       sharedOn(walls.get(row.wallActorId), row, { people: true }),
     );
-    const states = await this.posts.statesOf(
-      viewerOf(signer),
-      shared.map((row) => row.id),
-    );
+    const ids = shared.map((row) => row.id);
+    const [states, fromThere] = await Promise.all([
+      this.posts.statesOf(viewerOf(signer), ids),
+      this.commentsFromServerOf(signer, ids),
+    ]);
     return {
       items: shared.flatMap((row) => {
         const state = states.get(row.id);
@@ -180,11 +182,37 @@ export class GroupMembersApiService {
                 likes: state.likes.count,
                 comments: state.comments,
                 liked: state.likes.liked,
+                commentsFromAskingServer: fromThere.get(row.id) ?? 0,
               },
             ]
           : [];
       }),
     };
+  }
+
+  /**
+   * Live comments under each of the posts `postIds` written by people of
+   * the server of `signer`, by post id: counted as `statesOf()` counts
+   * comments. Theirs of a person's post come here over ActivityPub, so
+   * their server counts its own as it keeps them (one on its way here, or
+   * its Delete, isn't here yet) and the rest as counted here.
+   */
+  private async commentsFromServerOf(
+    signer: Actor,
+    postIds: string[],
+  ): Promise<Map<string, number>> {
+    if (postIds.length === 0 || signer.domain === null) return new Map();
+    const rows = await this.rows
+      .createQueryBuilder('comment')
+      .innerJoin(Actor, 'author', 'author.id = comment.authorActorId')
+      .select('comment.replyToPostId', 'postId')
+      .addSelect('COUNT(*)::int', 'count')
+      .where('comment.replyToPostId IN (:...postIds)', { postIds })
+      .andWhere('comment.deletedAt IS NULL')
+      .andWhere('author.domain = :domain', { domain: signer.domain })
+      .groupBy('comment.replyToPostId')
+      .getRawMany<{ postId: string; count: number }>();
+    return new Map(rows.map((row) => [row.postId, row.count]));
   }
 
   async like(signer: Actor, uri: string): Promise<RemoteLikes> {

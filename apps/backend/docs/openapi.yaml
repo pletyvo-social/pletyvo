@@ -11638,6 +11638,10 @@ components:
         liked:
           type: boolean
           description: Whether the asking person likes it.
+        commentsFromAskingServer:
+          description: Of `comments`, those written by people of the asking person's server, so that it counts its own as it keeps them. Older servers leave it out.
+          type: integer
+          minimum: 0
       required:
         - uri
         - likes

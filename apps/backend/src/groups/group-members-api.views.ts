@@ -144,6 +144,13 @@ export const remotePostStateSchema = z
     likes: z.int().min(0),
     comments: z.int().min(0),
     liked: z.boolean().describe('Whether the asking person likes it.'),
+    commentsFromAskingServer: z
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Of `comments`, those written by people of the asking person's server, so that it counts its own as it keeps them. Older servers leave it out.",
+      ),
   })
   .meta({ id: 'RemotePostState' });
 export type RemotePostState = z.infer<typeof remotePostStateSchema>;

@@ -446,7 +446,13 @@ describe('The API between servers for group members (e2e)', () => {
         liked: true,
       });
       expect(await state([closed])).toEqual([
-        { uri: closed, likes: 2, comments: 0, liked: true },
+        {
+          uri: closed,
+          likes: 2,
+          comments: 0,
+          liked: true,
+          commentsFromAskingServer: 0,
+        },
       ]);
       // Liking twice is still one like.
       await like(closed).expect(200);

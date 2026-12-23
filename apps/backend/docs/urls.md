@@ -146,7 +146,11 @@ from the group API's routes, which answer for posts on a person's wall
 here too: `POST {base}/group-members-api/posts/state` and
 `GET {base}/group-members-api/posts/comments?uri=`. Liking and commenting
 go over ActivityPub, as for any post from another server; the group API's
-other post routes stay for groups' walls.
+other post routes stay for groups' walls. So the asking server counts and
+shows its own people's comments as it keeps them (one still on its way,
+or refused, isn't there yet), `posts/state` also says how many of each
+post's comments people of the asking server wrote
+(`commentsFromAskingServer`).
 
 A change of a local person's or group's name, bio, avatar or cover goes to
 the servers that show them as an `Update` of their actor document, from the
