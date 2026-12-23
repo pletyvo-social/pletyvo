@@ -36,12 +36,12 @@
 	}
 
 	# ActivityPub, WebFinger and NodeInfo, and what other Pletyvo servers ask
-	# for encrypted messages (/e2ee/*) and for their people in groups here
-	# (/group-members-api/*): other servers deliver and fetch in
-	# bursts, and ask for deleted objects. Never behind the bouncer, and left
-	# out of CrowdSec's detection (crowdsec/federation-whitelist.yaml reads
-	# the `route` field).
-	@federation path /inbox /users/* /groups/* /personas/* /posts/* /e2ee/* /group-members-api/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
+	# for encrypted messages (/e2ee/*), for their people in groups here
+	# (/group-members-api/*) and for people here (/people-api/*): other
+	# servers deliver and fetch in bursts, and ask for deleted objects. Never
+	# behind the bouncer, and left out of CrowdSec's detection
+	# (crowdsec/federation-whitelist.yaml reads the `route` field).
+	@federation path /inbox /users/* /groups/* /personas/* /posts/* /e2ee/* /group-members-api/* /people-api/* /nodeinfo/* /.well-known/webfinger /.well-known/nodeinfo
 	handle @federation {
 		log_append <route federation
 		reverse_proxy {$PLETYVO_BACKEND_UPSTREAM:backend:3000}
