@@ -10,6 +10,7 @@ import {
 import { RemoteActorPicturesBackfill } from '../src/federation/remote-actor-pictures.backfill.js';
 import { RemoteActorPicturesJobs } from '../src/federation/remote-actor-pictures.jobs.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
+import { RemoteWallPosts } from '../src/federation/remote-wall-posts.js';
 import { MAX_UPLOAD_BYTES } from '../src/media/media-options.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
@@ -26,7 +27,10 @@ type Person = Awaited<ReturnType<typeof registerUser>>;
 const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
 
 interface FeedItem {
+  id: string;
   url: string;
+  text: string;
+  media: { url: string; altText: string | null }[];
   author: { handle: string; avatar: { url: string } | null };
 }
 
@@ -108,6 +112,130 @@ describe('Pictures of people on other servers (e2e)', () => {
     expect(item!.author.avatar!.url.startsWith(base())).toBe(true);
     // Copied once, however often the person was stored meanwhile.
     expect(asked('/media/remote-avatar.jpg')).toBe(1);
+  });
+
+  describe('pictures of posts', () => {
+    // Its own server: what the app remembers of `remote` is that it isn't
+    // Pletyvo, from before it says so.
+    let remote: RemoteServer;
+    const asked = (path: string) =>
+      remote.gets.filter((get) => get.path === path).length;
+
+    beforeAll(async () => {
+      remote = await RemoteServer.start();
+      remote.speaksPletyvo();
+    });
+    afterAll(() => remote.stop());
+
+    const noteWith = (path: string, fields: Record<string, unknown> = {}) => ({
+      id: `${remote.origin}/notes/${Math.random()}`,
+      type: 'Note',
+      attributedTo: remote.actorId,
+      to: [PUBLIC],
+      cc: [remote.followersId],
+      content: '<p>Дивись</p>',
+      published: '2026-12-20T10:00:00Z',
+      attachment: [
+        {
+          type: 'Document',
+          mediaType: 'image/webp',
+          url: `${remote.origin}${path}`,
+          name: 'Гора',
+        },
+      ],
+      ...fields,
+    });
+    const send = async (type: string, note: object) =>
+      expect(
+        await deliver(t, remote, '/inbox', remoteActivity(remote, type, note)),
+      ).toBe(202);
+    const inFeed = async (of: Person, uri: string) =>
+      (await feed(of)).find((post) => post.url === uri);
+
+    it('show in the feed and under a comment without opening the wall, and stay after an edit', async () => {
+      remote.serveBytes('/media/post.webp', await picture());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      const note = noteWith('/media/post.webp');
+      await send('Create', note);
+
+      let item: FeedItem | undefined;
+      await until(async () => {
+        item = await inFeed(olena, note.id);
+        return !!item?.media.length;
+      });
+      expect(item!.media).toHaveLength(1);
+      expect(item!.media[0].url.startsWith(base())).toBe(true);
+      expect(item!.media[0].altText).toBe('Гора');
+      expect(item!.text).toBe('Дивись');
+
+      await send('Update', {
+        ...note,
+        content: '<p>Інакше</p>',
+        updated: '2026-12-20T11:00:00Z',
+      });
+      await until(async () => {
+        item = await inFeed(olena, note.id);
+        return item?.text === 'Інакше';
+      });
+      expect(item!.media).toHaveLength(1);
+      expect(asked('/media/post.webp')).toBe(1);
+
+      const reply = noteWith('/media/post.webp', { inReplyTo: note.id });
+      await send('Create', reply);
+      await until(async () => {
+        const rows = await db().query<{ content_source: string }[]>(
+          `SELECT content_source FROM posts p
+             JOIN post_media pm ON pm.post_id = p.id WHERE p.uri = $1`,
+          [reply.id],
+        );
+        return rows[0]?.content_source === 'Дивись';
+      });
+    });
+
+    it('aren’t copied from software that isn’t Pletyvo, nor for a post edited since', async () => {
+      const mastodon = await RemoteServer.start();
+      try {
+        const olena = await registerUser(t);
+        await befriendRemote(t, olena, mastodon);
+        const note = {
+          ...noteWith('/media/x.webp'),
+          id: `${mastodon.origin}/notes/1`,
+          attributedTo: mastodon.actorId,
+          cc: [mastodon.followersId],
+        };
+        const copy = vi.spyOn(t.app.get(RemoteWallPosts), 'copyPictures');
+        expect(
+          await deliver(
+            t,
+            mastodon,
+            '/inbox',
+            remoteActivity(mastodon, 'Create', note),
+          ),
+        ).toBe(202);
+        await until(async () => copy.mock.settledResults.length > 0);
+        expect(copy.mock.settledResults[0]).toEqual({
+          type: 'fulfilled',
+          value: false,
+        });
+        const item = await inFeed(olena, note.id);
+        expect(item?.media).toEqual([]);
+        expect(item?.text).toContain(note.id);
+
+        const before = remote.gets.length;
+        expect(
+          await t.app.get(RemoteWallPosts).copyPictures({
+            postId: item!.id,
+            revision: 1,
+            pictures: [{ url: `${remote.origin}/media/post.webp`, alt: null }],
+            words: null,
+          }),
+        ).toBe(false);
+        expect(remote.gets).toHaveLength(before);
+      } finally {
+        await mastodon.stop();
+      }
+    });
   });
 
   describe('an avatar that can’t be had safely', () => {

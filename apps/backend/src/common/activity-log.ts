@@ -156,7 +156,8 @@ export type ActivityEvent =
   // (`actorId` theirs, `postId` the post, `commentId` the stored comment).
   | 'federation.commented'
   | 'federation.comment_updated'
-  | 'federation.comment_deleted';
+  | 'federation.comment_deleted'
+  | 'federation.comment_removed';
 
 /**
  * The only fields an entry can carry: ids. No emails, names, handles, IPs,

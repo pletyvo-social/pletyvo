@@ -9,6 +9,7 @@ import {
   isActor,
   Note,
   PUBLIC_COLLECTION,
+  type Remove,
   type Update,
 } from '@fedify/vocab';
 import {
@@ -30,11 +31,13 @@ import { lockLivePostOrComment } from '../posts/live-post-lock.js';
 import type { PostVisibility } from '../posts/post-options.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
+import { RemoteActorPicturesJobs } from './remote-actor-pictures.jobs.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 
 /**
@@ -70,6 +73,7 @@ export class RemotePosts {
     private readonly inbox: InboxHandlers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly pictures: RemoteActorPicturesJobs,
   ) {}
 
   /**
@@ -174,6 +178,7 @@ export class RemotePosts {
       shared ? 'federation.shared' : 'federation.post_received',
       { actorId: author.id, postId: id },
     );
+    if (!shared) await this.queuePictures(id, note);
     // Once stored: the author of what it shares is told (NotificationListeners).
     if (shared) {
       this.events.emit(POST_EVENTS.shared, { postId: id } satisfies PostEvent);
@@ -240,6 +245,7 @@ export class RemotePosts {
       postId: post.id,
       commentId: id,
     });
+    await this.queuePictures(id, note);
     // Once committed: its post's author is told (NotificationListeners).
     this.events.emit(POST_EVENTS.commented, {
       postId: id,
@@ -279,8 +285,15 @@ export class RemotePosts {
     if (!place)
       return this.inbox.ignore(update, 'it changes its object’s place');
     // A share keeps its words without the line that names what it shares.
-    const words = (post.sharedPostId && note.shareWords) || note;
+    const said = (post.sharedPostId && note.shareWords) || note;
     const change = await this.db.transaction(async (manager) => {
+      // With its pictures copied here already, it needs no link to them.
+      const words =
+        !post.sharedPostId &&
+        note.pictured?.words &&
+        (await manager.existsBy(PostMedia, { postId: post.id }))
+          ? note.pictured.words
+          : said;
       const result =
         place === 'same'
           ? (await this.edit(manager, post, words, note.updated)) &&
@@ -294,8 +307,59 @@ export class RemotePosts {
     if (!change)
       return this.inbox.ignore(update, 'its object is deleted or edited later');
     this.record(change, post);
+    if (change === 'updated' && !post.sharedPostId)
+      await this.queuePictures(post.id, note);
     // Once committed: notifications about it go (NotificationListeners).
     if (change === 'deleted') this.deletedHere(post);
+  }
+
+  /**
+   * The author of a post stored here says a comment is no longer under it:
+   * their server removed it (its wall's owner deleted it there), whoever
+   * wrote it. Its server decides what is under its posts, so the comment
+   * goes here too, as its author's deletion would take it; nothing is sent
+   * on. Only by the post's author, whose post it is by the id its server
+   * gave it. False when `remove` is not of a comment from a post of its
+   * actor kept here (it may be of a member from a group).
+   */
+  async commentRemoved(remove: Remove): Promise<boolean> {
+    if (!remove.actorId || !remove.objectId || !remove.targetId) return false;
+    const post = await this.ownPost(remove.actorId.href, remove.targetId.href);
+    if (!post || post.replyToPostId) return false;
+    const comment = await this.posts.findOneBy({
+      uri: remove.objectId.href,
+      replyToPostId: post.id,
+    });
+    const deleted =
+      comment &&
+      (await this.db.transaction((manager) => deletePost(manager, comment)));
+    if (!deleted) {
+      this.inbox.ignore(remove, 'its object is no comment here');
+      return true;
+    }
+    this.activity.record('federation.comment_removed', {
+      actorId: post.authorActorId,
+      postId: post.id,
+      commentId: comment.id,
+    });
+    // Once committed: notifications about it go (NotificationListeners).
+    this.deletedHere(comment);
+    return true;
+  }
+
+  /**
+   * Has the pictures `note` brought copied here for the post or comment
+   * `id`, as it is stored now (RemoteWallPosts.copyPictures()).
+   */
+  private async queuePictures(id: string, note: RemoteNote): Promise<void> {
+    if (!note.pictured) return;
+    const stored = await this.posts.findOneBy({ id, deletedAt: IsNull() });
+    if (!stored) return;
+    await this.pictures.post({
+      postId: id,
+      revision: stored.editedAt?.getTime() ?? null,
+      ...note.pictured,
+    });
   }
 
   /**

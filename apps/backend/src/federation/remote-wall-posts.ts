@@ -8,11 +8,9 @@ import {
   Repository,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { newIdAt } from '../common/ids.js';
-import type {
-  RemoteGroupPost,
-  RemoteImage,
-} from '../groups/group-members-api.views.js';
+import type { RemoteGroupPost } from '../groups/group-members-api.views.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
 import { MAX_POST_LENGTH, MAX_POST_MEDIA } from '../posts/post-options.js';
@@ -21,14 +19,18 @@ import { Post } from '../posts/post.entity.js';
 import { renderPlainText } from '../posts/render-post.js';
 import { BetweenServers } from './between-servers.js';
 import { lockBefriendedHere } from './posts-for-friends.js';
-import { type Budget, inTurns, LATER } from './relay-budget.js';
-import { withoutQuoteLine } from './remote-note.js';
+import { GroupPeers } from './group-peers.js';
+import { Budget, inTurns, LATER } from './relay-budget.js';
+import type { RemotePostPicturesData } from './remote-actor-pictures.jobs.js';
+import { type NotePicture, withoutQuoteLine } from './remote-note.js';
 import { RemotePictures } from './remote-pictures.js';
 import { RemotePosts } from './remote-posts.js';
 import { cutPlainText, htmlToPlainText } from './remote-text.js';
 
 /** Pictures of one post fetched at once. */
 const PICTURES_AT_ONCE = 4;
+/** How long the pictures of one post may take in the background. */
+const BACKGROUND_BUDGET_MS = 30_000;
 
 /**
  * A line naming the post a Note quotes, as servers write it for those
@@ -90,7 +92,44 @@ export class RemoteWallPosts {
     private readonly servers: BetweenServers,
     private readonly pictures: RemotePictures,
     private readonly remotePosts: RemotePosts,
+    private readonly peers: GroupPeers,
+    private readonly blocks: FederationBlocks,
   ) {}
+
+  /**
+   * Copies here the pictures of a post or comment its server sent
+   * (RemotePosts), in the background, and takes the link to the original
+   * out of its words once all of them are here (`words`). Only of Pletyvo
+   * servers, not blocked; not of a post edited or deleted since. Whether
+   * one may still come: to be tried again.
+   */
+  async copyPictures({
+    postId,
+    revision,
+    pictures,
+    words,
+  }: RemotePostPicturesData): Promise<boolean> {
+    const post = await this.posts.findOneBy({
+      id: postId,
+      deletedAt: IsNull(),
+    });
+    if (!post || (post.editedAt?.getTime() ?? null) !== revision) return false;
+    const author = await this.actorRows.findOneBy({ id: post.authorActorId });
+    if (!author?.domain || (await this.blocks.isBlockedUrl(author.uri)))
+      return false;
+    const pletyvo = await this.peers.status(
+      new URL(author.uri).host,
+      'profiles',
+    );
+    if (pletyvo !== 'yes') return pletyvo === 'unknown';
+    return this.keepPictures(
+      post,
+      author,
+      pictures,
+      new Budget(BACKGROUND_BUDGET_MS),
+      words,
+    );
+  }
 
   /**
    * Keeps a post of `wall` here, by uri, as RemotePosts keeps those its
@@ -377,22 +416,28 @@ export class RemoteWallPosts {
    * still come (LATER: the next request copies them again), leaving out
    * those that can't be had. Once, however many requests copy them at the
    * same time: the first to write them wins. What isn't written is left
-   * unattached, for the media cleanup.
+   * unattached, for the media cleanup. With `words`, the post says those
+   * from then on, when none was left out. Whether one may still come.
    */
   private async keepPictures(
     post: Post,
     author: Actor,
-    pictures: RemoteImage[],
+    pictures: NotePicture[],
     budget: Budget,
-  ): Promise<void> {
+    words: { text: string; html: string } | null = null,
+  ): Promise<boolean> {
+    // Its words may still link to pictures it has (an edit since).
+    const had =
+      words !== null &&
+      (await this.db.manager.existsBy(PostMedia, { postId: post.id }));
     const copied = await inTurns(
-      pictures.slice(0, MAX_POST_MEDIA),
+      had ? [] : pictures.slice(0, MAX_POST_MEDIA),
       PICTURES_AT_ONCE,
       (picture) => this.pictures.copy(author, picture, 'post_image', budget),
     );
-    if (copied.includes(LATER)) return;
+    if (copied.includes(LATER)) return true;
     const ids = copied.filter((id) => typeof id === 'string');
-    if (ids.length === 0) return;
+    if (ids.length === 0 && !had) return false;
     await this.db.transaction(async (manager) => {
       // Held until written, so of two requests the second finds them.
       const current = await manager.findOne(Post, {
@@ -401,7 +446,14 @@ export class RemoteWallPosts {
       });
       if (!current || current.editedAt?.getTime() !== post.editedAt?.getTime())
         return;
+      if (words && ids.length === copied.length)
+        await manager.update(
+          Post,
+          { id: post.id },
+          { contentSource: words.text, contentHtml: words.html },
+        );
       if (await manager.existsBy(PostMedia, { postId: post.id })) return;
+      if (ids.length === 0) return;
       await manager.insert(
         PostMedia,
         ids.map((mediaId, position) => ({
@@ -411,5 +463,6 @@ export class RemoteWallPosts {
         })),
       );
     });
+    return false;
   }
 }

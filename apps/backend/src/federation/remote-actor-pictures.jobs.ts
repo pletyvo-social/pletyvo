@@ -11,22 +11,39 @@ import {
 } from '../actors/actor.events.js';
 import { RemoteGroup } from '../groups/remote-group.entity.js';
 import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
+import type { NotePicture } from './remote-note.js';
 import { UnusablePictures } from './unusable-pictures.js';
 
-/** Copies of the pictures of people and groups on other servers, and re-reads of their documents. */
+/** Copies of the pictures of people, groups and posts on other servers, and re-reads of actors' documents. */
 export const REMOTE_ACTOR_PICTURES_QUEUE = 'remote-actor-pictures';
 
-/** What a job of the queue does with a remote actor. */
-export type RemoteActorJobName = 'pictures' | 'document';
+/** What a job of the queue does: with a remote actor, or with a post or comment of one (`post`). */
+export type RemoteActorJobName = 'pictures' | 'document' | 'post';
 
 /** By reference: the worker reads the actor as it is when the job runs. */
 export interface RemoteActorJobData {
   actorId: string;
 }
 
+/**
+ * The pictures of a post or comment another server sent, for the copies
+ * here, and what the post says once it has them (RemoteNote.pictured). They
+ * are kept nowhere but here. `revision` is when the stored post was last
+ * edited (ms, null: never): edited since, these are not its pictures.
+ */
+export interface RemotePostPicturesData {
+  postId: string;
+  revision: number | null;
+  pictures: NotePicture[];
+  words: { text: string; html: string } | null;
+}
+
+export type RemotePicturesJobData = RemoteActorJobData | RemotePostPicturesData;
+
 export type RemoteActorJob =
   | { name: 'pictures'; data: RemoteActorJobData }
-  | { name: 'document'; data: RemoteActorJobData };
+  | { name: 'document'; data: RemoteActorJobData }
+  | { name: 'post'; data: RemotePostPicturesData };
 
 /**
  * Tried about 30 s, 1, 2, 4 and 8 minutes apart (a server down a while),
@@ -53,7 +70,11 @@ export class RemoteActorPicturesJobs {
 
   constructor(
     @InjectQueue(REMOTE_ACTOR_PICTURES_QUEUE)
-    private readonly queue: Queue<RemoteActorJobData, void, RemoteActorJobName>,
+    private readonly queue: Queue<
+      RemotePicturesJobData,
+      void,
+      RemoteActorJobName
+    >,
     @InjectRepository(Actor) private readonly actors: Repository<Actor>,
     private readonly unusable: UnusablePictures,
   ) {}
@@ -66,6 +87,23 @@ export class RemoteActorPicturesJobs {
       { actorId },
       { jobId: `pictures_${actorId}` },
     );
+  }
+
+  /**
+   * Copies a stored post's pictures here. Never throws: the post is stored
+   * by then, and shows a link to them without the copies.
+   */
+  async post(data: RemotePostPicturesData): Promise<void> {
+    try {
+      await this.queue.add('post', data, {
+        jobId: `post_${data.postId}_${data.revision ?? 0}`,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Queueing the pictures of post ${data.postId} failed`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   /** Reads the actor's document again, and stores what it says. */

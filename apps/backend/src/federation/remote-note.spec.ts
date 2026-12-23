@@ -337,6 +337,44 @@ describe('readRemoteNote', () => {
     });
   });
 
+  it('names the pictures attached, and its words without the link once they are all copied', async () => {
+    const picture = (n: number, mediaType = 'image/webp') => ({
+      type: 'Document',
+      mediaType,
+      url: `${ORIGIN}/media/${n}.webp`,
+      name: `Picture ${n}`,
+    });
+    const note = await readRemoteNote(
+      await noteOf({ attachment: [picture(1), picture(2)] }),
+      'post',
+    );
+    expect(note?.text).toBe(`Hello\n\n${ORIGIN}/notes/1`);
+    expect(note?.pictured).toEqual({
+      pictures: [1, 2].map((n) => ({
+        url: `${ORIGIN}/media/${n}.webp`,
+        alt: `Picture ${n}`,
+      })),
+      words: { text: 'Hello', html: '<p>Hello</p>' },
+    });
+
+    // Pictures alone say nothing.
+    const wordless = await readRemoteNote(
+      await noteOf({ content: undefined, attachment: [picture(1)] }),
+      'post',
+    );
+    expect(wordless?.pictured?.words).toEqual({ text: '', html: '' });
+
+    // A video too, or more than a post here has: the link stays.
+    for (const attachment of [
+      [picture(1), picture(2, 'video/mp4')],
+      Array.from({ length: 11 }, (_, n) => picture(n)),
+    ]) {
+      const mixed = await readRemoteNote(await noteOf({ attachment }), 'post');
+      expect(mixed?.pictured?.words).toBeNull();
+      expect(mixed?.pictured?.pictures.length).toBeLessThanOrEqual(10);
+    }
+  });
+
   it('refuses a Note it cannot place: no id, no author, or not on the web', async () => {
     expect(await readRemoteNote(await noteOf({ id: undefined }), 'post')).toBe(
       null,

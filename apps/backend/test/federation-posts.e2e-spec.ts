@@ -1617,6 +1617,85 @@ describe('Posts from other servers (e2e)', () => {
       });
     });
 
+    it('tells the server of a comment’s author when she deletes it under her post', async () => {
+      const own = await write(olena, { content: 'Mine' });
+      const created = watch('created');
+      const [removed, kept] = ['Remove me', 'Theirs to delete'].map((text) =>
+        noteBy(remote, { inReplyTo: uriOf(own.id), content: `<p>${text}</p>` }),
+      );
+      await send(remote, 'Create', removed);
+      await send(remote, 'Create', kept);
+      await handled(created, 2);
+      const comment = (await commentsOf(olena, own.id)).find(
+        (c) => c.text === 'Remove me',
+      )!;
+      await t
+        .http()
+        .delete(`/api/v1/posts/${comment.id}`)
+        .set(olena.auth)
+        .expect(204);
+
+      const isRemove = (activity: Received) => activity.type === 'Remove';
+      const remove = await remote.waitFor(isRemove);
+      expect(remove).toMatchObject({
+        id: `${uriOf(own.id)}#removes/${comment.id}`,
+        actor: actorUri(t, olena),
+        to: remote.actorId,
+        object: removed.id,
+        target: uriOf(own.id),
+      });
+      // To its author alone, not to the shared inbox.
+      expect(
+        remote.posts.find(({ activity }) => isRemove(activity))?.path,
+      ).toBe('/actor/inbox');
+
+      // Its author's own deletion isn't told back.
+      const deleted = watch('deleted');
+      await send(remote, 'Delete', { id: kept.id, type: 'Tombstone' });
+      await handled(deleted, 1);
+      expect(remote.received.filter(isRemove)).toHaveLength(1);
+    });
+
+    it('drops a comment the author of its post there removed, on nobody else’s word', async () => {
+      const { note, id } = await storedNote();
+      const elsewhere = await storedNote();
+      const said = await commentOn(olena, id, 'Under theirs');
+      const uri = uriOf(said.id);
+      await receivedAbout(remote, 'Create', uri);
+      const handledRemovals = vi.spyOn(
+        t.app.get(RemotePosts),
+        'commentRemoved',
+      );
+      const remove = (from: RemoteServer, target: string) => ({
+        ...remoteActivity(from, 'Remove', uri),
+        target,
+      });
+
+      // Another server, a neighbour of the author, and another post of theirs.
+      await deliver(t, stranger, '/inbox', remove(stranger, note.id));
+      await deliver(
+        t,
+        remote,
+        '/inbox',
+        { ...remove(remote, note.id), actor: remote.neighbourId },
+        remote.neighbourKeyId,
+      );
+      await deliver(t, remote, '/inbox', remove(remote, elsewhere.note.id));
+      await until(async () => handledRemovals.mock.settledResults.length === 3);
+      expect(await commentsOf(olena, id)).toHaveLength(1);
+
+      await deliver(t, remote, '/inbox', remove(remote, note.id));
+      await until(async () => (await commentsOf(olena, id)).length === 0);
+      // Gone there already: nothing is sent back.
+      expect(
+        remote.received.some(
+          (activity) =>
+            activity.type === 'Delete' &&
+            (activity.object as Received | undefined)?.id === uri,
+        ),
+      ).toBe(false);
+    });
+
     it('sends the comments on her post to her friends’ servers, hers and others’', async () => {
       const own = await write(olena, { content: 'Mine' });
       await receivedAbout(remote, 'Create', uriOf(own.id));

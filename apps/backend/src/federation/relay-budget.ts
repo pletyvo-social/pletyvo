@@ -12,7 +12,12 @@ export const LATER: unique symbol = Symbol('later');
  * list), so a slow server holds no request for long.
  */
 export class Budget {
-  private readonly until = Date.now() + REQUEST_BUDGET_MS;
+  private readonly until: number;
+
+  /** `ms`: longer for work in the background, which holds no request. */
+  constructor(ms = REQUEST_BUDGET_MS) {
+    this.until = Date.now() + ms;
+  }
 
   left(): number {
     return this.until - Date.now();
