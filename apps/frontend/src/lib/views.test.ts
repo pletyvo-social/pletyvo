@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { actorPath, groupPath, personPath, signedName, type ActorSummary } from './views'
+import { actorName, actorPath, groupPath, personPath, signedName, type ActorSummary } from './views'
 
 const torvald: ActorSummary = {
   id: 'p9',
@@ -29,6 +29,29 @@ describe('signedName', () => {
 
   it('says "Deleted profile" for a persona deleted with what it wrote, whose name is gone', () => {
     expect(signedName({ ...torvald, displayName: null, persona: { accent: 'oak', deleted: true } })).toBe('Deleted profile')
+  })
+})
+
+describe('actorName', () => {
+  const nameless = (username: string | null, handle: string | null) => ({ displayName: null, username, handle, banned: false })
+
+  it('is the display name when there is one', () => {
+    expect(actorName({ ...nameless('@olena@b.example', '@olena@b.example'), displayName: ' Olena Koval ' })).toBe('Olena Koval')
+  })
+
+  it('is the username of a person here without a display name', () => {
+    expect(actorName(nameless('bob', '@bob@example.org'))).toBe('bob')
+  })
+
+  it('is the name part of the address of a person of another server without a display name', () => {
+    // Their page names them by their full address, as its username.
+    expect(actorName(nameless('@olena@b.example:3111', '@olena@b.example:3111'))).toBe('olena')
+    expect(actorName(nameless(null, '@olena@b.example'))).toBe('olena')
+    expect(actorName(nameless('', '@olena@b.example'))).toBe('olena')
+  })
+
+  it('is "?" with no name at all', () => {
+    expect(actorName(nameless(null, null))).toBe('?')
   })
 })
 

@@ -155,6 +155,17 @@ describe('ProfilePage: a person of another server', () => {
     expect(container.textContent).not.toContain('doesn’t take posts from others')
   })
 
+  it('names her by the name part of her address when she has no display name', async () => {
+    await openRemote('en', { ...remote, displayName: null })
+
+    expect(container.querySelector('h1')!.textContent).toBe('olena')
+    const avatar = [...container.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')].find(
+      (span) => span.style.getPropertyValue('--avatar-size') === '128px',
+    )
+    expect(avatar!.textContent).toBe('O')
+    expect(container.textContent).toContain('@olena@b.example')
+  })
+
   it('shows the unreachable note, and no counts it can\'t know', async () => {
     await openRemote('en', {
       ...remote,

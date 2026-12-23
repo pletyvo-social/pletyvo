@@ -228,11 +228,16 @@ export type NotificationView = {
 /** A page of a list; pass `nextCursor` as `cursor` for the next one. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
-/** The name to show: the display name, else the username or handle. */
+/**
+ * The name to show: the display name, else the username. A person of
+ * another server goes by their address (`@olena@b.example`) where a username
+ * would be, and is named by its name part (`olena`), as one here is.
+ */
 export function actorName(actor: Pick<ActorSummary, 'displayName' | 'username' | 'handle' | 'banned'>): string {
   // Banned: the name goes with the avatar; the handle still says which account it is.
   if (actor.banned) return i18n.t('profile.bannedName')
-  return actor.displayName?.trim() || actor.username || actor.handle || '?'
+  const username = actor.username || actor.handle || ''
+  return actor.displayName?.trim() || (/^@(.+)@[^@]+$/.exec(username)?.[1] ?? username) || '?'
 }
 
 /**
