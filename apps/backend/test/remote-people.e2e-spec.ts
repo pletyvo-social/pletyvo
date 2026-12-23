@@ -1941,6 +1941,33 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
         .send({ emoji: '👍' })
         .expect(200);
       expect(partial.body.partial).toBe(true);
+      // Nor who reacted: after a page of people here, an error, not the end.
+      const mine = await http()
+        .get(`${url}s`)
+        .query({ limit: 2 })
+        .set(olena.auth)
+        .expect(200);
+      expect(mine.body.items).toHaveLength(2);
+      const rest = () =>
+        http()
+          .get(`${url}s`)
+          .query({ limit: 2, cursor: mine.body.nextCursor })
+          .set(olena.auth);
+      await rest().expect(502);
+      // An older server has none to give: the list ends.
+      a.serveWith(
+        '/group-members-api/comments/reactions',
+        () =>
+          new Reply(404, {
+            statusCode: 404,
+            errorCode: 'NOT_FOUND',
+            message: 'No',
+          }),
+      );
+      expect((await rest().expect(200)).body).toEqual({
+        items: [],
+        nextCursor: null,
+      });
     });
 
     it('shows a comment written here before their server lists it, counted once', async () => {

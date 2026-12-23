@@ -20,6 +20,7 @@ import {
 } from './support/remote-friends.js';
 import { Actor } from '../src/actors/actor.entity.js';
 import { InboxHandlers } from '../src/federation/inbox.handlers.js';
+import { RemotePosts } from '../src/federation/remote-posts.js';
 import { RemoteGroupsService } from '../src/groups/remote-groups.service.js';
 import { RemoteServer, Reply } from './support/remote-server.js';
 
@@ -1127,24 +1128,30 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       await mine('delete');
       await until(async () => (await told()).length === 0);
 
-      // Taken back there, and no longer for him: he left meanwhile.
-      await mine('put');
-      await until(async () => (await told()).length === 1);
       const path = '/group-members-api/posts/like';
       const before = a.answers.get(`DELETE ${path}`)!;
-      a.answer('DELETE', path, () => ({
-        status: 404,
-        body: { statusCode: 404, errorCode: 'POST_NOT_FOUND', message: 'No' },
-      }));
       try {
-        await http()
-          .delete(`/api/v1/posts/${made.id}/like`)
-          .set(taras.auth)
-          .expect(404);
+        // Taken back there, though it is no longer for him (he left
+        // meanwhile), or though its answer is lost.
+        for (const [status, errorCode, here] of [
+          [404, 'POST_NOT_FOUND', 404],
+          [503, 'UNAVAILABLE', 502],
+        ] as const) {
+          await mine('put');
+          await until(async () => (await told()).length === 1);
+          a.answer('DELETE', path, () => ({
+            status,
+            body: { statusCode: status, errorCode, message: 'No' },
+          }));
+          await http()
+            .delete(`/api/v1/posts/${made.id}/like`)
+            .set(taras.auth)
+            .expect(here);
+          await until(async () => (await told()).length === 0);
+        }
       } finally {
         a.answers.set(`DELETE ${path}`, before);
       }
-      await until(async () => (await told()).length === 0);
     }, 20_000);
 
     it.each(['its author', 'the group, there'])(
@@ -1183,21 +1190,38 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
             .delete(`/api/v1/posts/${made.id}`)
             .set(olena.auth)
             .expect(204);
-        else
-          await deliver(
-            t,
-            a,
-            '/inbox',
-            {
-              '@context': 'https://www.w3.org/ns/activitystreams',
-              id: `${post.url}#removes/${made.id}`,
-              type: 'Remove',
-              actor: g.id,
-              object: uri,
-              target: post.url,
-            },
-            `${g.id}#main-key`,
+        else {
+          const remove = (actor: string) =>
+            deliver(
+              t,
+              a,
+              '/inbox',
+              {
+                '@context': 'https://www.w3.org/ns/activitystreams',
+                id: `${actor}#removes/${made.id}`,
+                type: 'Remove',
+                actor,
+                object: uri,
+                target: post.url,
+              },
+              `${actor}#main-key`,
+            );
+          // Who wrote the post doesn't say what is under it: the group does.
+          const [{ uri: author }] = await memberships().manager.query<
+            { uri: string }[]
+          >(
+            `SELECT a.uri FROM posts p JOIN actors a ON a.id = p.author_actor_id
+              WHERE p.id = $1`,
+            [post.id],
           );
+          const handled = vi.spyOn(t.app.get(RemotePosts), 'commentRemoved');
+          await remove(author);
+          await until(async () => handled.mock.results.length > 0);
+          expect(await handled.mock.results[0].value).toBe(false);
+          handled.mockRestore();
+          expect(await unread()).toBe(1);
+          await remove(g.id);
+        }
         await until(async () => (await unread()) === 0);
       },
     );

@@ -347,16 +347,16 @@ export class RemotePosts {
    * wrote it. Its server decides what is under its posts, so the comment
    * goes here too, as its author's deletion would take it; nothing is sent
    * on. Only by the post's author, whose post it is by the id its server
-   * gave it, or by the group on whose wall the post is. False when `remove` is not of a comment from a post of its
+   * gave it; on a group's wall only by the group, which decides what is
+   * under its posts. A Remove sent again takes the notifications the first
+   * may have left. False when `remove` is not of a comment from a post of its
    * actor kept here (it may be of a member from a group).
    */
   async commentRemoved(remove: Remove): Promise<boolean> {
     if (!remove.actorId || !remove.objectId || !remove.targetId) return false;
     const { href: actor } = remove.actorId;
     const { href: target } = remove.targetId;
-    const post =
-      (await this.ownPost(actor, target)) ??
-      (await this.postOfGroup(actor, target));
+    const post = await this.postRuledBy(actor, target);
     if (!post || post.replyToPostId) return false;
     const comment = await this.posts.findOneBy({
       uri: remove.objectId.href,
@@ -366,6 +366,7 @@ export class RemotePosts {
       comment &&
       (await this.db.transaction((manager) => deletePost(manager, comment)));
     if (!deleted) {
+      if (comment?.deletedAt) this.deletedHere(comment);
       this.inbox.ignore(remove, 'its object is no comment here');
       return true;
     }
@@ -968,15 +969,22 @@ export class RemotePosts {
     return author && this.posts.findOneBy({ uri, authorActorId: author.id });
   }
 
-  /** The stored post `uri` names, if it is on the wall of the group of another server `groupUri` names. */
-  private async postOfGroup(
-    groupUri: string,
+  /**
+   * The stored post `uri` names, if the remote actor `actorUri` names says
+   * what is under it: the group whose wall it is on, or else its author.
+   */
+  private async postRuledBy(
+    actorUri: string,
     uri: string,
   ): Promise<Post | null> {
-    const group = await this.actors.findRemote(groupUri);
-    return group?.type === 'group'
-      ? this.posts.findOneBy({ uri, wallActorId: group.id })
-      : null;
+    const [actor, post] = await Promise.all([
+      this.actors.findRemote(actorUri),
+      this.posts.findOneBy({ uri }),
+    ]);
+    if (!actor || !post) return null;
+    const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
+    const ruler = wall?.type === 'group' ? wall.id : post.authorActorId;
+    return ruler === actor.id ? post : null;
   }
 
   /** Ids only; a comment's `postId` is the post it is under. */

@@ -127,9 +127,6 @@ const wallClosed = () =>
     'errors.posts.wallClosed',
   );
 
-/** What a group's server answers when a post is not, or no longer, for the person. */
-const GONE_THERE = ['POST_NOT_FOUND', 'GROUP_NOT_FOUND', 'NOT_A_MEMBER'];
-
 const notAMember = () =>
   new AppException(
     HttpStatus.FORBIDDEN,
@@ -1135,8 +1132,8 @@ export class PostsService {
 
   /**
    * Likes a post or comment on a group of another server, or takes it
-   * back, there and then here (`tellLikeThere()`): one at a time for each
-   * person and post, so what is kept here is what was last done there.
+   * back, there and here (`tellLikeThere()`): one at a time for each person
+   * and post, so what is kept here is what was last done there.
    */
   private likeThere(
     user: Viewer,
@@ -1144,33 +1141,25 @@ export class PostsService {
     change: 'liked' | 'unliked',
   ): Promise<LikesView> {
     return this.likesThereInTurn.run(`${user.actorId} ${post.id}`, async () => {
-      try {
-        const likes = await this.remoteGroups.like(
-          user,
-          post,
-          change === 'liked',
-        );
-        await this.tellLikeThere(post, change, user);
-        this.recordLikeThere(post, change, user);
-        return likes;
-      } catch (error) {
-        // Taken back there, though its likes aren't for them any more
-        // (they left the group), or gone there with what was liked.
-        if (
-          change === 'unliked' &&
-          error instanceof AppException &&
-          GONE_THERE.includes(error.errorCode)
-        )
-          await this.tellLikeThere(post, change, user);
-        throw error;
-      }
+      // Told no more first: that server may take it back and its answer be
+      // lost, or be that its likes aren't for them any more (they left).
+      if (change === 'unliked') await this.tellLikeThere(post, change, user);
+      const likes = await this.remoteGroups.like(
+        user,
+        post,
+        change === 'liked',
+      );
+      if (change === 'liked') await this.tellLikeThere(post, change, user);
+      this.recordLikeThere(post, change, user);
+      return likes;
     });
   }
 
   /**
    * Someone here liked a comment of someone here (or took it back) in a
    * group of another server, which tells nobody here of it: the like is
-   * kept here too, for its author's notification alone, never counted.
+   * kept here too, for its author's notification. The group's server counts
+   * its likes; those kept here show only while it doesn't say.
    */
   private async tellLikeThere(
     post: Post,
@@ -1656,7 +1645,10 @@ export class PostsService {
   }
 
   /** The reactions to a comment, for a viewer already known to read it. */
-  async reactionsOf(id: string, viewer: Viewer): Promise<ReactionsView> {
+  private async reactionsOf(
+    id: string,
+    viewer: Viewer,
+  ): Promise<ReactionsView> {
     const reactions = await reactionsOfMany(
       this.db.manager,
       [id],

@@ -10,11 +10,7 @@ import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
 import { createCommentSchema, type PageQuery } from '../posts/post.schemas.js';
-import type {
-  CommentView,
-  PostView,
-  ReactionsView,
-} from '../posts/post.views.js';
+import type { CommentView, PostView } from '../posts/post.views.js';
 import { PostsService } from '../posts/posts.service.js';
 import type { ActorSummary } from '../profiles/profile.views.js';
 import type {
@@ -258,13 +254,9 @@ export class GroupMembersApiService {
     const viewer = viewerOf(signer);
     // First: only who may read the comment learns its reactions.
     const found = await this.posts.reactors(viewer, row.id, page);
-    const reactions = await this.posts.reactionsOf(row.id, viewer);
-    const counted = await this.reactionsFor(
-      signer,
-      new Map([[row.id, reactions]]),
-    );
+    const reactions = await this.reactionsFor(signer, [row.id]);
     return {
-      reactions: counted.get(row.id)!,
+      reactions: reactions.get(row.id) ?? [],
       items: found.items.map((item) => ({
         actor: actor(item.actor),
         emoji: item.emoji,
@@ -322,25 +314,24 @@ export class GroupMembersApiService {
     return sharedOn(await this.actors.findById(row.wallActorId), row, options);
   }
 
-  /** `reactions` to comments, by comment id, with how many of each are of the server of `signer`. */
+  /**
+   * The reactions to each of the comments `ids`, by comment id, with how
+   * many of each are of the server of `signer`: read together, so that
+   * server can take its own out of the rest.
+   */
   private async reactionsFor(
     signer: Actor,
-    reactions: Map<string, ReactionsView>,
+    ids: string[],
   ): Promise<Map<string, RemoteReactions>> {
-    const theirs = await reactionsOfMany(
-      this.rows.manager,
-      [...reactions].filter(([, view]) => view.items.length).map(([id]) => id),
-      null,
-      { domain: signer.domain },
-    );
+    const found = await reactionsOfMany(this.rows.manager, ids, signer.id, {
+      shareOf: signer.domain,
+    });
     return new Map(
-      [...reactions].map(([id, { items }]) => [
+      [...found].map(([id, { items }]) => [
         id,
-        items.map((item) => ({
+        items.map(({ share = 0, ...item }) => ({
           ...item,
-          fromAskingServer:
-            theirs.get(id)?.items.find((own) => own.emoji === item.emoji)
-              ?.count ?? 0,
+          fromAskingServer: share,
         })),
       ]),
     );
@@ -362,7 +353,7 @@ export class GroupMembersApiService {
     );
     const reactions = await this.reactionsFor(
       signer,
-      new Map(views.map((view) => [view.id, view.reactions])),
+      views.map((view) => view.id),
     );
     return views.map((view) => ({
       uri: uris.get(view.id)!,
@@ -374,7 +365,7 @@ export class GroupMembersApiService {
       ),
       likes: view.likes.count,
       liked: view.likes.liked,
-      reactions: reactions.get(view.id)!,
+      reactions: reactions.get(view.id) ?? [],
       createdAt: view.createdAt,
       editedAt: view.editedAt,
       mine: view.author.id === signer.id,

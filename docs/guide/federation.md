@@ -179,7 +179,7 @@ Another emoji sends an `Undo` of the earlier `EmojiReact`, then the new one. Tak
 
 Coming in, server A keeps an `EmojiReact` whose `content` is one Unicode emoji, on a comment it holds, from someone who may read that comment. It replaces that person's earlier reaction, in the order they arrive. A notification tells Alice, grouped like likes.
 
-When B shows the comments under a post on A, on a person's wall or a group's, it asks A for their reactions and who gave them, so Bob sees everyone's. On a person's wall, the reactions of people on B show as B keeps them, on their way to A or not, and A is never believed about them. People on A who show their profile to signed-in people only are counted but not named.
+When B shows the comments under a post on A, on a person's wall or a group's, it asks A for their reactions and who gave them, so Bob sees everyone's. On a person's wall, the reactions of people on B show as B keeps them, on their way to A or not, and A is never believed about who of them reacted. How many others did is A's word. People on A who show their profile to signed-in people only are counted but not named.
 
 What is left out:
 

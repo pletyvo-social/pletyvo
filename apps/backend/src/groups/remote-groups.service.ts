@@ -19,7 +19,7 @@ import { newId, newIdAt } from '../common/ids.js';
 import type { Viewer } from '../common/viewer.js';
 import { BetweenServers, Unreachable } from '../federation/between-servers.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
-import { GroupPeers } from '../federation/group-peers.js';
+import { GroupPeers, type PeerStatus } from '../federation/group-peers.js';
 import { Budget, databaseNow, inTurns } from '../federation/relay-budget.js';
 import { RemoteActors, serverBlocked } from '../federation/remote-actors.js';
 import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
@@ -850,7 +850,7 @@ export class RemoteGroupsService {
       { limit: 1 },
       STATES_TIMEOUT_MS,
     );
-    if (!page) return 'silent';
+    if (!page || page === 'silent') return page;
     const here = await this.reactionsHere(viewer, [comment.id]);
     return withReactionsHere(page.reactions, here.get(comment.id));
   }
@@ -861,8 +861,8 @@ export class RemoteGroupsService {
    * then the rest, as that server says. It is never believed about people
    * here: they gave only what is kept here (in a group there, nothing).
    * Null for any other comment, and while that server doesn't say (silent,
-   * blocked, or an older one): those kept here show. A later page of its
-   * own it doesn't say is a 502, never the end of the list.
+   * blocked, or an older one): those kept here show. A later page it
+   * doesn't say is a 502, never the end of the list.
    */
   async reactorsThere(
     viewer: Viewer,
@@ -889,6 +889,8 @@ export class RemoteGroupsService {
         .getOne());
     // Of a list of those kept here alone: it goes on as one.
     if (after && (group || after.domain !== null)) return null;
+    const answers = await this.answersAbout(viewer, wall, comment);
+    if (answers === 'no') return null;
     const here =
       group || (cursor && !after)
         ? []
@@ -902,17 +904,15 @@ export class RemoteGroupsService {
         items: await this.reactorViews(here),
         nextCursor: here[here.length - 1].actorId,
       };
-    const asks = group
-      ? !(await this.blocks.isBlockedUrl(wall.uri))
-      : await this.readsFromPerson(viewer, wall, comment, { wait: true });
-    const page = asks
-      ? await this.reactionPage(viewer, wall, comment, {
-          cursor: after ? undefined : cursor,
-          limit: limit - here.length,
-        })
-      : null;
-    if (!page) {
-      if (cursor && !after) throw this.unreachable(wall);
+    const page =
+      answers === 'yes'
+        ? await this.reactionPage(viewer, wall, comment, {
+            cursor: after ? undefined : cursor,
+            limit: limit - here.length,
+          })
+        : 'silent';
+    if (!page || page === 'silent') {
+      if (cursor && (page || !after)) throw this.unreachable(wall);
       return null;
     }
     const actors = new Map<string, Actor>();
@@ -933,6 +933,22 @@ export class RemoteGroupsService {
     };
   }
 
+  /** Whether the server of `wall` is asked who reacted to `comment` on it; 'unknown' while it is silent. */
+  private async answersAbout(
+    viewer: Viewer,
+    wall: Actor,
+    comment: Post,
+  ): Promise<PeerStatus> {
+    if (wall.type === 'group')
+      return (await this.blocks.isBlockedUrl(wall.uri)) ? 'no' : 'yes';
+    if (!(await this.mayAskOfPerson(viewer, wall, comment))) return 'no';
+    return inTime<PeerStatus>(
+      this.peers.status(new URL(wall.uri).host, 'profiles'),
+      STATES_TIMEOUT_MS,
+      'unknown',
+    );
+  }
+
   private async reactorViews(
     given: { actorId: string; emoji: string }[],
   ): Promise<ReactorPage['items']> {
@@ -945,32 +961,39 @@ export class RemoteGroupsService {
     });
   }
 
-  /** A page of the reactions to `comment` from the server of `wall`; null when it doesn't say. */
+  /**
+   * A page of the reactions to `comment` from the server of `wall`; null when it
+   * has none to give (an older server, or the comment is gone there),
+   * 'silent' when it doesn't answer.
+   */
   private async reactionPage(
     viewer: Viewer,
     wall: Actor,
     comment: Post,
     { cursor, limit }: PageQuery,
     timeoutMs?: number,
-  ): Promise<RemoteReactorPage | null> {
+  ): Promise<RemoteReactorPage | 'silent' | null> {
     const query = new URLSearchParams({
       uri: comment.uri,
       limit: String(limit),
     });
     if (cursor) query.set('cursor', cursor);
     try {
-      return await this.call(
+      return await this.servers.call(
         viewer,
         wall,
+        '/group-members-api',
         'GET',
         `/comments/reactions?${query}`,
         remoteReactorPageSchema,
+        // What an older server says of a route it doesn't have.
+        { ...RELAYED_ERRORS, NOT_FOUND: 'errors.posts.notFound' },
         undefined,
         timeoutMs,
       );
     } catch (error) {
-      if (error instanceof Unreachable || error instanceof AppException)
-        return null;
+      if (error instanceof Unreachable) return 'silent';
+      if (error instanceof AppException) return null;
       throw error;
     }
   }
