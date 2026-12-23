@@ -20,6 +20,7 @@ import type { FederatedActor } from './federated-actors.service.js';
 import {
   followActivity,
   type FollowActivity as FollowActivityMessage,
+  friendWall,
 } from './federation-outbox.js';
 import { forgetPostsForFriends } from './posts-for-friends.js';
 import { htmlToPlainText } from './remote-text.js';
@@ -152,6 +153,10 @@ export class RemoteFriendships {
         mine: mine.uri,
         theirs: followUri,
       });
+      await this.outbox.add(
+        manager,
+        friendWall({ actorId: local.id, friendId: remote.id }),
+      );
       return { answer: true, taken: true, accepted: mine };
     }
     if (theirs) {
@@ -193,6 +198,10 @@ export class RemoteFriendships {
           mine: mine.uri,
           theirs: theirs.uri,
         });
+        await this.outbox.add(
+          manager,
+          friendWall({ actorId: local.id, friendId: remote.id }),
+        );
         return { requestId: mine.id, followBackUri: theirs.uri };
       }
       await manager.update(
@@ -211,6 +220,7 @@ export class RemoteFriendships {
         followUri,
         followBackUri: befriended.followBackUri,
       });
+      this.outbox.notify();
     }
     return true;
   }

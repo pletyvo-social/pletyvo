@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { OnOutboxMessage, Outbox } from '@nestjs/outbox';
 import { FetchError, type InboxContext } from '@fedify/fedify';
 import {
   type Actor as ApActor,
@@ -35,13 +36,19 @@ import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { BetweenServers } from './between-servers.js';
+import {
+  consumer,
+  QUOTED_POST_TOPIC,
+  type QuotedPostKept,
+  quotedPostKept,
+} from './federation-outbox.js';
 import { FederatedPosts } from './federated-posts.service.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers, objectOf } from './inbox.handlers.js';
 import { befriendedHere, lockBefriendedHere } from './posts-for-friends.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
 import { GroupPeers } from './group-peers.js';
-import { Budget } from './relay-budget.js';
+import { Budget, LATER } from './relay-budget.js';
 import { readRemoteNote, type RemoteNote } from './remote-note.js';
 import { RemotePostPicturesJobs } from './remote-post-pictures.jobs.js';
 
@@ -82,6 +89,7 @@ export class RemotePosts {
     private readonly federation: FederationService,
     private readonly servers: BetweenServers,
     private readonly peers: GroupPeers,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /**
@@ -763,23 +771,18 @@ export class RemotePosts {
     const note = await this.publicPostAt(uri, budget);
     if (note === 'later') throw new QuoteLater();
     if (!note) return null;
-    const author = await this.servers.actorAt(note.authorUri, budget);
-    if (!author && budget.spent()) throw new QuoteLater();
+    const author = await this.servers.actorOrLater(note.authorUri, budget);
+    if (author === LATER) throw new QuoteLater();
     if (!author || author.domain === null) return null;
-    await this.keepQuoted(note, author, budget);
+    await this.keepQuoted(note, author);
     return this.sharedPostOf(uri, sharer);
   }
 
   /**
-   * Keeps a post read for a share of it (`quotedPost()`), then reads it
-   * again: an edit or a deletion that came between the first read and the
-   * write found nothing here to change.
+   * Keeps a post read for a share of it (`quotedPost()`), and records with
+   * it that it is to be read again (`checkQuoted()`).
    */
-  private async keepQuoted(
-    note: RemoteNote,
-    author: Actor,
-    budget: Budget,
-  ): Promise<void> {
+  private async keepQuoted(note: RemoteNote, author: Actor): Promise<void> {
     // It may be a share itself, as RemotePosts.created() keeps one.
     const shared = note.quote && (await this.sharedPostOf(note.quote, author));
     const group = await this.groupWallOf(note);
@@ -788,43 +791,59 @@ export class RemotePosts {
       note.updated && new Date(Math.min(note.updated.getTime(), Date.now()));
     // Where it was written among the rest, not when it came.
     const id = newIdAt(note.published ?? new Date());
-    const stored = await this.store(
-      this.db.manager,
-      shared && note.shareWords ? { ...note, ...note.shareWords } : note,
-      {
-        id,
-        authorActorId: author.id,
-        wallActorId: wall.id,
-        visibility: 'public',
-        replyToPostId: null,
-        sharedPostId: shared ? shared.id : null,
-        editedAt,
-      },
-    );
+    const stored = await this.db.transaction(async (manager) => {
+      const isNew = await this.store(
+        manager,
+        shared && note.shareWords ? { ...note, ...note.shareWords } : note,
+        {
+          id,
+          authorActorId: author.id,
+          wallActorId: wall.id,
+          visibility: 'public',
+          replyToPostId: null,
+          sharedPostId: shared ? shared.id : null,
+          editedAt,
+        },
+      );
+      if (isNew) await this.outbox.add(manager, quotedPostKept({ postId: id }));
+      return isNew;
+    });
     if (!stored) return;
-    const now = await this.publicPostAt(note.uri, budget);
-    if (now === null) {
-      const post = await this.posts.findOneBy({ id });
-      if (post) await this.deleteGone(post);
-      return;
-    }
-    if (shared) return;
+    this.outbox.notify();
+    if (!shared)
+      await this.queuePictures(id, note, editedAt?.getTime() ?? null);
+  }
+
+  /**
+   * Reads a post kept for a share (`keepQuoted()`) again, once it is stored:
+   * an edit or a deletion that came between the first read and the write
+   * found nothing here to change. Tried again by the outbox while its server
+   * doesn't say.
+   */
+  @OnOutboxMessage(QUOTED_POST_TOPIC, consumer('RemotePosts'))
+  async checkQuoted({ postId }: QuotedPostKept): Promise<void> {
+    const post = await this.posts.findOneBy({
+      id: postId,
+      deletedAt: IsNull(),
+    });
+    if (!post?.uri) return;
+    const now = await this.publicPostAt(post.uri, new Budget());
+    if (now === 'later') throw new QuoteLater();
+    if (!now) return this.deleteGone(post);
+    // A share's words are its server's to send again, with its quote.
     if (
-      now !== 'later' &&
-      now.updated &&
-      now.updated.getTime() !== note.updated?.getTime()
-    ) {
-      const revision = await this.db.transaction(async (manager) => {
-        const post = await manager.findOneByOrFail(Post, { id });
-        if (!(await this.edit(manager, post, now, now.updated))) return null;
-        const edited = await manager.findOneByOrFail(Post, { id });
-        return edited.editedAt?.getTime() ?? null;
-      });
-      // Not written: an Update that came since has its own.
-      if (revision !== null) await this.queuePictures(id, now, revision);
+      post.sharedPostId ||
+      !now.updated ||
+      now.updated.getTime() <= (post.editedAt?.getTime() ?? 0)
+    )
       return;
-    }
-    await this.queuePictures(id, note, editedAt?.getTime() ?? null);
+    const revision = await this.db.transaction(async (manager) => {
+      if (!(await this.edit(manager, post, now, now.updated))) return null;
+      const edited = await manager.findOneByOrFail(Post, { id: postId });
+      return edited.editedAt?.getTime() ?? null;
+    });
+    // Not written: an Update that came since has its own.
+    if (revision !== null) await this.queuePictures(postId, now, revision);
   }
 
   /**
@@ -840,8 +859,9 @@ export class RemotePosts {
     if (!shared || shared.deletedAt || !shared.uri) return;
     const author = await this.actorRows.findOneBy({ id: shared.authorActorId });
     if (!author?.domain || (await this.followedHere(author.uri))) return;
-    if ((await this.publicPostAt(shared.uri, budget)) === null)
-      await this.deleteGone(shared);
+    const now = await this.publicPostAt(shared.uri, budget);
+    if (now === 'later') budget.incomplete = true;
+    else if (!now) await this.deleteGone(shared);
   }
 
   /** Deletes a post its own server doesn't have, as its Delete would. */

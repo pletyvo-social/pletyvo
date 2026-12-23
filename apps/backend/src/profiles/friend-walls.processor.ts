@@ -6,10 +6,8 @@ import {
   type BackgroundJobsSettings,
   ConsumerFailures,
 } from '../common/background-jobs.js';
-import {
-  FRIEND_WALLS_QUEUE,
-  type FriendWallData,
-} from './friend-walls.jobs.js';
+import type { FriendWall } from '../federation/federation-outbox.js';
+import { FRIEND_WALLS_QUEUE } from './friend-walls.jobs.js';
 import { RemotePeopleService } from './remote-people.service.js';
 
 /**
@@ -50,14 +48,14 @@ export class FriendWallsProcessor
   }
 
   /** Throws while some of the wall may still come, to be tried again. */
-  async process({ data }: Job<FriendWallData, void>): Promise<void> {
+  async process({ data }: Job<FriendWall, void>): Promise<void> {
     if (await this.people.bringWall(data.actorId, data.friendId))
       throw new Error(`The wall of ${data.friendId} may still come`);
   }
 
   /** Logs a job the queue gives up on (out of tries), which it then removes. */
   @OnWorkerEvent('failed')
-  onFailed(job: Job<FriendWallData, void> | undefined, error: Error): void {
+  onFailed(job: Job<FriendWall, void> | undefined, error: Error): void {
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     this.logger.warn(`Gave up on ${job.id}: ${error.message}`);
   }

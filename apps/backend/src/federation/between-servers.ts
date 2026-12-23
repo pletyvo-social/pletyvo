@@ -15,8 +15,9 @@ import {
   FederationService,
   type FederationSettings,
 } from './federation.service.js';
-import type { Budget } from './relay-budget.js';
+import { type Budget, LATER } from './relay-budget.js';
 import { toRemoteActor } from './remote-actor.js';
+import { missingAnswer } from './remote-actor-lookup.js';
 import { SignedFetch } from './signed-fetch.js';
 
 /** The APIs between Pletyvo servers: for groups, and for people. */
@@ -135,32 +136,54 @@ export class BetweenServers {
    * on what they write, and nothing new of theirs comes in.
    */
   async actorAt(uri: string, budget: Budget): Promise<Actor | null> {
+    const actor = await this.actorOrLater(uri, budget);
+    return actor === LATER ? null : actor;
+  }
+
+  /**
+   * As `actorAt()`, telling one that may still be had (`LATER`: their server
+   * was silent or busy, or time ran out) from one that can't (null).
+   */
+  async actorOrLater(
+    uri: string,
+    budget: Budget,
+  ): Promise<Actor | null | typeof LATER> {
     if (await this.blocks.isBlockedUrl(uri)) return null;
     // Someone here (a comment of theirs, relayed back), or known already.
     const known =
       (await this.actorRows.findOneBy({ uri })) ??
       (await this.actors.findRemote(uri));
     if (known) return known;
-    if (budget.spent()) return null;
+    if (budget.spent()) return LATER;
+    // Fedify answers null when the actor's document can't be fetched,
+    // whatever the reason: whether one of them may pass is kept here.
+    let mayPass = false;
     try {
       const ctx = this.federation.context();
+      const documentLoader: typeof ctx.documentLoader = (url, options) =>
+        ctx.documentLoader(url, options).catch((error: unknown) => {
+          if (!missingAnswer.safeParse(error).success) mayPass = true;
+          throw error;
+        });
       let timer: NodeJS.Timeout | undefined;
       const object = await Promise.race([
-        ctx.lookupObject(uri),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(resolve, budget.left(), null);
+        ctx.lookupObject(uri, { documentLoader }),
+        new Promise<typeof LATER>((resolve) => {
+          timer = setTimeout(resolve, budget.left(), LATER);
         }),
       ]).finally(() => clearTimeout(timer));
-      if (!isActor(object)) return null;
+      if (object === LATER) return LATER;
+      if (!isActor(object)) return mayPass ? LATER : null;
       const input = await toRemoteActor(
         object,
-        ctx.documentLoader,
+        documentLoader,
         this.settings.allowInsecure,
       );
-      if (!input || input.domain === this.urls.domain) return null;
+      if (!input) return mayPass ? LATER : null;
+      if (input.domain === this.urls.domain) return null;
       return await this.actors.upsertRemote(input);
     } catch {
-      return null;
+      return LATER;
     }
   }
 }

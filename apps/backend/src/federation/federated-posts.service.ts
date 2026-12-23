@@ -113,9 +113,9 @@ const openAuthorAndWall = (
  * With `withHiddenAuthor`, the post's (or comment's) own author and the
  * owner of its wall count as open to everyone wherever the rules above name
  * them (as its author, as the author of the post a comment is under, as a
- * wall's owner): for its deletion, which goes out though either hid their
- * profile since, so that what other servers had goes there too
- * (FederationDelivery).
+ * wall's owner), and so does the author of the post a comment is under: for
+ * its deletion, which goes out though any of them hid their profile since,
+ * so that what other servers had goes there too (FederationDelivery).
  * Anyone else it names still has to be open to everyone.
  */
 export function whereFederable<T extends ObjectLiteral>(
@@ -139,19 +139,23 @@ export function whereFederable<T extends ObjectLiteral>(
   const federablePost = (
     columns: { visibility: string; author: string; wall: string },
     as: string,
+    openToo = openAnyway,
   ) => {
     const open = `(${columns.visibility} = 'public'
-      AND ${openAuthorAndWall(columns, as, openAnyway)})`;
+      AND ${openAuthorAndWall(columns, as, openToo)})`;
     if (!friends) return open;
     return `(${open}
       OR (${columns.visibility} = 'followers'
         AND ${columns.wall} = ${columns.author}
-        AND ${openProfile(columns.author, `${as}_friends`, openAnyway)})
+        AND ${openProfile(columns.author, `${as}_friends`, openToo)})
       OR (${columns.visibility} IN ('public', 'followers')
         AND ${columns.wall} = ${columns.author}
         AND ${hiddenElsewhereSql(columns.author, `${as}_hidden`)}))`;
   };
   const parent = '"federable_parent"';
+  const parentOpenAnyway = withHiddenAuthor
+    ? `(${alias}.authorActorId, ${alias}.wallActorId, ${parent}."author_actor_id")`
+    : undefined;
   const own = {
     visibility: `${alias}.visibility`,
     author: `${alias}.authorActorId`,
@@ -176,6 +180,7 @@ export function whereFederable<T extends ObjectLiteral>(
       wall: `${parent}."wall_actor_id"`,
     },
     'federable_parent',
+    parentOpenAnyway,
   );
   const parentRemote = `(${parent}."deleted_at" IS NULL
     AND EXISTS (SELECT 1 FROM "actors" "federable_parent_remote"

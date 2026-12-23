@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { FRIEND_WALLS_QUEUE } from '../src/profiles/friend-walls.jobs.js';
@@ -463,6 +464,20 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       expect(askedBy.filter((key) => key === keyOf(olena))).toHaveLength(1);
     }, 15_000);
 
+    it('is asked for though it couldn’t be queued at first', async () => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+      const queue = t.app.get<Queue>(getQueueToken(FRIEND_WALLS_QUEUE));
+      const add = vi
+        .spyOn(queue, 'addBulk')
+        .mockRejectedValueOnce(new Error('Redis is down'));
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, a);
+      await until(async () => add.mock.calls.length > 1);
+      expect(add.mock.calls[1]).toEqual(add.mock.calls[0]);
+      add.mockRestore();
+    }, 15_000);
+
     it('is asked for again while their server is silent, and not once they are friends no more', async () => {
       const olena = await registerUser(t);
       await befriendRemote(t, olena, a);
@@ -501,6 +516,25 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       const { items } = (await wall(remoteHandle(a), olena).expect(200))
         .body as { items: { url: string; media: unknown[] }[] };
       expect(items.find((i) => i.url === photo.uri)?.media).toHaveLength(1);
+
+      // The author of a post there who can't be read right now, then can;
+      // one who isn't there is waited for no more.
+      const by = (path: string) => {
+        const item = wallPost('<p>Гість</p>', 'public');
+        item.author.uri = `${a.origin}${path}`;
+        a.serveWith('/people-api/people/remote/posts', () => ({
+          items: [item],
+          nextCursor: null,
+        }));
+      };
+      by('/users/guest');
+      a.serve('/users/guest', 503);
+      expect(await people.bringWall(me, friend)).toBe(true);
+      a.serve('/users/guest', a.personAt('/users/guest'));
+      expect(await people.bringWall(me, friend)).toBe(false);
+      by('/users/nobody');
+      a.serve('/users/nobody', 410);
+      expect(await people.bringWall(me, friend)).toBe(false);
 
       // And read once more later on, whatever the first read got.
       const queue = t.app.get<Queue>(getQueueToken(FRIEND_WALLS_QUEUE));
@@ -790,6 +824,38 @@ describe('People of other Pletyvo servers, through this one (e2e)', () => {
       expect((await shown()).share?.post).toBeTruthy();
       a.serve(`/posts/${id}`, 410);
       expect((await shown()).share).toEqual({ post: null });
+    });
+
+    it('a share whose post is had only later isn’t made over an edit that came meanwhile', async () => {
+      const olena = await registerUser(t);
+      const id = newId();
+      const uri = `${a.origin}/posts/${id}`;
+      const share = shareOf(uri, '<p>Гляньте</p>');
+      a.serveWith('/people-api/people/remote/posts', () => ({
+        items: [share],
+        nextCursor: null,
+      }));
+      a.serve(`/posts/${id}`, 503);
+      await wall(remoteHandle(a), olena).expect(200);
+      // While its post is read, an Update that leaves the words.
+      a.serveWith(`/posts/${id}`, async () => {
+        await db().query(`UPDATE posts SET edited_at = now() WHERE uri = $1`, [
+          share.uri,
+        ]);
+        return {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: uri,
+          type: 'Note',
+          attributedTo: person().uri,
+          to: ['https://www.w3.org/ns/activitystreams#Public'],
+          content: '<p>Оригінал</p>',
+        };
+      });
+      await wall(remoteHandle(a), olena).expect(200);
+      expect(await keptAs(share.uri)).toMatchObject({
+        text: `Гляньте\n\nRE: ${uri}`,
+        shared: null,
+      });
     });
 
     it('a share their server pushed keeps its text when their wall is relayed, even without its quote', async () => {

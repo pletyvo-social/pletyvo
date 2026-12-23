@@ -26,7 +26,7 @@ export type RemoteLookup =
   | { status: 'unreachable' };
 
 /** A fetch the other server answered with "no such thing" (404 or 410). */
-const missingAnswer = z.object({
+export const missingAnswer = z.object({
   response: z.object({ status: z.literal([404, 410]) }),
 });
 

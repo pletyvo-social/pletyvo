@@ -58,6 +58,8 @@ const remoteNoteSchema = z.object({
   updated: z.date().nullable(),
   /** The post it quotes, if it names one by a web address. */
   quote: webUrl.nullable().catch(null),
+  /** Whose wall it is on, if it names one by a web address. */
+  audience: webUrl.nullable().catch(null),
 });
 
 /** A Note from another server, as a post or a comment stores it. */
@@ -142,6 +144,7 @@ export async function readRemoteNote(
       : null,
     updated: note.updated ? new Date(note.updated.epochMilliseconds) : null,
     quote: (await quoteOf(note))?.href ?? null,
+    audience: note.audienceId?.href ?? null,
   });
   if (!parsed.success) return null;
   const { content, summary, attached, quote, ...fields } = parsed.data;
@@ -176,7 +179,7 @@ export async function readRemoteNote(
     authorUri: fields.authorUri,
     inReplyTo: fields.inReplyTo,
     addressedTo: fields.addressedTo,
-    audience: note.audienceId?.href ?? null,
+    audience: fields.audience,
     published: fields.published,
     updated: fields.updated,
     text,

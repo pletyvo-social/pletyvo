@@ -5,6 +5,7 @@ import {
   type EntityManager,
   IsNull,
   LessThan,
+  Raw,
   Repository,
 } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
@@ -181,11 +182,12 @@ export class RemoteWallPosts {
         return this.revive(wall, known, now, text, html, budget, asked);
       return this.refreshContent(known, now, budget, text, html);
     }
-    const author = await this.servers.actorAt(item.author.uri, budget);
-    if (!author) {
-      if (budget.spent()) budget.incomplete = true;
+    const author = await this.servers.actorOrLater(item.author.uri, budget);
+    if (author === LATER) {
+      budget.incomplete = true;
       return null;
     }
+    if (!author) return null;
     // A quote of a post is a share of it, as RemotePosts.created()
     // keeps the Note.
     const shared = await this.quotedBy(item, author, budget);
@@ -294,6 +296,13 @@ export class RemoteWallPosts {
         sharedPostId: IsNull(),
         deletedAt: IsNull(),
         contentSource: known.contentSource ?? IsNull(),
+        // Not over an edit that came meanwhile, though it left the words.
+        // To the millisecond, as `known` has it.
+        editedAt: known.editedAt
+          ? Raw((at) => `date_trunc('milliseconds', ${at}) = :revision`, {
+              revision: known.editedAt,
+            })
+          : IsNull(),
       },
       { sharedPostId: shared.id, contentSource: text, contentHtml: html },
     );

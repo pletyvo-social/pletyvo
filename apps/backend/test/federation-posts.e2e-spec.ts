@@ -6,6 +6,7 @@ import { Like, Note } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
 import { GroupMember } from '../src/groups/group-member.entity.js';
+import { newId } from '../src/common/ids.js';
 import { ActorsService } from '../src/actors/actors.service.js';
 import { ActivityLog } from '../src/common/activity-log.js';
 import type { Env } from '../src/config/env.schema.js';
@@ -807,11 +808,39 @@ describe('Posts from other servers (e2e)', () => {
         await sendShare('Create', ofGone);
         await sendShare('Create', ofEdited);
         await handled(created, 2);
-        expect((await shareOf(ofGone.id)).share).toBeNull();
-        expect((await shareOf(ofEdited.id)).share?.post?.content).toBe(
-          '<p>Edited meanwhile</p>',
+        await until(
+          async () =>
+            (await shareOf(ofGone.id)).share?.post === null &&
+            (await shareOf(ofEdited.id)).share?.post?.content ===
+              '<p>Edited meanwhile</p>',
         );
       });
+
+      it('asks again what became of it while its server doesn’t say', async () => {
+        vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+        vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+        const gone = neighbours();
+        pletyvo.serve(pathOf(gone.id), asDocument(gone), 503, 410);
+        const created = watch('created');
+        const share = shareNote(gone.id);
+        await sendShare('Create', share);
+        await handled(created, 1);
+        await until(async () => (await shareOf(share.id)).share?.post === null);
+      }, 15_000);
+
+      it('waits for the author of a post while their server can’t give them right now', async () => {
+        vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+        const path = `/users/${newId()}`;
+        pletyvo.serve(path, 503, pletyvo.personAt(path));
+        const original = neighbours({
+          attributedTo: `${pletyvo.origin}${path}`,
+        });
+        serveNote(pletyvo, original);
+        const share = shareNote(original.id);
+        await sendShare('Create', share);
+        await until(async () => !!(await shareOf(share.id)));
+        expect((await shareOf(share.id)).share?.post?.url).toBe(original.id);
+      }, 30_000);
 
       it('keeps a post of a group on the group’s wall, and one that shares a post here as a share', async () => {
         const group = await t.app.get(ActorsService).upsertRemote({
@@ -1799,6 +1828,53 @@ describe('Posts from other servers (e2e)', () => {
       await about('Create');
       await settings({ profileVisibility: 'signed_in' });
       await t.http().delete(`/api/v1/posts/${id}`).set(maria.auth).expect(204);
+      await about('Delete');
+    });
+
+    it('withdraws a comment under a post on her wall after its author hid their profile', async () => {
+      const [author, commenter] = [
+        await registerUser(t),
+        await registerUser(t),
+      ];
+      const settings = (who: Person, fields: object) =>
+        t
+          .http()
+          .patch('/api/v1/profiles/me/settings')
+          .set(who.auth)
+          .send(fields)
+          .expect(200);
+      await settings(olena, { wallPolicy: 'signed_in' });
+      const post = (
+        await t
+          .http()
+          .post(`/api/v1/walls/${olena.account.username}/posts`)
+          .set(author.auth)
+          .send({ content: 'On her wall' })
+          .expect(201)
+      ).body as { id: string };
+      const said = (
+        await t
+          .http()
+          .post(`/api/v1/posts/${post.id}/comments`)
+          .set(commenter.auth)
+          .send({ content: 'Soon gone' })
+          .expect(201)
+      ).body as { id: string };
+      const about = (type: string) =>
+        remote.waitFor(
+          (activity) =>
+            activity.type === type &&
+            String((activity.object as Received | undefined)?.id).endsWith(
+              said.id,
+            ),
+        );
+      await about('Create');
+      await settings(author, { profileVisibility: 'signed_in' });
+      await t
+        .http()
+        .delete(`/api/v1/posts/${said.id}`)
+        .set(commenter.auth)
+        .expect(204);
       await about('Delete');
     });
 

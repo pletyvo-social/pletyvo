@@ -70,6 +70,15 @@ describe('readRemoteNote', () => {
     });
   });
 
+  it('reads whose wall it is on, by a web address only', async () => {
+    const audienceOf = async (audience: string) =>
+      (await readRemoteNote(await noteOf({ audience }), 'post'))?.audience;
+    expect(await audienceOf(`${ORIGIN}/users/wall`)).toBe(
+      `${ORIGIN}/users/wall`,
+    );
+    expect(await audienceOf('urn:example:wall')).toBeNull();
+  });
+
   it('reads a content map when there is no content', async () => {
     const note = await readRemoteNote(
       await noteOf({
