@@ -62,7 +62,7 @@ export class RemoteServer {
   /** Names WebFinger answers besides `remote`, and their actor ids (`webFinger()`). */
   private readonly names = new Map<string, string>();
   /** What a POST, PUT or DELETE of a path answers (`answer()`). */
-  private readonly answers = new Map<
+  readonly answers = new Map<
     string,
     (
       url: URL,

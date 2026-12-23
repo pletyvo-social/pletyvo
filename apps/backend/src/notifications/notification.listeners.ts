@@ -178,6 +178,11 @@ export class NotificationListeners {
           sourceKey: `like:${actorId}:${postId}`,
         },
         () => this.likes.existsBy({ postId, actorId }),
+        () =>
+          this.notifications.unnotifyLike(`like:${actorId}:${postId}`, {
+            postId,
+            actorId,
+          }),
       );
     });
   }
@@ -217,6 +222,11 @@ export class NotificationListeners {
           sourceKey: `reaction:${actorId}:${postId}`,
         },
         () => this.reactions.existsBy({ postId, actorId }),
+        () =>
+          this.notifications.unnotifyReaction(`reaction:${actorId}:${postId}`, {
+            postId,
+            actorId,
+          }),
       );
     });
   }
@@ -383,8 +393,9 @@ export class NotificationListeners {
   private async notify(
     input: NotifyInput,
     current?: () => Promise<boolean>,
+    undo?: () => Promise<void>,
   ): Promise<void> {
-    await this.notifications.notify(input, { current });
+    await this.notifications.notify(input, { current, undo });
   }
 
   private membershipIs(

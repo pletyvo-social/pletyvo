@@ -7,7 +7,7 @@ import { AppModule } from '../app.module.js';
 import { newId } from '../common/ids.js';
 import { Post } from '../posts/post.entity.js';
 import type { PostVisibility } from '../posts/post-options.js';
-import type { User } from '../users/user.entity.js';
+import { User } from '../users/user.entity.js';
 import { UsersService } from '../users/users.service.js';
 import { NotificationStream } from './notification-stream.js';
 import { Notification } from './notification.entity.js';
@@ -239,6 +239,45 @@ describe('NotificationsService (database)', () => {
         }),
       ).toEqual(expect.any(String));
       expect(await rowsOf(ivan)).toHaveLength(1);
+    });
+
+    it('keeps the row when what was undone was done again by the time it is taken back', async () => {
+      const [olena, ivan] = await Promise.all([person(), person()]);
+      const input = {
+        type: 'friend_request' as const,
+        recipientActorId: ivan.actorId,
+        actorId: olena.actorId,
+        sourceKey: `friend_request:${newId()}`,
+      };
+      const undone = () => Promise.resolve(false);
+      expect(
+        await notifications.notify(input, {
+          current: undone,
+          undo: () => notifications.unnotify(input.sourceKey),
+        }),
+      ).toBeNull();
+      expect(
+        await notifications.notify(input, {
+          current: undone,
+          undo: () => Promise.resolve(),
+        }),
+      ).toEqual(expect.any(String));
+      expect(await rowsOf(ivan)).toHaveLength(1);
+    });
+
+    it('counts and lists nothing about a post deleted since, though its row stayed', async () => {
+      const [olena, ivan] = await Promise.all([person(), person()]);
+      const postId = await post(ivan);
+      await like(olena.actorId, ivan, postId);
+      const user = await db
+        .getRepository(User)
+        .findOneByOrFail({ id: ivan.id });
+      expect(await notifications.unreadCount(user)).toEqual({ count: 1 });
+      await db
+        .getRepository(Post)
+        .update({ id: postId }, { deletedAt: () => 'now()' });
+      expect(await rowsOf(ivan)).toHaveLength(1);
+      expect(await notifications.unreadCount(user)).toEqual({ count: 0 });
     });
 
     it('writes one row for the same thing told twice', async () => {

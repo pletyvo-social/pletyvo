@@ -4982,6 +4982,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /group-members-api/comments/reactions:
+    get:
+      summary: Who reacted to a comment, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Of a comment on a group's or a person's wall here the person may read: its reactions counted, and a page of who gave them."
+      operationId: groupMembersApiReactions
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+        - name: cursor
+          required: false
+          in: query
+          description: "`nextCursor` from the previous page; leave out for the newest."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Posts per page.
+          schema:
+            default: 20
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteReactorPage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post on a group's or a person's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /group-members-api/comments:
     delete:
       summary: Delete a comment, for another server
@@ -11698,6 +11762,33 @@ components:
           minimum: 0
         liked:
           type: boolean
+        reactions:
+          description: The most given first, as a comment here shows them. Older servers leave it out.
+          maxItems: 21
+          type: array
+          items:
+            type: object
+            properties:
+              emoji:
+                type: string
+                minLength: 1
+                maxLength: 64
+              count:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+                description: The asking person's reaction.
+              fromAskingServer:
+                type: integer
+                minimum: 0
+                description: "How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent."
+            required:
+              - emoji
+              - count
+              - mine
+              - fromAskingServer
+            additionalProperties: false
         createdAt:
           type: string
           format: date-time
@@ -11719,6 +11810,61 @@ components:
         - createdAt
         - editedAt
         - mine
+      additionalProperties: false
+    RemoteReactorPage:
+      type: object
+      properties:
+        reactions:
+          maxItems: 21
+          type: array
+          items:
+            type: object
+            properties:
+              emoji:
+                type: string
+                minLength: 1
+                maxLength: 64
+              count:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+                description: The asking person's reaction.
+              fromAskingServer:
+                type: integer
+                minimum: 0
+                description: "How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent."
+            required:
+              - emoji
+              - count
+              - mine
+              - fromAskingServer
+            additionalProperties: false
+          description: All reactions to the comment, counted.
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              actor:
+                $ref: "#/components/schemas/RemoteActor"
+              emoji:
+                type: string
+                minLength: 1
+                maxLength: 64
+            required:
+              - actor
+              - emoji
+            additionalProperties: false
+          description: Who reacted, the newest first.
+        nextCursor:
+          nullable: true
+          type: string
+          format: uuid
+      required:
+        - reactions
+        - items
+        - nextCursor
       additionalProperties: false
     PostPage:
       type: object
@@ -12031,6 +12177,9 @@ components:
               - mine
             additionalProperties: false
           description: The most given first, then the first given; at most 20, and the viewer's own after them when it is not among them.
+        partial:
+          description: "True in the answer to a reaction when the comment's server, which counts them, didn't say in time: `items` then lacks people of other servers. Show the counts known before, with the viewer's change."
+          type: boolean
       required:
         - items
       additionalProperties: false
@@ -12050,7 +12199,7 @@ components:
               - actor
               - emoji
             additionalProperties: false
-          description: The newest first.
+          description: The newest first; for a comment on another server's wall, people here before the rest.
         nextCursor:
           nullable: true
           description: Pass as `cursor` for the next, older page; null on the last one.

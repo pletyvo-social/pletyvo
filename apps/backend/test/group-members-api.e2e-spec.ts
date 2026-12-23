@@ -462,6 +462,71 @@ describe('The API between servers for group members (e2e)', () => {
       });
     });
 
+    it('gives a comment’s reactions, and who reacted but those who hide their profile', async () => {
+      const g = await member();
+      const id = g.closed.split('/').pop()!;
+      const said = (
+        await http()
+          .post(`/api/v1/posts/${id}/comments`)
+          .set(g.owner.auth)
+          .send({ content: 'React to me' })
+          .expect(201)
+      ).body as { id: string };
+      const hidden = await registerUser(t);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/invitations`)
+        .set(g.owner.auth)
+        .send({ handle: hidden.account.username })
+        .expect(201);
+      await http()
+        .post(`/api/v1/groups/${g.slug}/join`)
+        .set(hidden.auth)
+        .expect(200);
+      for (const person of [g.owner, hidden])
+        await http()
+          .put(`/api/v1/posts/${said.id}/reaction`)
+          .set(person.auth)
+          .send({ emoji: '🔥' })
+          .expect(200);
+      await http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(hidden.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      const [comment] = (
+        await api(
+          'GET',
+          `/posts/comments?uri=${encodeURIComponent(g.closed)}`,
+        ).expect(200)
+      ).body.items as { uri: string; reactions: object[] }[];
+      const reactions = [
+        { emoji: '🔥', count: 2, mine: false, fromAskingServer: 0 },
+      ];
+      expect(comment.reactions).toEqual(reactions);
+      const who = (uri: string, server = b) =>
+        api(
+          'GET',
+          `/comments/reactions?uri=${encodeURIComponent(uri)}`,
+          undefined,
+          server,
+        );
+      expect((await who(comment.uri).expect(200)).body).toMatchObject({
+        reactions,
+        items: [
+          {
+            actor: {
+              handle: expect.stringContaining(g.owner.account.username),
+            },
+            emoji: '🔥',
+          },
+        ],
+        nextCursor: null,
+      });
+      // Of a comment only, and only for who may read it.
+      await who(g.closed).expect(404);
+      await who(comment.uri, older).expect(404);
+    });
+
     it('says nothing of a post the person may not read', async () => {
       const { closed } = await group();
       await like(closed).expect(404);

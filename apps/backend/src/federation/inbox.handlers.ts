@@ -16,8 +16,8 @@ import {
   type Reject,
   type Undo,
 } from '@fedify/vocab';
-import { DataSource, type EntityManager } from 'typeorm';
-import type { Actor } from '../actors/actor.entity.js';
+import { DataSource, type EntityManager, IsNull, Not } from 'typeorm';
+import { Actor } from '../actors/actor.entity.js';
 import {
   ActorsService,
   type RemoteActorInput,
@@ -199,13 +199,17 @@ export class InboxHandlers {
    * post for a comment): one for friends, only a friend of its author.
    * Liking twice is liking once: another Like of it only changes which
    * Like's id the like keeps (the last one taken), and only an Undo of that
-   * Like takes the like back (`undoLike()`).
+   * Like takes the like back (`undoLike()`). Also of a comment a person here
+   * wrote in a group of the liker's server (`commentThere()`): its likes are
+   * counted there, this one is kept to tell its author.
    */
   async like(ctx: InboxContext<void>, like: Like): Promise<void> {
     if (!like.id || !like.actorId) return;
     const uri = like.id.href;
     const actorUri = like.actorId.href;
-    const post = await this.localPost(ctx, like.objectId);
+    const post =
+      (await this.localPost(ctx, like.objectId)) ??
+      (await this.commentThere(like.objectId, like.actorId));
     if (!post) return this.ignore(like, 'its object is no post here');
     // Hidden from other servers or not: who may read it is checked below.
     const author = await this.federated.findById(post.authorActorId, {
@@ -284,7 +288,8 @@ export class InboxHandlers {
    * and Pletyvo send it. A custom `:shortcode:` emoji, more than one, or a
    * reaction to a post (only comments take them) is dropped. One reaction
    * a person: a later EmojiReact replaces theirs. An Undo of it that came
-   * first (noted with the undone likes) keeps it out, as for a Like.
+   * first (noted with the undone likes) keeps it out, as for a Like. Of a
+   * comment in a group of the reactor's server too, as for a Like.
    */
   async emojiReact(ctx: InboxContext<void>, react: EmojiReact): Promise<void> {
     if (!react.id || !react.actorId)
@@ -293,7 +298,9 @@ export class InboxHandlers {
     if (!emoji.success) return this.ignore(react, 'its content is no emoji');
     const uri = react.id.href;
     const actorUri = react.actorId.href;
-    const comment = await this.localPost(ctx, react.objectId);
+    const comment =
+      (await this.localPost(ctx, react.objectId)) ??
+      (await this.commentThere(react.objectId, react.actorId));
     if (!comment) return this.ignore(react, 'its object is no post here');
     if (!comment.replyToPostId)
       return this.ignore(react, 'its object is no comment');
@@ -464,11 +471,7 @@ export class InboxHandlers {
     undo: Undo,
     react: EmojiReact,
   ): Promise<void> {
-    const parsed = react.objectId && ctx.parseUri(react.objectId);
-    const postId =
-      parsed?.type === 'object'
-        ? postIdSchema.safeParse(parsed.values.id).data
-        : undefined;
+    const postId = await this.likedPostId(ctx, react.objectId, undo.actorId!);
     if (!postId) return this.ignore(undo, 'its object is no post here');
     const uri = react.id!.href;
     const actorUri = undo.actorId!.href;
@@ -524,11 +527,7 @@ export class InboxHandlers {
     if (like.actorId?.href !== undo.actorId?.href)
       return this.ignore(undo, 'its actor is not who liked');
     if (!like.id) return this.ignore(undo, 'its Like has no id');
-    const parsed = like.objectId && ctx.parseUri(like.objectId);
-    const postId =
-      parsed?.type === 'object'
-        ? postIdSchema.safeParse(parsed.values.id).data
-        : undefined;
+    const postId = await this.likedPostId(ctx, like.objectId, undo.actorId!);
     if (!postId) return this.ignore(undo, 'its object is no post here');
     const uri = like.id.href;
     const actorUri = undo.actorId!.href;
@@ -641,6 +640,48 @@ export class InboxHandlers {
         followedActorId: follower.id,
       })
     );
+  }
+
+  /**
+   * The live comment `uri` names that a person here wrote in a group of
+   * another server, which made it and tells its author's server of its
+   * people's likes and reactions: taken from actors of that server alone.
+   */
+  private async commentThere(
+    uri: URL | null,
+    actorUri: URL,
+  ): Promise<Post | null> {
+    if (!uri || uri.origin !== actorUri.origin) return null;
+    const comment = await this.db.manager.findOneBy(Post, {
+      uri: uri.href,
+      replyToPostId: Not(IsNull()),
+      deletedAt: IsNull(),
+    });
+    const local =
+      comment &&
+      (await this.db.manager.existsBy(Actor, {
+        id: comment.authorActorId,
+        domain: IsNull(),
+      }));
+    return local ? comment : null;
+  }
+
+  /**
+   * The id here of the post or comment `uri` names, for an Undo by
+   * `actorUri` of a like or reaction: a local one's, or that of a comment in
+   * a group of the actor's server (`commentThere()`), live or not.
+   */
+  private async likedPostId(
+    ctx: InboxContext<void>,
+    uri: URL | null,
+    actorUri: URL,
+  ): Promise<string | null> {
+    const parsed = uri && ctx.parseUri(uri);
+    if (parsed?.type === 'object')
+      return postIdSchema.safeParse(parsed.values.id).data ?? null;
+    if (!uri || uri.origin !== actorUri.origin) return null;
+    const row = await this.db.manager.findOneBy(Post, { uri: uri.href });
+    return row?.id ?? null;
   }
 
   /** The live local post or comment `uri` names, if other servers may see it. */

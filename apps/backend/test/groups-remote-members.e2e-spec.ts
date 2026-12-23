@@ -9,6 +9,7 @@ import {
   deliver,
   remoteActivity,
   remoteHandle,
+  signedApi,
 } from './support/remote-friends.js';
 import { type Received, RemoteServer } from './support/remote-server.js';
 
@@ -289,6 +290,36 @@ describe('Group members from other servers (e2e)', () => {
       )) as Received & { object: string; target: string };
       expect(remove.object).toBe(pletyvo.actorId);
       expect(remove.target).toBe(url);
+    });
+
+    it('tells a member’s server that a moderator deleted their comment', async () => {
+      const owner = await registerUser(t);
+      const { slug, url } = await createGroup(owner, 'open');
+      await remoteRow(pletyvo, slug, 'active');
+      const post = (
+        await http()
+          .post(`/api/v1/walls/${slug}/posts`)
+          .set(owner.auth)
+          .send({ content: 'Talk', visibility: 'followers' })
+          .expect(201)
+      ).body as { id: string; url: string };
+      const made = await signedApi(
+        t,
+        pletyvo,
+        'POST',
+        '/group-members-api/posts/comments',
+        { uri: post.url, content: 'Rude' },
+      );
+      expect(made.status).toBe(201);
+      const { uri } = made.body as { uri: string };
+      await http()
+        .delete(`/api/v1/posts/${uri.split('/').pop()}`)
+        .set(owner.auth)
+        .expect(204);
+      const remove = await pletyvo.waitFor(
+        (a) => a.type === 'Remove' && a.object === uri,
+      );
+      expect(remove).toMatchObject({ actor: url, target: post.url });
     });
 
     it('gives a member of another server no role above member, for now', async () => {

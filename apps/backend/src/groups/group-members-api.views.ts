@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MAX_EMOJI_BYTES } from '../common/emoji.js';
+import { MAX_REACTION_KINDS } from '../posts/post.views.js';
 import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
 import {
   GROUP_POST_POLICIES,
@@ -171,6 +173,26 @@ export const remoteLikesSchema = z
   .meta({ id: 'RemoteLikes' });
 export type RemoteLikes = z.infer<typeof remoteLikesSchema>;
 
+/** Read as any text: an emoji newer than the asking server knows is left out there. */
+const remoteEmoji = () => z.string().min(1).max(MAX_EMOJI_BYTES);
+
+const remoteReactionsSchema = z
+  .array(
+    z.object({
+      emoji: remoteEmoji(),
+      count: z.int().min(1),
+      mine: z.boolean().describe("The asking person's reaction."),
+      fromAskingServer: z
+        .int()
+        .min(0)
+        .describe(
+          'How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent.',
+        ),
+    }),
+  )
+  .max(MAX_REACTION_KINDS + 1);
+export type RemoteReactions = z.infer<typeof remoteReactionsSchema>;
+
 export const remoteCommentSchema = z
   .object({
     uri: webUrl(),
@@ -180,6 +202,11 @@ export const remoteCommentSchema = z
     media: z.array(remoteImageSchema),
     likes: z.int().min(0),
     liked: z.boolean(),
+    reactions: remoteReactionsSchema
+      .optional()
+      .describe(
+        'The most given first, as a comment here shows them. Older servers leave it out.',
+      ),
     createdAt: time(),
     editedAt: time().nullable(),
     mine: z.boolean().describe('Written by the asking person.'),
@@ -194,3 +221,16 @@ export const remoteCommentPageSchema = z
   })
   .meta({ id: 'RemoteCommentPage' });
 export type RemoteCommentPage = z.infer<typeof remoteCommentPageSchema>;
+
+export const remoteReactorPageSchema = z
+  .object({
+    reactions: remoteReactionsSchema.describe(
+      'All reactions to the comment, counted.',
+    ),
+    items: z
+      .array(z.object({ actor: remoteActorSchema, emoji: remoteEmoji() }))
+      .describe('Who reacted, the newest first.'),
+    nextCursor: z.uuid().nullable(),
+  })
+  .meta({ id: 'RemoteReactorPage' });
+export type RemoteReactorPage = z.infer<typeof remoteReactorPageSchema>;

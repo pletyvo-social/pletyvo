@@ -12,7 +12,15 @@ import type { User } from '../src/users/user.entity.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { GROUP_EVENTS } from '../src/groups/group.events.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
-import { actorUri, until } from './support/remote-friends.js';
+import {
+  actorUri,
+  deliver,
+  remoteHandle,
+  until,
+} from './support/remote-friends.js';
+import { Actor } from '../src/actors/actor.entity.js';
+import { InboxHandlers } from '../src/federation/inbox.handlers.js';
+import { RemotePosts } from '../src/federation/remote-posts.js';
 import { RemoteGroupsService } from '../src/groups/remote-groups.service.js';
 import { RemoteServer, Reply } from './support/remote-server.js';
 
@@ -46,6 +54,11 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
   const memberships = () =>
     t.app.get<Repository<GroupMember>>(getRepositoryToken(GroupMember));
   const host = () => new URL(a.origin).host;
+  const actorOf = (person: Person) =>
+    t.app
+      .get(DataSource)
+      .getRepository(Actor)
+      .findOneByOrFail({ uri: actorUri(t, person) });
 
   /** What A answers about one group, as a test sets it. */
   interface Group {
@@ -951,6 +964,267 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .expect(200);
       expect(after.body.items).toHaveLength(1);
     });
+
+    it('shows the reactions its server counts, and who gave them', async () => {
+      const {
+        olena,
+        kept: [post],
+      } = await memberWithPosts();
+      const item = {
+        ...comment(post.url, 'Реагуйте', false),
+        reactions: [
+          { emoji: '🔥', count: 2, mine: false, fromAskingServer: 0 },
+          { emoji: 'not one', count: 1, mine: false, fromAskingServer: 0 },
+        ],
+      };
+      comments.set(post.url, [item]);
+      const [shown] = (
+        await http()
+          .get(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .expect(200)
+      ).body.items as { id: string; reactions: object }[];
+      expect(shown.reactions).toEqual({
+        items: [{ emoji: '🔥', count: 2, mine: false }],
+      });
+      const who = async () =>
+        (
+          await http()
+            .get(`/api/v1/posts/${shown.id}/reactions`)
+            .set(olena.auth)
+            .expect(200)
+        ).body as { items: { actor: { handle: string }; emoji: string }[] };
+      // An older server doesn't say who.
+      expect((await who()).items).toEqual([]);
+      a.serveWith('/group-members-api/comments/reactions', (url) =>
+        url.searchParams.get('uri') === item.uri
+          ? {
+              reactions: item.reactions,
+              // Olena gave none: she can't, in a group there.
+              items: [
+                item.author,
+                { ...item.author, uri: actorUri(t, olena) },
+              ].map((actor) => ({ actor, emoji: '🔥' })),
+              nextCursor: newId(),
+            }
+          : 404,
+      );
+      const first = (await who()) as unknown as {
+        items: object[];
+        nextCursor: string;
+      };
+      expect(first.items).toHaveLength(1);
+      expect(first.items).toMatchObject([
+        { actor: { handle: `@ivan@${host()}` }, emoji: '🔥' },
+      ]);
+      // The next page doesn't come: an error, never the end of the list.
+      a.serveWith('/group-members-api/comments/reactions', () => 503);
+      await http()
+        .get(`/api/v1/posts/${shown.id}/reactions`)
+        .query({ cursor: first.nextCursor })
+        .set(olena.auth)
+        .expect(502);
+    });
+
+    it('tells who wrote a comment there of the likes and reactions to it, taken back too', async () => {
+      const {
+        olena,
+        kept: [post],
+      } = await memberWithPosts();
+      const taras = await registerUser(t);
+      const made = (
+        await http()
+          .post(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .send({ content: 'Вподобайте' })
+          .expect(201)
+      ).body as { id: string };
+      const uri = comments.get(post.url)![0].uri;
+      const told = async (person = olena) =>
+        (
+          (
+            await http()
+              .get('/api/v1/notifications')
+              .set(person.auth)
+              .expect(200)
+          ).body.items as {
+            type: string;
+            comment: { id: string } | null;
+            actors: { handle: string }[];
+          }[]
+        )
+          .filter((n) => n.comment?.id === made.id)
+          .map((n) => [n.type, n.actors.map((actor) => actor.handle)]);
+      const activity = (type: string, n: number, object: unknown = uri) => ({
+        '@context': [
+          'https://www.w3.org/ns/activitystreams',
+          { EmojiReact: 'http://litepub.social/ns#EmojiReact' },
+        ],
+        id: `${a.origin}/likes/${made.id}/${n}`,
+        type,
+        actor: a.actorId,
+        object,
+      });
+      const like = activity('Like', 1);
+      const react = { ...activity('EmojiReact', 2), content: '🔥' };
+      const by = remoteHandle(a);
+      await deliver(t, a, '/inbox', like);
+      await deliver(t, a, '/inbox', react);
+      await until(async () => (await told()).length === 2);
+      expect((await told()).toSorted((x, y) => (x[0] < y[0] ? -1 : 1))).toEqual(
+        [
+          ['like', [by]],
+          ['reaction', [by]],
+        ],
+      );
+      // Counted by its server alone.
+      const [shown] = (
+        await http()
+          .get(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .expect(200)
+      ).body.items as { likes: { count: number } }[];
+      expect(shown.likes.count).toBe(1);
+
+      // Nobody of yet another server is taken at their word.
+      const other = await RemoteServer.start();
+      try {
+        const handled = vi.spyOn(t.app.get(InboxHandlers), 'like');
+        await deliver(t, other, '/inbox', {
+          ...like,
+          id: `${other.origin}/likes/1`,
+          actor: other.actorId,
+        });
+        await until(async () => handled.mock.results.length > 0);
+        await handled.mock.results[0].value;
+        handled.mockRestore();
+        expect(await told()).toHaveLength(2);
+      } finally {
+        await other.stop();
+      }
+      await deliver(t, a, '/inbox', activity('Undo', 3, like));
+      await deliver(t, a, '/inbox', activity('Undo', 4, react));
+      await until(async () => (await told()).length === 0);
+
+      // Someone here in the same group.
+      await memberships().insert({
+        groupActorId: (
+          await memberships().findOneByOrFail({
+            memberActorId: (await actorOf(olena)).id,
+          })
+        ).groupActorId,
+        memberActorId: (await actorOf(taras)).id,
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date(),
+      });
+      const mine = (method: 'put' | 'delete') =>
+        http()
+          [method](`/api/v1/posts/${made.id}/like`)
+          .set(taras.auth)
+          .expect(200);
+      await mine('put');
+      await until(async () => (await told()).length === 1);
+      await mine('delete');
+      await until(async () => (await told()).length === 0);
+
+      const path = '/group-members-api/posts/like';
+      const before = a.answers.get(`DELETE ${path}`)!;
+      try {
+        // Taken back there, though it is no longer for him (he left
+        // meanwhile), or though its answer is lost.
+        for (const [status, errorCode, here] of [
+          [404, 'POST_NOT_FOUND', 404],
+          [503, 'UNAVAILABLE', 502],
+        ] as const) {
+          await mine('put');
+          await until(async () => (await told()).length === 1);
+          a.answer('DELETE', path, () => ({
+            status,
+            body: { statusCode: status, errorCode, message: 'No' },
+          }));
+          await http()
+            .delete(`/api/v1/posts/${made.id}/like`)
+            .set(taras.auth)
+            .expect(here);
+          await until(async () => (await told()).length === 0);
+        }
+      } finally {
+        a.answers.set(`DELETE ${path}`, before);
+      }
+    }, 20_000);
+
+    it.each(['its author', 'the group, there'])(
+      'takes back what was told of a comment there once %s deletes it',
+      async (by) => {
+        const {
+          g,
+          olena,
+          kept: [post],
+        } = await memberWithPosts();
+        const made = (
+          await http()
+            .post(`/api/v1/posts/${post.id}/comments`)
+            .set(olena.auth)
+            .send({ content: 'Ненадовго' })
+            .expect(201)
+        ).body as { id: string };
+        const uri = comments.get(post.url)![0].uri;
+        const unread = async () =>
+          (
+            await http()
+              .get('/api/v1/notifications/unread-count')
+              .set(olena.auth)
+              .expect(200)
+          ).body.count as number;
+        await deliver(t, a, '/inbox', {
+          '@context': 'https://www.w3.org/ns/activitystreams',
+          id: `${a.origin}/likes/${made.id}`,
+          type: 'Like',
+          actor: a.actorId,
+          object: uri,
+        });
+        await until(async () => (await unread()) === 1);
+        if (by === 'its author')
+          await http()
+            .delete(`/api/v1/posts/${made.id}`)
+            .set(olena.auth)
+            .expect(204);
+        else {
+          const remove = (actor: string) =>
+            deliver(
+              t,
+              a,
+              '/inbox',
+              {
+                '@context': 'https://www.w3.org/ns/activitystreams',
+                id: `${actor}#removes/${made.id}`,
+                type: 'Remove',
+                actor,
+                object: uri,
+                target: post.url,
+              },
+              `${actor}#main-key`,
+            );
+          // Who wrote the post doesn't say what is under it: the group does.
+          const [{ uri: author }] = await memberships().manager.query<
+            { uri: string }[]
+          >(
+            `SELECT a.uri FROM posts p JOIN actors a ON a.id = p.author_actor_id
+              WHERE p.id = $1`,
+            [post.id],
+          );
+          const handled = vi.spyOn(t.app.get(RemotePosts), 'commentRemoved');
+          await remove(author);
+          await until(async () => handled.mock.results.length > 0);
+          expect(await handled.mock.results[0].value).toBe(false);
+          handled.mockRestore();
+          expect(await unread()).toBe(1);
+          await remove(g.id);
+        }
+        await until(async () => (await unread()) === 0);
+      },
+    );
 
     it('keeps no comment its server says someone here wrote, unless relayed for them', async () => {
       const { olena, kept } = await memberWithPosts();

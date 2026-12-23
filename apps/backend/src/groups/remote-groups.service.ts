@@ -14,11 +14,12 @@ import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
+import { isReactionEmoji } from '../common/emoji.js';
 import { newId, newIdAt } from '../common/ids.js';
 import type { Viewer } from '../common/viewer.js';
 import { BetweenServers, Unreachable } from '../federation/between-servers.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
-import { GroupPeers } from '../federation/group-peers.js';
+import { GroupPeers, type PeerStatus } from '../federation/group-peers.js';
 import { Budget, databaseNow, inTurns } from '../federation/relay-budget.js';
 import { RemoteActors, serverBlocked } from '../federation/remote-actors.js';
 import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
@@ -36,6 +37,13 @@ import type { ImageView } from '../media/media.views.js';
 import { deletePost } from '../posts/delete-post.js';
 import { MAX_COMMENT_LENGTH } from '../posts/post-options.js';
 import { PostLike } from '../posts/post-like.entity.js';
+import { PostReaction } from '../posts/post-reaction.entity.js';
+import { reactionsOfMany, reactorsOf } from '../posts/post-reactions.js';
+import {
+  MAX_REACTION_KINDS,
+  type ReactionsView,
+  type ReactorPage,
+} from '../posts/post.views.js';
 import { Post } from '../posts/post.entity.js';
 import type { PageQuery } from '../posts/post.schemas.js';
 import { whereShownElsewhere } from '../posts/post-visibility.js';
@@ -58,6 +66,9 @@ import {
   remoteLikesSchema,
   type RemotePostStates,
   remotePostStatesSchema,
+  type RemoteReactions,
+  type RemoteReactorPage,
+  remoteReactorPageSchema,
 } from './group-members-api.views.js';
 import { GroupMember } from './group-member.entity.js';
 import type { MembersQuery } from './group.schemas.js';
@@ -98,6 +109,8 @@ export interface RemotePostState {
 export interface RemoteComments {
   comments: Post[];
   likes: Map<string, { count: number; liked: boolean }>;
+  /** Of those that server says the reactions to; what is kept here shows for the rest. */
+  reactions: Map<string, ReactionsView>;
   nextCursor: string | null;
   /** Edited there, if at all (a group's): none can be edited here. */
   editedThere: boolean;
@@ -115,6 +128,45 @@ function withOwnLike(
 ): { count: number; liked: boolean } {
   const others = Math.max(likes - (likedThere ? 1 : 0), 0);
   return { count: others + (likedHere ? 1 : 0), liked: likedHere };
+}
+
+/** Reactions counted on another server, less any emoji not known here. */
+function reactionsFrom(there: RemoteReactions): ReactionsView {
+  return {
+    items: there.flatMap(({ emoji, count, mine }) =>
+      isReactionEmoji(emoji) ? [{ emoji, count, mine }] : [],
+    ),
+  };
+}
+
+/**
+ * Reactions counted on another server, with those of people here as given
+ * here (`here`): theirs of a comment on a person's wall go there over
+ * ActivityPub, so one on its way, or never sent (its giver shows their
+ * profile to signed-in people only), or its Undo, isn't counted there.
+ */
+function withReactionsHere(
+  there: RemoteReactions,
+  here: ReactionsView | undefined,
+): ReactionsView {
+  const counts = new Map(
+    there.map(({ emoji, count, fromAskingServer }) => [
+      emoji,
+      { emoji, count: Math.max(count - fromAskingServer, 0), mine: false },
+    ]),
+  );
+  for (const { emoji, count, mine } of here?.items ?? [])
+    counts.set(emoji, {
+      emoji,
+      count: (counts.get(emoji)?.count ?? 0) + count,
+      mine,
+    });
+  const items = [...counts.values()]
+    .filter((item) => item.count > 0 && isReactionEmoji(item.emoji))
+    .toSorted((a, b) => b.count - a.count);
+  return {
+    items: items.filter((item, n) => n < MAX_REACTION_KINDS || item.mine),
+  };
 }
 
 /**
@@ -652,11 +704,7 @@ export class RemoteGroupsService {
     { wait }: { wait: boolean },
   ): Promise<boolean> {
     return (
-      wall.type === 'person' &&
-      wall.domain !== null &&
-      !!viewer.id &&
-      ofServer(wall, post.uri) &&
-      !(await this.blocks.isBlockedUrl(wall.uri)) &&
+      (await this.mayAskOfPerson(viewer, wall, post)) &&
       (wait
         ? await inTime(
             this.saysItAnswersForPeople(wall),
@@ -664,6 +712,21 @@ export class RemoteGroupsService {
             false,
           )
         : this.knownToAnswerForPeople(wall))
+    );
+  }
+
+  /** `readsFromPerson()`, but for whether that server answers for its people. */
+  private async mayAskOfPerson(
+    viewer: Viewer,
+    wall: Actor,
+    post: Pick<Post, 'uri'>,
+  ): Promise<boolean> {
+    return (
+      wall.type === 'person' &&
+      wall.domain !== null &&
+      !!viewer.id &&
+      ofServer(wall, post.uri) &&
+      !(await this.blocks.isBlockedUrl(wall.uri))
     );
   }
 
@@ -751,6 +814,188 @@ export class RemoteGroupsService {
       where: { actorId: viewer.actorId, postId: In(ids) },
     });
     return new Set(rows.map((row) => row.postId));
+  }
+
+  /** The reactions people here gave to each of the comments `ids`, by comment id. */
+  private reactionsHere(
+    viewer: Viewer,
+    ids: string[],
+  ): Promise<Map<string, ReactionsView>> {
+    return reactionsOfMany(this.db.manager, ids, viewer.actorId, {
+      domain: null,
+    });
+  }
+
+  /**
+   * The reactions to a comment on the wall of a person of another server,
+   * as `viewer` sees them among its post's comments (`comments()`): for a
+   * reaction or its taking back, so its answer is what a reload shows.
+   * Null when they are counted here, as for `likesThere()`; 'silent' when
+   * that server counts them but didn't say, or isn't known to yet.
+   */
+  async reactionsThere(
+    viewer: Viewer,
+    comment: Post,
+  ): Promise<ReactionsView | 'silent' | null> {
+    const wall = await this.actorRows.findOneBy({ id: comment.wallActorId });
+    if (!wall || !(await this.mayAskOfPerson(viewer, wall, comment)))
+      return null;
+    const answers = this.peers.cached(new URL(wall.uri).host, 'profiles');
+    if (answers === 'no') return null;
+    if (answers !== 'yes') return 'silent';
+    const page = await this.reactionPage(
+      viewer,
+      wall,
+      comment,
+      { limit: 1 },
+      STATES_TIMEOUT_MS,
+    );
+    if (!page || page === 'silent') return page;
+    const here = await this.reactionsHere(viewer, [comment.id]);
+    return withReactionsHere(page.reactions, here.get(comment.id));
+  }
+
+  /**
+   * Who reacted to a comment written on the server of its wall, a group's
+   * or a person's there: on a person's, first people here, as kept here,
+   * then the rest, as that server says. It is never believed about people
+   * here: they gave only what is kept here (in a group there, nothing).
+   * Null for any other comment, and while that server doesn't say (silent,
+   * blocked, or an older one): those kept here show. A later page it
+   * doesn't say is a 502, never the end of the list.
+   */
+  async reactorsThere(
+    viewer: Viewer,
+    comment: Post,
+    { cursor, limit }: PageQuery,
+  ): Promise<ReactorPage | null> {
+    const wall = await this.actorRows.findOneBy({ id: comment.wallActorId });
+    if (
+      !wall ||
+      wall.domain === null ||
+      !viewer.id ||
+      !ofServer(wall, comment.uri)
+    )
+      return null;
+    const group = wall.type === 'group';
+    // Someone whose reaction is kept here: the page before ended with it.
+    const after =
+      cursor &&
+      (await this.actorRows
+        .createQueryBuilder('actor')
+        .innerJoin(PostReaction, 'given', 'given.actorId = actor.id')
+        .where('actor.id = :cursor', { cursor })
+        .andWhere('given.postId = :id', { id: comment.id })
+        .getOne());
+    // Of a list of those kept here alone: it goes on as one.
+    if (after && (group || after.domain !== null)) return null;
+    const answers = await this.answersAbout(viewer, wall, comment);
+    if (answers === 'no') return null;
+    const here =
+      group || (cursor && !after)
+        ? []
+        : await reactorsOf(this.db.manager, comment.id, {
+            cursor,
+            limit,
+            domain: null,
+          });
+    if (here.length === limit)
+      return {
+        items: await this.reactorViews(here),
+        nextCursor: here[here.length - 1].actorId,
+      };
+    const page =
+      answers === 'yes'
+        ? await this.reactionPage(viewer, wall, comment, {
+            cursor: after ? undefined : cursor,
+            limit: limit - here.length,
+          })
+        : 'silent';
+    if (!page || page === 'silent') {
+      if (cursor && (page || !after)) throw this.unreachable(wall);
+      return null;
+    }
+    const actors = new Map<string, Actor>();
+    const budget = new Budget();
+    await inTurns(page.items, LOOKUPS_AT_ONCE, async (item) => {
+      const actor = await this.servers.actorAt(item.actor.uri, budget);
+      if (actor && actor.domain !== null) actors.set(item.actor.uri, actor);
+    });
+    const there = page.items.flatMap((item) => {
+      const actor = actors.get(item.actor.uri);
+      return actor && isReactionEmoji(item.emoji)
+        ? [{ actorId: actor.id, emoji: item.emoji }]
+        : [];
+    });
+    return {
+      items: await this.reactorViews([...here, ...there]),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /** Whether the server of `wall` is asked who reacted to `comment` on it; 'unknown' while it is silent. */
+  private async answersAbout(
+    viewer: Viewer,
+    wall: Actor,
+    comment: Post,
+  ): Promise<PeerStatus> {
+    if (wall.type === 'group')
+      return (await this.blocks.isBlockedUrl(wall.uri)) ? 'no' : 'yes';
+    if (!(await this.mayAskOfPerson(viewer, wall, comment))) return 'no';
+    return inTime<PeerStatus>(
+      this.peers.status(new URL(wall.uri).host, 'profiles'),
+      STATES_TIMEOUT_MS,
+      'unknown',
+    );
+  }
+
+  private async reactorViews(
+    given: { actorId: string; emoji: string }[],
+  ): Promise<ReactorPage['items']> {
+    const summaries = await this.profiles.summaries(
+      given.map((item) => item.actorId),
+    );
+    return given.flatMap(({ actorId, emoji }) => {
+      const actor = summaries.get(actorId);
+      return actor ? [{ actor, emoji }] : [];
+    });
+  }
+
+  /**
+   * A page of the reactions to `comment` from the server of `wall`; null when it
+   * has none to give (an older server, or the comment is gone there),
+   * 'silent' when it doesn't answer.
+   */
+  private async reactionPage(
+    viewer: Viewer,
+    wall: Actor,
+    comment: Post,
+    { cursor, limit }: PageQuery,
+    timeoutMs?: number,
+  ): Promise<RemoteReactorPage | 'silent' | null> {
+    const query = new URLSearchParams({
+      uri: comment.uri,
+      limit: String(limit),
+    });
+    if (cursor) query.set('cursor', cursor);
+    try {
+      return await this.servers.call(
+        viewer,
+        wall,
+        '/group-members-api',
+        'GET',
+        `/comments/reactions?${query}`,
+        remoteReactorPageSchema,
+        // What an older server says of a route it doesn't have.
+        { ...RELAYED_ERRORS, NOT_FOUND: 'errors.posts.notFound' },
+        undefined,
+        timeoutMs,
+      );
+    } catch (error) {
+      if (error instanceof Unreachable) return 'silent';
+      if (error instanceof AppException) return null;
+      throw error;
+    }
   }
 
   /**
@@ -858,12 +1103,16 @@ export class RemoteGroupsService {
     }
     let comments: Post[] = [];
     const likes = new Map<string, { count: number; liked: boolean }>();
+    const reactionsThere = new Map<string, RemoteReactions>();
     const budget = new Budget();
     for (const item of page.items) {
       const kept = await this.keepComment(wall, post, item, budget, { asked });
       if (!kept) continue;
       comments.push(kept);
       likes.set(kept.id, { count: item.likes, liked: item.liked });
+      // One written on yet another server, or here: its reactions go there.
+      if (item.reactions && ofServer(wall, item.uri))
+        reactionsThere.set(kept.id, item.reactions);
     }
     if (!group) {
       const own = await this.likedHere(
@@ -879,9 +1128,20 @@ export class RemoteGroupsService {
           await this.ownNotThere(viewer, post, page, limit),
         );
     }
+    // Nobody here can react in a group there: its server alone counts.
+    const here = group
+      ? null
+      : await this.reactionsHere(viewer, [...reactionsThere.keys()]);
+    const reactions = new Map(
+      [...reactionsThere].map(([id, there]) => [
+        id,
+        here ? withReactionsHere(there, here.get(id)) : reactionsFrom(there),
+      ]),
+    );
     return {
       comments,
       likes,
+      reactions,
       nextCursor: page.nextCursor,
       editedThere: group,
     };

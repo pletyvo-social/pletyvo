@@ -8,6 +8,7 @@ import type { Viewer } from '../common/viewer.js';
 import { GroupPeers } from '../federation/group-peers.js';
 import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
+import { reactionsOfMany } from '../posts/post-reactions.js';
 import { createCommentSchema, type PageQuery } from '../posts/post.schemas.js';
 import type { CommentView, PostView } from '../posts/post.views.js';
 import { PostsService } from '../posts/posts.service.js';
@@ -23,6 +24,8 @@ import type {
   RemoteLikes,
   RemoteMemberPage,
   RemotePostStates,
+  RemoteReactions,
+  RemoteReactorPage,
 } from './group-members-api.views.js';
 import { GroupMembersService } from './group-members.service.js';
 import type { MembersQuery } from './group.schemas.js';
@@ -240,6 +243,28 @@ export class GroupMembersApiService {
     };
   }
 
+  /** The reactions to a comment the asking person may read, and who gave them. */
+  async reactions(
+    signer: Actor,
+    uri: string,
+    page: PageQuery,
+  ): Promise<RemoteReactorPage> {
+    const row = await this.byUri(uri, { comments: true, people: true });
+    if (!row.replyToPostId) throw postNotFound();
+    const viewer = viewerOf(signer);
+    // First: only who may read the comment learns its reactions.
+    const found = await this.posts.reactors(viewer, row.id, page);
+    const reactions = await this.reactionsFor(signer, [row.id]);
+    return {
+      reactions: reactions.get(row.id) ?? [],
+      items: found.items.map((item) => ({
+        actor: actor(item.actor),
+        emoji: item.emoji,
+      })),
+      nextCursor: found.nextCursor,
+    };
+  }
+
   async comment(
     signer: Actor,
     uri: string,
@@ -289,6 +314,29 @@ export class GroupMembersApiService {
     return sharedOn(await this.actors.findById(row.wallActorId), row, options);
   }
 
+  /**
+   * The reactions to each of the comments `ids`, by comment id, with how
+   * many of each are of the server of `signer`: read together, so that
+   * server can take its own out of the rest.
+   */
+  private async reactionsFor(
+    signer: Actor,
+    ids: string[],
+  ): Promise<Map<string, RemoteReactions>> {
+    const found = await reactionsOfMany(this.rows.manager, ids, signer.id, {
+      shareOf: signer.domain,
+    });
+    return new Map(
+      [...found].map(([id, { items }]) => [
+        id,
+        items.map(({ share = 0, ...item }) => ({
+          ...item,
+          fromAskingServer: share,
+        })),
+      ]),
+    );
+  }
+
   private async commentsOf(
     signer: Actor,
     postUri: string,
@@ -303,6 +351,10 @@ export class GroupMembersApiService {
         })
       ).map((row) => [row.id, row.uri]),
     );
+    const reactions = await this.reactionsFor(
+      signer,
+      views.map((view) => view.id),
+    );
     return views.map((view) => ({
       uri: uris.get(view.id)!,
       postUri,
@@ -313,6 +365,7 @@ export class GroupMembersApiService {
       ),
       likes: view.likes.count,
       liked: view.likes.liked,
+      reactions: reactions.get(view.id) ?? [],
       createdAt: view.createdAt,
       editedAt: view.editedAt,
       mine: view.author.id === signer.id,

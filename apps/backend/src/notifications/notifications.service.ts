@@ -69,10 +69,14 @@ const UNREAD = `n.read_at IS NULL AND (s.read_upto IS NULL OR n.id > s.read_upto
 /**
  * Whether the reader (their actor id in `actor`, a query parameter) sees the
  * row `n`: a request to join is for who moderates the group now, so one who
- * stopped neither sees nor counts it.
+ * stopped neither sees nor counts it; one about a post or comment deleted
+ * since is for nobody, even while its row is still there.
  */
 const shownTo = (actor: string) =>
-  `(n.type <> 'group_join_request' OR EXISTS (
+  `NOT EXISTS (
+     SELECT 1 FROM posts gone
+     WHERE gone.id IN (n.post_id, n.comment_id) AND gone.deleted_at IS NOT NULL
+   ) AND (n.type <> 'group_join_request' OR EXISTS (
      SELECT 1 FROM group_members m
      WHERE m.group_actor_id = n.group_id AND m.member_actor_id = ${actor}
        AND m.status = 'active'
@@ -146,10 +150,15 @@ export class NotificationsService {
    * waits, the post is still there). Asked once the row is written: what
    * was undone before then is taken back here, what's undone after finds
    * the row for `unnotify()`. So a quick undo never leaves a notification.
+   * `undo` takes it back when it may have been done again since: the row
+   * is then the new one's (`unnotifyLike()`).
    */
   async notify(
     input: NotifyInput,
-    { current }: { current?: () => Promise<boolean> } = {},
+    {
+      current,
+      undo,
+    }: { current?: () => Promise<boolean>; undo?: () => Promise<void> } = {},
   ): Promise<string | null> {
     if (input.actorId === input.recipientActorId) return null;
     const recipient = await this.users.findOneBy({
@@ -190,8 +199,9 @@ export class NotificationsService {
     if ((raw as unknown[]).length === 0) return null;
     if (current && !(await current())) {
       // A count asked meanwhile may have seen the row: its tabs count again.
-      await this.takeBack('id = :id', { id });
-      return null;
+      if (undo) await undo();
+      else await this.takeBack('id = :id', { id });
+      if (!undo || !(await this.notifications.existsBy({ id }))) return null;
     }
     await this.live.publish(recipient.id, { event: 'notification', id });
     this.events.emit(NOTIFICATION_EVENTS.created, {
