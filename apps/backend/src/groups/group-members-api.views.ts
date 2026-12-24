@@ -335,6 +335,13 @@ export const remoteCommentSchema = z
   .object({
     uri: webUrl(),
     postUri: webUrl(),
+    replyTo: z
+      .object({ uri: webUrl(), author: remoteActorSchema })
+      .nullable()
+      .optional()
+      .describe(
+        'The comment it answers, under the same post, if that is still there. Older servers leave it out.',
+      ),
     author: remoteActorSchema,
     contentHtml: html().describe('Safe HTML.'),
     media: z.array(remoteImageSchema),

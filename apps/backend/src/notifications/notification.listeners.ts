@@ -119,7 +119,8 @@ export class NotificationListeners {
   }
 
   /**
-   * A comment tells the author of the post it is on, whoever wrote it,
+   * A comment tells the author of the comment it answers, and the author of
+   * the post it is on unless that is the same person, whoever wrote it,
    * here or on another server (`notify()` tells only people here).
    */
   @OnEvent(POST_EVENTS.commented)
@@ -132,21 +133,35 @@ export class NotificationListeners {
       if (!comment?.replyToPostId) return;
       const post = await this.posts.findOneBy({ id: comment.replyToPostId });
       if (!post) return;
-      const recipient = await this.recipientOf(post);
-      // Not of what they said themselves, through any of their names.
-      if (!recipient || recipient === writerOf(comment)) return;
-      await this.notify(
-        {
-          type: 'comment',
-          recipientActorId: recipient,
-          actorId: comment.authorActorId,
-          postId: post.id,
-          commentId: comment.id,
-          sourceKey: `comment:${comment.id}`,
-        },
-        // Its post's deletion takes the comment with it.
-        () => this.posts.existsBy({ id: comment.id, deletedAt: IsNull() }),
-      );
+      const answered =
+        comment.replyToCommentId &&
+        (await this.posts.findOneBy({
+          id: comment.replyToCommentId,
+          deletedAt: IsNull(),
+        }));
+      const replied = answered ? await this.recipientOf(answered) : null;
+      const tell = async (
+        type: 'reply' | 'comment',
+        recipient: string | null,
+      ) => {
+        // Not of what they said themselves, through any of their names.
+        if (!recipient || recipient === writerOf(comment)) return;
+        await this.notify(
+          {
+            type,
+            recipientActorId: recipient,
+            actorId: comment.authorActorId,
+            postId: post.id,
+            commentId: comment.id,
+            sourceKey: `${type}:${comment.id}`,
+          },
+          // Its post's deletion takes the comment with it.
+          () => this.posts.existsBy({ id: comment.id, deletedAt: IsNull() }),
+        );
+      };
+      await tell('reply', replied);
+      const author = await this.recipientOf(post);
+      if (author !== replied) await tell('comment', author);
     });
   }
 

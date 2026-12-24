@@ -182,6 +182,7 @@ erDiagram
     text content_html
     text visibility "public | followers | wall_only"
     uuid reply_to_post_id FK
+    uuid reply_to_comment_id FK
     timestamptz created_at
     timestamptz edited_at
     timestamptz deleted_at
@@ -464,7 +465,8 @@ erDiagram
 | `wall_actor_id` | На чиїй стіні: власній автора, іншої людини чи групи |
 | `content_source`, `content_html` | Текст, як його написали, і безпечний HTML із нього (усе екрановано, лише http(s)-посилання) |
 | `visibility` | `public`, `followers` або `wall_only` |
-| `reply_to_post_id` | Для коментарів, згодом |
+| `reply_to_post_id` | Для коментаря: допис, під яким він є |
+| `reply_to_comment_id` | Для коментаря-відповіді: коментар, на який він відповідає, під тим самим дописом. Рядок видаленого лишається, але вже не показується |
 | `edited_at`, `deleted_at` | Видалення стирає текст і медіа, але лишає рядок, щоб федеративний id міг відповісти, що поста більше немає |
 
 Індекс стіни — `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: сторінка стіни — це `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, і вона не зсувається, коли з'являються нові пости.

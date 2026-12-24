@@ -113,6 +113,12 @@ export const createCommentSchema = strictObject({
       'One live sticker, without photos. A sticker comment also omits text.',
     ),
   mediaIds: mediaIdsSchema,
+  replyTo: z
+    .uuid()
+    .optional()
+    .describe(
+      'The comment this one answers, under the same post; its author is told.',
+    ),
   as: asSchema,
   draftId: draftIdSchema,
 })

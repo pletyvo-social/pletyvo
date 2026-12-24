@@ -65,8 +65,13 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
     });
   /** What A makes of what `signedBy` sent. */
   const written = (body: unknown, signedBy: string | null) => {
-    const { content, draft, as } = body as Record<string, string | undefined>;
+    const { content, draft, as, replyTo } = body as Record<
+      string,
+      string | undefined
+    >;
+    const answered = all().find((i) => i.uri === replyTo);
     return {
+      replyTo: answered && { uri: answered.uri, author: answered.author },
       author: {
         uri: as ?? signedBy!.replace('#main-key', ''),
         handle: '@someone',
@@ -390,6 +395,50 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
     expect(
       await sql(`SELECT 1 FROM post_reactions WHERE post_id = $1`, [id]),
     ).toEqual([]);
+  });
+
+  it('answers a comment there, and names whom an unknown one answers', async () => {
+    const { handle, olena } = await member();
+    const [post] = await wall(handle, olena);
+    const theirs = comment(post.url, { contentHtml: '<p>Питання</p>' });
+    comments.set(post.url, [theirs]);
+    const list = async () =>
+      (
+        await http()
+          .get(`/api/v1/posts/${post.id}/comments`)
+          .set(olena.auth)
+          .expect(200)
+      ).body.items as { id: string; replyTo: unknown }[];
+    const [{ id }] = await list();
+    const made = await http()
+      .post(`/api/v1/posts/${post.id}/comments`)
+      .set(olena.auth)
+      .send({ content: 'Відповідь', replyTo: id })
+      .expect(201);
+    expect(lastSent('POST', `${api}/posts/comments`).body).toMatchObject({
+      replyTo: theirs.uri,
+    });
+    expect(made.body.replyTo).toMatchObject({
+      id,
+      author: { username: 'ivan' },
+    });
+
+    // One whose comment is on another page: whom, not which.
+    const author = { ...(theirs.author as object) };
+    comments.set(post.url, [
+      comment(post.url, {
+        replyTo: { uri: `${a.origin}/posts/older`, author },
+      }),
+    ]);
+    expect(await list()).toMatchObject([
+      { replyTo: { id: null, author: { username: 'ivan' } } },
+    ]);
+    // Under another post, or none: nothing is sent.
+    await http()
+      .post(`/api/v1/posts/${post.id}/comments`)
+      .set(olena.auth)
+      .send({ content: 'Ні', replyTo: post.id })
+      .expect(404);
   });
 
   it('shows who reacted, people here only as they did', async () => {

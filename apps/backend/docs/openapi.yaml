@@ -5942,6 +5942,11 @@ paths:
                   nullable: true
                   maxLength: 2000
                   type: string
+                replyTo:
+                  description: The comment it answers, under the same post, by ActivityPub id.
+                  type: string
+                  maxLength: 2048
+                  format: uri
                 media:
                   description: "Pictures, in order: all of them are copied, or nothing is posted."
                   maxItems: 10
@@ -7056,6 +7061,10 @@ paths:
                   items:
                     type: string
                     format: uuid
+                replyTo:
+                  description: The comment this one answers, under the same post; its author is told.
+                  type: string
+                  format: uuid
                 as:
                   description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
                   type: string
@@ -13103,6 +13112,21 @@ components:
           type: string
           maxLength: 2048
           format: uri
+        replyTo:
+          description: The comment it answers, under the same post, if that is still there. Older servers leave it out.
+          nullable: true
+          type: object
+          properties:
+            uri:
+              type: string
+              maxLength: 2048
+              format: uri
+            author:
+              $ref: "#/components/schemas/RemoteActor"
+          required:
+            - uri
+            - author
+          additionalProperties: false
         author:
           $ref: "#/components/schemas/RemoteActor"
         contentHtml:
@@ -13560,6 +13584,22 @@ components:
           type: string
           format: uuid
           description: The post it is under.
+        replyTo:
+          nullable: true
+          description: The comment it answers, under the same post; null when it answers none, or that one is gone.
+          type: object
+          properties:
+            id:
+              nullable: true
+              description: Null when this server has no copy of it.
+              type: string
+              format: uuid
+            author:
+              $ref: "#/components/schemas/ActorSummary"
+          required:
+            - id
+            - author
+          additionalProperties: false
         author:
           $ref: "#/components/schemas/ActorSummary"
         writtenBy:
@@ -13608,6 +13648,7 @@ components:
       required:
         - id
         - postId
+        - replyTo
         - author
         - writtenBy
         - content

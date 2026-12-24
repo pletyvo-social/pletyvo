@@ -68,6 +68,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
   const [deleting, setDeleting] = useState<Comment | null>(null)
   const [deleteError, setDeleteError] = useState('')
+  const [answering, setAnswering] = useState<Comment | null>(null)
 
   useEffect(() => {
     let live = true
@@ -111,7 +112,13 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
     setDeleteError('')
     try {
       await deleteComment(comment)
-      setState((s) => ({ ...s, items: s.items.filter((c) => c.id !== comment.id) }))
+      setState((s) => ({
+        ...s,
+        items: s.items
+          .filter((c) => c.id !== comment.id)
+          .map((c) => (c.replyTo?.id === comment.id ? { ...c, replyTo: null } : c)),
+      }))
+      setAnswering((now) => (now?.id === comment.id ? null : now))
       onCountChange(-1)
     } catch {
       setDeleteError(t('comments.delete.failed'))
@@ -148,6 +155,10 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
                   key={comment.id}
                   comment={comment}
                   canReact={!post.wordsOnly}
+                  answersShown={state.items.some((c) => c.id === comment.replyTo?.id)}
+                  onReply={
+                    post.permissions.comment && !post.wordsOnly && !waiting ? () => setAnswering({ ...comment }) : undefined
+                  }
                   onEdited={(now) => setState((s) => ({ ...s, items: s.items.map((c) => (c.id === now.id ? now : c)) }))}
                   onDelete={() => setDeleting(comment)}
                 />
@@ -168,6 +179,8 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
           wallId={post.wall.id}
           pictures={!post.wordsOnly}
           autoFocus={autoFocus}
+          answering={answering}
+          onAnswered={() => setAnswering(null)}
           onPosted={(comment) => {
             setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
             onCountChange(1)
@@ -200,11 +213,17 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
 function CommentItem({
   comment,
   canReact,
+  answersShown,
+  onReply,
   onEdited,
   onDelete,
 }: {
   comment: Comment
   canReact: boolean
+  /** Whether the comment it answers is in the list, to lead to it. */
+  answersShown: boolean
+  /** Starts an answer to it; none when the viewer may not comment. */
+  onReply?: () => void
   onEdited: (now: Comment) => void
   onDelete: () => void
 }) {
@@ -221,7 +240,7 @@ function CommentItem({
   const [showingWho, setShowingWho] = useState(false)
   const [editing, setEditing] = useState(false)
   return (
-    <li className={styles.item}>
+    <li className={styles.item} id={elementIdOf(comment.id)} tabIndex={-1}>
       <ActorAvatar actor={author} size={32} />
       <div className={styles.body}>
         <div className={styles.bubble}>
@@ -230,6 +249,17 @@ function CommentItem({
             <AuthorChip actor={author} />
             {server && <span className={styles.server}>{server}</span>}
           </div>
+          {comment.replyTo && (
+            <div className={styles.answers}>
+              {answersShown ? (
+                <button type="button" className={styles.metaButton} onClick={() => showComment(comment.replyTo!.id!)}>
+                  {t('comments.reply.to', { name: signedName(comment.replyTo.author) })}
+                </button>
+              ) : (
+                t('comments.reply.to', { name: signedName(comment.replyTo.author) })
+              )}
+            </div>
+          )}
           {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
           {/* A comment of photos alone has none. */}
           {editing ? (
@@ -276,6 +306,19 @@ function CommentItem({
           <PlayedBy writtenBy={comment.writtenBy} />
           <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
           {comment.editedAt && <> · {t('edit.edited')}</>}
+          {onReply && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className={styles.metaButton}
+                onClick={onReply}
+                aria-label={t('comments.reply.actionOf', { name })}
+              >
+                {t('comments.reply.action')}
+              </button>
+            </>
+          )}
           {comment.permissions.edit && !editing && (
             <>
               <span aria-hidden="true"> · </span>
@@ -355,6 +398,15 @@ function CommentItem({
       </div>
     </li>
   )
+}
+
+const elementIdOf = (id: string) => `comment-${id}`
+
+/** Brings a comment of the list into view, and the focus to it. */
+function showComment(id: string) {
+  const element = document.getElementById(elementIdOf(id))
+  element?.scrollIntoView({ block: 'center' })
+  element?.focus({ preventScroll: true })
 }
 
 const namesOf = (page: ReactorPage) => page.items.map((each) => ({ name: actorName(each.actor), emoji: each.emoji }))
@@ -437,6 +489,8 @@ function CommentForm({
   wallId,
   pictures: withPictures,
   autoFocus,
+  answering,
+  onAnswered,
   onPosted,
 }: {
   postId: string
@@ -444,6 +498,10 @@ function CommentForm({
   /** Whether pictures go with comments here. */
   pictures: boolean
   autoFocus: boolean
+  /** The comment being answered. */
+  answering: Comment | null
+  /** It was answered, or the viewer changed their mind. */
+  onAnswered: () => void
   onPosted: (comment: Comment) => void
 }) {
   const { t } = useTranslation()
@@ -460,6 +518,7 @@ function CommentForm({
   const fieldId = useId()
   const hintId = useId()
   const errorId = useId()
+  const answeringId = useId()
   const field = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -480,6 +539,11 @@ function CommentForm({
     if (autoFocus) field.current?.focus()
   }, [autoFocus])
 
+  // A new object each time Reply is pressed, so pressing it again comes back here.
+  useEffect(() => {
+    if (answering) field.current?.focus()
+  }, [answering])
+
   const length = [...text.trim()].length
   const left = COMMENT_LIMIT - length
   // Words, pictures, or both; not before the pictures just picked are read.
@@ -491,7 +555,9 @@ function CommentForm({
     setBusy(true)
     setError('')
     try {
-      onPosted(await postComment(postId, stickerId ? { text: '', images: [], stickerId } : { text, images: pictures.ready() }, as && asOf(as)))
+      const draft = stickerId ? { text: '', images: [], stickerId } : { text, images: pictures.ready() }
+      onPosted(await postComment(postId, answering ? { ...draft, replyTo: answering.id } : draft, as && asOf(as)))
+      onAnswered()
       if (stickerId) return
       setText('')
       pictures.clear()
@@ -512,7 +578,7 @@ function CommentForm({
   }
 
   const name = nameOf(mine)
-  const describedBy = [hintId, error && errorId].filter(Boolean).join(' ')
+  const describedBy = [answering && answeringId, hintId, error && errorId].filter(Boolean).join(' ')
 
   return (
     <form
@@ -531,6 +597,14 @@ function CommentForm({
         <label htmlFor={fieldId} className="visually-hidden">
           {t('comments.label')}
         </label>
+        {answering && (
+          <p className={styles.answering} id={answeringId}>
+            <span>{t('comments.reply.answering', { name: signedName(answering.author) })}</span>
+            <button type="button" className={styles.metaButton} onClick={onAnswered} disabled={busy}>
+              {t('comments.reply.cancel')}
+            </button>
+          </p>
+        )}
         <div className={styles.row}>
           <textarea
             ref={field}

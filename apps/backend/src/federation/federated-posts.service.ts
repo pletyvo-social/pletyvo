@@ -19,6 +19,7 @@ import {
 } from '@fedify/vocab';
 import {
   In,
+  IsNull,
   type ObjectLiteral,
   Repository,
   type SelectQueryBuilder,
@@ -608,12 +609,27 @@ export class FederatedPosts {
         : []
       ).map((parent) => [parent.id, parent]),
     );
+    // The comments they answer, unless gone since.
+    const answeredIds = [
+      ...new Set(posts.flatMap((post) => post.replyToCommentId ?? [])),
+    ];
+    const answered = new Map(
+      (answeredIds.length > 0
+        ? await this.posts.findBy({
+            id: In(answeredIds),
+            deletedAt: IsNull(),
+          })
+        : []
+      ).map((comment) => [comment.id, comment]),
+    );
     const [actors, attached, shared, hidden] = await Promise.all([
       this.actors.findBy({
         id: In([
           ...new Set([
             ...posts.flatMap((p) => [p.authorActorId, p.wallActorId]),
-            ...[...parents.values()].map((parent) => parent.authorActorId),
+            ...[...parents.values(), ...answered.values()].map(
+              (each) => each.authorActorId,
+            ),
           ]),
         ]),
       }),
@@ -682,6 +698,7 @@ export class FederatedPosts {
         ? parents.get(post.replyToPostId)!
         : null;
       const parentAuthor = parent && uriOf(parent.authorActorId);
+      const answers = answered.get(post.replyToCommentId ?? '');
       // On someone else's wall or a group's, the wall is the audience; the
       // group's too for what it wrote itself.
       const wallActor = actors.find((a) => a.id === post.wallActorId);
@@ -722,6 +739,11 @@ export class FederatedPosts {
                   : []),
                 ...(wall ? [wall] : []),
                 ...(parentAuthor ? [parentAuthor] : []),
+                ...(answers &&
+                answers.authorActorId !== parent?.authorActorId &&
+                answers.authorActorId !== post.authorActorId
+                  ? [uriOf(answers.authorActorId)]
+                  : []),
               ],
             }
           : // For the friends of a person, here or on another server, who
@@ -747,7 +769,10 @@ export class FederatedPosts {
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
-        replyTarget: parent ? new URL(parent.uri) : null,
+        // The comment it answers; its post then in `context`, for a server
+        // that never got that comment (RemotePosts.repliedTo()).
+        replyTarget: parent ? new URL((answers ?? parent).uri) : null,
+        ...(parent && answers && { contexts: [new URL(parent.uri)] }),
         // FEP-044f and Misskey's quotes; the RE: line is for servers without.
         quoteUrl: quote ? new URL(quote) : null,
         ...addressed,

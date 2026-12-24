@@ -17,6 +17,8 @@ export type Comment = {
   id: string
   /** The post it is under. */
   postId: string
+  /** The comment it answers, while that one is there; its `id` is null when this server has no copy of it. */
+  replyTo?: { id: string | null; author: ActorSummary } | null
   author: ActorSummary
   /** Who wrote it as a persona or as the group, when the viewer may know. */
   writtenBy: WrittenBy | null
@@ -39,7 +41,13 @@ export function fetchComments(postId: string, limit: number, cursor?: string | n
 }
 
 /** What the comment form hands over: words, pictures, or both. */
-export type CommentDraft = { stickerId?: string; text: string; images: DraftImage[] }
+export type CommentDraft = {
+  stickerId?: string
+  text: string
+  images: DraftImage[]
+  /** The id of the comment it answers. */
+  replyTo?: string
+}
 
 /**
  * Uploads the draft's pictures, then comments on the post; `as`, on a
@@ -51,6 +59,7 @@ export async function postComment(postId: string, draft: CommentDraft, as?: stri
     ...(draft.stickerId && { stickerId: draft.stickerId }),
     content: draft.text,
     mediaIds,
+    ...(draft.replyTo && { replyTo: draft.replyTo }),
     ...(as && { as }),
   })
 }

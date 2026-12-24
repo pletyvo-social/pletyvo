@@ -42,6 +42,7 @@ import { PostLike } from '../posts/post-like.entity.js';
 import { PostReaction } from '../posts/post-reaction.entity.js';
 import { reactionsOfMany, reactorsOf } from '../posts/post-reactions.js';
 import {
+  type CommentView,
   MAX_REACTION_KINDS,
   type ReactionsView,
   type ReactorPage,
@@ -119,6 +120,8 @@ export interface CommentThere {
   /** Left out by an older server. */
   permissions?: { edit: boolean; delete: boolean };
   writtenBy: WrittenBy | null;
+  /** The comment it answers, when no copy of that one is here. */
+  replyTo?: CommentView['replyTo'];
 }
 
 /** A page of a post's comments, as the server of its wall shows them. */
@@ -661,13 +664,21 @@ export class RemoteGroupsService {
     return found;
   }
 
-  /** Who wrote what a server says was written as a persona or as its group, by uri. */
+  /**
+   * Who wrote what a server says was written as a persona or as its group,
+   * and whom the comments answer, by uri.
+   */
   private async writersOf(
-    items: { writtenBy?: RemoteWrittenBy | null }[],
+    items: Pick<Partial<RemoteComment>, 'writtenBy' | 'replyTo'>[],
     budget: Budget,
   ): Promise<Map<string, ActorSummary>> {
     const uris = [
-      ...new Set(items.flatMap((item) => item.writtenBy?.actor.uri ?? [])),
+      ...new Set(
+        items.flatMap((item) => [
+          ...(item.writtenBy ? [item.writtenBy.actor.uri] : []),
+          ...(item.replyTo ? [item.replyTo.author.uri] : []),
+        ]),
+      ),
     ];
     if (uris.length === 0) return new Map();
     const ids = new Map<string, string>();
@@ -692,6 +703,35 @@ export class RemoteGroupsService {
     return actor ? { actor, visibleTo: writtenBy.visibleTo } : null;
   }
 
+  /**
+   * Notes which comment each of these answers, by the word of the server
+   * they are on, where a copy of both is here under the same post.
+   */
+  private async linkReplies(
+    pairs: { kept: Post; item: RemoteComment }[],
+  ): Promise<void> {
+    const open = pairs.filter(
+      ({ kept, item }) =>
+        item.replyTo && !kept.replyToCommentId && item.uri === kept.uri,
+    );
+    if (open.length === 0) return;
+    const answered = await this.posts.findBy({
+      uri: In(open.map(({ item }) => item.replyTo!.uri)),
+      replyToPostId: In(open.map(({ kept }) => kept.replyToPostId)),
+    });
+    for (const { kept, item } of open) {
+      const found = answered.find(
+        (row) =>
+          row.uri === item.replyTo!.uri &&
+          row.replyToPostId === kept.replyToPostId &&
+          row.id !== kept.id,
+      );
+      if (!found) continue;
+      await this.posts.update({ id: kept.id }, { replyToCommentId: found.id });
+      kept.replyToCommentId = found.id;
+    }
+  }
+
   /** A comment of a group's, kept here, with what its server says of it to the viewer. */
   async commentThere(
     comment: Post,
@@ -699,10 +739,12 @@ export class RemoteGroupsService {
     budget: Budget,
   ): Promise<CommentThere> {
     const writers = await this.writersOf([item], budget);
+    await this.linkReplies([{ kept: comment, item }]);
     return {
       comment,
       permissions: item.permissions,
       writtenBy: this.writtenBy(item, writers),
+      replyTo: answeredThere(item, writers),
     };
   }
 
@@ -1207,6 +1249,7 @@ export class RemoteGroupsService {
     const likes = new Map<string, { count: number; liked: boolean }>();
     const reactionsThere = new Map<string, RemoteReactions>();
     const there = new Map<string, CommentThere>();
+    const pairs: { kept: Post; item: RemoteComment }[] = [];
     const budget = new Budget();
     const writers = group
       ? await this.writersOf(page.items, budget)
@@ -1215,16 +1258,20 @@ export class RemoteGroupsService {
       const kept = await this.keepComment(wall, post, item, budget, { asked });
       if (!kept) continue;
       comments.push(kept);
+      pairs.push({ kept, item });
       there.set(kept.id, {
         comment: kept,
         permissions: item.permissions,
         writtenBy: this.writtenBy(item, writers),
+        replyTo: answeredThere(item, writers),
       });
       likes.set(kept.id, { count: item.likes, liked: item.liked });
       // One written on yet another server, or here: its reactions go there.
       if (item.reactions && ofServer(wall, item.uri))
         reactionsThere.set(kept.id, item.reactions);
     }
+    // Newest first: what they answer is kept by now, when on this page.
+    await this.linkReplies(pairs);
     if (!group) {
       const own = await this.likedHere(
         viewer,
@@ -1780,4 +1827,13 @@ export class RemoteGroupsService {
       groupId: group.id,
     });
   }
+}
+
+/** The comment `item` answers, as its server names it: no copy of it here. */
+function answeredThere(
+  { replyTo }: RemoteComment,
+  people: Map<string, ActorSummary>,
+): CommentView['replyTo'] {
+  const author = replyTo && people.get(replyTo.author.uri);
+  return author ? { id: null, author } : null;
 }

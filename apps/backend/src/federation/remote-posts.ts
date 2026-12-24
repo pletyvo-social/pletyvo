@@ -123,8 +123,7 @@ export class RemotePosts {
       return this.createdForMember(ctx, create, note, actorUri);
     if (!note || !isTheirs(note, actorUri))
       return this.inbox.ignore(create, 'its object is not its actor’s');
-    if (note.inReplyTo)
-      return this.commented(ctx, create, note, note.inReplyTo);
+    if (note.inReplyTo) return this.commented(ctx, create, note);
     // On the wall of a group of its own server that people here are
     // members of: kept for them, whoever follows its author.
     const group = await this.groupWallOf(note);
@@ -285,9 +284,8 @@ export class RemotePosts {
     ctx: InboxContext<void>,
     create: Create,
     note: RemoteNote,
-    inReplyTo: string,
   ): Promise<void> {
-    const post = await this.repliedTo(inReplyTo);
+    const { post, comment } = await this.repliedTo(note);
     if (!post) return this.inbox.ignore(create, 'it replies to no post here');
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
     if (wall?.type !== 'person')
@@ -311,6 +309,7 @@ export class RemotePosts {
         wallActorId: post.wallActorId,
         visibility: post.visibility,
         replyToPostId: post.id,
+        replyToCommentId: comment?.id ?? null,
       });
       return inserted ? 'stored' : 'kept';
     });
@@ -522,7 +521,7 @@ export class RemotePosts {
     note: RemoteNote,
   ): Promise<'same' | 'friends' | 'nobody' | null> {
     if (post.replyToPostId) {
-      const parent = note.inReplyTo && (await this.repliedTo(note.inReplyTo));
+      const { post: parent } = await this.repliedTo(note);
       if (!parent || parent.id !== post.replyToPostId) return null;
       return (await this.federatedPosts.isForReadersOf(
         ctx,
@@ -775,7 +774,7 @@ export class RemotePosts {
       Post,
       'id' | 'authorActorId' | 'wallActorId' | 'visibility' | 'replyToPostId'
     > &
-      Partial<Pick<Post, 'sharedPostId' | 'editedAt'>>,
+      Partial<Pick<Post, 'sharedPostId' | 'editedAt' | 'replyToCommentId'>>,
   ): Promise<boolean> {
     const { raw } = await manager
       .createQueryBuilder()
@@ -1020,15 +1019,29 @@ export class RemotePosts {
   }
 
   /**
-   * The live post `uri` names, here or stored from another server; for a
-   * comment, the post it is under.
+   * The live post the Note replies to, here or stored from another server;
+   * for a reply to a comment, the post that is under, and the comment
+   * unless it was deleted. A comment that never came here is told by the
+   * Note's `context`, which names the post.
    */
-  private async repliedTo(uri: string): Promise<Post | null> {
-    const named = await this.posts.findOneBy({ uri });
-    const post = named?.replyToPostId
-      ? await this.posts.findOneBy({ id: named.replyToPostId })
+  private async repliedTo({
+    inReplyTo,
+    context,
+  }: RemoteNote): Promise<{ post: Post | null; comment: Post | null }> {
+    if (!inReplyTo) return { post: null, comment: null };
+    const named =
+      (await this.posts.findOneBy({ uri: inReplyTo })) ??
+      (context
+        ? await this.posts.findOneBy({ uri: context, replyToPostId: IsNull() })
+        : null);
+    const comment = named?.replyToPostId ? named : null;
+    const post = comment
+      ? await this.posts.findOneBy({ id: comment.replyToPostId! })
       : named;
-    return post && !post.deletedAt ? post : null;
+    return {
+      post: post && !post.deletedAt ? post : null,
+      comment: comment && !comment.deletedAt ? comment : null,
+    };
   }
 
   /** The stored post `uri` names, if the remote actor `actorUri` names wrote it. */

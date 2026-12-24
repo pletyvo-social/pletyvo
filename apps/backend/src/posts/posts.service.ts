@@ -598,6 +598,7 @@ export class PostsService {
       if (
         !input.content ||
         input.mediaIds.length > 0 ||
+        input.replyTo ||
         input.as ||
         input.stickerId
       )
@@ -620,6 +621,8 @@ export class PostsService {
       if (stickerCopy)
         await this.media.claim(manager, user.actorId, [stickerCopy], 'sticker');
       await lockLivePost(manager, post.id);
+      if (input.replyTo)
+        await this.lockAnswered(manager, user, post.id, input.replyTo);
       await this.claimMedia(manager, user, input.mediaIds);
       await manager.insert(Post, {
         stickerId: input.stickerId ?? null,
@@ -632,6 +635,7 @@ export class PostsService {
         contentHtml: input.content ? renderPlainText(input.content) : '',
         visibility: post.visibility,
         replyToPostId: post.id,
+        replyToCommentId: input.replyTo ?? null,
       });
       await this.attachMedia(manager, id, input.mediaIds);
       await this.outbox.add(
@@ -653,6 +657,27 @@ export class PostsService {
       user,
     );
     return view;
+  }
+
+  /**
+   * Holds the comment being answered as live, as its post is held; a 404
+   * when it is gone, under another post, or not shown to the viewer.
+   */
+  private async lockAnswered(
+    manager: EntityManager,
+    viewer: Viewer,
+    postId: string,
+    id: string,
+  ): Promise<void> {
+    const query = manager
+      .createQueryBuilder(Post, 'answered')
+      .select('answered.id')
+      .where('answered.id = :id', { id })
+      .andWhere('answered.replyToPostId = :postId', { postId })
+      .andWhere('answered.deletedAt IS NULL')
+      .setLock('pessimistic_read');
+    whereShownElsewhere(query, 'answered', viewer);
+    if (!(await query.getOne())) throw postNotFound();
   }
 
   /** One comment, if the viewer may read its post. */
@@ -1827,17 +1852,37 @@ export class PostsService {
     return likes.get(id) ?? NO_LIKES;
   }
 
+  /** The authors of the comments these answer, by comment id: those still there that the viewer is shown. */
+  private async answeredBy(
+    comments: Post[],
+    viewer: Viewer | null,
+  ): Promise<Map<string, [author: string]>> {
+    const ids = [...new Set(comments.flatMap((c) => c.replyToCommentId ?? []))];
+    if (ids.length === 0) return new Map();
+    const query = this.posts
+      .createQueryBuilder('answered')
+      .select(['answered.id', 'answered.authorActorId'])
+      .where('answered.id IN (:...ids)', { ids })
+      .andWhere('answered.deletedAt IS NULL');
+    whereShownElsewhere(query, 'answered', viewer);
+    return new Map(
+      (await query.getMany()).map((row) => [row.id, [row.authorActorId]]),
+    );
+  }
+
   private async commentViews(
     comments: Post[],
     viewer: Viewer | null,
   ): Promise<CommentView[]> {
     if (comments.length === 0) return [];
+    const answered = await this.answeredBy(comments, viewer);
     const [actors, attached, roles, likes, reactions, personas, groups] =
       await Promise.all([
         this.profiles.summaries(
           comments.flatMap((comment) => [
             comment.authorActorId,
             ...(comment.postedByActorId ? [comment.postedByActorId] : []),
+            ...(answered.get(comment.replyToCommentId ?? '') ?? []),
           ]),
         ),
         this.postMedia.find({
@@ -1870,6 +1915,7 @@ export class PostsService {
       comments.map(async (comment) => ({
         id: comment.id,
         postId: comment.replyToPostId!,
+        replyTo: replyToOf(comment, answered, actors),
         author: actors.get(comment.authorActorId)!,
         writtenBy: await this.writtenBy(
           viewer,
@@ -2031,9 +2077,20 @@ const NOTHING_THERE = { edit: false, delete: false, pin: false };
 function asThere(view: CommentView, there?: CommentThere): CommentView {
   return {
     ...view,
+    replyTo: view.replyTo ?? there?.replyTo ?? null,
     writtenBy: there?.writtenBy ?? null,
     permissions: there?.permissions ?? { ...view.permissions, edit: false },
   };
+}
+
+/** Which comment a comment answers, for its view. */
+function replyToOf(
+  { replyToCommentId: id }: Post,
+  answered: Map<string, [author: string]>,
+  actors: Map<string, ActorSummary>,
+): CommentView['replyTo'] {
+  const author = id && actors.get(answered.get(id)?.[0] ?? '');
+  return author ? { id, author } : null;
 }
 
 /** Written by someone as the group whose wall it's on. */

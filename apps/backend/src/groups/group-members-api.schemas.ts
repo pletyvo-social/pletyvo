@@ -122,6 +122,13 @@ export const remoteCommentInputSchema = z
       .describe(
         'Plain text; line breaks are kept and http(s) addresses become links.',
       ),
+    replyTo: z
+      .url()
+      .max(2048)
+      .optional()
+      .describe(
+        'The comment it answers, under the same post, by ActivityPub id.',
+      ),
     media: mediaSchema,
     sticker: stickerSchema,
     draft: draftSchema,

@@ -247,6 +247,34 @@ describe('NotificationListeners (database)', () => {
     expect(await rowsOf(writer)).toEqual([]);
   });
 
+  it('tells of an answer to a comment, once to who wrote the post too', async () => {
+    const [author, writer, other] = await Promise.all([
+      person(),
+      person(),
+      person(),
+    ]);
+    const on = await post(author);
+    const theirs = await comment(writer, on);
+    const own = await comment(author, on);
+    const answer = (by: User, to: string) =>
+      post(by, { replyToPostId: on, replyToCommentId: to });
+    const typesOf = async (user: User) =>
+      (await rowsOf(user)).map((row) => row.type).sort();
+
+    await listeners.commented({ postId: await answer(other, theirs) });
+    expect(await typesOf(writer)).toEqual(['reply']);
+    expect(await typesOf(author)).toEqual(['comment']);
+
+    // To the comment of who wrote the post: the answer alone.
+    await listeners.commented({ postId: await answer(other, own) });
+    expect(await typesOf(author)).toEqual(['comment', 'reply']);
+
+    // To one's own comment: nobody but the post's author.
+    await listeners.commented({ postId: await answer(writer, theirs) });
+    expect(await typesOf(writer)).toEqual(['reply']);
+    expect(await typesOf(author)).toEqual(['comment', 'comment', 'reply']);
+  });
+
   it('writes nothing for a comment deleted before the listener ran', async () => {
     const [author, writer] = await Promise.all([person(), person()]);
     const on = await post(author);

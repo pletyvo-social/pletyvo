@@ -599,6 +599,49 @@ describe('The API between servers for group members (e2e)', () => {
       ).toContain('comment');
     });
 
+    it('answers a comment under the same post, naming whom it answers', async () => {
+      const { owner, closed } = await member();
+      const id = closed.split('/').pop()!;
+      const theirs = await http()
+        .post(`/api/v1/posts/${id}/comments`)
+        .set(owner.auth)
+        .send({ content: 'Питання' })
+        .expect(201);
+      const uri = `${new URL(closed).origin}/posts/${theirs.body.id}`;
+      const made = await api('POST', '/posts/comments', {
+        uri: closed,
+        replyTo: uri,
+        content: 'Відповідь',
+      }).expect(201);
+      expect(made.body.replyTo).toMatchObject({
+        uri,
+        author: { handle: theirs.body.author.handle },
+      });
+      const listed = await api(
+        'GET',
+        `/posts/comments?uri=${encodeURIComponent(closed)}`,
+      ).expect(200);
+      expect(listed.body.items).toMatchObject([
+        { uri: made.body.uri, replyTo: { uri } },
+        { uri, replyTo: null },
+      ]);
+      await vi.waitFor(async () => {
+        const { body } = await http()
+          .get('/api/v1/notifications')
+          .set(owner.auth)
+          .expect(200);
+        const types = (body.items as { type: string }[]).map((n) => n.type);
+        expect(types).toContain('reply');
+        expect(types).not.toContain('comment');
+      });
+      // The post itself is no comment to answer.
+      await api('POST', '/posts/comments', {
+        uri: closed,
+        replyTo: closed,
+        content: 'Ні',
+      }).expect(404);
+    });
+
     it('comments on no group post as someone not in the group', async () => {
       const { open } = await group();
       const res = await api('POST', '/posts/comments', {

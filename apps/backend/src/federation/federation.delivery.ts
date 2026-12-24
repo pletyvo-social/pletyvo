@@ -425,6 +425,8 @@ export class FederationDelivery {
       post,
       change === 'deleted' ? post.visibility : elsewhere,
     );
+    if (elsewhere === 'public')
+      servers.push(...(await this.answeredElsewhere(comment)));
     let note: Note;
     try {
       [note] = await this.posts.notes(handOff.ctx, [comment], {
@@ -452,6 +454,26 @@ export class FederationDelivery {
           : this.posts.create(comment, note),
       { forEveryone: elsewhere === 'public', orderingKey: post.uri },
     );
+  }
+
+  /** Who wrote the comment this one answers, on another server: it tells them. */
+  private async answeredElsewhere(comment: Post): Promise<RemoteFollower[]> {
+    if (!comment.replyToCommentId) return [];
+    const answered = await this.postRows.findOneBy({
+      id: comment.replyToCommentId,
+    });
+    const author =
+      answered &&
+      (await this.actorRows.findOneBy({ id: answered.authorActorId }));
+    return author && author.domain !== null
+      ? [
+          {
+            uri: author.uri,
+            inboxUrl: author.inboxUrl,
+            sharedInboxUrl: author.sharedInboxUrl,
+          },
+        ]
+      : [];
   }
 
   /**

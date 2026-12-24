@@ -563,13 +563,17 @@ export class GroupMembersApiService {
 
   async comment(
     signer: Actor,
-    { uri, as, content, media, sticker, draft }: RemoteCommentInput,
+    { uri, replyTo, as, content, media, sticker, draft }: RemoteCommentInput,
   ): Promise<RemoteComment> {
     return this.once(
       signer,
       draft,
       async () => {
         const row = await this.byUri(uri, { people: false });
+        // Whether it is under that post, createComment() says.
+        const answered =
+          replyTo &&
+          (await this.byUri(replyTo, { comments: true, people: false }));
         const { stickerCopy, ...sent } = await this.copied(
           signer,
           row.wallActorId,
@@ -579,7 +583,12 @@ export class GroupMembersApiService {
         const made = await this.posts.createComment(
           viewerOf(signer),
           row.id,
-          { content, as: await this.actorIdOf(as), ...sent },
+          {
+            content,
+            replyTo: answered ? answered.id : undefined,
+            as: await this.actorIdOf(as),
+            ...sent,
+          },
           { stickerCopy, draft },
         );
         const [view] = await this.commentsOf(signer, row, [made]);
@@ -718,7 +727,14 @@ export class GroupMembersApiService {
     const uris = new Map(
       (
         await this.rows.find({
-          where: { id: In(views.map((view) => view.id)) },
+          where: {
+            id: In(
+              views.flatMap((view) => [
+                view.id,
+                ...(view.replyTo?.id ? [view.replyTo.id] : []),
+              ]),
+            ),
+          },
           select: { id: true, uri: true },
         })
       ).map((row) => [row.id, row.uri]),
@@ -727,11 +743,20 @@ export class GroupMembersApiService {
       signer,
       views.map((view) => view.id),
     );
-    const drafts = await this.relayed.draftsOf(signer, [...uris.values()]);
+    const drafts = await this.relayed.draftsOf(
+      signer,
+      views.map((view) => uris.get(view.id)!),
+    );
     return views.map((view) => ({
       draft: drafts.get(uris.get(view.id)!),
       uri: uris.get(view.id)!,
       postUri: parent.uri,
+      replyTo: view.replyTo?.id
+        ? {
+            uri: uris.get(view.replyTo.id)!,
+            author: actor(view.replyTo.author),
+          }
+        : null,
       author: actor(view.author),
       contentHtml: view.content,
       media: (view.sticker ? [view.sticker] : view.media).map((m) =>

@@ -380,6 +380,13 @@
     "commentAs": "Comment as: {{name}}",
     "react": "React",
     "reactFailed": "Couldn't save your reaction. Try again.",
+    "reply": {
+      "action": "Reply",
+      "actionOf": "Reply to {{name}}",
+      "to": "to {{name}}",
+      "answering": "Replying to {{name}}",
+      "cancel": "Cancel"
+    },
     "edit": {
       "action": "Edit",
       "actionOf": "Edit comment by {{name}}",

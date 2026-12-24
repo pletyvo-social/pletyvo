@@ -136,6 +136,48 @@ describe('Comments: whom to comment as', () => {
     expect(postComment).toHaveBeenCalledWith('post-1', { text: 'Скриня', images: [] }, 'persona-1')
   })
 
+  it('answers a comment, and leads to the one an answer is to', async () => {
+    const said = (id: string, extra: object) => ({
+      id,
+      postId: 'post-1',
+      author: actor('taras', 'person', 'Taras'),
+      writtenBy: null,
+      content: '<p>Hi</p>',
+      media: [],
+      createdAt: '2026-12-15T10:00:00.000Z',
+      editedAt: null,
+      likes: { count: 0, liked: false },
+      reactions: { items: [] },
+      permissions: { edit: false, delete: false },
+      ...extra,
+    })
+    vi.mocked(fetchComments).mockResolvedValue({ items: [said('c1', {})], nextCursor: null })
+    await render('g1')
+    const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)
+    await act(async () => button('Reply')!.click())
+    expect(host.textContent).toContain('Replying to Taras')
+    expect(document.activeElement).toBe(host.querySelector('textarea'))
+    await act(async () => button('Cancel')!.click())
+    expect(host.textContent).not.toContain('Replying to')
+
+    await act(async () => button('Reply')!.click())
+    vi.mocked(postComment).mockResolvedValue(said('c2', { replyTo: { id: 'c1', author: actor('taras', 'person', 'Taras') } }))
+    const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Yes')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(vi.mocked(postComment).mock.lastCall?.[1]).toEqual({ text: 'Yes', images: [], replyTo: 'c1' })
+    expect(host.textContent).not.toContain('Replying to')
+
+    Element.prototype.scrollIntoView = vi.fn()
+    await act(async () => button('to Taras')!.click())
+    expect(document.activeElement?.id).toBe('comment-c1')
+  })
+
   it('starts at the choice the group remembers, and remembers a new one', async () => {
     choose.mockReset()
     await render('g1', identities[1])

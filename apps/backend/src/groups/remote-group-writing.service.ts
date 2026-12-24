@@ -47,6 +47,13 @@ export const WRITING_LEVEL = 2;
  */
 export const PICTURES_TIMEOUT_MS = 25_000;
 
+const postNotFound = () =>
+  new AppException(
+    HttpStatus.NOT_FOUND,
+    'POST_NOT_FOUND',
+    'errors.posts.notFound',
+  );
+
 /** What of a post or comment is sent along with its words. */
 interface Outgoing {
   as?: string;
@@ -142,6 +149,14 @@ export class RemoteGroupWriting {
   ): Promise<CommentThere> {
     const group = await this.groups.wallOf(post);
     const { own, ...sent } = await this.outgoing(viewer, group, input);
+    const answered =
+      input.replyTo &&
+      (await this.db.manager.findOneBy(Post, {
+        id: input.replyTo,
+        replyToPostId: post.id,
+        deletedAt: IsNull(),
+      }));
+    if (input.replyTo && !answered) throw postNotFound();
     const draft = await this.draft(viewer, group, input.draftId);
     const made = await this.groups.act(viewer, group, () =>
       this.groups.call(
@@ -150,7 +165,13 @@ export class RemoteGroupWriting {
         'POST',
         '/posts/comments',
         remoteCommentSchema,
-        { ...sent, draft, uri: post.uri, content: input.content },
+        {
+          ...sent,
+          draft,
+          uri: post.uri,
+          replyTo: answered ? answered.uri : undefined,
+          content: input.content,
+        },
         PICTURES_TIMEOUT_MS,
       ),
     );

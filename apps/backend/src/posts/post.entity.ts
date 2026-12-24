@@ -38,6 +38,7 @@ import type { PostVisibility } from './post-options.js';
   `"posted_by_actor_id" IS NULL OR "posted_by_actor_id" <> "author_actor_id"`,
 )
 @Index('posts_posted_by_actor_id_idx', ['postedByActorId'])
+@Index('posts_reply_to_comment_id_idx', ['replyToCommentId'])
 export class Post {
   @Index('posts_sticker_idx')
   @Column('uuid', { name: 'sticker_id', nullable: true })
@@ -129,6 +130,21 @@ export class Post {
     foreignKeyConstraintName: 'posts_reply_to_post_id_fkey',
   })
   replyTo?: Post;
+
+  /**
+   * For a comment that answers another, that comment, under the same post.
+   * One deleted since keeps its row, so whoever reads this checks that it
+   * is still there.
+   */
+  @Column('uuid', { name: 'reply_to_comment_id', nullable: true })
+  replyToCommentId?: string | null;
+
+  @ManyToOne(() => Post, { onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'reply_to_comment_id',
+    foreignKeyConstraintName: 'posts_reply_to_comment_id_fkey',
+  })
+  replyToComment?: Post | null;
 
   /**
    * The post this one shares, with its own words (or none) above it. No

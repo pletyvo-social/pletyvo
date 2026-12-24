@@ -183,6 +183,7 @@ describe('SETTING_GROUPS', () => {
       'like',
       'message',
       'reaction',
+      'reply',
       'repost',
       'wall_post',
     ])

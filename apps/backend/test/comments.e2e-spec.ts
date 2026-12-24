@@ -133,9 +133,7 @@ describe('Comments (e2e)', () => {
         issues: [{ path: 'content' }],
       });
     }
-    const notMine = await send({ mediaIds: [await upload(owner)] }).expect(
-      400,
-    );
+    const notMine = await send({ mediaIds: [await upload(owner)] }).expect(400);
     expect(notMine.body.errorCode).toBe('INVALID_MEDIA');
     const inAlbum = await upload(visitor);
     const album = await http()
@@ -232,6 +230,48 @@ describe('Comments (e2e)', () => {
     const refused = await comment(owner, reply.id, 'Deeper').expect(404);
     expect(refused.body.errorCode).toBe('POST_NOT_FOUND');
     await comments(owner, reply.id).expect(404);
+  });
+
+  it('answers a comment, told to its author, until that comment is gone', async () => {
+    const owner = await registerUser(t);
+    const one = await registerUser(t);
+    const two = await registerUser(t);
+    const { id } = await post(owner, 'me', 'A post');
+    const other = await post(owner, 'me', 'Another');
+    const first = (await comment(one, id, 'First').expect(201)).body;
+    expect(first.replyTo).toBeNull();
+    const reply = (by: Person, on: string, replyTo: string) =>
+      http()
+        .post(`/api/v1/posts/${on}/comments`)
+        .set(by.auth)
+        .send({ content: 'An answer', replyTo });
+
+    const answer = (await reply(two, id, first.id).expect(201)).body;
+    expect(answer.replyTo).toMatchObject({
+      id: first.id,
+      author: { id: first.author.id },
+    });
+    const listed = await comments(null, id).expect(200);
+    expect(listed.body.items[0].replyTo.id).toBe(first.id);
+
+    const told = async (by: Person) =>
+      (
+        await http().get('/api/v1/notifications').set(by.auth).expect(200)
+      ).body.items.map((n: { type: string }) => n.type);
+    await vi.waitFor(async () => expect(await told(one)).toEqual(['reply']));
+    await vi.waitFor(async () =>
+      expect(await told(owner)).toEqual(['comment', 'comment']),
+    );
+
+    // Under the same post only, and not the post itself.
+    await reply(two, other.id, first.id).expect(404);
+    await reply(two, id, id).expect(404);
+    await reply(two, id, 'no-id').expect(400);
+
+    await http().delete(`/api/v1/posts/${first.id}`).set(one.auth).expect(204);
+    const after = await comments(null, id).expect(200);
+    expect(after.body.items).toMatchObject([{ id: answer.id, replyTo: null }]);
+    await reply(two, id, first.id).expect(404);
   });
 
   it('lets the comment author edit, and the author or wall owner delete', async () => {
@@ -376,8 +416,8 @@ describe('Comments (e2e)', () => {
 
     // Its photos are in no post now, so the media cleanup takes them.
     expect(
-      await t
-        .app.get(DataSource)
+      await t.app
+        .get(DataSource)
         .query('SELECT 1 FROM post_media WHERE post_id = $1', [pictured.id]),
     ).toEqual([]);
 
