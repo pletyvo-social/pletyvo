@@ -160,6 +160,31 @@ describe('ActorsService (database)', () => {
     expect(await db.getRepository(Actor).countBy({ domain })).toBe(2);
   });
 
+  it('keeps the name of a remote actor stored by several requests at once', async () => {
+    for (let n = 0; n < 15; n += 1) {
+      const username = `at_once_${n}`;
+      const input = {
+        type: 'group' as const,
+        username,
+        domain: 'busy.example',
+        uri: `https://busy.example/groups/${username}`,
+        inboxUrl: `https://busy.example/groups/${username}/inbox`,
+        sharedInboxUrl: null,
+        displayName: null,
+        summary: null,
+        iconUrl: null,
+        imageUrl: null,
+        publicKeyPem: null,
+      };
+      const stored = await Promise.all(
+        Array.from({ length: 4 }, () => actors.upsertRemote(input)),
+      );
+      expect(stored.map((actor) => actor.username)).toEqual(
+        Array(4).fill(username),
+      );
+    }
+  });
+
   it('upsertRemote keeps the summary and pictures, and sets documentReadAt', async () => {
     const domain = 'pictures.example';
     const input = {

@@ -149,12 +149,20 @@ export class ActorsService {
           ['uri'],
         )
         .execute();
-    try {
-      await save(input.username);
-    } catch (error) {
-      if (!isUniqueViolation(error, 'actors_username_domain_key')) throw error;
-      await save(null);
-    }
+    // Whether it was stored; not while another row has the name.
+    const saveNamed = async () => {
+      try {
+        await save(input.username);
+        return true;
+      } catch (error) {
+        if (!isUniqueViolation(error, 'actors_username_domain_key'))
+          throw error;
+        return false;
+      }
+    };
+    // Again first: the row with the name may be this very actor's, stored
+    // by another request at the same time, which its uri finds now.
+    if (!(await saveNamed()) && !(await saveNamed())) await save(null);
     const actor = await this.actors.findOneByOrFail({ uri: input.uri });
     this.events.emit(ACTOR_EVENTS.remoteStored, {
       actorId: actor.id,
