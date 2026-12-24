@@ -110,8 +110,8 @@ rules. No answer may be kept by a shared cache.
 | Like, take back a like | `PUT`, `DELETE {base}/group-members-api/posts/like?uri=` |
 | A post's comments | `GET {base}/group-members-api/posts/comments?uri=` |
 | Who reacted to a comment | `GET {base}/group-members-api/comments/reactions?uri=` (`?cursor=`, `?limit=`) |
-| Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content", "media", "sticker", "as"}` |
-| Post | `POST {base}/group-members-api/groups/{slug}/posts`, `{"content", "media", "sticker", "visibility", "as", "pinned"}` |
+| Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content", "media", "sticker", "as", "draft"}` |
+| Post | `POST {base}/group-members-api/groups/{slug}/posts`, `{"content", "media", "sticker", "visibility", "as", "pinned", "draft"}` |
 | The sticker packs its members send from | `GET {base}/group-members-api/groups/{slug}/stickers` |
 | Edit one's own post or comment | `PATCH {base}/group-members-api/posts?uri=`, `{"content"}` |
 | Delete a post, one's own or as a moderator | `DELETE {base}/group-members-api/posts?uri=` |
@@ -123,6 +123,11 @@ Pictures (`media`, and a `sticker` of the asking server) are sent as their
 addresses, `{"url", "alt"}`: the group's server copies all of them before it
 stores the post, or posts nothing (422 `PICTURES_UNAVAILABLE`). A sticker of
 the group's packs is sent as its `{"id"}`.
+
+`draft` is the asking server's own id (a UUID) of what the person writes: sent
+again within a week, it is stored once and answered as it is now. Posts and
+comments carry it back to that server alone, and only when the person wrote
+as themselves.
 
 Posts and comments are named by their ActivityPub id (`uri`). What the
 group's moderators decide goes the other way, from the group's actor to the

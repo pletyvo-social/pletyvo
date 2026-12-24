@@ -66,6 +66,14 @@ const hasContent = (input: {
   sticker?: unknown;
 }) => !!input.sticker || input.content !== null || input.media.length > 0;
 
+const draftSchema = z
+  .uuid()
+  .toLowerCase()
+  .optional()
+  .describe(
+    "The asking server's id of what the person writes: sent again, it is posted once, and answered as it was.",
+  );
+
 /** `POST /group-members-api/groups/{slug}/posts`. */
 export const remotePostInputSchema = z
   .strictObject({
@@ -76,6 +84,7 @@ export const remotePostInputSchema = z
       ),
     media: mediaSchema,
     sticker: stickerSchema,
+    draft: draftSchema,
     visibility: z
       .enum(['public', 'members', 'wall_only'])
       .describe('Who may read it, as a post of the group says it.'),
@@ -114,6 +123,7 @@ export const remoteCommentInputSchema = z
       ),
     media: mediaSchema,
     sticker: stickerSchema,
+    draft: draftSchema,
     as: asSchema,
   })
   .refine(hasContent, TEXT_OR_PHOTO)

@@ -4568,6 +4568,10 @@ paths:
                       required:
                         - url
                       additionalProperties: false
+                draft:
+                  description: "The asking server's id of what the person writes: sent again, it is posted once, and answered as it was."
+                  type: string
+                  format: uuid
                 visibility:
                   type: string
                   enum:
@@ -5527,6 +5531,10 @@ paths:
                       required:
                         - url
                       additionalProperties: false
+                draft:
+                  description: "The asking server's id of what the person writes: sent again, it is posted once, and answered as it was."
+                  type: string
+                  format: uuid
                 as:
                   description: "Whom to write as, by ActivityPub id: a persona of the person's in the group, or the group itself. Left out: the person."
                   type: string
@@ -12238,6 +12246,10 @@ components:
             - delete
             - pin
           additionalProperties: false
+        draft:
+          description: The asking server's id of it, when someone of that server sent it as themselves within the last week.
+          type: string
+          format: uuid
       required:
         - uri
         - author
@@ -12581,6 +12593,10 @@ components:
             - edit
             - delete
           additionalProperties: false
+        draft:
+          description: The asking server's id of it, when someone of that server sent it as themselves within the last week.
+          type: string
+          format: uuid
       required:
         - uri
         - postUri
@@ -14241,6 +14257,10 @@ components:
             - delete
             - pin
           additionalProperties: false
+        draft:
+          description: The asking server's id of it, when someone of that server sent it as themselves within the last week.
+          type: string
+          format: uuid
       required:
         - uri
         - author

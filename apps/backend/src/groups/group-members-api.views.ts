@@ -159,6 +159,12 @@ export const remoteGroupPostSchema = z
       .describe(
         "What the asking person may do with it, on a group's wall. Older servers leave it out.",
       ),
+    draft: z
+      .uuid()
+      .optional()
+      .describe(
+        "The asking server's id of it, when someone of that server sent it as themselves within the last week.",
+      ),
   })
   .meta({ id: 'RemoteGroupPost' });
 export type RemoteGroupPost = z.infer<typeof remoteGroupPostSchema>;
@@ -294,6 +300,12 @@ export const remoteCommentSchema = z
       .optional()
       .describe(
         "What the asking person may do with it, on a group's wall. Older servers leave it out.",
+      ),
+    draft: z
+      .uuid()
+      .optional()
+      .describe(
+        "The asking server's id of it, when someone of that server sent it as themselves within the last week.",
       ),
   })
   .meta({ id: 'RemoteComment' });

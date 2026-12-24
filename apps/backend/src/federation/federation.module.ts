@@ -71,6 +71,8 @@ import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
+import { RelayedWrite } from './relayed-write.entity.js';
+import { RelayedWrites } from './relayed-writes.js';
 import { RemotePictures } from './remote-pictures.js';
 import { UnusablePictures } from './unusable-pictures.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
@@ -108,6 +110,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       GroupSettings,
       GroupMember,
       EndedGroupMembership,
+      RelayedWrite,
       RemoteGroup,
       Post,
       PostLike,
@@ -183,6 +186,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     MembershipCopies,
     BetweenServers,
     RemotePictures,
+    RelayedWrites,
     RemoteWallPosts,
     RemoteActorPicturesJobs,
     RemoteActorPicturesProcessor,
@@ -205,6 +209,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     SignedFetch,
     BetweenServers,
     RemotePictures,
+    RelayedWrites,
     RemoteWallPosts,
     RemoteActorPicturesJobs,
   ],

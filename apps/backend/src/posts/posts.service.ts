@@ -24,6 +24,7 @@ import {
   reactionChange,
 } from '../federation/federation-outbox.js';
 import { GroupPeers } from '../federation/group-peers.js';
+import { RelayedWrites } from '../federation/relayed-writes.js';
 import { RemoteActors } from '../federation/remote-actors.js';
 import { lockGroup } from '../groups/group-lock.js';
 import { Group } from '../groups/group.entity.js';
@@ -144,10 +145,15 @@ const invalidMedia = () =>
     'errors.media.invalidMedia',
   );
 
+/** Someone of another server sent what is stored here already, as this. */
+export class AlreadyWritten extends Error {}
+
 /** What someone of another server writes with that the app's own input has no word for. */
 interface WrittenElsewhere {
   /** The copy here (its media id, theirs) of a sticker from a pack on their server. */
   stickerCopy?: string | null;
+  /** What their server names it by, so one sent again is stored once (RelayedWrites). */
+  draft?: string;
 }
 
 @Injectable()
@@ -178,13 +184,14 @@ export class PostsService {
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
     private readonly outbox: Outbox<EntityManager>,
+    private readonly relayed: RelayedWrites,
   ) {}
 
   async createOnWall(
     user: Viewer,
     wallName: string,
     input: CreatePostInput,
-    { stickerCopy = null }: WrittenElsewhere = {},
+    { stickerCopy = null, draft }: WrittenElsewhere = {},
   ): Promise<PostView> {
     const wall = await this.walls.byName(wallName, user);
     if (
@@ -203,6 +210,7 @@ export class PostsService {
     }
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
+      await this.writtenOnce(manager, user, wall.actor.id, id, draft);
       const author = await this.postAs.resolve(manager, user, wall, input.as, {
         post: true,
       });
@@ -512,7 +520,7 @@ export class PostsService {
     user: Viewer,
     postId: string,
     input: CreateCommentInput,
-    { stickerCopy = null }: WrittenElsewhere = {},
+    { stickerCopy = null, draft }: WrittenElsewhere = {},
   ): Promise<CommentView> {
     const { post, wall } = await this.visible(postId, user);
     if (post.replyToPostId) throw postNotFound();
@@ -549,6 +557,7 @@ export class PostsService {
     }
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
+      await this.writtenOnce(manager, user, post.wallActorId, id, draft);
       // The persona first, as its deletion takes it first, then the post.
       const author = await this.postAs.resolve(manager, user, wall, input.as);
       await this.stickers.checkSend(manager, user, input.stickerId);
@@ -587,6 +596,14 @@ export class PostsService {
       [await this.posts.findOneByOrFail({ id })],
       user,
     );
+    return view;
+  }
+
+  /** One comment, if the viewer may read its post. */
+  async getComment(id: string, viewer: Viewer): Promise<CommentView> {
+    const { post } = await this.visible(id, viewer, { ownComment: true });
+    if (!post.replyToPostId) throw postNotFound();
+    const [view] = await this.commentViews([post], viewer);
     return view;
   }
 
@@ -1417,6 +1434,20 @@ export class PostsService {
       [mediaIds],
     );
     if (inAlbums.length > 0) throw invalidMedia();
+  }
+
+  /** Within the transaction that stores `draft` as the post `id`: throws AlreadyWritten when it is stored. */
+  private async writtenOnce(
+    manager: EntityManager,
+    user: Viewer,
+    groupActorId: string,
+    id: string,
+    draftId: string | undefined,
+  ): Promise<void> {
+    if (!draftId) return;
+    const draft = { actorId: user.actorId, groupActorId, draftId };
+    if (!(await this.relayed.claim(manager, draft, this.urls.post(id))))
+      throw new AlreadyWritten();
   }
 
   /** Pictures claimed with `claimMedia()`, in the order given. */

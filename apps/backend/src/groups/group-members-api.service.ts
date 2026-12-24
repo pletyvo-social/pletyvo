@@ -6,6 +6,7 @@ import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import type { Viewer } from '../common/viewer.js';
 import { GroupPeers } from '../federation/group-peers.js';
+import { RelayedWrites } from '../federation/relayed-writes.js';
 import { Budget, inTurns } from '../federation/relay-budget.js';
 import { RemotePictures } from '../federation/remote-pictures.js';
 import { SignerLimits } from '../rate-limit/signer-limits.js';
@@ -15,7 +16,7 @@ import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
 import type { PageQuery } from '../posts/post.schemas.js';
 import type { CommentView, PostView } from '../posts/post.views.js';
-import { PostsService } from '../posts/posts.service.js';
+import { AlreadyWritten, PostsService } from '../posts/posts.service.js';
 import { cannotPostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import type {
@@ -91,6 +92,7 @@ export class GroupMembersApiService {
     private readonly pictures: RemotePictures,
     private readonly stickers: StickersService,
     private readonly limits: SignerLimits,
+    private readonly relayed: RelayedWrites,
     @InjectRepository(Post) private readonly rows: Repository<Post>,
   ) {}
 
@@ -132,7 +134,10 @@ export class GroupMembersApiService {
       viewerOf(signer),
       page,
     );
-    return { items: found.items.map(post), nextCursor: found.nextCursor };
+    return {
+      items: await this.named(signer, found.items.map(post)),
+      nextCursor: found.nextCursor,
+    };
   }
 
   async memberList(
@@ -303,27 +308,41 @@ export class GroupMembersApiService {
   async createPost(
     signer: Actor,
     slug: string,
-    { as, visibility, media, sticker, ...input }: RemotePostInput,
+    { as, visibility, media, sticker, draft, ...input }: RemotePostInput,
   ): Promise<RemoteGroupPost> {
-    const { actor: group } = await this.groups.find(slug);
-    const { stickerCopy, ...sent } = await this.copied(
+    return this.once(
       signer,
-      group.id,
-      media,
-      sticker,
-    );
-    const made = await this.posts.createOnWall(
-      viewerOf(signer),
-      group.username!,
-      {
-        ...input,
-        visibility: visibility === 'members' ? 'followers' : visibility,
-        as: await this.actorIdOf(as),
-        ...sent,
+      draft,
+      async () => {
+        const { actor: group } = await this.groups.find(slug);
+        const { stickerCopy, ...sent } = await this.copied(
+          signer,
+          group.id,
+          media,
+          sticker,
+        );
+        const made = await this.posts.createOnWall(
+          viewerOf(signer),
+          group.username!,
+          {
+            ...input,
+            visibility: visibility === 'members' ? 'followers' : visibility,
+            as: await this.actorIdOf(as),
+            ...sent,
+          },
+          { stickerCopy, draft },
+        );
+        const [view] = await this.named(signer, [post(made)]);
+        return view;
       },
-      { stickerCopy },
+      async (row) => {
+        if (row.replyToPostId) throw postNotFound();
+        const [view] = await this.named(signer, [
+          post(await this.posts.get(row.id, viewerOf(signer))),
+        ]);
+        return view;
+      },
     );
-    return post(made);
   }
 
   /**
@@ -431,23 +450,77 @@ export class GroupMembersApiService {
 
   async comment(
     signer: Actor,
-    { uri, as, content, media, sticker }: RemoteCommentInput,
+    { uri, as, content, media, sticker, draft }: RemoteCommentInput,
   ): Promise<RemoteComment> {
-    const row = await this.byUri(uri, { people: false });
-    const { stickerCopy, ...sent } = await this.copied(
+    return this.once(
       signer,
-      row.wallActorId,
-      media,
-      sticker,
+      draft,
+      async () => {
+        const row = await this.byUri(uri, { people: false });
+        const { stickerCopy, ...sent } = await this.copied(
+          signer,
+          row.wallActorId,
+          media,
+          sticker,
+        );
+        const made = await this.posts.createComment(
+          viewerOf(signer),
+          row.id,
+          { content, as: await this.actorIdOf(as), ...sent },
+          { stickerCopy, draft },
+        );
+        const [view] = await this.commentsOf(signer, row, [made]);
+        return view;
+      },
+      async (row) => {
+        const parent = await this.byUri(uri, { people: false });
+        if (row.replyToPostId !== parent.id) throw postNotFound();
+        const [view] = await this.commentsOf(signer, parent, [
+          await this.posts.getComment(row.id, viewerOf(signer)),
+        ]);
+        return view;
+      },
     );
-    const made = await this.posts.createComment(
-      viewerOf(signer),
-      row.id,
-      { content, as: await this.actorIdOf(as), ...sent },
-      { stickerCopy },
+  }
+
+  /**
+   * Writes what the person's server names `draft` once: one stored already
+   * (its answer was lost, or it is being stored by a request at the same
+   * time) is answered as it is now; deleted since, it is a 404.
+   */
+  private async once<T>(
+    signer: Actor,
+    draft: string | undefined,
+    write: () => Promise<T>,
+    read: (row: Post) => Promise<T>,
+  ): Promise<T> {
+    const again = async () => {
+      const uri = draft && (await this.relayed.written(signer.id, draft));
+      return uri
+        ? read(await this.byUri(uri, { comments: true, people: false }))
+        : null;
+    };
+    const before = await again();
+    if (before) return before;
+    try {
+      return await write();
+    } catch (error) {
+      const now = error instanceof AlreadyWritten && (await again());
+      if (now) return now;
+      throw error;
+    }
+  }
+
+  /** The posts, each with the draft the asking person's server sent it as, when one did. */
+  private async named(
+    signer: Actor,
+    posts: RemoteGroupPost[],
+  ): Promise<RemoteGroupPost[]> {
+    const drafts = await this.relayed.draftsOf(
+      signer,
+      posts.map(({ uri }) => uri),
     );
-    const [view] = await this.commentsOf(signer, row, [made]);
-    return view;
+    return posts.map((item) => ({ ...item, draft: drafts.get(item.uri) }));
   }
 
   /** Deletes a comment the asking person wrote (or may delete, as a moderator could). */
@@ -541,7 +614,9 @@ export class GroupMembersApiService {
       signer,
       views.map((view) => view.id),
     );
+    const drafts = await this.relayed.draftsOf(signer, [...uris.values()]);
     return views.map((view) => ({
+      draft: drafts.get(uris.get(view.id)!),
       uri: uris.get(view.id)!,
       postUri: parent.uri,
       author: actor(view.author),

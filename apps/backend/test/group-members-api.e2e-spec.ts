@@ -3,6 +3,8 @@ import sharp from 'sharp';
 import type { Repository } from 'typeorm';
 import { Actor } from '../src/actors/actor.entity.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
+import { newId } from '../src/common/ids.js';
+import { RelayedWrites } from '../src/federation/relayed-writes.js';
 import { PostLike } from '../src/posts/post-like.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { remoteHandle, signedApi } from './support/remote-friends.js';
@@ -976,6 +978,59 @@ describe('The API between servers for group members (e2e)', () => {
       // Another group's pack stays with its members.
       const other = await group();
       await api('GET', `/groups/${other.slug}/stickers`).expect(403);
+    });
+
+    it('posts a draft once, however often it is sent, and names it to its server alone', async () => {
+      const { owner, slug, open } = await member();
+      const draft = newId();
+      const [one, two] = await Promise.all([
+        write(slug, { content: 'Once', draft }).expect(201),
+        write(slug, { content: 'Once', draft }).expect(201),
+      ]);
+      expect(two.body.uri).toBe(one.body.uri);
+      expect(one.body.draft).toBe(draft);
+      const wall = (await api('GET', `/groups/${slug}/posts`).expect(200)).body
+        .items as { uri: string; draft?: string }[];
+      expect(wall.filter((p) => p.draft === draft).map((p) => p.uri)).toEqual([
+        one.body.uri,
+      ]);
+      expect(wall.find((p) => p.uri === open)!.draft).toBeUndefined();
+
+      // As the group, the draft would tell who wrote it.
+      await promote(slug, 'moderator');
+      const asGroup = await write(slug, {
+        content: 'We',
+        as: await groupUri(slug),
+        draft: newId(),
+      }).expect(201);
+      expect(asGroup.body.draft).toBeUndefined();
+
+      const said = {
+        uri: one.body.uri as string,
+        content: 'Me too',
+        draft: newId(),
+      };
+      const first = await api('POST', '/posts/comments', said).expect(201);
+      const again = await api('POST', '/posts/comments', said).expect(201);
+      expect(again.body.uri).toBe(first.body.uri);
+      expect(again.body.draft).toBe(said.draft);
+
+      // Deleted since, it does not come back.
+      await http()
+        .delete(`/api/v1/posts/${(one.body.uri as string).split('/').pop()!}`)
+        .set(owner.auth)
+        .expect(204);
+      await write(slug, { content: 'Once', draft }).expect(404);
+    });
+
+    it('forgets drafts after a week', async () => {
+      const { slug } = await member();
+      const draft = newId();
+      await write(slug, { content: 'Old', draft }).expect(201);
+      const writes = t.app.get(RelayedWrites);
+      await writes.cleanUp();
+      t.clock.advance(8 * 24 * 60 * 60 * 1000);
+      expect(await writes.cleanUp()).toBeGreaterThan(0);
     });
   });
 });
