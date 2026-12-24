@@ -1,5 +1,7 @@
 import { Group as GroupSettings } from '../groups/group.entity.js';
+import { GroupNotices } from './group-notices.js';
 import { GroupPeers } from './group-peers.js';
+import { RemoteGroupNotices } from './remote-group-notices.js';
 import { GroupMembershipFederation } from './group-membership-federation.js';
 import { MembershipCopies } from './membership-copies.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
@@ -181,6 +183,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteMessages,
     GroupPeers,
     GroupMembershipFederation,
+    GroupNotices,
+    RemoteGroupNotices,
     ActorFederation,
     RemoteGroupMemberships,
     MembershipCopies,

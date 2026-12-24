@@ -5,6 +5,7 @@ import type { InboxContext, NodeInfo } from '@fedify/fedify';
 import {
   Accept,
   Activity,
+  Announce,
   Create,
   Delete,
   EmojiReact,
@@ -30,6 +31,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteGroupNotices } from './remote-group-notices.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
@@ -59,6 +61,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly remoteActorUpdates: RemoteActorUpdates,
     private readonly remoteMessages: RemoteMessages,
     private readonly remoteGroups: RemoteGroupMemberships,
+    private readonly notices: RemoteGroupNotices,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
@@ -211,6 +214,11 @@ export class FederationRoutes implements OnModuleInit {
           if (!(await this.remoteMessages.deleted(ctx, activity)))
             await this.remotePosts.deleted(ctx, activity);
         }),
+      )
+      // What a group of another server tells a member of it here.
+      .on(
+        Announce,
+        unlessBlocked((ctx, announce) => this.notices.announced(ctx, announce)),
       )
       .on(
         Activity,

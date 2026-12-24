@@ -1,12 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { Outbox } from '@nestjs/outbox';
+import {
+  type EntityManager,
+  In,
+  IsNull,
+  MoreThanOrEqual,
+  Repository,
+} from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
+import { groupNotice } from '../federation/federation-outbox.js';
+import { UndoneLike } from '../federation/undone-like.entity.js';
 import { Follow } from '../follows/follow.entity.js';
 import { FRIEND_EVENTS, type FriendEvent } from '../friends/friend.events.js';
 import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
 import { GroupMember } from '../groups/group-member.entity.js';
+import {
+  isNoticeType,
+  NOTICE_EVENTS,
+  type NoticeOver,
+  type NoticeTold,
+} from '../groups/group-notice.js';
 import { Group } from '../groups/group.entity.js';
 import { canWriteAsGroup, type MemberStatus } from '../groups/group-options.js';
 import { Persona } from '../personas/persona.entity.js';
@@ -51,6 +66,9 @@ export class NotificationListeners {
     @InjectRepository(Persona)
     private readonly personas: Repository<Persona>,
     @InjectRepository(Group) private readonly groups: Repository<Group>,
+    @InjectRepository(UndoneLike)
+    private readonly undone: Repository<UndoneLike>,
+    private readonly outbox: Outbox<EntityManager>,
     private readonly live: NotificationStream,
   ) {}
 
@@ -115,6 +133,18 @@ export class NotificationListeners {
       await this.notifications.unnotifyPost(postId);
       // A deleted share: its repost is told about the original, not about it.
       await this.notifications.unnotify(`repost:${postId}`);
+      const share = await this.posts.findOneBy({ id: postId });
+      const original =
+        share?.sharedPostId &&
+        (await this.posts.findOneBy({ id: share.sharedPostId }));
+      if (!share || !original) return;
+      await this.elsewhere('over', {
+        type: 'repost',
+        recipientActorId: await this.recipientOf(original),
+        actorId: share.authorActorId,
+        postId: original.id,
+        sourceKey: `repost:${postId}`,
+      });
     });
   }
 
@@ -130,45 +160,60 @@ export class NotificationListeners {
         id: postId,
         deletedAt: IsNull(),
       });
-      if (!comment?.replyToPostId) return;
-      const post = await this.posts.findOneBy({ id: comment.replyToPostId });
-      if (!post) return;
-      const answered =
-        comment.replyToCommentId &&
-        (await this.posts.findOneBy({
-          id: comment.replyToCommentId,
-          deletedAt: IsNull(),
-        }));
-      const replied = answered ? await this.recipientOf(answered) : null;
-      const tell = async (
-        type: 'reply' | 'comment',
-        recipient: string | null,
-      ) => {
-        // Not of what they said themselves, through any of their names.
-        if (!recipient || recipient === writerOf(comment)) return;
+      if (!comment) return;
+      for (const input of await this.toldOf(comment))
         await this.notify(
-          {
-            type,
-            recipientActorId: recipient,
-            actorId: comment.authorActorId,
-            postId: post.id,
-            commentId: comment.id,
-            sourceKey: `${type}:${comment.id}`,
-          },
+          input,
           // Its post's deletion takes the comment with it.
           () => this.posts.existsBy({ id: comment.id, deletedAt: IsNull() }),
         );
-      };
-      await tell('reply', replied);
-      const author = await this.recipientOf(post);
-      if (author !== replied) await tell('comment', author);
     });
+  }
+
+  /** Whom a comment tells, and what; not who wrote it, through any of their names. */
+  private async toldOf(comment: Post): Promise<NotifyInput[]> {
+    const post =
+      comment.replyToPostId &&
+      (await this.posts.findOneBy({ id: comment.replyToPostId }));
+    if (!post) return [];
+    const answered =
+      comment.replyToCommentId &&
+      (await this.posts.findOneBy({
+        id: comment.replyToCommentId,
+        deletedAt: IsNull(),
+      }));
+    const replied = answered ? await this.recipientOf(answered) : null;
+    const author = await this.recipientOf(post);
+    const told: [NotifyInput['type'], string | null][] = [
+      ['reply', replied],
+      ['comment', author === replied ? null : author],
+    ];
+    return told.flatMap(([type, recipientActorId]) =>
+      recipientActorId && recipientActorId !== writerOf(comment)
+        ? [
+            {
+              type,
+              recipientActorId,
+              actorId: comment.authorActorId,
+              postId: post.id,
+              commentId: comment.id,
+              sourceKey: `${type}:${comment.id}`,
+            },
+          ]
+        : [],
+    );
   }
 
   /** A comment, and its likes, are told no more once it is gone. */
   @OnEvent(POST_EVENTS.commentDeleted)
   commentDeleted({ postId }: PostEvent): Promise<void> {
-    return this.safely(() => this.notifications.unnotifyComment(postId));
+    return this.safely(async () => {
+      await this.notifications.unnotifyComment(postId);
+      const comment = await this.posts.findOneBy({ id: postId });
+      if (comment)
+        for (const input of await this.toldOf(comment))
+          await this.elsewhere('over', input);
+    });
   }
 
   /** A like of a post or a comment tells its author. */
@@ -205,12 +250,13 @@ export class NotificationListeners {
   /** Unless the like is given again by now (`unnotifyLike()`). */
   @OnEvent(POST_EVENTS.unliked)
   postUnliked({ postId, actorId }: LikeEvent): Promise<void> {
-    return this.safely(() =>
-      this.notifications.unnotifyLike(`like:${actorId}:${postId}`, {
+    return this.safely(async () => {
+      await this.notifications.unnotifyLike(`like:${actorId}:${postId}`, {
         postId,
         actorId,
-      }),
-    );
+      });
+      await this.takenBack('like', postId, actorId);
+    });
   }
 
   /**
@@ -249,12 +295,13 @@ export class NotificationListeners {
   /** Unless the person reacted again by now (`unnotifyReaction()`). */
   @OnEvent(POST_EVENTS.unreacted)
   commentUnreacted({ postId, actorId }: ReactionEvent): Promise<void> {
-    return this.safely(() =>
-      this.notifications.unnotifyReaction(`reaction:${actorId}:${postId}`, {
-        postId,
-        actorId,
-      }),
-    );
+    return this.safely(async () => {
+      await this.notifications.unnotifyReaction(
+        `reaction:${actorId}:${postId}`,
+        { postId, actorId },
+      );
+      await this.takenBack('reaction', postId, actorId);
+    });
   }
 
   /**
@@ -320,12 +367,7 @@ export class NotificationListeners {
   @OnEvent(GROUP_EVENTS.joinRequested)
   groupJoinRequested(event: GroupEvent): Promise<void> {
     return this.safely(async () => {
-      const moderators = await this.members.findBy({
-        groupActorId: event.groupId,
-        status: 'active',
-        role: In(MODERATOR_ROLES),
-      });
-      for (const moderator of moderators) {
+      for (const moderator of await this.moderatorsOf(event.groupId)) {
         await this.notify(
           {
             type: 'group_join_request',
@@ -348,6 +390,14 @@ export class NotificationListeners {
         `group_join_request:${event.membershipId}`,
       );
       await this.notifications.unnotify(`group_invite:${event.membershipId}`);
+      for (const { memberActorId } of await this.moderatorsOf(event.groupId))
+        await this.elsewhere('over', {
+          type: 'group_join_request',
+          recipientActorId: memberActorId,
+          actorId: event.memberActorId,
+          groupId: event.groupId,
+          sourceKey: `group_join_request:${event.membershipId}`,
+        });
     });
   }
 
@@ -411,6 +461,106 @@ export class NotificationListeners {
     undo?: () => Promise<void>,
   ): Promise<void> {
     await this.notifications.notify(input, { current, undo });
+    await this.elsewhere('told', input);
+  }
+
+  /**
+   * What a member on another server would be told of what is on the wall of
+   * a group here, or was: their server is (GroupNotices), and tells them.
+   * Nothing for anyone here, nor about anything else.
+   */
+  private async elsewhere(
+    change: 'told' | 'over',
+    input: Omit<NotifyInput, 'recipientActorId'> & {
+      recipientActorId: string | null;
+    },
+  ): Promise<void> {
+    const { type, recipientActorId, actorId } = input;
+    if (!isNoticeType(type) || !recipientActorId) return;
+    if (recipientActorId === actorId) return;
+    const recipient = await this.actors.findOneBy({ id: recipientActorId });
+    if (!recipient || recipient.domain === null) return;
+    const post = input.postId
+      ? await this.posts.findOneBy({ id: input.postId })
+      : null;
+    const group = await this.actors.findOneBy({
+      id: input.groupId ?? post?.wallActorId ?? recipient.id,
+      type: 'group',
+      domain: IsNull(),
+    });
+    if (!group) return;
+    const written = type === 'comment' || type === 'reply';
+    const answered =
+      type === 'reply' &&
+      (await this.posts.findOneBy({ id: input.commentId! }));
+    await this.posts.manager.transaction(async (manager) => {
+      await this.outbox.add(
+        manager,
+        groupNotice(change, {
+          type,
+          groupId: group.id,
+          recipientActorId,
+          actorId,
+          subjectId: answered
+            ? (answered.replyToCommentId ?? null)
+            : written
+              ? post!.id
+              : (input.commentId ?? post?.id ?? null),
+          sourceId: written
+            ? input.commentId!
+            : type === 'repost' || type === 'group_join_request'
+              ? input.sourceKey.slice(type.length + 1)
+              : null,
+        }),
+      );
+    });
+  }
+
+  /** A like or a reaction taken back: over for its author's server, when that was told. */
+  private async takenBack(
+    type: 'like' | 'reaction',
+    postId: string,
+    actorId: string,
+  ): Promise<void> {
+    const post = await this.posts.findOneBy({ id: postId });
+    if (!post) return;
+    await this.elsewhere('over', {
+      type,
+      recipientActorId: await this.recipientOf(post),
+      actorId,
+      postId: post.replyToPostId ?? post.id,
+      commentId: post.replyToPostId ? post.id : null,
+      sourceKey: `${type}:${actorId}:${postId}`,
+    });
+  }
+
+  /** What a group's server told for a member of it here (RemoteGroupNotices). */
+  @OnEvent(NOTICE_EVENTS.told)
+  noticeTold({ groupUri, said, ...input }: NoticeTold): Promise<void> {
+    return this.safely(() =>
+      this.notifications.notify(input, {
+        // Said to be over since, however late this was read.
+        current: async () =>
+          !(await this.undone.existsBy({
+            uri: input.activityUri,
+            actorUri: groupUri,
+            createdAt: MoreThanOrEqual(said),
+          })),
+      }),
+    );
+  }
+
+  @OnEvent(NOTICE_EVENTS.over)
+  noticeOver({ sourceKey }: NoticeOver): Promise<void> {
+    return this.safely(() => this.notifications.unnotify(sourceKey));
+  }
+
+  private moderatorsOf(groupActorId: string): Promise<GroupMember[]> {
+    return this.members.findBy({
+      groupActorId,
+      status: 'active',
+      role: In(MODERATOR_ROLES),
+    });
   }
 
   private membershipIs(

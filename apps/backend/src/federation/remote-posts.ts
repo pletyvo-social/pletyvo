@@ -330,6 +330,35 @@ export class RemotePosts {
   }
 
   /**
+   * Keeps a comment that the server of the group whose wall `post` is on
+   * says `author`, of another server than this, wrote there
+   * (RemoteGroupNotices); the one kept already as it is.
+   */
+  async keepComment(
+    post: Post,
+    author: Actor,
+    note: RemoteNote,
+  ): Promise<Post | null> {
+    const { comment } = await this.repliedTo(note);
+    const id = newId();
+    const stored = await this.db.transaction(
+      async (manager) =>
+        (await lockLivePostOrComment(manager, post)) &&
+        this.store(manager, note, {
+          id,
+          authorActorId: author.id,
+          wallActorId: post.wallActorId,
+          visibility: post.visibility,
+          replyToPostId: post.id,
+          replyToCommentId:
+            comment?.replyToPostId === post.id ? comment.id : null,
+        }),
+    );
+    if (stored) await this.queuePictures(id, note, null);
+    return this.posts.findOneBy({ uri: note.uri });
+  }
+
+  /**
    * Its author edits a post stored here: its words change, as the Note
    * reads now (fetched when the Update names it by id only), and it reads
    * as edited, when the Note says (`updated`); an edit older than the one

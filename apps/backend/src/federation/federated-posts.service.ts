@@ -594,7 +594,13 @@ export class FederatedPosts {
     {
       signal,
       hidden: knownHidden,
-    }: { signal?: AbortSignal; hidden?: ReadonlySet<string> } = {},
+      addressed: withReaders = true,
+    }: {
+      signal?: AbortSignal;
+      hidden?: ReadonlySet<string>;
+      /** False: without whom they are for, which what carries them says. */
+      addressed?: boolean;
+    } = {},
   ): Promise<Note[]> {
     if (posts.length === 0) return [];
     const sharedIds = [
@@ -653,7 +659,7 @@ export class FederatedPosts {
         [
           ...new Set(
             [...parents.values()]
-              .filter((parent) => parent.visibility !== 'public')
+              .filter((parent) => withReaders && parent.visibility !== 'public')
               .map((parent) => parent.authorActorId),
           ),
         ]
@@ -775,7 +781,7 @@ export class FederatedPosts {
         ...(parent && answers && { contexts: [new URL(parent.uri)] }),
         // FEP-044f and Misskey's quotes; the RE: line is for servers without.
         quoteUrl: quote ? new URL(quote) : null,
-        ...addressed,
+        ...(withReaders && addressed),
         audience: wall,
         // No contentMap: the post's language isn't known, and documents
         // mustn't change with the Accept-Language of who fetches them.

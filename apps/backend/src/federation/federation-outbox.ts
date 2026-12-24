@@ -11,6 +11,7 @@ import {
   type ReactionEvent,
 } from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
+import type { GroupNotice } from '../groups/group-notice.js';
 
 /**
  * What other servers are sent goes through the outbox
@@ -380,6 +381,28 @@ export function groupMemberChange(
     GROUP_MEMBER_TOPICS[kind],
     pairKey(change.groupActorId, change.memberActorId),
     change,
+  );
+}
+
+/** Topics of what a group's member on another server is told of (GroupNotices). */
+export const NOTICE_TOPICS = {
+  told: 'group_notice.told',
+  over: 'group_notice.over',
+} as const;
+
+/**
+ * Something that happened, or is over, for a member of a group here on
+ * another server; in order per member and thing.
+ */
+export function groupNotice(
+  change: keyof typeof NOTICE_TOPICS,
+  notice: GroupNotice,
+): NewOutboxMessage<GroupNotice> {
+  const { type, recipientActorId, actorId, subjectId, sourceId } = notice;
+  return message(
+    NOTICE_TOPICS[change],
+    `notice:${recipientActorId} ${type} ${sourceId ?? `${actorId} ${subjectId}`}`,
+    notice,
   );
 }
 

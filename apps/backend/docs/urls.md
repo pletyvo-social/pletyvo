@@ -147,6 +147,23 @@ Each names the membership it is about in `instrument`:
 `{group}#memberships/{membership id}/{revision}`, without the revision when
 the membership ended (`Reject`, `Remove`).
 
+What a member would be notified of here goes to their inbox the same way,
+as an `Announce` by the group (`{group}#notices/{outbox message id}`), to
+servers whose `groupMembers` is 2 or more (`GroupNotices`). `to` is the
+member, `target` their post or comment it is about (the group, for a request
+to join), and `object` what happened, embedded whole:
+
+| What | `object` | Its id |
+| --- | --- | --- |
+| A comment, an answer | `Create` of the `Note` | `{group}#comments/{comment id}` |
+| A like | `Like` | `{group}#likes/{actor id}/{post id}` |
+| A reaction | `EmojiReact` | `{group}#reactions/{actor id}/{comment id}` |
+| A share | `Announce` | `{group}#shares/{share id}` |
+| Someone asks to join | `Join` | `{group}#requests/{membership id}` |
+| Any of these is over | `Undo` of it; `Delete` of a comment | `{group}#undos/{outbox message id}` |
+
+`published` says when: of two about the same thing, the later one holds.
+
 ## People of other servers
 
 A person of another Pletyvo server can open the page of a person here.
