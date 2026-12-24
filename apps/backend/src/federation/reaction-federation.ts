@@ -12,6 +12,7 @@ import {
 } from './federated-actors.service.js';
 import { consumer } from './federation-outbox.js';
 import { FederationService } from './federation.service.js';
+import { GroupNotices } from './group-notices.js';
 import { FederationHandOffs, type HandOff } from './hand-offs.js';
 import { recipientOf } from './friend-activities.js';
 import { friendsToReach } from './like-federation.js';
@@ -89,6 +90,7 @@ export class ReactionFederation {
     private readonly handOffs: FederationHandOffs,
     private readonly federated: FederatedActors,
     private readonly actors: ActorsService,
+    private readonly notices: GroupNotices,
     @InjectRepository(Post) private readonly posts: Repository<Post>,
   ) {}
 
@@ -135,6 +137,8 @@ export class ReactionFederation {
     if (!comment || comment.deletedAt) return;
     const author = await this.actors.findById(comment.authorActorId);
     if (!author || author.domain === null) return;
+    // The group whose wall it is on tells them.
+    if (await this.notices.tell(comment, author)) return;
     const reactor = await this.federated.findById(event.actorId, {
       ...options,
       friends: await friendsToReach(this.posts, comment),

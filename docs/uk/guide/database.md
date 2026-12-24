@@ -182,6 +182,8 @@ erDiagram
     text content_html
     text visibility "public | followers | wall_only"
     uuid reply_to_post_id FK
+    uuid reply_to_comment_id FK
+    text forgotten_source
     timestamptz created_at
     timestamptz edited_at
     timestamptz deleted_at
@@ -216,7 +218,7 @@ erDiagram
 
 ### Наліпки
 
-`sticker_packs.owner_actor_id` вказує на людину або групу. `stickers` задає порядок, підписи й посилання на файли в `media`. `sticker_collections` зберігає порядок доданих паків для кожної людини. Видимість перевіряється під час відкриття, додавання й надсилання. Зміна видимості, `removed_at` та `deleted_at` не приховують надіслані наліпки. Остаточне видалення адміністратором очищує `posts.sticker_id` у дописах і коментарях та видаляє файли.
+`sticker_packs.owner_actor_id` вказує на людину або групу. `stickers` задає порядок, підписи й посилання на файли в `media`. `sticker_collections` зберігає порядок доданих паків для кожної людини. Наліпка, надіслана з іншого сервера чи на нього, — це копія зображення (`posts.sticker_media_id`). Видимість перевіряється під час відкриття, додавання й надсилання. Зміна видимості, `removed_at` та `deleted_at` не приховують надіслані наліпки. Остаточне видалення адміністратором очищує `posts.sticker_id` у дописах і коментарях та видаляє файли.
 
 ### Фотоальбоми
 
@@ -276,6 +278,9 @@ erDiagram
     text role "member | moderator | admin | owner"
     text status "active | pending | invited | banned"
     timestamptz joined_at
+    uuid origin_id "its id on the group's server"
+    text origin_role "its role on the group's server"
+    int revision
     timestamptz created_at
     timestamptz updated_at
   }
@@ -462,7 +467,9 @@ erDiagram
 | `wall_actor_id` | На чиїй стіні: власній автора, іншої людини чи групи |
 | `content_source`, `content_html` | Текст, як його написали, і безпечний HTML із нього (усе екрановано, лише http(s)-посилання) |
 | `visibility` | `public`, `followers` або `wall_only` |
-| `reply_to_post_id` | Для коментарів, згодом |
+| `reply_to_post_id` | Для коментаря: допис, під яким він є |
+| `reply_to_comment_id` | Для коментаря-відповіді: коментар, на який він відповідає, під тим самим дописом. Рядок видаленого лишається, але вже не показується |
+| `forgotten_source` | Для копії написаного кимось звідси в групі на іншому сервері, забутої, коли тут не лишилося її учасників: слова автора, з якими вона повернеться. Інакше null |
 | `edited_at`, `deleted_at` | Видалення стирає текст і медіа, але лишає рядок, щоб федеративний id міг відповісти, що поста більше немає |
 
 Індекс стіни — `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: сторінка стіни — це `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, і вона не зсувається, коли з'являються нові пости.
@@ -487,9 +494,9 @@ erDiagram
 
 Група — це актор типу `group`: її slug, назва й опис лишаються в `actors`, оформлення — у `profile_appearance`. Рядок `groups` додає `topics` (до 5, з GIN-індексом для пошуку), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) і `created_by_actor_id`.
 
-`group_members` має один рядок на актора й групу з `role` (`member`, `moderator`, `admin`, `owner`) і `status` (`active`, `pending`, `invited`, `banned`). Роль вища за `member` буває лише в активних учасників, і кожен активний учасник має `joined_at`.
+`group_members` має один рядок на актора й групу з `role` (`member`, `moderator`, `admin`, `owner`) і `status` (`active`, `pending`, `invited`, `banned`). Роль вища за `member` буває лише в активних учасників, і кожен активний учасник має `joined_at`. `revision` зростає з кожною зміною ролі чи стану. У копії членства в групі на іншому сервері `role` завжди `member`, а роль на тому сервері — в `origin_role`: її показують, і місцеві правила зважають на неї лише тоді, коли вирішують, чи показувати заявки на вступ.
 
-`groups.hidden_from_search` не пускає групу в пошук груп, лічильники тем і пошук дописів для всіх, крім її учасників. Група рядка `group_members` — будь-який актор-група (`group_actor_id` вказує на `actors`): група тут або на іншому сервері Плетива, чиї учасники звідси зберігають копію свого членства. `remote_groups` зберігає невелику картку такої групи, поки хтось тут із нею пов'язаний: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, копії аватара й обкладинки (і звідки вони, `avatar_source`, `cover_source`), `members` і `refreshed_at`.
+`groups.hidden_from_search` не пускає групу в пошук груп, лічильники тем і пошук дописів для всіх, крім її учасників. Група рядка `group_members` — будь-який актор-група (`group_actor_id` вказує на `actors`): група тут або на іншому сервері Плетива, чиї учасники звідси зберігають копію свого членства. `remote_groups` зберігає невелику картку такої групи, поки хтось тут із нею пов'язаний: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, копії аватара й обкладинки (і звідки вони, `avatar_source`, `cover_source`), `members` і `refreshed_at`. Така копія має свій id на сервері групи (`origin_id`) і його `revision`; `ended_group_memberships` зберігає для кожної групи й людини звідси найновіший id, про який відомо, що членство завершено, тож запізніла звістка про нього нічого не змінює. `remote_stickers` зберігає для кожної групи й наліпки там копію її зображення тут. `relayed_writes` зберігає за id чернетки, надіслані між двома серверами, тож надіслана вдруге публікується один раз; старі щогодини прибирає окреме завдання.
 
 ### `media`
 
@@ -550,6 +557,10 @@ erDiagram
 | `MessageReactions` | `message_reactions` |
 | `CommentReactions` | `post_reactions`; сповіщення `reaction`, яке людина може вимкнути |
 | `MessageReactionRemovals` | `message_reaction_removals` |
+| `MembershipIds` | `ended_group_memberships`; `origin_id` і `revision` у `group_members` |
+| `CommentReplies` | `reply_to_comment_id` у `posts` |
+| `OriginRole` | `origin_role` у `group_members` |
+| `ForgottenWords` | `forgotten_source` у `posts` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

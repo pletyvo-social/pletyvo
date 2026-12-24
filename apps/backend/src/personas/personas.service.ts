@@ -32,7 +32,6 @@ import { ProfileAppearance } from '../profiles/profile-appearance.entity.js';
 import type { WrittenBy } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { Viewer } from '../common/viewer.js';
-import type { User } from '../users/user.entity.js';
 import { MAX_PERSONAS_PER_GROUP } from './persona-options.js';
 import { Persona } from './persona.entity.js';
 import { PersonaPolicy } from './persona.policy.js';
@@ -138,7 +137,7 @@ export class PersonasService {
   }
 
   /** The user's live personas in a group, while they're an active member. */
-  async mine(user: User, slug: string): Promise<PersonaList> {
+  async mine(user: Viewer, slug: string): Promise<PersonaList> {
     const { actor: group } = await this.groups.find(slug);
     if (!(await this.groups.roleOf(group.id, user.actorId))) throw notAMember();
     const rows = await this.personas.find({
@@ -157,7 +156,7 @@ export class PersonasService {
    * group allows them, up to MAX_PERSONAS_PER_GROUP live ones each.
    */
   async create(
-    user: User,
+    user: Viewer,
     slug: string,
     input: CreatePersonaInput,
   ): Promise<PersonaView> {
@@ -173,7 +172,7 @@ export class PersonasService {
           this.insert(manager, user, groupActor.id, input, keys),
         );
         this.activity.record('persona.created', {
-          userId: user.id,
+          userId: user.id ?? undefined,
           actorId: user.actorId,
           groupId: groupActor.id,
           targetActorId: actorId,
@@ -188,7 +187,7 @@ export class PersonasService {
   }
 
   async update(
-    user: User,
+    user: Viewer,
     name: string,
     input: UpdatePersonaInput,
   ): Promise<PersonaView> {
@@ -225,7 +224,7 @@ export class PersonasService {
       );
     });
     this.activity.record('persona.updated', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId: persona.groupActorId,
       targetActorId: persona.actorId,
@@ -240,7 +239,7 @@ export class PersonasService {
    * does, other servers told), and its name, bio and avatar with them.
    */
   async remove(
-    user: User,
+    user: Viewer,
     name: string,
     { withPosts }: DeletePersonaQuery = { withPosts: false },
   ): Promise<void> {
@@ -275,7 +274,7 @@ export class PersonasService {
       );
     }
     this.activity.record('persona.deleted', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId: persona.groupActorId,
       targetActorId: persona.actorId,
@@ -308,7 +307,7 @@ export class PersonasService {
   }
 
   /** A persona's card, by name or handle; deleted ones too. */
-  async view(name: string, viewer: User | null): Promise<PersonaView> {
+  async view(name: string, viewer: Viewer | null): Promise<PersonaView> {
     const persona = await this.byName(name);
     if (!persona) throw personaNotFound();
     return this.viewOf(persona.actorId, viewer);
@@ -316,7 +315,7 @@ export class PersonasService {
 
   private async insert(
     manager: EntityManager,
-    user: User,
+    user: Viewer,
     groupActorId: string,
     input: CreatePersonaInput,
     keys: Awaited<ReturnType<typeof generateActorKeys>>,
@@ -362,7 +361,7 @@ export class PersonasService {
    */
   private async mayCreate(
     manager: EntityManager,
-    user: User,
+    user: Viewer,
     group: Group,
   ): Promise<void> {
     if (!(await this.groups.roleOf(group.actorId, user.actorId, manager))) {
@@ -391,7 +390,7 @@ export class PersonasService {
   }
 
   /** A live persona the user may change; a 404 for anyone else. */
-  private async managed(user: User, name: string): Promise<Persona> {
+  private async managed(user: Viewer, name: string): Promise<Persona> {
     const persona = await this.byName(name);
     if (!persona || persona.deletedAt) throw personaNotFound();
     const role = await this.groups.roleOf(persona.groupActorId, user.actorId);
@@ -417,7 +416,7 @@ export class PersonasService {
    */
   private async lockManaged(
     manager: EntityManager,
-    user: User,
+    user: Viewer,
     persona: Persona,
   ): Promise<void> {
     await lockGroup(manager, persona.groupActorId);
@@ -450,7 +449,7 @@ export class PersonasService {
 
   private async viewOf(
     actorId: string,
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<PersonaView> {
     const persona = await this.find(actorId);
     if (!persona) throw personaNotFound();
@@ -460,7 +459,7 @@ export class PersonasService {
 
   private async views(
     rows: Persona[],
-    viewer: User | null,
+    viewer: Viewer | null,
   ): Promise<PersonaView[]> {
     if (rows.length === 0) return [];
     const groupIds = rows.map((row) => row.groupActorId);

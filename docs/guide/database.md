@@ -182,6 +182,8 @@ erDiagram
     text content_html
     text visibility "public | followers | wall_only"
     uuid reply_to_post_id FK
+    uuid reply_to_comment_id FK
+    text forgotten_source
     timestamptz created_at
     timestamptz edited_at
     timestamptz deleted_at
@@ -216,7 +218,7 @@ erDiagram
 
 ### Stickers
 
-`sticker_packs.owner_actor_id` identifies a person or group. `stickers` stores display order, captions and references to `media`. `sticker_collections` stores each person’s ordered collection. Visibility is checked when opening, collecting or sending. Visibility changes, `removed_at` and `deleted_at` leave sent stickers visible. An administrator’s permanent takedown clears `posts.sticker_id` on posts and comments and deletes the files.
+`sticker_packs.owner_actor_id` identifies a person or group. `stickers` stores display order, captions and references to `media`. `sticker_collections` stores each person’s ordered collection. A sticker sent from or to another server is a copied picture (`posts.sticker_media_id`). Visibility is checked when opening, collecting or sending. Visibility changes, `removed_at` and `deleted_at` leave sent stickers visible. An administrator’s permanent takedown clears `posts.sticker_id` on posts and comments and deletes the files.
 
 ### Photo albums
 
@@ -276,6 +278,9 @@ erDiagram
     text role "member | moderator | admin | owner"
     text status "active | pending | invited | banned"
     timestamptz joined_at
+    uuid origin_id "its id on the group's server"
+    text origin_role "its role on the group's server"
+    int revision
     timestamptz created_at
     timestamptz updated_at
   }
@@ -462,7 +467,9 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 | `wall_actor_id` | Whose wall it is on: the author's own, another person's, or a group's |
 | `content_source`, `content_html` | The text as written, and safe HTML made from it (everything escaped, only http(s) links) |
 | `visibility` | `public`, `followers` or `wall_only` |
-| `reply_to_post_id` | For comments, later |
+| `reply_to_post_id` | For a comment, the post it is under |
+| `reply_to_comment_id` | For a comment that answers another, that one, under the same post. One deleted since keeps its row and is shown as none |
+| `forgotten_source` | For a copy of what someone here wrote in a group of another server, forgotten once nobody here is a member: their words, to bring it back with. Null otherwise |
 | `edited_at`, `deleted_at` | Deleting erases the text and media but keeps the row, so the federated id can answer that the post is gone |
 
 The wall index is `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: a page of a wall is `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, and stays stable while new posts arrive.
@@ -487,9 +494,9 @@ Taking a photo out of its album, or deleting the album, leaves the picture attac
 
 A group is an actor of type `group`: its slug, name and description stay in `actors`, its look in `profile_appearance`. The `groups` row adds `topics` (up to 5, with a GIN index for search), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) and `created_by_actor_id`.
 
-`group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`.
+`group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`. `revision` goes up with each change of either. In a copy of a membership in a group on another server, `role` stays `member` and `origin_role` holds the role there: it is shown, and no rule here goes by it except which requests to join are shown.
 
-`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`.
+`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`. Such a copy has its id on the group's server (`origin_id`) and that server's `revision`; `ended_group_memberships` keeps, per group and person here, the newest id known to have ended, so late news of it changes nothing. `remote_stickers` keeps, per group and sticker there, the copy here of its picture. `relayed_writes` keeps the drafts sent between the two servers by their ids, so one sent again is posted once; an hourly job clears old ones.
 
 ### `media`
 
@@ -550,6 +557,10 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `MessageReactions` | `message_reactions` |
 | `CommentReactions` | `post_reactions`; the `reaction` notification, which a person can turn off |
 | `MessageReactionRemovals` | `message_reaction_removals` |
+| `MembershipIds` | `ended_group_memberships`; `origin_id` and `revision` of `group_members` |
+| `CommentReplies` | `reply_to_comment_id` of `posts` |
+| `OriginRole` | `origin_role` of `group_members` |
+| `ForgottenWords` | `forgotten_source` of `posts` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

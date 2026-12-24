@@ -29,6 +29,7 @@ const CLEANUPS = [
   'refresh-token-cleanup',
   'retry-media-deletions',
   'undone-likes-cleanup',
+  'relayed-writes-cleanup',
 ];
 
 /** Each scheduled job of `t`, by name: whether it is running. */

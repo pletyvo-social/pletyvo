@@ -141,9 +141,15 @@ export type ActivityEvent =
   // (`actorId` theirs, `postId` the stored post).
   | 'federation.post_received'
   | 'federation.group_invited'
+  // A group's server told of something for a member here.
+  | 'federation.group_notice'
   | 'group.remote_joined'
   | 'group.remote_join_requested'
   | 'group.remote_left'
+  | 'group.remote_updated'
+  | 'group.remote_member_invited'
+  | 'group.remote_member_changed'
+  | 'group.remote_member_removed'
   | 'federation.group_approved'
   | 'federation.group_membership_ended'
   | 'federation.post_updated'

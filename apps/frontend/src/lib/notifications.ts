@@ -31,7 +31,7 @@ export type MutableType = NotificationType | 'message'
  */
 export const SETTING_GROUPS: { id: 'friends' | 'posts' | 'groups' | 'messages'; types: MutableType[] }[] = [
   { id: 'friends', types: ['friend_request', 'friend_accepted'] },
-  { id: 'posts', types: ['wall_post', 'comment', 'like', 'reaction', 'repost'] },
+  { id: 'posts', types: ['wall_post', 'comment', 'reply', 'like', 'reaction', 'repost'] },
   { id: 'groups', types: ['group_invite', 'group_join_request', 'group_join_approved'] },
   { id: 'messages', types: ['message'] },
 ]

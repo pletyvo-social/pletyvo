@@ -20,11 +20,11 @@ const contentSchema = optionalPlainText(MAX_POST_LENGTH, { multiline: true })
  * A post or a comment says something: words, pictures or a sticker.
  * Refused on `content`, where the words would go.
  */
-const TEXT_OR_PHOTO = {
+export const TEXT_OR_PHOTO = {
   path: ['content'],
   error: i18nIssueMessage('validation.textOrPhoto'),
 };
-const STICKER_ALONE = {
+export const STICKER_ALONE = {
   path: ['stickerId'],
   error: i18nIssueMessage('validation.stickerAlone'),
 };
@@ -50,6 +50,14 @@ const mediaIdsSchema = z
     '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
   );
 
+const draftIdSchema = z
+  .uuid()
+  .toLowerCase()
+  .optional()
+  .describe(
+    "The app's id of the draft, the same when it is sent again: in a group on another server it is then posted once, though the first answer was lost. Has no effect elsewhere.",
+  );
+
 export const createPostSchema = strictObject({
   content: contentSchema,
   visibility: z
@@ -66,6 +74,7 @@ export const createPostSchema = strictObject({
     ),
   mediaIds: mediaIdsSchema,
   as: asSchema,
+  draftId: draftIdSchema,
   pinned: z
     .boolean()
     .default(false)
@@ -104,7 +113,14 @@ export const createCommentSchema = strictObject({
       'One live sticker, without photos. A sticker comment also omits text.',
     ),
   mediaIds: mediaIdsSchema,
+  replyTo: z
+    .uuid()
+    .optional()
+    .describe(
+      'The comment this one answers, under the same post; its author is told.',
+    ),
   as: asSchema,
+  draftId: draftIdSchema,
 })
   .refine(hasContent, TEXT_OR_PHOTO)
   .refine(

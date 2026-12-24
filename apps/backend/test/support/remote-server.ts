@@ -328,7 +328,7 @@ export class RemoteServer {
    */
   async signSend(
     url: string,
-    method: 'POST' | 'PUT' | 'DELETE',
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     body?: object,
     keyId = this.keyId,
   ): Promise<{ headers: Record<string, string>; body: string | undefined }> {
@@ -349,13 +349,13 @@ export class RemoteServer {
   /**
    * Answers NodeInfo as a Pletyvo server does, taking members of groups on
    * other servers (`metadata.pletyvo.groupMembers`) unless `groupMembers`
-   * is false, and answering for its people's profiles
+   * is false (or the version of it that is), and answering for its people's profiles
    * (`metadata.pletyvo.profiles`) unless `profiles` is false.
    */
   speaksPletyvo({
     groupMembers = true,
     profiles = true,
-  }: { groupMembers?: boolean; profiles?: boolean } = {}): void {
+  }: { groupMembers?: boolean | number; profiles?: boolean } = {}): void {
     this.serveWith('/.well-known/nodeinfo', () => ({
       links: [
         {
@@ -375,7 +375,7 @@ export class RemoteServer {
         groupMembers || profiles
           ? {
               pletyvo: {
-                ...(groupMembers && { groupMembers: 1 }),
+                ...(groupMembers && { groupMembers: Number(groupMembers) }),
                 ...(profiles && { profiles: 1 }),
               },
             }
@@ -402,7 +402,7 @@ export class RemoteServer {
    * `reply` gives for the URL and the JSON body; recorded in `sent`.
    */
   answer(
-    method: 'POST' | 'PUT' | 'DELETE',
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     reply: (
       url: URL,

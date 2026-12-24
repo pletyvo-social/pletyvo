@@ -28,9 +28,9 @@ const FOR_NOW = (status: number) =>
 export type PeerStatus = 'yes' | 'no' | 'unknown';
 /** What a Pletyvo server announces in `metadata.pletyvo`. */
 export type PeerCapability = 'groupMembers' | 'profiles';
-/** What one NodeInfo read says; a server that is not Pletyvo has none. */
-type Capabilities = Record<PeerCapability, boolean>;
-const NONE: Capabilities = { groupMembers: false, profiles: false };
+/** What one NodeInfo read says, each as its version, 0 for none; a server that is not Pletyvo has none. */
+type Capabilities = Record<PeerCapability, number>;
+const NONE: Capabilities = { groupMembers: 0, profiles: 0 };
 const USER_AGENT = getUserAgent({ software: `Pletyvo/${SOFTWARE.version}` });
 
 /** `/.well-known/nodeinfo`: where the NodeInfo document is. */
@@ -121,6 +121,15 @@ export class GroupPeers {
     return statusOf(await this.lookup(host), capability);
   }
 
+  /** The version of `capability` the server at `host` has; 0 for none, and while it is silent. */
+  async level(
+    host: string,
+    capability: PeerCapability = 'groupMembers',
+  ): Promise<number> {
+    const answer = await this.lookup(host);
+    return answer === 'unknown' ? 0 : answer[capability];
+  }
+
   /**
    * What `status()` says of the server at `host` when its answer is in
    * mind now; null when it isn't, and then it is asked in the background,
@@ -199,7 +208,7 @@ export class GroupPeers {
     const info = pletyvoSchema.safeParse(await this.json(href));
     if (!info.success) return NONE;
     const { groupMembers, profiles } = info.data.metadata.pletyvo;
-    return { groupMembers: !!groupMembers, profiles: !!profiles };
+    return { groupMembers: groupMembers ?? 0, profiles: profiles ?? 0 };
   }
 
   /**

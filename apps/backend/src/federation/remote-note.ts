@@ -48,6 +48,8 @@ const remoteNoteSchema = z.object({
   uri: webUrl,
   authorUri: webUrl,
   inReplyTo: webUrl.nullable(),
+  /** What the whole thread is under, if it names it by a web address. */
+  context: webUrl.nullable().catch(null),
   addressedTo: z.array(z.string()),
   content: z.string().nullable(),
   summary: z.string().nullable(),
@@ -81,6 +83,8 @@ export interface RemoteNote {
   authorUri: string;
   /** The id of what it replies to, if it is a reply. */
   inReplyTo: string | null;
+  /** Its `context`: for a reply to a comment, the post both are under, as Pletyvo servers say it. */
+  context: string | null;
   /** The ids in its `to` and `cc`. */
   addressedTo: string[];
   /** Its `audience`: whose wall it is on, as Pletyvo servers say it; null on its author's own. */
@@ -133,6 +137,7 @@ export async function readRemoteNote(
     uri: note.id?.href,
     authorUri: note.attributionId?.href,
     inReplyTo: note.replyTargetId?.href ?? null,
+    context: note.contextIds[0]?.href ?? null,
     addressedTo: [...note.toIds, ...note.ccIds].map((id) => id.href),
     content: note.content?.toString() ?? null,
     summary: note.summary?.toString() ?? null,
@@ -178,6 +183,7 @@ export async function readRemoteNote(
     uri: fields.uri,
     authorUri: fields.authorUri,
     inReplyTo: fields.inReplyTo,
+    context: fields.context,
     addressedTo: fields.addressedTo,
     audience: fields.audience,
     published: fields.published,

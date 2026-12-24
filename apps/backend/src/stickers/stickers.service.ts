@@ -64,6 +64,11 @@ function permissions(row: Row, viewer: Viewer | undefined) {
       (mine || (visibility === 'members' && !!role && role !== 'member')),
   };
 }
+/** What `StickersService.sent()` knows a post's sticker by; '' for none. */
+export const sentStickerOf = (
+  post: Pick<Post, 'stickerId' | 'stickerMediaId'>,
+): string => post.stickerId ?? post.stickerMediaId ?? '';
+
 @Injectable()
 export class StickersService {
   constructor(
@@ -117,7 +122,7 @@ export class StickersService {
   }
   private async images(items: Sticker[]) {
     const media = await this.media.images(items.map((s) => s.mediaId));
-    const result = new Map<string, StickerView>();
+    const result = new Map<string, StickerView & { packId: string }>();
     for (const s of items) {
       const image = media.get(s.mediaId);
       if (image)
@@ -131,11 +136,22 @@ export class StickersService {
     }
     return result;
   }
-  async sent(posts: Post[]) {
+  /** The stickers of these posts, by `sentStickerOf()` of each. */
+  async sent(posts: Post[]): Promise<Map<string, StickerView>> {
     const ids = posts.flatMap((p) => (p.stickerId ? [p.stickerId] : []));
-    return ids.length
-      ? this.images(await this.db.manager.findBy(Sticker, { id: In(ids) }))
-      : new Map<string, StickerView>();
+    const found = new Map<string, StickerView>(
+      ids.length
+        ? await this.images(
+            await this.db.manager.findBy(Sticker, { id: In(ids) }),
+          )
+        : [],
+    );
+    const copies = await this.media.images(
+      posts.map((p) => p.stickerMediaId ?? null),
+    );
+    for (const [id, image] of copies)
+      found.set(id, { ...image, packId: null, caption: image.altText });
+    return found;
   }
   async image(id: string) {
     const item = await this.db.manager.findOneBy(Sticker, { id });
@@ -144,7 +160,7 @@ export class StickersService {
     return image;
   }
   async list(
-    user: User | undefined,
+    user: Viewer | undefined,
     scope: 'profile' | 'group' | 'mine' | 'picker' | 'one',
     value?: string,
   ) {
@@ -195,14 +211,16 @@ export class StickersService {
   }
   async checkSend(m: EntityManager, user: Viewer, id?: string) {
     if (!id) return;
-    if (!user.id) throw denied();
     const [row] = await this.rows(
       m,
       user,
       'p.id IN (SELECT pack_id FROM stickers WHERE id=$2::text::uuid AND removed_at IS NULL FOR SHARE)',
       id,
     );
-    if (!row?.available) throw denied();
+    // Someone of another server sends those of their groups here; their own
+    // packs are on their server, and come as pictures.
+    if (!row?.available || (!user.id && row.visibility !== 'members'))
+      throw denied();
   }
   private async lock(m: EntityManager, user: User, id: string) {
     await m.query('SELECT id FROM sticker_packs WHERE id=$1 FOR UPDATE', [id]);

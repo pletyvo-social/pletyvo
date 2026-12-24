@@ -69,6 +69,8 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       role: string;
       status: string;
       joinedAt: string | null;
+      id?: string;
+      revision?: number;
     } | null;
     posts: object[];
     joinAnswer: { status: number; body?: unknown };
@@ -331,7 +333,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       ]);
     });
 
-    it('keeps no role above member for people here, whatever its server says', async () => {
+    it('keeps the role its server says apart from the one rules here go by', async () => {
       const g = group();
       const olena = await registerUser(t);
       g.membership = {
@@ -340,7 +342,10 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         joinedAt: new Date().toISOString(),
       };
       await view(g, olena).expect(200);
-      expect((await copyOf(g, olena))?.role).toBe('member');
+      expect(await copyOf(g, olena)).toMatchObject({
+        role: 'member',
+        originRole: 'moderator',
+      });
     });
 
     it('drops its copy when the group’s server says the person is no longer in it', async () => {
@@ -356,6 +361,117 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       g.membership = null;
       await view(g, olena).expect(200);
       expect(await copyOf(g, olena)).toBeNull();
+    });
+
+    describe('answers that come late', () => {
+      const active = (id: string, revision = 0) => ({
+        id,
+        revision,
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      });
+      /** Opens the group; `meanwhile` runs once its server has answered, before the answer is read. */
+      const viewWhile = async (
+        g: Group,
+        person: Person,
+        meanwhile: () => Promise<unknown>,
+      ) => {
+        const api = `/group-members-api/groups/${g.slug}`;
+        a.serveWith(api, async () => {
+          const answer = card(g);
+          a.serveWith(api, () => card(g));
+          await meanwhile();
+          return answer;
+        });
+        await view(g, person).expect(200);
+      };
+
+      it('keeps the membership’s id and revision, and shows neither to the app', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        g.membership = active(id, 3);
+        const res = await view(g, olena).expect(200);
+        expect(Object.keys(res.body.membership as object).sort()).toEqual([
+          'joinedAt',
+          'role',
+          'status',
+        ]);
+        expect(await copyOf(g, olena)).toMatchObject({
+          originId: id,
+          revision: 3,
+        });
+        g.membership = {
+          ...active(id, 2),
+          status: 'pending',
+          joinedAt: null,
+        };
+        await view(g, olena).expect(200);
+        expect(await copyOf(g, olena)).toMatchObject({
+          status: 'active',
+          revision: 3,
+        });
+      });
+
+      it('brings back no membership its server ended since', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        g.membership = active(id);
+        await view(g, olena).expect(200);
+        await viewWhile(g, olena, async () => {
+          await deliver(
+            t,
+            a,
+            `/users/${olena.account.username}/inbox`,
+            {
+              '@context': 'https://www.w3.org/ns/activitystreams',
+              id: `${g.id}#removes/${newId()}`,
+              type: 'Remove',
+              actor: g.id,
+              object: actorUri(t, olena),
+              target: g.id,
+              instrument: `${g.id}#memberships/${id}`,
+            },
+            `${g.id}#main-key`,
+          );
+          await until(async () => (await copyOf(g, olena)) === null);
+        });
+        expect(await copyOf(g, olena)).toBeNull();
+      });
+
+      it('ends no membership begun after it was asked', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        await viewWhile(g, olena, async () => {
+          g.joinAnswer = { status: 200, body: active(id) };
+          const res = await http()
+            .post(`${path(g)}/join`)
+            .set(olena.auth)
+            .expect(200);
+          expect(res.body).not.toHaveProperty('id');
+        });
+        expect(await copyOf(g, olena)).toMatchObject({
+          originId: id,
+          status: 'active',
+        });
+      });
+
+      it('leaves for good: an answer from before says nothing', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        g.membership = active(newId());
+        await view(g, olena).expect(200);
+        await viewWhile(g, olena, () =>
+          http()
+            .post(`${path(g)}/leave`)
+            .set(olena.auth)
+            .expect(204),
+        );
+        expect(await copyOf(g, olena)).toBeNull();
+      });
     });
 
     it('relays the members list', async () => {
@@ -716,14 +832,14 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .expect(502);
     });
 
-    it('shows no requests or bans of a group of another server', async () => {
+    it('shows no requests or bans of a group whose server gives people here no roles', async () => {
       const g = group();
       const olena = await registerUser(t);
       await http()
         .get(`${path(g)}/members`)
         .query({ status: 'pending' })
         .set(olena.auth)
-        .expect(404);
+        .expect(403);
     });
   });
 
@@ -2048,6 +2164,29 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(res.body.handle).toBe(g.handle);
     });
 
+    it('shows a group as last known while its server is asked too often', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.membership = {
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      };
+      await view(g, olena).expect(200);
+      const api = `/group-members-api/groups/${g.slug}`;
+      a.serveWith(
+        api,
+        () =>
+          new Reply(429, {
+            statusCode: 429,
+            errorCode: 'TOO_MANY_REQUESTS',
+            message: 'Slow down',
+          }),
+      );
+      const res = await view(g, olena).expect(200);
+      expect(res.body).toMatchObject({ handle: g.handle, unreachable: true });
+    });
+
     it('takes no card past the limits of a group here', async () => {
       const g = group();
       a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({
@@ -2069,6 +2208,23 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
     afterAll(async () => {
       await limited.app.close();
     });
+
+    it('lets a moderator go through the lists of a group there more often, and counts an invitation to it by name', async () => {
+      const olena = await registerUser(limited);
+      const there = `/api/v1/groups/${encodeURIComponent(`@nobody@${host()}`)}`;
+      const list = () => limited.http().get(`${there}/members`).set(olena.auth);
+      for (let n = 0; n < 120; n++) expect((await list()).status).not.toBe(429);
+      await list().expect(429);
+      const invite = () =>
+        limited
+          .http()
+          .post(`${there}/invitations`)
+          .set(olena.auth)
+          .send({ handle: 'taras' });
+      for (let n = 0; n < 30; n++)
+        expect((await invite()).status).not.toBe(429);
+      await invite().expect(429);
+    }, 20_000);
 
     it('asks about 30 addresses of other servers a minute per person, and leaves groups here alone', async () => {
       const olena = await registerUser(limited);

@@ -54,6 +54,15 @@ const notFound = () =>
     'errors.profiles.notFound',
   );
 
+/**
+ * Whether the actor is a persona in a group on another Pletyvo server: a
+ * Person to other servers, told by its address there (InstanceUrls).
+ */
+const isPersonaElsewhere = (actor: Actor): boolean =>
+  actor.domain !== null &&
+  actor.type === 'person' &&
+  new URL(actor.uri).pathname.startsWith('/personas/p_');
+
 @Injectable()
 export class ProfilesService {
   constructor(
@@ -179,7 +188,7 @@ export class ProfilesService {
         actor.id,
         {
           id: actor.id,
-          type: actor.type,
+          type: isPersonaElsewhere(actor) ? 'persona' : actor.type,
           username: actor.username,
           handle: this.handleOf(actor),
           displayName: actor.displayName,
@@ -195,7 +204,10 @@ export class ProfilesService {
                   accent: accents.get(actor.id) ?? 'sand',
                   deleted: deleted.get(actor.id) ?? true,
                 }
-              : null,
+              : isPersonaElsewhere(actor)
+                ? // One deleted with what it wrote has no name left.
+                  { accent: 'sand', deleted: actor.displayName === null }
+                : null,
         },
       ]),
     );

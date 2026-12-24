@@ -72,8 +72,8 @@ export const createGroupSchema = strictObject({
 });
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 
-/** `PATCH /groups/:slug`. The slug isn't here: it's the federated address. */
-export const updateGroupSchema = updateObject({
+/** What a group's admins change of it, besides its pictures. The slug isn't here: it's the federated address. */
+export const groupSettingsFields = {
   name: nameSchema.optional(),
   description: descriptionSchema.optional(),
   rules: rulesSchema.optional(),
@@ -106,6 +106,11 @@ export const updateGroupSchema = updateObject({
     ),
   accent: z.enum(ACCENTS).optional(),
   coverPattern: z.enum(COVER_PATTERNS).optional(),
+};
+
+/** `PATCH /groups/:slug`. */
+export const updateGroupSchema = updateObject({
+  ...groupSettingsFields,
   avatarMediaId: attachMediaSchema(
     'An `avatar` picture the user uploaded (`POST /api/v1/media`); `null` removes the avatar.',
   ),

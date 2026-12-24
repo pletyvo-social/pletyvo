@@ -7,6 +7,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { BackgroundJobsModule } from '../common/background-jobs.js';
 import { ClockModule } from '../common/clock.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
+import { UndoneLike } from '../federation/undone-like.entity.js';
 import { Follow } from '../follows/follow.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { Group } from '../groups/group.entity.js';
@@ -55,6 +56,7 @@ import { WebPushModule } from './web-push.module.js';
       Group,
       Persona,
       PushSubscription,
+      UndoneLike,
     ]),
     BullModule.registerQueue({
       name: PUSH_QUEUE,

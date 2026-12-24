@@ -12,7 +12,7 @@ import { MediaStorage } from './media-storage.js';
 const BATCH = 100;
 
 /**
- * Attached nowhere: no live post or comment or album shows it, no profile
+ * Attached nowhere: no live post or comment or album shows it (a sticker's copy too), no profile
  * or group (here, or a copy of one elsewhere) has it as avatar or cover,
  * no album of another server as the copy of its cover. A deleted post's row in post_media
  * doesn't count: deletePost() removes those, but an older version left
@@ -26,6 +26,8 @@ const UNATTACHED = `
     WHERE "pm"."media_id" = "media"."id" AND "p"."deleted_at" IS NULL
   )
   AND NOT EXISTS (SELECT 1 FROM stickers s WHERE s.media_id = "media"."id")
+  AND NOT EXISTS (SELECT 1 FROM "posts" "sp" WHERE "sp"."sticker_media_id" = "media"."id")
+  AND NOT EXISTS (SELECT 1 FROM "remote_stickers" "rs" WHERE "rs"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "album_photos" "ap" WHERE "ap"."media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "photo_albums" "al" WHERE "al"."cover_media_id" = "media"."id")
   AND NOT EXISTS (SELECT 1 FROM "profile_appearance" "pa" WHERE "pa"."avatar_media_id" = "media"."id")

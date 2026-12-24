@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { validatePublicUrl } from '@fedify/fedify';
 import type { Actor } from '../actors/actor.entity.js';
-import { MAX_UPLOAD_BYTES } from '../media/media-options.js';
+import { type MediaKind, MAX_UPLOAD_BYTES } from '../media/media-options.js';
 import { MediaService } from '../media/media.service.js';
 import {
   FEDERATION_SETTINGS,
@@ -31,7 +31,7 @@ export class RemotePictures {
   async copy(
     owner: Actor,
     picture: { url: string; alt: string | null },
-    kind: 'avatar' | 'cover' | 'post_image',
+    kind: MediaKind,
     budget: Budget,
   ): Promise<string | null | typeof LATER> {
     if (budget.spent()) return LATER;

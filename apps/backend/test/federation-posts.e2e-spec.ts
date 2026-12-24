@@ -2470,6 +2470,93 @@ describe('Posts from other servers (e2e)', () => {
       }
     });
 
+    it('sends an answer to a comment to who wrote it, and takes one the same way', async () => {
+      const own = await write(olena, { content: 'Mine' });
+      const created = watch('created');
+      const theirs = noteBy(stranger, {
+        inReplyTo: uriOf(own.id),
+        content: '<p>A question</p>',
+      });
+      await send(stranger, 'Create', theirs);
+      await handled(created, 1);
+      const [question] = await commentsOf(olena, own.id);
+
+      const answer = await t
+        .http()
+        .post(`/api/v1/posts/${own.id}/comments`)
+        .set(taras.auth)
+        .send({ content: 'An answer', replyTo: question.id })
+        .expect(201);
+      const uri = uriOf(answer.body.id);
+      const create = await receivedAbout(stranger, 'Create', uri);
+      expect(create).toMatchObject({
+        object: { inReplyTo: theirs.id, context: uriOf(own.id) },
+      });
+      expect(JSON.stringify(create.cc ?? create.object)).toContain(
+        stranger.actorId,
+      );
+
+      // Back to it, and to a comment that never came here.
+      const back = noteBy(stranger, {
+        inReplyTo: uri,
+        content: '<p>Thanks</p>',
+      });
+      await send(stranger, 'Create', back);
+      const lost = noteBy(stranger, {
+        inReplyTo: `${stranger.origin}/notes/never-sent`,
+        context: uriOf(own.id),
+        content: '<p>Lost</p>',
+      });
+      await send(stranger, 'Create', lost);
+      await handled(created, 3);
+      const all = (await commentsOf(olena, own.id)) as unknown as {
+        text: string;
+        replyTo: { id: string } | null;
+      }[];
+      expect(all.find((c) => c.text === 'Thanks')?.replyTo?.id).toBe(
+        answer.body.id,
+      );
+      expect(all.find((c) => c.text === 'Lost')?.replyTo).toBeNull();
+      await until(async () =>
+        (await notificationsOf(taras)).some(
+          (n) => (n as { type?: string }).type === 'reply',
+        ),
+      );
+    });
+
+    it('tells who was answered that the answer is deleted, though the post is hidden since', async () => {
+      const author = await registerUser(t);
+      const own = await write(author, { content: 'Mine' });
+      const created = watch('created');
+      const theirs = noteBy(stranger, {
+        inReplyTo: uriOf(own.id),
+        content: '<p>A question</p>',
+      });
+      await send(stranger, 'Create', theirs);
+      await handled(created, 1);
+      const [question] = await commentsOf(author, own.id);
+      const answer = await t
+        .http()
+        .post(`/api/v1/posts/${own.id}/comments`)
+        .set(taras.auth)
+        .send({ content: 'An answer', replyTo: question.id })
+        .expect(201);
+      const uri = uriOf(answer.body.id);
+      await receivedAbout(stranger, 'Create', uri);
+      await t
+        .http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(author.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${answer.body.id as string}`)
+        .set(taras.auth)
+        .expect(204);
+      await receivedAbout(stranger, 'Delete', uri);
+    });
+
     it('takes a reply from another server under the post it replies to, once, and tells its author', async () => {
       const own = await write(olena, { content: 'Mine' });
       const created = watch('created');

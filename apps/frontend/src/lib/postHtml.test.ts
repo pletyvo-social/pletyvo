@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanPostHtml, postPlainText } from './postHtml'
+import { cleanPostHtml, postPlainText, postSource } from './postHtml'
 
 const REL = 'nofollow noopener noreferrer ugc'
 
@@ -125,5 +125,13 @@ describe('postPlainText', () => {
 
   it('runs nothing and drops markup', () => {
     expect(postPlainText('<img src=x onerror="alert(1)"><b>жирно</b> <script>alert(1)</script>')).toBe('жирно')
+  })
+})
+
+describe('postSource', () => {
+  it('gives back the words a post was written with', () => {
+    expect(
+      postSource('<p>One &lt;b&gt;<br>two <a href="https://example.org/a?b=1&amp;c=2">https://example.org/a?b=1&amp;c=2</a></p><p>Three</p>'),
+    ).toBe('One <b>\ntwo https://example.org/a?b=1&c=2\n\nThree')
   })
 })

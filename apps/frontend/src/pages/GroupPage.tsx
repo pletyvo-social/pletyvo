@@ -197,7 +197,7 @@ export function GroupPage() {
                           },
                         ]
                       : []),
-                    ...(status === 'active' && !elsewhere
+                    ...(status === 'active' && (!elsewhere || view.personasAllowed || ids.identities.some((i) => i.kind === 'persona'))
                       ? [
                           {
                             id: 'personas',
@@ -322,7 +322,7 @@ export function GroupPage() {
                     </p>
                   </div>
                 </div>
-              ) : elsewhere && status === 'active' ? (
+              ) : elsewhere && status === 'active' && view.postPolicy === 'members' ? (
                 <p className={page.mutedText}>{t('group.writeElsewhere', { server: serverOf(view.handle) })}</p>
               ) : (
                 <p className={page.mutedText}>

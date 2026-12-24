@@ -8,11 +8,16 @@ import { fetchReactors, setReaction } from '../lib/reactions'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { jpeg, pick, stubPictures } from '../test/pictures'
 import type { Identity } from '../lib/personas'
-import type { Post } from '../lib/posts'
+import { editWords, type Post } from '../lib/posts'
 import { Comments } from './Comments'
 import { IdentityProvider } from './IdentityProvider'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+vi.mock('../lib/posts', async (original) => ({
+  ...(await original<typeof import('../lib/posts')>()),
+  editWords: vi.fn(),
+}))
 
 vi.mock('../lib/comments', async (original) => ({
   ...(await original<typeof import('../lib/comments')>()),
@@ -129,6 +134,48 @@ describe('Comments: whom to comment as', () => {
       field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(postComment).toHaveBeenCalledWith('post-1', { text: 'Скриня', images: [] }, 'persona-1')
+  })
+
+  it('answers a comment, and leads to the one an answer is to', async () => {
+    const said = (id: string, extra: object) => ({
+      id,
+      postId: 'post-1',
+      author: actor('taras', 'person', 'Taras'),
+      writtenBy: null,
+      content: '<p>Hi</p>',
+      media: [],
+      createdAt: '2026-12-15T10:00:00.000Z',
+      editedAt: null,
+      likes: { count: 0, liked: false },
+      reactions: { items: [] },
+      permissions: { edit: false, delete: false },
+      ...extra,
+    })
+    vi.mocked(fetchComments).mockResolvedValue({ items: [said('c1', {})], nextCursor: null })
+    await render('g1')
+    const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)
+    await act(async () => button('Reply')!.click())
+    expect(host.textContent).toContain('Replying to Taras')
+    expect(document.activeElement).toBe(host.querySelector('textarea'))
+    await act(async () => button('Cancel')!.click())
+    expect(host.textContent).not.toContain('Replying to')
+
+    await act(async () => button('Reply')!.click())
+    vi.mocked(postComment).mockResolvedValue(said('c2', { replyTo: { id: 'c1', author: actor('taras', 'person', 'Taras') } }))
+    const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Yes')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(vi.mocked(postComment).mock.lastCall?.[1]).toEqual({ text: 'Yes', images: [], replyTo: 'c1' })
+    expect(host.textContent).not.toContain('Replying to')
+
+    Element.prototype.scrollIntoView = vi.fn()
+    await act(async () => button('to Taras')!.click())
+    expect(document.activeElement?.id).toBe('comment-c1')
   })
 
   it('starts at the choice the group remembers, and remembers a new one', async () => {
@@ -364,8 +411,13 @@ describe('Comments: under a post of a group of another server', () => {
     )
   }
 
-  it('takes words alone: its server takes no pictures from here yet', async () => {
+  it('takes photos too', async () => {
     await render({})
+    expect(host.querySelector('input[type="file"]')).not.toBeNull()
+  })
+
+  it('takes words alone when its server takes no pictures from here', async () => {
+    await render({ wordsOnly: true })
     expect(host.querySelector('textarea')).not.toBeNull()
     expect([...host.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Add photos' || b.getAttribute('aria-label') === 'Add photos')).toBe(false)
     expect(host.querySelector('input[type="file"]')).toBeNull()
@@ -416,7 +468,7 @@ describe('Comments: reactions', () => {
     host.remove()
   })
 
-  async function render(items: ReturnType<typeof comment>[], wall: typeof author | typeof elsewhere = author) {
+  async function render(items: ReturnType<typeof comment>[], wall: typeof author | typeof elsewhere = author, over: Partial<Post> = {}) {
     vi.mocked(fetchComments).mockResolvedValue({ items, nextCursor: null })
     await act(async () =>
       root.render(
@@ -426,7 +478,7 @@ describe('Comments: reactions', () => {
           createElement(
             MemoryRouter,
             null,
-            createElement(Comments, { post: { ...post, wall, author: wall } as Post, id: 'c', count: items.length, onCountChange: () => {} }),
+            createElement(Comments, { post: { ...post, wall, author: wall, ...over } as Post, id: 'c', count: items.length, onCountChange: () => {} }),
           ),
         ),
       ),
@@ -478,8 +530,37 @@ describe('Comments: reactions', () => {
     expect(setReaction).toHaveBeenLastCalledWith('c-1', null)
   })
 
-  it('shows reactions but takes none under a group of another server', async () => {
-    await render([comment([{ emoji: '👍', count: 1, mine: false }])], elsewhere)
+  it('reacts under a group of another server', async () => {
+    await render([comment()], elsewhere)
+    expect(reactButton()).not.toBeNull()
+  })
+
+  it('edits the viewer’s own comment in its place, keeping the words when it fails', async () => {
+    const mine = { ...comment(), content: '<p>Привіт<br>усім</p><p>Бувайте</p>', permissions: { edit: true, delete: true } }
+    await render([mine])
+    const press = (label: string) =>
+      act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+    await press('Edit')
+    const field = host.querySelector<HTMLTextAreaElement>('li textarea')!
+    expect(field.value).toBe('Привіт\nусім\n\nБувайте')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Вітаю')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    vi.mocked(editWords).mockRejectedValueOnce(new Error('no'))
+    await press('Save')
+    expect(field.value).toBe('Вітаю')
+    expect(host.querySelector('li form [role="status"]')?.textContent).not.toBe('')
+    vi.mocked(editWords).mockResolvedValueOnce({ ...post, id: 'c-1', content: '<p>Вітаю</p>', editedAt: '2026-12-15T11:00:00.000Z' } as Post)
+    await press('Save')
+    expect(editWords).toHaveBeenLastCalledWith('c-1', 'Вітаю')
+    expect(host.querySelector('li textarea')).toBeNull()
+    expect(host.querySelector('li')!.textContent).toContain('Вітаю')
+    expect(host.querySelector('li')!.textContent).toContain('edited')
+  })
+
+  it('shows reactions but takes none where its server takes none from here', async () => {
+    await render([comment([{ emoji: '👍', count: 1, mine: false }])], elsewhere, { wordsOnly: true })
     expect(reactButton()).toBeNull()
     expect(chips()).toEqual([{ text: '👍1', pressed: 'false' }])
     const chip = host.querySelector<HTMLButtonElement>('ul[aria-label="Reactions"] button')!

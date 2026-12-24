@@ -3,22 +3,24 @@ import { useTranslation } from 'react-i18next'
 import { ActorLink } from '../components/ActorLink'
 import { ActorAvatar } from '../components/ActorAvatar'
 import { Button } from '../components/Button'
+import { buttonClassName } from '../components/buttonClassName'
 import { Card, CardTitle } from '../components/Card'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LoadState } from '../components/LoadState'
+import { Menu } from '../components/Menu'
 import { TextField } from '../components/TextField'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
-import { approveMember, banMember, inviteMember, outranks, removeMember } from '../lib/groups'
+import { approveMember, banMember, giveRole, inviteMember, outranks, removeMember, rolesToGive } from '../lib/groups'
 import { useResource } from '../lib/useResource'
-import { actorName, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
+import { actorName, serverOf, type GroupRole, type GroupView, type MemberView, type Page } from '../lib/views'
 import members from './GroupMembersPage.module.css'
 import styles from './GroupSettingsPage.module.css'
 
 const PAGE_SIZE = 50
 
 /** What the moderator is about to do, and to whom. */
-type Action = { kind: 'kick' | 'ban' | 'unban'; member: MemberView }
+type Action = { kind: 'kick' | 'ban' | 'unban' | 'makeOwner'; member: MemberView }
 
 /**
  * Answers that mean someone else changed the membership first (another
@@ -52,12 +54,14 @@ function useMemberList(slug: string, status: MemberView['status']) {
   // Memberships ended here (`keyOf`), and bans made here.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   const [added, setAdded] = useState<MemberView[]>([])
+  // Members given another role here, in their place in the list.
+  const [changed, setChanged] = useState<ReadonlyMap<string, MemberView>>(new Map())
 
   const { loaded } = first
   const seen = new Set<string>()
   const items = [...added, ...(loaded.status === 'ready' ? loaded.data.items : []), ...(more?.items ?? [])].filter(
     (m) => !gone.has(keyOf(m)) && !seen.has(m.actor.id) && !!seen.add(m.actor.id),
-  )
+  ).map((m) => changed.get(keyOf(m)) ?? m)
   const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
 
   async function loadMore() {
@@ -81,6 +85,7 @@ function useMemberList(slug: string, status: MemberView['status']) {
       setMore(null)
       setGone(new Set())
       setAdded([])
+      setChanged(new Map())
       first.retry()
     },
     items,
@@ -88,6 +93,8 @@ function useMemberList(slug: string, status: MemberView['status']) {
     loadMore,
     loadingMore,
     moreError,
+    /** Shows `now` in the place of `was`. */
+    replace: (was: MemberView, now: MemberView) => setChanged((c) => new Map(c).set(keyOf(was), now)),
     drop: (member: MemberView) => setGone((g) => new Set(g).add(keyOf(member))),
     add: (member: MemberView) => {
       setGone((g) => {
@@ -105,7 +112,8 @@ function useMemberList(slug: string, status: MemberView['status']) {
  * approve or refuse; invitations, to send (to people here or on another
  * Pletyvo server) and take back; the group's members, to kick (they may
  * join again) or ban; and its bans, to lift. Only those of lower rank than
- * the viewer get Remove and Ban. Approving, refusing and taking back act
+ * the viewer get Remove and Ban, and Role from admins and owners: making
+ * someone an owner, which nobody can take back, asks first. Approving, refusing and taking back act
  * at once: each can be undone by asking or inviting again.
  */
 export function GroupSettingsMembers({ group }: { group: GroupView }) {
@@ -161,6 +169,11 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
       list.drop(m)
     })
 
+  const changeRole = (m: MemberView, role: GroupRole) =>
+    onRow(m, async () => {
+      active.replace(m, await giveRole(group.slug, addressOf(m), role))
+    })
+
   async function confirm() {
     if (!action || busy) return
     const { kind, member } = action
@@ -172,6 +185,8 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
         const now = await banMember(group.slug, address)
         active.drop(member)
         banned.add(now)
+      } else if (kind === 'makeOwner') {
+        active.replace(member, await giveRole(group.slug, address, 'owner'))
       } else {
         await removeMember(group.slug, address, member.status)
         ;(kind === 'kick' ? active : banned).drop(member)
@@ -200,6 +215,9 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
     pending.cursor !== null
 
   const name = action ? actorName(action.member.actor) : ''
+  // An owner on another server than the group's: whoever runs that server could act as them.
+  const ownerServer = action?.kind === 'makeOwner' ? serverOf(action.member.actor.handle) : undefined
+  const ownerElsewhere = ownerServer !== undefined && ownerServer !== serverOf(group.handle)
 
   return (
     <>
@@ -235,6 +253,20 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
         actions={(m) =>
           outranks(myRole, m.role) && (
             <>
+              {rolesToGive(myRole, m.role).length > 0 && (
+                <Menu
+                  label={t('groupSettings.membersTab.roleOf', { name: actorName(m.actor) })}
+                  trigger={t('groupSettings.membersTab.role')}
+                  buttonClassName={buttonClassName('secondary', 'sm')}
+                  disabled={working.has(m.actor.id)}
+                  items={rolesToGive(myRole, m.role).map((role) => ({
+                    id: role,
+                    label: t(`groupSettings.membersTab.make.${role}`),
+                    icon: 'friends' as const,
+                    onSelect: () => (role === 'owner' ? setAction({ kind: 'makeOwner', member: m }) : void changeRole(m, role)),
+                  }))}
+                />
+              )}
               <Button variant="secondary" size="sm" onClick={() => setAction({ kind: 'kick', member: m })}>
                 {t('groupSettings.membersTab.kick')}
               </Button>
@@ -265,6 +297,7 @@ export function GroupSettingsMembers({ group }: { group: GroupView }) {
         onCancel={() => !busy && setAction(null)}
       >
         {action && <p>{t(`groupSettings.membersTab.${action.kind}Body`, { name })}</p>}
+        {ownerElsewhere && <p>{t('groupSettings.membersTab.makeOwnerElsewhere', { name, server: ownerServer })}</p>}
       </ConfirmDialog>
     </>
   )

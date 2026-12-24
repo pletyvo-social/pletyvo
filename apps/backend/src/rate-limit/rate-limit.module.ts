@@ -1,4 +1,9 @@
-import { type ExecutionContext, Module, SetMetadata } from '@nestjs/common';
+import {
+  applyDecorators,
+  type ExecutionContext,
+  Module,
+  SetMetadata,
+} from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import {
   normalizeIp,
@@ -67,8 +72,23 @@ export const SEARCH_ADDRESS_THROTTLE = {
  * param or a field of its body, or, for an album kept from another server
  * (`photo_albums.source_id`), its id in a param (`album`).
  */
-type AddressAt = { param: string } | { body: string } | { album: string };
+type AddressAt =
+  | { param: string }
+  | { body: string }
+  | { param: string; body: string }
+  | { album: string };
 const ADDRESS_AT = 'pletyvo:address-at';
+const ADDRESS_LIMIT = 'pletyvo:address-limit';
+
+/** How many requests a minute that ask another server a route takes, per user. */
+const ADDRESSES_A_MINUTE = 30;
+
+/**
+ * As many for a group's lists of members and what moderators do there:
+ * the app reads four lists at once, and a moderator goes through many
+ * people in a row.
+ */
+export const MEMBERS_A_MINUTE = 120;
 
 /**
  * A route that, given an address (`@name@server`) in a param or a field of
@@ -78,9 +98,14 @@ const ADDRESS_AT = 'pletyvo:address-at';
  * server for it: `@ThrottleAddress({ album: 'id' })`. Those requests add
  * to the `address` limit too, 30 a minute per user and route, as
  * SEARCH_ADDRESS_THROTTLE; the same route for a group or an album here
- * keeps the default limit alone.
+ * keeps the default limit alone. `limit` is for a route the app asks more
+ * often.
  */
-export const ThrottleAddress = (at: AddressAt) => SetMetadata(ADDRESS_AT, at);
+export const ThrottleAddress = (at: AddressAt, limit = ADDRESSES_A_MINUTE) =>
+  applyDecorators(
+    SetMetadata(ADDRESS_AT, at),
+    SetMetadata(ADDRESS_LIMIT, limit),
+  );
 
 /**
  * Whether the request names an address where its route takes one
@@ -107,16 +132,19 @@ async function namesAddress(
       })
     );
   }
-  return addressSchema.safeParse(
-    'param' in at ? req.params?.[at.param] : req.body?.[at.body],
-  ).success;
+  return [
+    'param' in at && req.params?.[at.param],
+    'body' in at && req.body?.[at.body],
+  ].some((value) => addressSchema.safeParse(value).success);
 }
 
 /** The limit of `@ThrottleAddress()` routes, for the requests that name an address. */
 export const addressThrottle = (db: DataSource): ThrottlerOptions => ({
   name: 'address',
   ttl: 60_000,
-  limit: 30,
+  limit: (context) =>
+    (Reflect.getMetadata(ADDRESS_LIMIT, context.getHandler()) as
+      number | undefined) ?? ADDRESSES_A_MINUTE,
   skipIf: async (context) => !(await namesAddress(context, db)),
 });
 

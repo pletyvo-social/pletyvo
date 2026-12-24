@@ -1,7 +1,6 @@
 import { Policy } from '@nestjs/authorization';
 import { atLeast, type GroupRole } from '../groups/group-options.js';
 import type { Viewer } from '../common/viewer.js';
-import type { User } from '../users/user.entity.js';
 import type { PersonaOwnerVisibility } from './persona-options.js';
 
 interface PersonaRecord {
@@ -40,7 +39,11 @@ export class PersonaPolicy {
    * Changing or deleting it: its owner, while an active member of its group
    * (who leaves keeps their personas, hidden, until they're back).
    */
-  manage(user: User, persona: PersonaRecord, role: GroupRole | null): boolean {
+  manage(
+    user: Viewer,
+    persona: PersonaRecord,
+    role: GroupRole | null,
+  ): boolean {
     return user.actorId === persona.ownerActorId && role !== null;
   }
 }

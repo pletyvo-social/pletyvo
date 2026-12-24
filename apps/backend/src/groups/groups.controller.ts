@@ -16,9 +16,13 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiRoute } from '../openapi/api-route.js';
 import {
   GROUP_CREATE_THROTTLE,
+  MEMBERS_A_MINUTE,
   ThrottleAddress,
 } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
+import type { z } from 'zod';
+import { packsSchema } from '../stickers/sticker.views.js';
+import { RemoteGroupStickers } from './remote-group-stickers.service.js';
 import { GroupMembersService } from './group-members.service.js';
 import {
   type CreateGroupInput,
@@ -58,6 +62,7 @@ import {
   type TopicList,
   topicListSchema,
 } from './group.views.js';
+import { RemoteGroupModeration } from './remote-group-moderation.service.js';
 import { RemoteGroupsService } from './remote-groups.service.js';
 import { groupNotFound, GroupsService } from './groups.service.js';
 
@@ -89,6 +94,7 @@ export class GroupsController {
   constructor(
     private readonly groups: GroupsService,
     private readonly remote: RemoteGroupsService,
+    private readonly moderation: RemoteGroupModeration,
   ) {}
 
   @ApiRoute({
@@ -189,15 +195,23 @@ export class GroupsController {
         FORBIDDEN: "The user isn't an admin or owner of the group.",
       },
       [HttpStatus.NOT_FOUND]: GROUP_NOT_FOUND,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        PICTURES_UNAVAILABLE:
+          'A group of another server, which could not fetch the new picture: nothing changed.',
+      },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
   @Patch(':slug')
   update(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Body({ schema: updateGroupSchema }) input: UpdateGroupInput,
     @CurrentUser() user: User,
   ): Promise<GroupView> {
+    if (this.remote.address(slug))
+      return this.moderation.update(user, slug, input);
     return this.groups.update(user, slug, input);
   }
 }
@@ -208,6 +222,8 @@ export class GroupMembersController {
   constructor(
     private readonly members: GroupMembersService,
     private readonly remote: RemoteGroupsService,
+    private readonly remoteStickers: RemoteGroupStickers,
+    private readonly moderation: RemoteGroupModeration,
   ) {}
 
   @ApiRoute({
@@ -278,6 +294,32 @@ export class GroupMembersController {
   }
 
   @ApiRoute({
+    summary: 'The sticker packs of a group on another server',
+    description:
+      'For its members here, to send in it: read from its server, the pictures copied here (one that has not come yet is left out). A group here has `GET /groups/{slug}/sticker-packs`.',
+    response: { description: 'The packs.', schema: packsSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_A_MEMBER: "The user isn't an active member of the group.",
+        ...SERVER_BLOCKED,
+      },
+      [HttpStatus.NOT_FOUND]: {
+        GROUP_NOT_FOUND: 'No such group on another server.',
+      },
+      ...ELSEWHERE,
+    },
+  })
+  @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
+  @Get(':slug/stickers')
+  stickers(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @CurrentUser() user: User,
+  ): Promise<z.infer<typeof packsSchema>> {
+    return this.remoteStickers.packs(user, slug);
+  }
+
+  @ApiRoute({
     summary: "A group's members",
     description:
       'In the order they came. Active members for anyone signed in; requests, invitations and bans for moderators and up.',
@@ -295,7 +337,7 @@ export class GroupMembersController {
     },
   })
   @Can.Anyone()
-  @ThrottleAddress({ param: 'slug' })
+  @ThrottleAddress({ param: 'slug' }, MEMBERS_A_MINUTE)
   @Get(':slug/members')
   list(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -303,9 +345,7 @@ export class GroupMembersController {
     @CurrentUser() user: User,
   ): Promise<MemberPage> {
     if (this.remote.address(slug)) {
-      // Another server shows its members only.
-      if (query.status !== 'active') throw groupNotFound();
-      return this.remote.memberList(user, slug, query);
+      return this.moderation.members(user, slug, query);
     }
     return this.members.list(slug, user, query);
   }
@@ -338,19 +378,22 @@ export class GroupMembersController {
           "The person's server can't have members of groups here: an older Pletyvo, or other software.",
       },
       [HttpStatus.BAD_GATEWAY]: {
+        ...ELSEWHERE[HttpStatus.BAD_GATEWAY],
         SERVER_UNREACHABLE:
-          "The person's server didn't answer, and nobody of that name is known here.",
+          "The person's server didn't answer, and nobody of that name is known here. A 422 when the group is on another server.",
       },
     },
   })
   @Can.Anyone()
-  @ThrottleAddress({ body: 'handle' })
+  @ThrottleAddress({ param: 'slug', body: 'handle' })
   @Post(':slug/invitations')
   invite(
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Body({ schema: inviteSchema }) input: InviteInput,
     @CurrentUser() user: User,
   ): Promise<MemberView> {
+    if (this.remote.address(slug))
+      return this.moderation.invite(user, slug, input);
     return this.members.invite(user, slug, input);
   }
 
@@ -370,13 +413,11 @@ export class GroupMembersController {
         ...STATUS_CONFLICT,
         LAST_OWNER: 'It would leave the group without an owner.',
       },
-      [HttpStatus.UNPROCESSABLE_ENTITY]: {
-        REMOTE_MEMBER_ROLE:
-          'A role above member for someone of another server: for people here alone, for now.',
-      },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' }, MEMBERS_A_MINUTE)
   @Patch(':slug/members/:member')
   update(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -384,6 +425,8 @@ export class GroupMembersController {
     @Body({ schema: updateMemberSchema }) input: UpdateMemberInput,
     @CurrentUser() user: User,
   ): Promise<MemberView> {
+    if (this.remote.address(slug))
+      return this.moderation.updateMember(user, slug, member, input);
     return this.members.update(user, slug, member, input);
   }
 
@@ -403,9 +446,11 @@ export class GroupMembersController {
         MEMBERSHIP_CHANGED:
           'The row is no longer in the status in `expect` (banned meanwhile, or the ban lifted and the person back).',
       },
+      ...ELSEWHERE,
     },
   })
   @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' }, MEMBERS_A_MINUTE)
   @Delete(':slug/members/:member')
   remove(
     @Param('slug', { schema: groupParamSchema }) slug: string,
@@ -413,6 +458,8 @@ export class GroupMembersController {
     @Query({ schema: removeMemberQuerySchema }) query: RemoveMemberQuery,
     @CurrentUser() user: User,
   ): Promise<void> {
+    if (this.remote.address(slug))
+      return this.moderation.removeMember(user, slug, member, query.expect);
     return this.members.remove(user, slug, member, query.expect);
   }
 }

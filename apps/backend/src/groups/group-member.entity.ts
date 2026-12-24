@@ -28,6 +28,10 @@ import type { GroupRole, MemberStatus } from './group-options.js';
   `"role" IN ('member', 'moderator', 'admin', 'owner')`,
 )
 @Check(
+  'group_members_origin_role_check',
+  `"origin_role" IN ('member', 'moderator', 'admin', 'owner')`,
+)
+@Check(
   'group_members_status_check',
   `"status" IN ('active', 'pending', 'invited', 'banned')`,
 )
@@ -87,6 +91,27 @@ export class GroupMember {
   /** When they became an active member. */
   @Column('timestamptz', { name: 'joined_at', nullable: true })
   joinedAt: Date | null;
+
+  /**
+   * For a copy of a membership in a group of another server: its id there
+   * (MembershipCopies). Null for a group here, and until its server says.
+   */
+  @Column('uuid', { name: 'origin_id', nullable: true })
+  originId: string | null;
+
+  /**
+   * For such a copy: the role the person has there, to show it (`role` stays
+   * `member`, so no rule here goes by it). Null for a group here.
+   */
+  @Column('text', { name: 'origin_role', nullable: true })
+  originRole: GroupRole | null;
+
+  /**
+   * How often its status or role changed, so other servers can tell older
+   * news of it from newer; for a copy, as the group's server counts.
+   */
+  @Column('integer', { default: 0 })
+  revision: number;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

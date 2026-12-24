@@ -26,8 +26,16 @@ const accentSchema = z
 const ownerVisibleToSchema = z
   .enum(PERSONA_OWNER_VISIBILITIES)
   .describe(
-    "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do.",
+    'Who learns it is the user\'s: `members`, every member of the group (its posts say "written by"); `moderators`, the group\'s moderators alone. Moderators always do.',
   );
+
+/** What a persona is made of, but its picture: an upload here, an address from another server. */
+export const personaFields = {
+  name: nameSchema,
+  bio: bioSchema,
+  accent: accentSchema,
+  ownerVisibleTo: ownerVisibleToSchema,
+};
 
 export const createPersonaSchema = strictObject({
   name: nameSchema,

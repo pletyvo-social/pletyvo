@@ -292,6 +292,54 @@ describe('Group members from other servers (e2e)', () => {
       expect(remove.target).toBe(url);
     });
 
+    it('names the membership in all it tells of it, a new one each time', async () => {
+      const owner = await registerUser(t);
+      const { slug, url } = await createGroup(owner, 'request');
+      const them = member(slug, remoteHandle(pletyvo));
+      const told = async (type: string, seen: string[] = []) =>
+        (
+          (await pletyvo.waitFor(
+            (a) =>
+              a.type === type &&
+              a.actor === url &&
+              !seen.includes((a as { instrument?: string }).instrument ?? ''),
+          )) as Received & { instrument: string }
+        ).instrument;
+      const ask = async () =>
+        (
+          await signedApi(
+            t,
+            pletyvo,
+            'POST',
+            `/group-members-api/groups/${slug}/join`,
+            {},
+          )
+        ).body as { id: string; revision: number };
+
+      const first = await ask();
+      expect(first.revision).toBe(0);
+      await http()
+        .patch(them)
+        .set(owner.auth)
+        .send({ status: 'active' })
+        .expect(200);
+      expect(await told('Accept')).toBe(`${url}#memberships/${first.id}/1`);
+      await http().delete(them).set(owner.auth).expect(204);
+      expect(await told('Remove')).toBe(`${url}#memberships/${first.id}`);
+
+      const second = await ask();
+      expect(second.id > first.id).toBe(true);
+      await http().delete(them).set(owner.auth).expect(204);
+      expect(await told('Reject')).toBe(`${url}#memberships/${second.id}`);
+
+      const invited = await invite(owner, slug, remoteHandle(pletyvo)).expect(
+        201,
+      );
+      expect(await told('Invite')).toBe(
+        `${url}#memberships/${invited.body.id as string}/0`,
+      );
+    });
+
     it('tells a member’s server that a moderator deleted their comment', async () => {
       const owner = await registerUser(t);
       const { slug, url } = await createGroup(owner, 'open');
@@ -320,18 +368,6 @@ describe('Group members from other servers (e2e)', () => {
         (a) => a.type === 'Remove' && a.object === uri,
       );
       expect(remove).toMatchObject({ actor: url, target: post.url });
-    });
-
-    it('gives a member of another server no role above member, for now', async () => {
-      const owner = await registerUser(t);
-      const { slug } = await createGroup(owner, 'open');
-      await remoteRow(pletyvo, slug, 'active');
-      const res = await http()
-        .patch(member(slug, remoteHandle(pletyvo)))
-        .set(owner.auth)
-        .send({ role: 'moderator' })
-        .expect(422);
-      expect(res.body.errorCode).toBe('REMOTE_MEMBER_ROLE');
     });
 
     it('tells other servers nothing about people here', async () => {

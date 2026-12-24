@@ -20,6 +20,11 @@ export const GROUP_EVENTS = {
    * join changes.
    */
   accessChanged: 'group.access_changed',
+  /**
+   * A group on another server says the role of a member here changed: it is
+   * read again there.
+   */
+  roleChangedThere: 'group.role_changed_there',
 } as const;
 
 export interface GroupEvent {

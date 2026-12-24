@@ -62,6 +62,9 @@ import { FederationHandOffs, type HandOff } from './hand-offs.js';
  * or of its author's friends, for a post for friends. (A post's deletion
  * takes its comments with it there: they aren't deleted one by one.)
  *
+ * A post someone on another server wrote in a group here goes from the
+ * group to the servers of its members (`deliverForMember()`).
+ *
  * What isn't for everyone goes to each recipient's own inbox, never to a
  * server's shared one (`send()`).
  *
@@ -153,6 +156,7 @@ export class FederationDelivery {
     // A deletion ends what other servers had: it goes even once its
     // author hid their profile from them.
     const ending = change === 'deleted';
+    if (await this.deliverForMember(handOff, postId, change)) return;
     let post = await this.posts.find(postId, {
       withHiddenAuthor: ending,
       groupMembers: true,
@@ -302,6 +306,64 @@ export class FederationDelivery {
   }
 
   /**
+   * A post someone on another server wrote on the wall of a group here
+   * (GroupMembersApiService): this server has no key of theirs, so it goes
+   * from the group, which says who wrote it, to the servers of its members
+   * on other servers. Theirs too: a moderator here may have deleted it.
+   * Never to the group's followers: other fediverse servers take a post
+   * only from its author's own. False for any other post.
+   */
+  private async deliverForMember(
+    handOff: HandOff,
+    postId: string,
+    change: 'created' | 'edited' | 'deleted',
+  ): Promise<boolean> {
+    const post = await this.postRows.findOneBy({ id: postId });
+    if (!post || post.replyToPostId || post.authorActorId === post.wallActorId)
+      return false;
+    const author = await this.actorRows.findOneBy({ id: post.authorActorId });
+    if (!author || author.domain === null) return false;
+    const group = await this.groupOf(post);
+    if (!group || group.actor.domain !== null) return false;
+    if (
+      post.visibility === 'wall_only' ||
+      (change === 'deleted') !== (post.deletedAt !== null)
+    )
+      return true;
+    const servers = await this.follows.remoteMembers(group.actor.id);
+    // Its author's server has it even once they are no member.
+    if (
+      change === 'deleted' &&
+      !servers.some((server) => server.uri === author.uri)
+    )
+      servers.push({
+        uri: author.uri,
+        inboxUrl: author.inboxUrl,
+        sharedInboxUrl: author.sharedInboxUrl,
+      });
+    if (servers.length === 0) return true;
+    const { ctx, signal } = handOff;
+    const [note] = await this.posts.notes(ctx, [post], {
+      signal,
+      hidden: new Set(),
+    });
+    const sender = ctx.getActorUri(group.identifier);
+    await this.send(
+      handOff,
+      post,
+      group,
+      servers,
+      change === 'deleted'
+        ? this.posts.delete(post, note, sender)
+        : change === 'edited'
+          ? this.posts.update(post, note, sender)
+          : this.posts.create(post, note, sender),
+      { forEveryone: post.visibility === 'public' },
+    );
+    return true;
+  }
+
+  /**
    * A comment of someone on another server, deleted here from a post on a
    * wall here: their server keeps it, with what its author was told of it,
    * so it is told with a Remove of the comment from the post, to its
@@ -369,10 +431,10 @@ export class FederationDelivery {
     ]);
     const elsewhere = visibilityElsewhere(post, hidden.has(post.authorActorId));
     // The deletion of one under a public post, to whoever may have had it.
-    const servers = await this.serversOf(
-      post,
-      change === 'deleted' ? post.visibility : elsewhere,
-    );
+    const reached = change === 'deleted' ? post.visibility : elsewhere;
+    const servers = await this.serversOf(post, reached);
+    if (reached === 'public')
+      servers.push(...(await this.answeredElsewhere(comment)));
     let note: Note;
     try {
       [note] = await this.posts.notes(handOff.ctx, [comment], {
@@ -400,6 +462,26 @@ export class FederationDelivery {
           : this.posts.create(comment, note),
       { forEveryone: elsewhere === 'public', orderingKey: post.uri },
     );
+  }
+
+  /** Who wrote the comment this one answers, on another server: it tells them. */
+  private async answeredElsewhere(comment: Post): Promise<RemoteFollower[]> {
+    if (!comment.replyToCommentId) return [];
+    const answered = await this.postRows.findOneBy({
+      id: comment.replyToCommentId,
+    });
+    const author =
+      answered &&
+      (await this.actorRows.findOneBy({ id: answered.authorActorId }));
+    return author && author.domain !== null
+      ? [
+          {
+            uri: author.uri,
+            inboxUrl: author.inboxUrl,
+            sharedInboxUrl: author.sharedInboxUrl,
+          },
+        ]
+      : [];
   }
 
   /**

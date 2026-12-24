@@ -1,7 +1,11 @@
 import { Group as GroupSettings } from '../groups/group.entity.js';
+import { GroupNotices } from './group-notices.js';
 import { GroupPeers } from './group-peers.js';
+import { RemoteGroupNotices } from './remote-group-notices.js';
 import { GroupMembershipFederation } from './group-membership-federation.js';
+import { MembershipCopies } from './membership-copies.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
+import { EndedGroupMembership } from '../groups/ended-group-membership.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { RemoteGroup } from '../groups/remote-group.entity.js';
 import { Persona } from '../personas/persona.entity.js';
@@ -69,6 +73,8 @@ import { RemoteActors } from './remote-actors.js';
 import { RemoteE2ee } from './remote-e2ee.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteFriendships } from './remote-friendships.js';
+import { RelayedWrite } from './relayed-write.entity.js';
+import { RelayedWrites } from './relayed-writes.js';
 import { RemotePictures } from './remote-pictures.js';
 import { UnusablePictures } from './unusable-pictures.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
@@ -105,6 +111,8 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       ActorKey,
       GroupSettings,
       GroupMember,
+      EndedGroupMembership,
+      RelayedWrite,
       RemoteGroup,
       Post,
       PostLike,
@@ -175,10 +183,14 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteMessages,
     GroupPeers,
     GroupMembershipFederation,
+    GroupNotices,
+    RemoteGroupNotices,
     ActorFederation,
     RemoteGroupMemberships,
+    MembershipCopies,
     BetweenServers,
     RemotePictures,
+    RelayedWrites,
     RemoteWallPosts,
     RemoteActorPicturesJobs,
     RemoteActorPicturesProcessor,
@@ -196,10 +208,12 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteMessages,
     GroupPeers,
     RemoteGroupMemberships,
+    MembershipCopies,
     SignedRequests,
     SignedFetch,
     BetweenServers,
     RemotePictures,
+    RelayedWrites,
     RemoteWallPosts,
     RemoteActorPicturesJobs,
   ],

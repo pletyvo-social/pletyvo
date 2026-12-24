@@ -5,6 +5,7 @@ import type { InboxContext, NodeInfo } from '@fedify/fedify';
 import {
   Accept,
   Activity,
+  Announce,
   Create,
   Delete,
   EmojiReact,
@@ -30,6 +31,7 @@ import { FederatedPosts } from './federated-posts.service.js';
 import { OUTBOX } from './federation-names.js';
 import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import { RemoteGroupNotices } from './remote-group-notices.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
@@ -59,6 +61,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly remoteActorUpdates: RemoteActorUpdates,
     private readonly remoteMessages: RemoteMessages,
     private readonly remoteGroups: RemoteGroupMemberships,
+    private readonly notices: RemoteGroupNotices,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly config: ConfigService<Env, true>,
     private readonly registration: Registration,
@@ -201,6 +204,7 @@ export class FederationRoutes implements OnModuleInit {
       .on(
         Update,
         unlessBlocked(async (ctx, update) => {
+          if (await this.remoteGroups.roleChanged(ctx, update)) return;
           if (!(await this.remoteActorUpdates.updated(ctx, update)))
             await this.remotePosts.updated(ctx, update);
         }),
@@ -211,6 +215,11 @@ export class FederationRoutes implements OnModuleInit {
           if (!(await this.remoteMessages.deleted(ctx, activity)))
             await this.remotePosts.deleted(ctx, activity);
         }),
+      )
+      // What a group of another server tells a member of it here.
+      .on(
+        Announce,
+        unlessBlocked((ctx, announce) => this.notices.announced(ctx, announce)),
       )
       .on(
         Activity,
@@ -246,7 +255,7 @@ export class FederationRoutes implements OnModuleInit {
         // People of other Pletyvo servers may be members of groups here,
         // and people here of groups there; this server answers for its
         // people's profiles (GroupPeers reads it).
-        pletyvo: { groupMembers: 1, profiles: 1 },
+        pletyvo: { groupMembers: 2, profiles: 1 },
       },
     };
   }

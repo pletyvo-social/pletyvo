@@ -394,6 +394,111 @@ describe('Memberships in groups of other servers (e2e)', () => {
     });
   });
 
+  describe('membership ids', () => {
+    type Group = ReturnType<typeof remoteGroup>;
+    const ref = (group: Group, id: string, revision?: number) =>
+      `${group.id}#memberships/${id}${revision === undefined ? '' : `/${revision}`}`;
+    const invited = (group: Group, person: Person, id: string) =>
+      handled(
+        t.app.get(RemoteGroupMemberships),
+        'invited',
+        person,
+        activity('Invite', group.id, {
+          object: group.id,
+          target: actorUri(t, person),
+          instrument: ref(group, id, 0),
+        }),
+        group.keyId,
+      );
+    const removed = (group: Group, person: Person, id?: string) =>
+      handled(
+        t.app.get(RemoteGroupMemberships),
+        'removed',
+        person,
+        activity('Remove', group.id, {
+          object: actorUri(t, person),
+          target: group.id,
+          ...(id && { instrument: ref(group, id) }),
+        }),
+        group.keyId,
+      );
+    const ids = () => [newId(), newId()].sort();
+
+    it('keeps the id an invitation names', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [id] = ids();
+      await invited(group, olena, id);
+      expect(await copyOf(group, olena)).toMatchObject({
+        originId: id,
+        revision: 0,
+        status: 'invited',
+      });
+    });
+
+    it('keeps a newer membership when the Remove of an earlier one comes again', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first, second] = ids();
+      await invited(group, olena, first);
+      await removed(group, olena, first);
+      expect(await copyOf(group, olena)).toBeNull();
+      await invited(group, olena, second);
+      await removed(group, olena, first);
+      expect(await copyOf(group, olena)).toMatchObject({ originId: second });
+      await removed(group, olena, second);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('brings back no membership that ended, by an Invite that comes late', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first] = ids();
+      await removed(group, olena, first);
+      await invited(group, olena, first);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('puts a new invitation in place of a membership whose Remove was lost, and tells of it', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first, second] = ids();
+      await invited(group, olena, first);
+      const before = (await copyOf(group, olena))!;
+      await memberships().update(
+        { id: before.id },
+        { status: 'active', joinedAt: new Date(), revision: 1 },
+      );
+      await invited(group, olena, second);
+      const after = (await copyOf(group, olena))!;
+      expect(after).toMatchObject({ originId: second, status: 'invited' });
+      expect(after.id).not.toBe(before.id);
+      await until(
+        async () =>
+          (await notificationsOf(olena)).filter(
+            (n) => n.type === 'group_invite',
+          ).length > 0,
+      );
+    });
+
+    it('still ends a copy kept before there were ids', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await memberOf(group, olena);
+      expect((await copyOf(group, olena))?.originId).toBeNull();
+      await removed(group, olena, newId());
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('takes a Remove without an id, of an older server, as before', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await invited(group, olena, newId());
+      await removed(group, olena);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+  });
+
   describe('ending and approving, for everyone here', () => {
     const removeOf = (group: ReturnType<typeof remoteGroup>, person: Person) =>
       deliver(
@@ -595,6 +700,149 @@ describe('Memberships in groups of other servers (e2e)', () => {
           [id],
         ),
       ).toEqual([]);
+    });
+
+    describe('of a member on a third server, sent by the group', () => {
+      let c: RemoteServer;
+      beforeAll(async () => {
+        c = await RemoteServer.start();
+        c.speaksPletyvo();
+      });
+      afterAll(() => c.stop());
+
+      type Group = ReturnType<typeof remoteGroup>;
+      const byGroup = (
+        group: Group,
+        method: 'created' | 'updated' | 'deleted',
+        to: Person,
+        object: object | string,
+        actor = group.id,
+        keyId = group.keyId,
+      ) =>
+        handled(
+          t.app.get(RemotePosts),
+          method,
+          to,
+          activity(
+            { created: 'Create', updated: 'Update', deleted: 'Delete' }[method],
+            actor,
+            { object },
+          ),
+          keyId,
+        );
+      const theirs = (
+        group: Group,
+        content: string,
+        forMembers = true,
+        author = c.actorId,
+      ) => ({
+        ...note(`${a.origin}/posts/${newId()}`, group, content, forMembers),
+        attributedTo: author,
+      });
+      const live = async (uri: string) =>
+        (
+          (await memberships().manager.query(
+            `SELECT p.content_source AS words, a.uri AS author FROM posts p
+              JOIN actors a ON a.id = p.author_actor_id
+              WHERE p.uri = $1 AND p.deleted_at IS NULL`,
+            [uri],
+          )) as { words: string; author: string }[]
+        )[0];
+
+      it('keeps it, follows its edit and its deletion', async () => {
+        for (const forMembers of [true, false]) {
+          const group = remoteGroup();
+          const olena = await registerUser(t);
+          await memberOf(group, olena);
+          const sent = theirs(group, 'Before', forMembers);
+          await byGroup(group, 'created', olena, sent);
+          expect(await live(sent.id)).toEqual({
+            words: 'Before',
+            author: c.actorId,
+          });
+          expect(await storedId(olena, sent.id)).toBeDefined();
+          await byGroup(group, 'updated', olena, {
+            ...sent,
+            content: '<p>After</p>',
+            updated: new Date(Date.now() + 1000).toISOString(),
+          });
+          expect((await live(sent.id)).words).toBe('After');
+          await byGroup(group, 'deleted', olena, sent.id);
+          expect(await live(sent.id)).toBeUndefined();
+        }
+      });
+
+      it('takes no word of a group for its own people, for people here, or on another wall', async () => {
+        const group = remoteGroup();
+        const other = remoteGroup();
+        const olena = await registerUser(t);
+        await memberOf(group, olena);
+        await memberOf(other, olena);
+        for (const forged of [
+          theirs(group, 'x', true, `${a.origin}/users/ivan`),
+          theirs(group, 'x', true, actorUri(t, olena)),
+          theirs(other, 'x'),
+        ]) {
+          await byGroup(group, 'created', olena, forged);
+          expect(await live(forged.id)).toBeUndefined();
+        }
+        // Nor of a person for someone else.
+        const forged = theirs(group, 'x');
+        await byGroup(
+          group,
+          'created',
+          olena,
+          forged,
+          `${a.origin}/users/ivan`,
+          `${a.origin}/users/ivan#main-key`,
+        );
+        expect(await live(forged.id)).toBeUndefined();
+      });
+
+      it('changes nothing in the group’s name on another group’s wall', async () => {
+        const group = remoteGroup();
+        const other = remoteGroup();
+        const olena = await registerUser(t);
+        await memberOf(group, olena);
+        const sent = theirs(group, 'Before');
+        await byGroup(group, 'created', olena, sent);
+        await byGroup(other, 'updated', olena, {
+          ...sent,
+          content: '<p>After</p>',
+          updated: new Date(Date.now() + 1000).toISOString(),
+        });
+        await byGroup(other, 'deleted', olena, sent.id);
+        expect((await live(sent.id)).words).toBe('Before');
+      });
+
+      it('takes nothing when nobody here is a member', async () => {
+        const group = remoteGroup();
+        const sent = theirs(group, 'Before', false);
+        await byGroup(group, 'created', await registerUser(t), sent);
+        expect(await live(sent.id)).toBeUndefined();
+      });
+
+      it('lets the group delete what someone here wrote there, never change it', async () => {
+        const group = remoteGroup();
+        const olena = await registerUser(t);
+        await memberOf(group, olena);
+        const sent = theirs(group, 'Mine');
+        await byGroup(group, 'created', olena, sent);
+        // As if she had written it from here.
+        await memberships().manager.query(
+          `UPDATE posts SET author_actor_id = (SELECT id FROM actors WHERE uri = $2 OR username = $3 AND domain IS NULL LIMIT 1) WHERE uri = $1`,
+          [sent.id, actorUri(t, olena), olena.account.username],
+        );
+        await byGroup(group, 'updated', olena, {
+          ...sent,
+          attributedTo: actorUri(t, olena),
+          content: '<p>Not mine</p>',
+          updated: new Date(Date.now() + 1000).toISOString(),
+        });
+        expect((await live(sent.id)).words).toBe('Mine');
+        await byGroup(group, 'deleted', olena, sent.id);
+        expect(await live(sent.id)).toBeUndefined();
+      });
     });
 
     it('takes edits and deletions of a post for members', async () => {

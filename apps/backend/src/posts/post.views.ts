@@ -129,6 +129,12 @@ export const postViewSchema = z
       .describe(
         'How many comments it has; `GET /posts/{id}/comments` lists them.',
       ),
+    wordsOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        "Set on a post of a group on another server that takes only words in comments, and no reactions, from people here: an older server, or one that isn't answering.",
+      ),
     permissions: z.object({
       edit: z.boolean(),
       delete: z.boolean(),
@@ -170,6 +176,18 @@ export const commentViewSchema = z
   .object({
     id: z.uuid(),
     postId: z.uuid().describe('The post it is under.'),
+    replyTo: z
+      .object({
+        id: z
+          .uuid()
+          .nullable()
+          .describe('Null when this server has no copy of it.'),
+        author: actorSummarySchema,
+      })
+      .nullable()
+      .describe(
+        'The comment it answers, under the same post; null when it answers none, or that one is gone.',
+      ),
     author: actorSummarySchema,
     writtenBy: writtenBySchema.nullable().describe("As a post's `writtenBy`."),
     content: z

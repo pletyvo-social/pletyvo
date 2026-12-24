@@ -14,6 +14,7 @@ import { newIdAt } from '../common/ids.js';
 import type { RemoteGroupPost } from '../groups/group-members-api.views.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
+import { MediaService } from '../media/media.service.js';
 import { MAX_POST_LENGTH, MAX_POST_MEDIA } from '../posts/post-options.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
@@ -22,6 +23,7 @@ import { BetweenServers } from './between-servers.js';
 import { lockBefriendedHere } from './posts-for-friends.js';
 import { GroupPeers } from './group-peers.js';
 import { Budget, inTurns, LATER } from './relay-budget.js';
+import { RelayedWrites } from './relayed-writes.js';
 import { type NotePicture, withoutQuoteLine } from './remote-note.js';
 import { RemotePictures } from './remote-pictures.js';
 import type { RemotePostPicturesData } from './remote-post-pictures.jobs.js';
@@ -66,6 +68,18 @@ export type KeptWallPost = Omit<RemoteGroupPost, 'visibility'> & {
   visibility: 'public' | 'followers' | 'wall_only';
 };
 
+/**
+ * What the copy of a post someone here just wrote on another server shows:
+ * their own uploads, or a sticker here, instead of pictures fetched back.
+ */
+export interface OwnAttachments {
+  ownerActorId: string;
+  mediaIds: string[];
+  stickerId?: string;
+  /** The copy here of a sticker of the group's. */
+  stickerMediaId?: string | null;
+}
+
 /** A time another server gives, never later than now. */
 export const notLater = (time: Date | null): Date | null =>
   time && new Date(Math.min(time.getTime(), Date.now()));
@@ -95,6 +109,8 @@ export class RemoteWallPosts {
     private readonly remotePosts: RemotePosts,
     private readonly peers: GroupPeers,
     private readonly blocks: FederationBlocks,
+    private readonly media: MediaService,
+    private readonly relayed: RelayedWrites,
   ) {}
 
   /**
@@ -125,10 +141,8 @@ export class RemoteWallPosts {
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
     if (!author?.domain || (await this.blocks.isBlockedUrl(author.uri)))
       return false;
-    const pletyvo = await this.peers.status(
-      new URL(author.uri).host,
-      'profiles',
-    );
+    // Its own server, which is its group's for a member's on a third one.
+    const pletyvo = await this.peers.status(new URL(post.uri).host, 'profiles');
     if (pletyvo !== 'yes') return pletyvo === 'unknown';
     return this.keepPictures(
       post,
@@ -148,16 +162,25 @@ export class RemoteWallPosts {
    * line. One for followers only while someone here may read it
    * (`readHere()`): an active member of the group whose wall it is, or a
    * friend of its author. Null when its author can't be read.
+   *
+   * On a group's wall its server says who wrote what, people of any
+   * server; but of someone here, only what this server sent it for them
+   * (RelayedWrites), whose words change by their edits from here alone.
+   * With `own`, the post shows that in place of the pictures there.
    */
   async keep(
     wall: Actor,
     item: KeptWallPost,
     budget: Budget,
     asked: Date,
+    own?: OwnAttachments,
   ): Promise<Post | null> {
-    // Only a post of the wall's own server, written there (phase 1: its
-    // people write there): never one of this server or a third one.
-    if (!ofServer(wall, item.uri) || !ofServer(wall, item.author.uri))
+    // Only a post stored on the wall's own server: never one of this
+    // server or a third one. On a person's wall, by its own people alone.
+    if (
+      !ofServer(wall, item.uri) ||
+      (wall.type !== 'group' && !ofServer(wall, item.author.uri))
+    )
       return null;
     const known = await this.posts.findOneBy({ uri: item.uri });
     if (known) {
@@ -168,6 +191,8 @@ export class RemoteWallPosts {
         !(await this.moveToWall(wall, known, item))
       )
         return null;
+      if (!known.deletedAt && (await this.writtenHere(known)))
+        return this.refreshPictures(known, item, budget);
       if (!known.deletedAt) await this.checkQuote(known, item, budget);
       const words = await this.wordsOfKnown(known, item);
       // An answer that drops what it quotes changes nothing of its words.
@@ -178,8 +203,13 @@ export class RemoteWallPosts {
       };
       // Forgotten when nobody here was a member (RemoteGroupMemberships
       // .forget()): back, as its server shows it now.
-      if (known.deletedAt)
-        return this.revive(wall, known, now, text, html, budget, asked);
+      if (known.deletedAt) {
+        const back = await this.wordsBack(known, { text, html });
+        return (
+          back &&
+          this.revive(wall, known, now, back.text, back.html, budget, asked)
+        );
+      }
       return this.refreshContent(known, now, budget, text, html);
     }
     const author = await this.servers.actorOrLater(item.author.uri, budget);
@@ -187,7 +217,7 @@ export class RemoteWallPosts {
       budget.incomplete = true;
       return null;
     }
-    if (!author) return null;
+    if (!author || !(await this.sentFromHere(author, wall, item))) return null;
     // A quote of a post is a share of it, as RemotePosts.created()
     // keeps the Note.
     const shared = await this.quotedBy(item, author, budget);
@@ -232,9 +262,97 @@ export class RemoteWallPosts {
       stored = (await insert(this.db.manager)).raw.length > 0;
     }
     const post = await this.posts.findOneBy({ uri: item.uri });
-    if (post && stored)
+    if (post && stored && !(own && (await this.attachOwn(post, own))))
       await this.keepPictures(post, author, item.media, budget);
     return post;
+  }
+
+  /**
+   * The words a forgotten post or comment comes back with: `there`, as its
+   * server shows it, or, for one someone here wrote, theirs as they were
+   * here. Null for one of theirs that was deleted, not forgotten: that
+   * server can't bring it back.
+   */
+  async wordsBack(
+    known: Post,
+    there: { text: string | null; html: string },
+  ): Promise<{ text: string | null; html: string } | null> {
+    if (!(await this.writtenHere(known))) return there;
+    if (known.forgottenSource == null) return null;
+    const text = known.forgottenSource || null;
+    return { text, html: text ? renderPlainText(text) : '' };
+  }
+
+  /** Whether someone here wrote the post, on another server. */
+  async writtenHere(post: Pick<Post, 'authorActorId'>): Promise<boolean> {
+    return this.actorRows.existsBy({
+      id: post.authorActorId,
+      domain: IsNull(),
+    });
+  }
+
+  /**
+   * Whether `author` may be kept as who wrote `item` in `group`, as its
+   * server says: of someone here, only what this server sent for them, by
+   * the draft it names.
+   */
+  async sentFromHere(
+    author: Actor,
+    group: Actor,
+    { uri, draft }: { uri: string; draft?: string },
+  ): Promise<boolean> {
+    if (author.domain !== null) return true;
+    return (
+      !!draft &&
+      (await this.relayed.confirm(
+        { actorId: author.id, groupActorId: group.id, draftId: draft },
+        uri,
+      ))
+    );
+  }
+
+  /** The pictures a post of someone here lacks still; never other words than theirs. */
+  refreshPictures(
+    known: Post,
+    { media }: Pick<KeptWallPost, 'media'>,
+    budget: Budget,
+  ): Promise<Post> {
+    if (known.stickerId || known.stickerMediaId) return Promise.resolve(known);
+    return this.refreshContent(
+      known,
+      { editedAt: known.editedAt, media },
+      budget,
+    );
+  }
+
+  /** Shows `own` with the post; false when it can no longer be (the uploads are gone). */
+  async attachOwn(
+    post: Post,
+    { ownerActorId, mediaIds, stickerId, stickerMediaId }: OwnAttachments,
+  ): Promise<boolean> {
+    if (stickerId || stickerMediaId) {
+      const sticker = { stickerId, stickerMediaId };
+      await this.posts.update({ id: post.id }, sticker);
+      Object.assign(post, sticker);
+      return true;
+    }
+    if (mediaIds.length === 0) return false;
+    try {
+      await this.db.transaction(async (manager) => {
+        await this.media.claim(manager, ownerActorId, mediaIds, 'post_image');
+        await manager.insert(
+          PostMedia,
+          mediaIds.map((mediaId, position) => ({
+            postId: post.id,
+            mediaId,
+            position,
+          })),
+        );
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -432,6 +550,7 @@ export class RemoteWallPosts {
         { id: known.id, deletedAt: LessThan(asked) },
         {
           deletedAt: null,
+          forgottenSource: null,
           contentSource: text,
           contentHtml: html,
           editedAt: notLater(item.editedAt),

@@ -117,6 +117,22 @@ export function outranks(role: GroupRole | null | undefined, target: GroupRole):
   return !!role && ROLE_RANK[role] >= ROLE_RANK.moderator && ROLE_RANK[role] > ROLE_RANK[target]
 }
 
+const ROLES: readonly GroupRole[] = ['member', 'moderator', 'admin', 'owner']
+
+/**
+ * The other roles someone with `role` may give a member who has `target`:
+ * admins those below their own, owners any, to members below them.
+ */
+export function rolesToGive(role: GroupRole | null | undefined, target: GroupRole): GroupRole[] {
+  if (!role || ROLE_RANK[role] < ROLE_RANK.admin || !outranks(role, target)) return []
+  return ROLES.filter((next) => next !== target && (role === 'owner' || ROLE_RANK[next] < ROLE_RANK[role]))
+}
+
+/** Gives an active member another role. Admins and owners (`rolesToGive()`). */
+export function giveRole(slug: string, username: string, role: GroupRole): Promise<MemberView> {
+  return api<MemberView>(memberPath(slug, username), { method: 'PATCH', body: { role } })
+}
+
 /** A topic as the backend stores it: trimmed, NFC, lower-case, without a leading `#`. */
 export function normalizeTopic(raw: string): string {
   return raw.trim().replace(/^#+/, '').normalize('NFC').toLowerCase()

@@ -19,6 +19,7 @@ import {
 } from '@fedify/vocab';
 import {
   In,
+  IsNull,
   type ObjectLiteral,
   Repository,
   type SelectQueryBuilder,
@@ -26,7 +27,10 @@ import {
 import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
 import type { Env } from '../config/env.schema.js';
-import { StickersService } from '../stickers/stickers.service.js';
+import {
+  sentStickerOf,
+  StickersService,
+} from '../stickers/stickers.service.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import type { PostVisibility } from '../posts/post-options.js';
@@ -590,7 +594,13 @@ export class FederatedPosts {
     {
       signal,
       hidden: knownHidden,
-    }: { signal?: AbortSignal; hidden?: ReadonlySet<string> } = {},
+      addressed: withReaders = true,
+    }: {
+      signal?: AbortSignal;
+      hidden?: ReadonlySet<string>;
+      /** False: without whom they are for, which what carries them says. */
+      addressed?: boolean;
+    } = {},
   ): Promise<Note[]> {
     if (posts.length === 0) return [];
     const sharedIds = [
@@ -605,12 +615,27 @@ export class FederatedPosts {
         : []
       ).map((parent) => [parent.id, parent]),
     );
+    // The comments they answer, unless gone since.
+    const answeredIds = [
+      ...new Set(posts.flatMap((post) => post.replyToCommentId ?? [])),
+    ];
+    const answered = new Map(
+      (answeredIds.length > 0
+        ? await this.posts.findBy({
+            id: In(answeredIds),
+            deletedAt: IsNull(),
+          })
+        : []
+      ).map((comment) => [comment.id, comment]),
+    );
     const [actors, attached, shared, hidden] = await Promise.all([
       this.actors.findBy({
         id: In([
           ...new Set([
             ...posts.flatMap((p) => [p.authorActorId, p.wallActorId]),
-            ...[...parents.values()].map((parent) => parent.authorActorId),
+            ...[...parents.values(), ...answered.values()].map(
+              (each) => each.authorActorId,
+            ),
           ]),
         ]),
       }),
@@ -634,7 +659,7 @@ export class FederatedPosts {
         [
           ...new Set(
             [...parents.values()]
-              .filter((parent) => parent.visibility !== 'public')
+              .filter((parent) => withReaders && parent.visibility !== 'public')
               .map((parent) => parent.authorActorId),
           ),
         ]
@@ -679,6 +704,7 @@ export class FederatedPosts {
         ? parents.get(post.replyToPostId)!
         : null;
       const parentAuthor = parent && uriOf(parent.authorActorId);
+      const answers = answered.get(post.replyToCommentId ?? '');
       // On someone else's wall or a group's, the wall is the audience; the
       // group's too for what it wrote itself.
       const wallActor = actors.find((a) => a.id === post.wallActorId);
@@ -711,9 +737,19 @@ export class FederatedPosts {
           ? {
               tos: [PUBLIC_COLLECTION],
               ccs: [
-                followersOf(post.authorActorId),
+                // Of an author on another server (in a group here), whose
+                // followers aren't told: none.
+                ...(actors.find((a) => a.id === post.authorActorId)!.domain ===
+                null
+                  ? [followersOf(post.authorActorId)]
+                  : []),
                 ...(wall ? [wall] : []),
                 ...(parentAuthor ? [parentAuthor] : []),
+                ...(answers &&
+                answers.authorActorId !== parent?.authorActorId &&
+                answers.authorActorId !== post.authorActorId
+                  ? [uriOf(answers.authorActorId)]
+                  : []),
               ],
             }
           : // For the friends of a person, here or on another server, who
@@ -739,10 +775,13 @@ export class FederatedPosts {
       return new Note({
         id: new URL(post.uri),
         attribution: uriOf(post.authorActorId),
-        replyTarget: parent ? new URL(parent.uri) : null,
+        // The comment it answers; its post then in `context`, for a server
+        // that never got that comment (RemotePosts.repliedTo()).
+        replyTarget: parent ? new URL((answers ?? parent).uri) : null,
+        ...(parent && answers && { contexts: [new URL(parent.uri)] }),
         // FEP-044f and Misskey's quotes; the RE: line is for servers without.
         quoteUrl: quote ? new URL(quote) : null,
-        ...addressed,
+        ...(withReaders && addressed),
         audience: wall,
         // No contentMap: the post's language isn't known, and documents
         // mustn't change with the Accept-Language of who fetches them.
@@ -751,7 +790,7 @@ export class FederatedPosts {
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,
         attachments: [
-          stickers.get(post.stickerId ?? ''),
+          stickers.get(sentStickerOf(post)),
           ...attached
             .filter((m) => m.postId === post.id)
             .map((m) => images.get(m.mediaId)),
@@ -783,11 +822,15 @@ export class FederatedPosts {
     return visibilityElsewhere(post, hidden.has(post.authorActorId));
   }
 
-  /** The author writing it, to their followers. */
-  create(post: Post, note: Note): Create {
+  /**
+   * The author writing it, to their followers. As the next two, sent by
+   * `sender` when that isn't its author: the group whose wall it is on,
+   * for a member on another server.
+   */
+  create(post: Post, note: Note, sender = note.attributionId): Create {
     return new Create({
       id: new URL(`${post.uri}#create`),
-      actor: note.attributionId,
+      actor: sender,
       object: note,
       tos: note.toIds,
       ccs: note.ccIds,
@@ -815,11 +858,11 @@ export class FederatedPosts {
   }
 
   /** An edit: one Update per version, so each has its own id. */
-  update(post: Post, note: Note): Update {
+  update(post: Post, note: Note, sender = note.attributionId): Update {
     const version = (post.editedAt ?? post.createdAt).getTime();
     return new Update({
       id: new URL(`${post.uri}#update-${version}`),
-      actor: note.attributionId,
+      actor: sender,
       object: note,
       tos: note.toIds,
       ccs: note.ccIds,
@@ -832,10 +875,10 @@ export class FederatedPosts {
    * The post is gone, sent as its author whoever deleted it, to whom its
    * Note was addressed: a comment under a post for friends tells only them.
    */
-  delete(post: Post, note: Note): Delete {
+  delete(post: Post, note: Note, sender = note.attributionId): Delete {
     return new Delete({
       id: new URL(`${post.uri}#delete`),
-      actor: note.attributionId,
+      actor: sender,
       object: this.tombstone(post),
       tos: note.toIds,
       ccs: note.ccIds,

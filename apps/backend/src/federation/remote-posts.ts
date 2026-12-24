@@ -119,10 +119,11 @@ export class RemotePosts {
       object,
       object.replyTargetId ? 'comment' : 'post',
     );
+    if (note && !note.inReplyTo && note.authorUri !== actorUri.href)
+      return this.createdForMember(ctx, create, note, actorUri);
     if (!note || !isTheirs(note, actorUri))
       return this.inbox.ignore(create, 'its object is not its actor’s');
-    if (note.inReplyTo)
-      return this.commented(ctx, create, note, note.inReplyTo);
+    if (note.inReplyTo) return this.commented(ctx, create, note);
     // On the wall of a group of its own server that people here are
     // members of: kept for them, whoever follows its author.
     const group = await this.groupWallOf(note);
@@ -206,6 +207,62 @@ export class RemotePosts {
   }
 
   /**
+   * A group on another server sends a post one of its members on a third
+   * server wrote on its wall: that member's server made none, and the
+   * group's has no key of theirs, so the group signs it, and its word for
+   * who wrote it is taken, on its own wall alone (as when its wall is read,
+   * RemoteWallPosts.keep()). Never for people of its own server, who sign
+   * what they write, nor for people here: what they write there is kept as
+   * they send it. Taken while someone here is an active member.
+   */
+  private async createdForMember(
+    ctx: InboxContext<void>,
+    create: Create,
+    note: RemoteNote,
+    groupUri: URL,
+  ): Promise<void> {
+    const group = await this.groupWallOf(note);
+    if (
+      group?.actor.uri !== groupUri.href ||
+      new URL(note.uri).origin !== groupUri.origin ||
+      new URL(note.authorUri).origin === groupUri.origin
+    )
+      return this.inbox.ignore(create, 'its object is not its actor’s');
+    if (!(await this.senderOf(ctx, create, group.actor.uri))) return;
+    if (await this.posts.existsBy({ uri: note.uri }))
+      return this.inbox.ignore(create, 'its object is stored already');
+    // None on a blocked server.
+    const author = await this.servers.actorOrLater(
+      note.authorUri,
+      new Budget(),
+    );
+    if (author === LATER) throw new AuthorLater();
+    if (author?.type !== 'person' || author.domain === null)
+      return this.inbox.ignore(create, 'its author can’t be taken');
+    const id = newId();
+    const stored = await this.db.transaction(async (manager) =>
+      (await lockMemberHere(manager, group.actor.id))
+        ? this.store(manager, note, {
+            id,
+            authorActorId: author.id,
+            wallActorId: group.actor.id,
+            visibility: group.visibility,
+            replyToPostId: null,
+          })
+        : null,
+    );
+    if (stored === null)
+      return this.inbox.ignore(create, 'nobody here is a member of its group');
+    if (!stored)
+      return this.inbox.ignore(create, 'its object is stored already');
+    this.activity.record('federation.post_received', {
+      actorId: author.id,
+      postId: id,
+    });
+    await this.queuePictures(id, note, null);
+  }
+
+  /**
    * A person on another server comments on a post here, one of ours or one
    * stored from another server, or on one of its comments: comments have
    * none here, so it goes under the post. Taken when its author may read
@@ -227,9 +284,8 @@ export class RemotePosts {
     ctx: InboxContext<void>,
     create: Create,
     note: RemoteNote,
-    inReplyTo: string,
   ): Promise<void> {
-    const post = await this.repliedTo(inReplyTo);
+    const { post, comment } = await this.repliedTo(note);
     if (!post) return this.inbox.ignore(create, 'it replies to no post here');
     const wall = await this.actorRows.findOneBy({ id: post.wallActorId });
     if (wall?.type !== 'person')
@@ -253,6 +309,7 @@ export class RemotePosts {
         wallActorId: post.wallActorId,
         visibility: post.visibility,
         replyToPostId: post.id,
+        replyToCommentId: comment?.id ?? null,
       });
       return inserted ? 'stored' : 'kept';
     });
@@ -273,6 +330,35 @@ export class RemotePosts {
   }
 
   /**
+   * Keeps a comment that the server of the group whose wall `post` is on
+   * says `author`, of another server than this, wrote there
+   * (RemoteGroupNotices); the one kept already as it is.
+   */
+  async keepComment(
+    post: Post,
+    author: Actor,
+    note: RemoteNote,
+  ): Promise<Post | null> {
+    const { comment } = await this.repliedTo(note);
+    const id = newId();
+    const stored = await this.db.transaction(
+      async (manager) =>
+        (await lockLivePostOrComment(manager, post)) &&
+        this.store(manager, note, {
+          id,
+          authorActorId: author.id,
+          wallActorId: post.wallActorId,
+          visibility: post.visibility,
+          replyToPostId: post.id,
+          replyToCommentId:
+            comment?.replyToPostId === post.id ? comment.id : null,
+        }),
+    );
+    if (stored) await this.queuePictures(id, note, null);
+    return this.posts.findOneBy({ uri: note.uri });
+  }
+
+  /**
    * Its author edits a post stored here: its words change, as the Note
    * reads now (fetched when the Update names it by id only), and it reads
    * as edited, when the Note says (`updated`); an edit older than the one
@@ -289,7 +375,11 @@ export class RemotePosts {
   async updated(ctx: InboxContext<void>, update: Update): Promise<void> {
     if (!update.actorId || !update.objectId)
       return this.inbox.ignore(update, 'it names no object');
-    const post = await this.ownPost(update.actorId.href, update.objectId.href);
+    const { href: actorUri } = update.actorId;
+    const { href: uri } = update.objectId;
+    const post =
+      (await this.ownPost(actorUri, uri)) ??
+      (await this.postOfMember(actorUri, uri));
     if (!post || post.deletedAt)
       return this.inbox.ignore(update, 'its object is no post of its actor');
     const object = await objectOf(ctx, update);
@@ -299,7 +389,10 @@ export class RemotePosts {
       object,
       post.replyToPostId ? 'comment' : 'post',
     );
-    if (!note || note.uri !== post.uri || !isTheirs(note, update.actorId))
+    const author = await this.actorRows.findOneByOrFail({
+      id: post.authorActorId,
+    });
+    if (note?.uri !== post.uri || note.authorUri !== author.uri)
       return this.inbox.ignore(update, 'its object is not its actor’s');
     const place = await this.staysInPlace(ctx, update, post, note);
     if (!place)
@@ -404,16 +497,19 @@ export class RemotePosts {
    * Its author deletes a post (or a comment) stored here, named by its id:
    * a Tombstone, a Note or a bare id alike, never fetched. It goes as a
    * local one does (`deletePost()`), and what was told about it with it.
+   * On a group's wall, also by the group, for what a member on another server
+   * than its own wrote, someone here included.
    * A Delete of anything else (an actor, something never stored) is
    * dropped.
    */
   async deleted(_ctx: InboxContext<void>, activity: Delete): Promise<void> {
     if (!activity.actorId || !activity.objectId)
       return this.inbox.ignore(activity, 'it names no object');
-    const post = await this.ownPost(
-      activity.actorId.href,
-      activity.objectId.href,
-    );
+    const { href: actorUri } = activity.actorId;
+    const { href: uri } = activity.objectId;
+    const post =
+      (await this.ownPost(actorUri, uri)) ??
+      (await this.postOfMember(actorUri, uri, { ofPeopleHere: true }));
     if (!post)
       return this.inbox.ignore(activity, 'its object is no post of its actor');
     const deleted = await this.db.transaction((manager) =>
@@ -426,7 +522,7 @@ export class RemotePosts {
       // (RemoteGroupsService.revive()).
       await this.posts.update(
         { id: post.id, deletedAt: Not(IsNull()) },
-        { deletedAt: () => 'now()' },
+        { deletedAt: () => 'now()', forgottenSource: null },
       );
       return this.inbox.ignore(activity, 'its object is deleted already');
     }
@@ -454,7 +550,7 @@ export class RemotePosts {
     note: RemoteNote,
   ): Promise<'same' | 'friends' | 'nobody' | null> {
     if (post.replyToPostId) {
-      const parent = note.inReplyTo && (await this.repliedTo(note.inReplyTo));
+      const { post: parent } = await this.repliedTo(note);
       if (!parent || parent.id !== post.replyToPostId) return null;
       return (await this.federatedPosts.isForReadersOf(
         ctx,
@@ -707,7 +803,7 @@ export class RemotePosts {
       Post,
       'id' | 'authorActorId' | 'wallActorId' | 'visibility' | 'replyToPostId'
     > &
-      Partial<Pick<Post, 'sharedPostId' | 'editedAt'>>,
+      Partial<Pick<Post, 'sharedPostId' | 'editedAt' | 'replyToCommentId'>>,
   ): Promise<boolean> {
     const { raw } = await manager
       .createQueryBuilder()
@@ -952,21 +1048,60 @@ export class RemotePosts {
   }
 
   /**
-   * The live post `uri` names, here or stored from another server; for a
-   * comment, the post it is under.
+   * The live post the Note replies to, here or stored from another server;
+   * for a reply to a comment, the post that is under, and the comment
+   * unless it was deleted. A comment that never came here is told by the
+   * Note's `context`, which names the post.
    */
-  private async repliedTo(uri: string): Promise<Post | null> {
-    const named = await this.posts.findOneBy({ uri });
-    const post = named?.replyToPostId
-      ? await this.posts.findOneBy({ id: named.replyToPostId })
+  private async repliedTo({
+    inReplyTo,
+    context,
+  }: RemoteNote): Promise<{ post: Post | null; comment: Post | null }> {
+    if (!inReplyTo) return { post: null, comment: null };
+    const named =
+      (await this.posts.findOneBy({ uri: inReplyTo })) ??
+      (context
+        ? await this.posts.findOneBy({ uri: context, replyToPostId: IsNull() })
+        : null);
+    const comment = named?.replyToPostId ? named : null;
+    const post = comment
+      ? await this.posts.findOneBy({ id: comment.replyToPostId! })
       : named;
-    return post && !post.deletedAt ? post : null;
+    return {
+      post: post && !post.deletedAt ? post : null,
+      comment: comment && !comment.deletedAt ? comment : null,
+    };
   }
 
   /** The stored post `uri` names, if the remote actor `actorUri` names wrote it. */
   private async ownPost(actorUri: string, uri: string): Promise<Post | null> {
     const author = await this.actors.findRemote(actorUri);
     return author && this.posts.findOneBy({ uri, authorActorId: author.id });
+  }
+
+  /**
+   * The stored post `uri` names, if `actorUri` names the group on another
+   * server whose wall it is on, and its author is on another server than the
+   * group's: the group sends what happens to it (`createdForMember()`). One
+   * of someone here only with `ofPeopleHere`: the group may delete it, but
+   * its words change by their edits alone.
+   */
+  private async postOfMember(
+    actorUri: string,
+    uri: string,
+    { ofPeopleHere = false } = {},
+  ): Promise<Post | null> {
+    const group = await this.actors.findRemote(actorUri);
+    if (group?.type !== 'group') return null;
+    const post = await this.posts.findOneBy({
+      uri,
+      wallActorId: group.id,
+      replyToPostId: IsNull(),
+    });
+    const author =
+      post && (await this.actorRows.findOneBy({ id: post.authorActorId }));
+    if (!author || author.domain === group.domain) return null;
+    return author.domain !== null || ofPeopleHere ? post : null;
   }
 
   /**
@@ -1012,6 +1147,9 @@ export class RemotePosts {
     );
   }
 }
+
+/** Who wrote a post may still be read: their server was silent or busy, or time ran out. */
+export class AuthorLater extends Error {}
 
 /** What a quote shares may still be had: its server was silent or busy, or time ran out. */
 export class QuoteLater extends Error {}

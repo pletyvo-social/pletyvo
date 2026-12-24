@@ -58,6 +58,11 @@ export type Post = {
   pinned: boolean
   /** How many comments it has. */
   comments: number
+  /**
+   * Its group is on another server that takes words alone in comments, and
+   * no reactions, from people here (an older one, or silent now).
+   */
+  wordsOnly?: boolean
   likes: Likes
   /** The post it shares; null when it shares none, and its `post` is null once that one is gone or unreadable. */
   share: { post: SharedPost | null } | null
@@ -104,23 +109,44 @@ export async function uploadOnce({ file, altText }: DraftImage): Promise<string>
   return id
 }
 
+/**
+ * The ids of drafts whose sending failed, by where they went, with what they
+ * said: the same draft sent again has the same id, so a group on another
+ * server posts it once though its first answer was lost. Changed since, it is
+ * another draft.
+ */
+const failedDrafts = new Map<string, { said: string; draftId: string }>()
+
+/** POSTs the draft `body` to `path` with its id. */
+export async function sendDraft<T>(path: string, body: object): Promise<T> {
+  const said = JSON.stringify(body)
+  const failed = failedDrafts.get(path)
+  const draftId = failed?.said === said ? failed.draftId : crypto.randomUUID()
+  failedDrafts.set(path, { said, draftId })
+  const made = await api<T>(path, { method: 'POST', body: { ...body, draftId } })
+  if (failedDrafts.get(path)?.draftId === draftId) failedDrafts.delete(path)
+  return made
+}
+
 /** On a group's wall: whom to write as (a persona's or the group's actor id), and pinning (as the group). */
 export type PostAs = { as?: string; pinned?: boolean }
 
 /** Uploads the draft's pictures, then posts it on `wall`: a username, a group's slug or `me`. */
 export async function publishPost(wall: string, draft: PostDraft, { as, pinned }: PostAs = {}): Promise<Post> {
   const mediaIds = await Promise.all(draft.images.map(uploadOnce))
-  return api<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
-    method: 'POST',
-    body: {
-      ...(draft.stickerId && { stickerId: draft.stickerId }),
-      content: draft.text,
-      visibility: draft.visibility,
-      mediaIds,
-      ...(as && { as }),
-      ...(pinned && { pinned }),
-    },
+  return sendDraft<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
+    ...(draft.stickerId && { stickerId: draft.stickerId }),
+    content: draft.text,
+    visibility: draft.visibility,
+    mediaIds,
+    ...(as && { as }),
+    ...(pinned && { pinned }),
   })
+}
+
+/** Changes the words of a post, or of a comment; the answer is it now, a comment too in the shape of a post. */
+export function editWords(id: string, content: string): Promise<Post> {
+  return api<Post>(`/posts/${encodeURIComponent(id)}`, { method: 'PATCH', body: { content } })
 }
 
 /** Pins a post written as the group to the top of its wall, or unpins it; the answer is the post now. */

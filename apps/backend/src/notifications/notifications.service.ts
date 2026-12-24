@@ -68,7 +68,8 @@ const UNREAD = `n.read_at IS NULL AND (s.read_upto IS NULL OR n.id > s.read_upto
 
 /**
  * Whether the reader (their actor id in `actor`, a query parameter) sees the
- * row `n`: a request to join is for who moderates the group now, so one who
+ * row `n`: a request to join is for who moderates the group now (for a
+ * group of another server, as it said last), so one who
  * stopped neither sees nor counts it; one about a post or comment deleted
  * since is for nobody, even while its row is still there.
  */
@@ -80,7 +81,7 @@ const shownTo = (actor: string) =>
      SELECT 1 FROM group_members m
      WHERE m.group_actor_id = n.group_id AND m.member_actor_id = ${actor}
        AND m.status = 'active'
-       AND m.role IN (${MODERATOR_ROLES.map((role) => `'${role}'`).join(', ')})
+       AND COALESCE(m.origin_role, m.role) IN (${MODERATOR_ROLES.map((role) => `'${role}'`).join(', ')})
    ))`;
 
 /** The start of a post's text in a notification, in characters. */

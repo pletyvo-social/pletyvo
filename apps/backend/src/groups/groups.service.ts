@@ -142,6 +142,14 @@ export class GroupsService {
     );
   }
 
+  /** `actorId`'s row in the group, whatever its status; null if none. */
+  membershipOf(
+    groupActorId: string,
+    actorId: string,
+  ): Promise<GroupMember | null> {
+    return this.members.findOneBy({ groupActorId, memberActorId: actorId });
+  }
+
   /** `actorId`'s roles in those of the given actors that are groups it's active in. */
   async rolesOf(
     actorId: string | null,
@@ -294,7 +302,7 @@ export class GroupsService {
 
   /** Admins and owners change the group; only the fields sent change. */
   async update(
-    user: User,
+    user: Viewer,
     name: string,
     input: UpdateGroupInput,
   ): Promise<GroupView> {
@@ -359,7 +367,7 @@ export class GroupsService {
     });
     if (shownElsewhere) this.outbox.notify();
     this.activity.record('group.updated', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId: actor.id,
     });

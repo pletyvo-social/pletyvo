@@ -332,7 +332,17 @@
     "pinned": "Pinned",
     "pin": "Pin to the top of the group",
     "unpin": "Unpin",
-    "pinFailed": "Couldn't pin the post. Try again."
+    "pinFailed": "Couldn't pin the post. Try again.",
+    "edit": {
+      "action": "Edit post",
+      "label": "The post’s text"
+    }
+  },
+  "edit": {
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "edited": "edited"
   },
   "comments": {
     "title": "Comments",
@@ -369,7 +379,19 @@
     },
     "commentAs": "Comment as: {{name}}",
     "react": "React",
-    "reactFailed": "Couldn't save your reaction. Try again."
+    "reactFailed": "Couldn't save your reaction. Try again.",
+    "reply": {
+      "action": "Reply",
+      "actionOf": "Reply to {{name}}",
+      "to": "to {{name}}",
+      "answering": "Replying to {{name}}",
+      "cancel": "Cancel"
+    },
+    "edit": {
+      "action": "Edit",
+      "actionOf": "Edit comment by {{name}}",
+      "label": "The comment’s text"
+    }
   },
   "verified": {
     "label": "Verified user",
@@ -605,7 +627,19 @@
       "banTitle": "Ban {{name}}?",
       "banBody": "{{name}} leaves the group and can’t join again until the ban is lifted.",
       "unbanTitle": "Unban {{name}}?",
-      "unbanBody": "{{name}} will be able to join the group again."
+      "unbanBody": "{{name}} will be able to join the group again.",
+      "role": "Role",
+      "roleOf": "Change the role of {{name}}",
+      "make": {
+        "member": "Make a member",
+        "moderator": "Make a moderator",
+        "admin": "Make an admin",
+        "owner": "Make an owner"
+      },
+      "makeOwner": "Make an owner",
+      "makeOwnerTitle": "Make {{name}} an owner?",
+      "makeOwnerBody": "{{name}} will be able to do everything you can in this group. Only {{name}} can give the role up: nobody else can take it away.",
+      "makeOwnerElsewhere": "{{name}} is on {{server}}. Whoever runs that server could act in the group as {{name}}. If it closes and the group has no other owner, nobody will be able to run the group as an owner."
     }
   },
   "photo": {
@@ -1124,6 +1158,7 @@
     "modsHint": "Members see only the group profile.",
     "modsAlways": "Group moderators always see who is behind a group profile, so they can handle reports.",
     "serverNote": "The admins of your server {{server}} can technically see whose account it is, like all your data on the server.",
+    "groupServerNote": "So can the admins of {{server}}, where the group is.",
     "scope": "The group profile writes here only. Its posts don’t go on your wall, and its comments don’t show on your main profile.",
     "create": "Create profile",
     "save": "Save",
