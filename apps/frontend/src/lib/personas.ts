@@ -36,6 +36,11 @@ export type PersonaDraft = {
   ownerVisibleTo: OwnerVisibleTo
 }
 
+/** The name its routes and page take: its full address, in a group of another server. */
+export function personaName({ actor, group }: Pick<Persona, 'actor' | 'group'>): string {
+  return (group.slug.includes('@') ? actor.handle : actor.username) ?? ''
+}
+
 /** The user's live personas in a group; 403 `NOT_A_MEMBER` for anyone else. */
 export async function myPersonas(slug: string): Promise<Persona[]> {
   return (await api<{ items: Persona[] }>(`/groups/${encodeURIComponent(slug)}/personas/mine`)).items

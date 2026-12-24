@@ -962,11 +962,23 @@ describe('GroupPage: a group of another server', () => {
       if (path === '/groups/%40kino%40b.example') return view
       if (path.startsWith('/groups/%40kino%40b.example/members')) return { items: [member(1, 'owner')], nextCursor: null }
       if (path.startsWith('/walls/%40kino%40b.example/posts')) return { items: [], nextCursor: null }
+      if (path === '/groups/%40kino%40b.example/personas/mine') return { items: [] }
       throw new Error(`unexpected ${path}`)
     })
   })
 
-  it('shows it, with no composer and no group profiles, and asks nothing about personas', async () => {
+  it('takes a post there, as the group profile chosen', async () => {
+    view = elsewhere({ personasAllowed: true, permissions: { edit: false, post: true, writeAsGroup: false, moderate: false, seeMembers: true } })
+    await render('/g/@kino@b.example')
+    expect(container.querySelector('textarea')).not.toBeNull()
+    expect(calls()).toContain('GET /groups/%40kino%40b.example/personas/mine')
+    expect(container.querySelector('a[href="/g/@kino@b.example/personas"]')).not.toBeNull()
+    const menu = container.querySelector<HTMLButtonElement>('button[aria-haspopup]')!
+    act(() => menu.click())
+    expect(text()).toContain('Профілі в групі')
+  })
+
+  it('shows one of an older server with no composer and no group profiles', async () => {
     view = elsewhere()
     await render('/g/@kino@b.example')
     expect(text()).toContain('@kino@b.example')
@@ -974,7 +986,6 @@ describe('GroupPage: a group of another server', () => {
     const menu = button('Учасник')
     if (menu) act(() => menu.click())
     expect(text()).not.toContain('Профілі в групі')
-    expect(calls().some((c) => c.includes('personas'))).toBe(false)
   })
 
   it('says when its server is silent', async () => {

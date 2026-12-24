@@ -259,10 +259,10 @@ export function groupPath(slug: string): string {
 
 /** Where an actor's page is: a group's, a persona's, the user's own (`/me`), or another person's. */
 export function actorPath(actor: Pick<ActorSummary, 'type' | 'username' | 'handle'>, myHandle: string): string {
-  if (actor.type === 'persona') return `/persona/${actor.username}`
-  // A group or person of another server opens here too, by their full address.
+  // One of another server opens here too, by their full address.
   const elsewhere = !!actor.handle && serverOf(actor.handle) !== serverOf(myHandle)
   const name = (elsewhere ? actor.handle : actor.username) ?? ''
+  if (actor.type === 'persona') return `/persona/${segment(name)}`
   if (actor.type === 'group') return groupPath(name)
   if (elsewhere) return personPath(name)
   return actor.handle === myHandle ? '/me' : personPath(name)

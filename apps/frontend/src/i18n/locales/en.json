@@ -332,7 +332,17 @@
     "pinned": "Pinned",
     "pin": "Pin to the top of the group",
     "unpin": "Unpin",
-    "pinFailed": "Couldn't pin the post. Try again."
+    "pinFailed": "Couldn't pin the post. Try again.",
+    "edit": {
+      "action": "Edit post",
+      "label": "The post’s text"
+    }
+  },
+  "edit": {
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "edited": "edited"
   },
   "comments": {
     "title": "Comments",
@@ -369,7 +379,12 @@
     },
     "commentAs": "Comment as: {{name}}",
     "react": "React",
-    "reactFailed": "Couldn't save your reaction. Try again."
+    "reactFailed": "Couldn't save your reaction. Try again.",
+    "edit": {
+      "action": "Edit",
+      "actionOf": "Edit comment by {{name}}",
+      "label": "The comment’s text"
+    }
   },
   "verified": {
     "label": "Verified user",
@@ -1124,6 +1139,7 @@
     "modsHint": "Members see only the group profile.",
     "modsAlways": "Group moderators always see who is behind a group profile, so they can handle reports.",
     "serverNote": "The admins of your server {{server}} can technically see whose account it is, like all your data on the server.",
+    "groupServerNote": "So can the admins of {{server}}, where the group is.",
     "scope": "The group profile writes here only. Its posts don’t go on your wall, and its comments don’t show on your main profile.",
     "create": "Create profile",
     "save": "Save",

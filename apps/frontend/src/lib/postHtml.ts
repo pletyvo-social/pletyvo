@@ -26,6 +26,19 @@ export function cleanPostHtml(content: string): string {
   })
 }
 
+/**
+ * The words `content` was made from, to edit them: a blank line between
+ * paragraphs, line breaks kept, links as their addresses.
+ */
+export function postSource(content: string): string {
+  const root = document.createElement('div')
+  root.innerHTML = cleanPostHtml(content)
+  for (const br of root.querySelectorAll('br')) br.replaceWith('\n')
+  for (const a of root.querySelectorAll('a')) a.replaceWith(a.getAttribute('href') ?? a.textContent ?? '')
+  for (const p of root.querySelectorAll('p')) p.after('\n\n')
+  return (root.textContent ?? '').trim()
+}
+
 /** Marks where a paragraph begins or ends, until the edges become line breaks (U+2029). */
 const PARAGRAPH_EDGE = '\u2029'
 

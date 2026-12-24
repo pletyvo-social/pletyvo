@@ -216,7 +216,7 @@ erDiagram
 
 ### Stickers
 
-`sticker_packs.owner_actor_id` identifies a person or group. `stickers` stores display order, captions and references to `media`. `sticker_collections` stores each person’s ordered collection. Visibility is checked when opening, collecting or sending. Visibility changes, `removed_at` and `deleted_at` leave sent stickers visible. An administrator’s permanent takedown clears `posts.sticker_id` on posts and comments and deletes the files.
+`sticker_packs.owner_actor_id` identifies a person or group. `stickers` stores display order, captions and references to `media`. `sticker_collections` stores each person’s ordered collection. A sticker sent from or to another server is a copied picture (`posts.sticker_media_id`). Visibility is checked when opening, collecting or sending. Visibility changes, `removed_at` and `deleted_at` leave sent stickers visible. An administrator’s permanent takedown clears `posts.sticker_id` on posts and comments and deletes the files.
 
 ### Photo albums
 
@@ -491,7 +491,7 @@ A group is an actor of type `group`: its slug, name and description stay in `act
 
 `group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`. `revision` goes up with each change of either.
 
-`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`. Such a copy has its id on the group's server (`origin_id`) and that server's `revision`; `ended_group_memberships` keeps, per group and person here, the newest id known to have ended, so late news of it changes nothing.
+`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`. Such a copy has its id on the group's server (`origin_id`) and that server's `revision`; `ended_group_memberships` keeps, per group and person here, the newest id known to have ended, so late news of it changes nothing. `remote_stickers` keeps, per group and sticker there, the copy here of its picture. `relayed_writes` keeps the drafts sent between the two servers by their ids, so one sent again is posted once; an hourly job clears old ones.
 
 ### `media`
 

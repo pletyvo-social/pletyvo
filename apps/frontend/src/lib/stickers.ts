@@ -1,4 +1,4 @@
-export type Sticker = { id: string; packId: string; url: string; smallUrl: string; caption: string | null }
+export type Sticker = { id: string; /** None of a pack on another server. */ packId: string | null; url: string; smallUrl: string; caption: string | null }
 export type StickerRef = { id: string; caption: string }
 export type Pack = {
   id: string

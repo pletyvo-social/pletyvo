@@ -22,6 +22,7 @@ import {
   PERSONA_LIMITS,
   type Persona,
   type PersonaDraft,
+  personaName,
   updatePersona,
 } from '../lib/personas'
 import { useResource } from '../lib/useResource'
@@ -165,7 +166,7 @@ export function PersonasPage() {
         if (ownerVisibleTo !== editing.ownerVisibleTo) change.ownerVisibleTo = ownerVisibleTo
         if (uploaded) change.avatarMediaId = uploaded
         else if (!picture.url && editing.actor.avatar) change.avatarMediaId = null
-        const updated = Object.keys(change).length > 0 ? await updatePersona(editing.actor.username!, change) : editing
+        const updated = Object.keys(change).length > 0 ? await updatePersona(personaName(editing), change) : editing
         setMine((list) => (list ?? []).map((p) => (p.actor.id === updated.actor.id ? updated : p)))
         setEditing(updated)
         setPicture({ file: null, url: updated.actor.avatar?.url ?? null })
@@ -194,7 +195,7 @@ export function PersonasPage() {
     setError('')
     setBusy(true)
     try {
-      await deletePersona(persona.actor.username!, withPosts)
+      await deletePersona(personaName(persona), withPosts)
       setMine((list) => (list ?? []).filter((p) => p.actor.id !== persona.actor.id))
       if (editing?.actor.id === persona.actor.id) startNew()
     } catch (failure) {
@@ -335,7 +336,10 @@ export function PersonasPage() {
                       </label>
                     ))}
                     <p className={styles.note}>{t('persona.modsAlways')}</p>
-                    <p className={styles.hint}>{t('persona.serverNote', { server: serverOf(profile.handle) })}</p>
+                    <p className={styles.hint}>{t('persona.serverNote', { server: serverOf(profile.handle) })}
+                      {serverOf(g.handle) !== serverOf(profile.handle) && (
+                        <> {t('persona.groupServerNote', { server: serverOf(g.handle) })}</>
+                      )}</p>
                   </fieldset>
 
                   <p className={styles.notice}>{t('persona.scope')}</p>
@@ -419,7 +423,7 @@ export function PersonasPage() {
                     <li key={persona.actor.id} className={styles.row}>
                       <ActorAvatar actor={persona.actor} size={40} />
                       <div className={styles.rowText}>
-                        <Link to={`/persona/${persona.actor.username}`} className={styles.rowName}>
+                        <Link to={`/persona/${personaName(persona)}`} className={styles.rowName}>
                           {persona.actor.displayName}
                         </Link>
                         <span className={styles.hint}>

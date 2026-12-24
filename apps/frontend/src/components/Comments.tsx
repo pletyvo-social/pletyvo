@@ -9,8 +9,8 @@ import { asOf, type Identity } from '../lib/personas'
 import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { useDraftImages } from '../lib/draftImages'
-import { cleanPostHtml, postPlainText } from '../lib/postHtml'
-import { POST_LIMITS, type Post } from '../lib/posts'
+import { cleanPostHtml, postPlainText, postSource } from '../lib/postHtml'
+import { editWords, POST_LIMITS, type Post } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useReactions } from '../lib/useReactions'
 import { fetchReactors, type ReactorPage } from '../lib/reactions'
@@ -21,6 +21,7 @@ import { useCommentIdentities, useCommentsWaiting } from '../lib/groupIdentities
 import { ActorAvatar } from './ActorAvatar'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './ConfirmDialog'
+import { EditForm } from './EditForm'
 import { DraftImagePreviews } from './DraftImages'
 import { Gallery } from './Gallery'
 import { Icon } from './Icon'
@@ -62,7 +63,6 @@ type State = {
 export function Comments({ post, id, count, onCountChange, autoFocus = false, hidden = false }: Props) {
   const { t } = useTranslation()
   const { profile: mine } = useMyProfile()
-  const elsewhere = post.wall.type === 'group' && serverOf(post.wall.handle) !== serverOf(mine.handle)
   const waiting = useCommentsWaiting(post.wall.id)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
@@ -147,8 +147,8 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
                 <CommentItem
                   key={comment.id}
                   comment={comment}
-                  // A group of another server takes no reactions from here, for now.
-                  canReact={!elsewhere}
+                  canReact={!post.wordsOnly}
+                  onEdited={(now) => setState((s) => ({ ...s, items: s.items.map((c) => (c.id === now.id ? now : c)) }))}
                   onDelete={() => setDeleting(comment)}
                 />
               ))}
@@ -166,8 +166,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
         <CommentForm
           postId={post.id}
           wallId={post.wall.id}
-          // A group of another server takes words alone from here, for now.
-          pictures={!elsewhere}
+          pictures={!post.wordsOnly}
           autoFocus={autoFocus}
           onPosted={(comment) => {
             setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
@@ -198,7 +197,17 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
   )
 }
 
-function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canReact: boolean; onDelete: () => void }) {
+function CommentItem({
+  comment,
+  canReact,
+  onEdited,
+  onDelete,
+}: {
+  comment: Comment
+  canReact: boolean
+  onEdited: (now: Comment) => void
+  onDelete: () => void
+}) {
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
@@ -210,6 +219,7 @@ function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canRea
   const reactions = useReactions(comment.id, comment.reactions.items)
   const [picking, setPicking] = useState<DOMRect>()
   const [showingWho, setShowingWho] = useState(false)
+  const [editing, setEditing] = useState(false)
   return (
     <li className={styles.item}>
       <ActorAvatar actor={author} size={32} />
@@ -222,7 +232,22 @@ function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canRea
           </div>
           {/* The server's HTML from escaped plain text, cleaned again, as for posts. */}
           {/* A comment of photos alone has none. */}
-          {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
+          {editing ? (
+            <EditForm
+              text={postSource(comment.content)}
+              label={t('comments.edit.label')}
+              limit={COMMENT_LIMIT}
+              mayBeEmpty={comment.media.length > 0}
+              onSave={async (text) => {
+                const { content, editedAt } = await editWords(comment.id, text)
+                onEdited({ ...comment, content, editedAt })
+                setEditing(false)
+              }}
+              onCancel={() => setEditing(false)}
+            />
+          ) : (
+            html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
+          )}
         </div>
         {comment.sticker && <SentSticker mine={author.handle === mine.handle && !mine.admin} item={comment.sticker} size={120} />}
         {!comment.sticker && !html && !comment.media.length && <small>{t('stickers.removed')}</small>}
@@ -250,6 +275,20 @@ function CommentItem({ comment, canReact, onDelete }: { comment: Comment; canRea
         <div className={styles.meta}>
           <PlayedBy writtenBy={comment.writtenBy} />
           <time dateTime={comment.createdAt}>{formatTime(comment.createdAt)}</time>
+          {comment.editedAt && <> · {t('edit.edited')}</>}
+          {comment.permissions.edit && !editing && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <button
+                type="button"
+                className={styles.metaButton}
+                onClick={() => setEditing(true)}
+                aria-label={t('comments.edit.actionOf', { name })}
+              >
+                {t('comments.edit.action')}
+              </button>
+            </>
+          )}
           {comment.permissions.delete && (
             <>
               <span aria-hidden="true"> · </span>

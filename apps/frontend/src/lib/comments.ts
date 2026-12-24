@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { DraftImage } from './draftImages'
-import { type Likes, uploadOnce } from './posts'
+import { type Likes, sendDraft, uploadOnce } from './posts'
 import type { Reactions } from './reactions'
 import type { ActorSummary, Image, Page, WrittenBy } from './views'
 
@@ -47,9 +47,11 @@ export type CommentDraft = { stickerId?: string; text: string; images: DraftImag
  */
 export async function postComment(postId: string, draft: CommentDraft, as?: string): Promise<Comment> {
   const mediaIds = await Promise.all(draft.images.map(uploadOnce))
-  return api<Comment>(`/posts/${postId}/comments`, {
-    method: 'POST',
-    body: { ...(draft.stickerId && { stickerId: draft.stickerId }), content: draft.text, mediaIds, ...(as && { as }) },
+  return sendDraft<Comment>(`/posts/${postId}/comments`, {
+    ...(draft.stickerId && { stickerId: draft.stickerId }),
+    content: draft.text,
+    mediaIds,
+    ...(as && { as }),
   })
 }
 

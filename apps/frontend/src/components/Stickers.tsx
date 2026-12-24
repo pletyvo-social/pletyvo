@@ -220,12 +220,26 @@ function Choices({ warn, choose }: { warn: boolean; choose: (s: Sticker) => void
   const { slug } = useParams()
   const { profile } = useMyProfile()
   const { t } = useTranslation()
-  const { loaded } = useResource<Packs>('/stickers/picker' + (slug && !slug.includes('@') ? '?group=' + encodeURIComponent(slug) : ''))
+  const elsewhere = slug?.includes('@') ? slug : null
+  const { loaded } = useResource<Packs>('/stickers/picker' + (slug && !elsewhere ? '?group=' + encodeURIComponent(slug) : ''))
+  // A group's of another server come from there: added when they do, and left out when they don't.
+  const [theirs, setTheirs] = useState<Pack[]>([])
+  useEffect(() => {
+    if (!elsewhere) return
+    let live = true
+    api<Packs>('/groups/' + encodeURIComponent(elsewhere) + '/stickers').then(
+      (found) => live && setTheirs(found.packs),
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [elsewhere])
   const [tab, setTab] = useState<string>()
   const [search, setSearch] = useState('')
   const key = 'recent-stickers:' + profile?.username
   if (loaded.status !== 'ready') return <p className={styles.choices}>{loaded.status === 'failed' ? errorText(loaded.error) : '…'}</p>
-  const { packs } = loaded.data
+  const packs = [...loaded.data.packs, ...theirs]
   const recent = recentStickers(packs, readRecent(key))
   const active = tab ?? (recent.length ? 'recent' : packs[0]?.id)
   const q = search.trim().toLocaleLowerCase()

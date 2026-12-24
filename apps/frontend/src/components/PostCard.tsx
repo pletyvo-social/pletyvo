@@ -3,8 +3,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useMyProfile } from '../lib/myProfile'
-import { cleanPostHtml, postPlainText } from '../lib/postHtml'
-import { deleteRight, placeOf, setPinned, type Post, type SharedPost } from '../lib/posts'
+import { cleanPostHtml, postPlainText, postSource } from '../lib/postHtml'
+import { deleteRight, editWords, placeOf, POST_LIMITS, setPinned, type Post, type SharedPost } from '../lib/posts'
 import { useLike } from '../lib/useLike'
 import { useFormatRelative } from '../lib/time'
 import { actorName, serverOf, signedName } from '../lib/views'
@@ -14,6 +14,7 @@ import { ActorAvatar } from './ActorAvatar'
 import { Card } from './Card'
 import { Comments } from './Comments'
 import { ConfirmDialog } from './ConfirmDialog'
+import { EditForm } from './EditForm'
 import { Gallery } from './Gallery'
 import { Icon } from './Icon'
 import { Menu, type MenuItem } from './Menu'
@@ -36,7 +37,7 @@ type Props = {
 }
 
 export function PostCard({
-  post,
+  post: given,
   wallHandle,
   showServer = false,
   showHandle = true,
@@ -47,6 +48,10 @@ export function PostCard({
   const { t } = useTranslation()
   const formatTime = useFormatRelative()
   const { profile: mine } = useMyProfile()
+  // As the last edit from here left it, until the post comes again.
+  const [editedHere, setEditedHere] = useState<{ of: Post; now: Post } | null>(null)
+  const post = editedHere?.of === given ? editedHere.now : given
+  const [editing, setEditing] = useState(false)
   const author = post.author
   const name = signedName(author)
   const [pinError, setPinError] = useState(false)
@@ -109,6 +114,9 @@ export function PostCard({
             ? { id: 'unpin', label: t('post.unpin'), icon: 'pin' as const, onSelect: () => void pin(false) }
             : { id: 'pin', label: t('post.pin'), icon: 'pin' as const, onSelect: () => void pin(true) },
         ]
+      : []),
+    ...(post.permissions.edit && !editing
+      ? [{ id: 'edit', label: t('post.edit.action'), icon: 'pencil' as const, onSelect: () => setEditing(true) }]
       : []),
     ...(right ? [{ id: 'delete', label: t('post.delete.action'), icon: 'trash' as const, onSelect: () => setConfirming(true) }] : []),
   ]
@@ -194,6 +202,7 @@ export function PostCard({
             <PlayedBy writtenBy={post.writtenBy} />
             {showHandle && author.handle && author.type === 'person' && <>{author.handle} · </>}
             <time dateTime={post.createdAt}>{formatTime(post.createdAt)}</time>
+            {post.editedAt && <> · {t('edit.edited')}</>}
             {audience && (
               <>
                 {' · '}
@@ -217,7 +226,21 @@ export function PostCard({
 
       {/* The server's HTML from escaped plain text, cleaned again: <p>, <br> and http(s) links only. */}
       {/* A share may come without words of its own. */}
-      {html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />}
+      {editing ? (
+        <EditForm
+          text={postSource(post.content)}
+          label={t('post.edit.label')}
+          limit={POST_LIMITS.text}
+          mayBeEmpty={post.media.length > 0 || post.share !== null || !!post.sticker}
+          onSave={async (text) => {
+            setEditedHere({ of: given, now: await editWords(post.id, text) })
+            setEditing(false)
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        html && <div className={styles.text} dangerouslySetInnerHTML={{ __html: html }} />
+      )}
 
       {post.sticker && <SentSticker item={post.sticker} mine={mine.handle === author.handle && !mine.admin} />}
       {post.media.length > 0 && (
