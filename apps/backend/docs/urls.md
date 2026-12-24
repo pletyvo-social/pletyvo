@@ -110,7 +110,12 @@ rules. No answer may be kept by a shared cache.
 | Like, take back a like | `PUT`, `DELETE {base}/group-members-api/posts/like?uri=` |
 | A post's comments | `GET {base}/group-members-api/posts/comments?uri=` |
 | Who reacted to a comment | `GET {base}/group-members-api/comments/reactions?uri=` (`?cursor=`, `?limit=`) |
-| Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content"}` |
+| Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content", "as"}` |
+| Post | `POST {base}/group-members-api/groups/{slug}/posts`, `{"content", "visibility", "as", "pinned"}` |
+| Edit one's own post or comment | `PATCH {base}/group-members-api/posts?uri=`, `{"content"}` |
+| Delete a post, one's own or as a moderator | `DELETE {base}/group-members-api/posts?uri=` |
+| Pin what the group wrote, unpin it | `PUT`, `DELETE {base}/group-members-api/posts/pin?uri=` |
+| React to a comment, take it back | `PUT` (`{"emoji"}`), `DELETE {base}/group-members-api/comments/reaction?uri=` |
 | Delete one's own comment | `DELETE {base}/group-members-api/comments?uri=` |
 
 Posts and comments are named by their ActivityPub id (`uri`). What the

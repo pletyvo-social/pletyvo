@@ -172,7 +172,7 @@ export class PostsService {
   ) {}
 
   async createOnWall(
-    user: User,
+    user: Viewer,
     wallName: string,
     input: CreatePostInput,
   ): Promise<PostView> {
@@ -263,14 +263,14 @@ export class PostsService {
       return author;
     });
     this.activity.record('post.created', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       ...asActor(author),
       postId: id,
     });
     if (input.pinned) {
       this.activity.record('post.pinned', {
-        userId: user.id,
+        userId: user.id ?? undefined,
         actorId: user.actorId,
         groupId: wall.actor.id,
         postId: id,
@@ -375,7 +375,7 @@ export class PostsService {
    * Pins a post written as the group to the top of its wall, in place of
    * the one pinned before, or unpins it: the group's moderators and up.
    */
-  async pin(user: User, id: string, pinned: boolean): Promise<PostView> {
+  async pin(user: Viewer, id: string, pinned: boolean): Promise<PostView> {
     const { post, wall } = await this.visible(id, user);
     if (
       !(await this.authorization.can(
@@ -438,7 +438,7 @@ export class PostsService {
     });
     if (changed) {
       this.activity.record(pinned ? 'post.pinned' : 'post.unpinned', {
-        userId: user.id,
+        userId: user.id ?? undefined,
         actorId: user.actorId,
         groupId: post.wallActorId,
         postId: post.id,
@@ -914,8 +914,8 @@ export class PostsService {
   }
 
   /**
-   * The likes and comment counts of those of the posts `ids` the viewer may
-   * read, as `get()` shows them, in a few queries however many there are:
+   * Those of the posts `ids` the viewer may read, as `get()` shows them (their
+   * likes, comments and what the viewer may do), in a few queries however many there are:
    * the posts the viewer may read (`whereVisible()`, as PostPolicy.view
    * reads one) on walls they may see (`WallsService.visibleOf()`, as
    * `visible()` finds each).
@@ -923,7 +923,7 @@ export class PostsService {
   async statesOf(
     viewer: Viewer,
     ids: string[],
-  ): Promise<Map<string, { likes: LikesView; comments: number }>> {
+  ): Promise<Map<string, PostView>> {
     if (ids.length === 0) return new Map();
     const query = this.posts
       .createQueryBuilder('post')
@@ -936,20 +936,9 @@ export class PostsService {
       rows.map((row) => row.wallActorId),
       viewer,
     );
-    const readable = rows
-      .filter((row) => walls.has(row.wallActorId))
-      .map((row) => row.id);
-    if (readable.length === 0) return new Map();
-    const [likes, comments] = await Promise.all([
-      this.likesOfMany(readable, viewer),
-      this.commentCounts(readable),
-    ]);
-    return new Map(
-      readable.map((id) => [
-        id,
-        { likes: likes.get(id) ?? NO_LIKES, comments: comments.get(id) ?? 0 },
-      ]),
-    );
+    const readable = rows.filter((row) => walls.has(row.wallActorId));
+    const views = await this.views(readable, viewer);
+    return new Map(views.map((view) => [view.id, view]));
   }
 
   /**
@@ -991,7 +980,7 @@ export class PostsService {
   }
 
   async update(
-    user: User,
+    user: Viewer,
     id: string,
     input: UpdatePostInput,
   ): Promise<PostView> {

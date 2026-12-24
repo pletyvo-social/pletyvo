@@ -106,6 +106,23 @@ export const remoteGroupCardSchema = z
   .meta({ id: 'RemoteGroupCard' });
 export type RemoteGroupCard = z.infer<typeof remoteGroupCardSchema>;
 
+/** Who wrote something as a persona or as the group, when the asking person may know. */
+const remoteWrittenBySchema = z
+  .object({
+    actor: remoteActorSchema,
+    visibleTo: z.enum(['members', 'moderators']),
+  })
+  .meta({ id: 'RemoteWrittenBy' });
+export type RemoteWrittenBy = z.infer<typeof remoteWrittenBySchema>;
+
+/** What the asking person may do with a post; its server decides, the asking one shows it. */
+const remotePostPermissionsSchema = z.object({
+  edit: z.boolean(),
+  delete: z.boolean(),
+  pin: z.boolean(),
+});
+export type RemotePostPermissions = z.infer<typeof remotePostPermissionsSchema>;
+
 export const remoteGroupPostSchema = z
   .object({
     uri: webUrl().describe("The post's ActivityPub id."),
@@ -124,6 +141,17 @@ export const remoteGroupPostSchema = z
       .optional()
       .describe(
         "For a share, the ActivityPub id of the post it shares, as its Note names it (`quoteUrl`); its `contentHtml` ends with the line naming it then, as the Note's content does. Left out otherwise.",
+      ),
+    writtenBy: remoteWrittenBySchema
+      .nullable()
+      .optional()
+      .describe(
+        'Who wrote it as a persona or as the group, when the asking person may know. Older servers leave it out.',
+      ),
+    permissions: remotePostPermissionsSchema
+      .optional()
+      .describe(
+        "What the asking person may do with it, on a group's wall. Older servers leave it out.",
       ),
   })
   .meta({ id: 'RemoteGroupPost' });
@@ -168,6 +196,13 @@ export const remotePostStateSchema = z
       .describe(
         "Of `comments`, those written by people of the asking person's server, so that it counts its own as it keeps them. Older servers leave it out.",
       ),
+    writtenBy: remoteWrittenBySchema
+      .nullable()
+      .optional()
+      .describe("As a group post's `writtenBy`; on a group's wall."),
+    permissions: remotePostPermissionsSchema
+      .optional()
+      .describe("As a group post's `permissions`; on a group's wall."),
   })
   .meta({ id: 'RemotePostState' });
 export type RemotePostState = z.infer<typeof remotePostStateSchema>;
@@ -225,6 +260,16 @@ export const remoteCommentSchema = z
     createdAt: time(),
     editedAt: time().nullable(),
     mine: z.boolean().describe('Written by the asking person.'),
+    writtenBy: remoteWrittenBySchema
+      .nullable()
+      .optional()
+      .describe("As a group post's `writtenBy`."),
+    permissions: z
+      .object({ edit: z.boolean(), delete: z.boolean() })
+      .optional()
+      .describe(
+        "What the asking person may do with it, on a group's wall. Older servers leave it out.",
+      ),
   })
   .meta({ id: 'RemoteComment' });
 export type RemoteComment = z.infer<typeof remoteCommentSchema>;
@@ -236,6 +281,12 @@ export const remoteCommentPageSchema = z
   })
   .meta({ id: 'RemoteCommentPage' });
 export type RemoteCommentPage = z.infer<typeof remoteCommentPageSchema>;
+
+/** A comment's reactions, once the asking person reacted or took it back. */
+export const remoteReactionsAnswerSchema = z
+  .object({ reactions: remoteReactionsSchema })
+  .meta({ id: 'RemoteReactions' });
+export type RemoteReactionsAnswer = z.infer<typeof remoteReactionsAnswerSchema>;
 
 export const remoteReactorPageSchema = z
   .object({

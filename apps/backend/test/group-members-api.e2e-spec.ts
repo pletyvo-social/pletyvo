@@ -1,5 +1,7 @@
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
+import { Actor } from '../src/actors/actor.entity.js';
+import { GroupMember } from '../src/groups/group-member.entity.js';
 import { PostLike } from '../src/posts/post-like.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { remoteHandle, signedApi } from './support/remote-friends.js';
@@ -45,7 +47,7 @@ describe('The API between servers for group members (e2e)', () => {
   const http = () => t.http();
   /** A signed request of the API; `.expect(status)` checks its status, as supertest's does. */
   const api = (
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: object,
     server: RemoteServer = b,
@@ -460,6 +462,8 @@ describe('The API between servers for group members (e2e)', () => {
           comments: 0,
           liked: true,
           commentsFromAskingServer: 0,
+          writtenBy: null,
+          permissions: { edit: false, delete: false, pin: false },
         },
       ]);
       // Liking twice is still one like.
@@ -674,6 +678,186 @@ describe('The API between servers for group members (e2e)', () => {
       expect(
         remoteLikes.filter((row) => row.uri!.includes('/users/remote')),
       ).toEqual([]);
+    });
+  });
+
+  describe('writing', () => {
+    const at = (path: string, uri: string) =>
+      `${path}?uri=${encodeURIComponent(uri)}`;
+    const write = (slug: string, body: object) =>
+      api('POST', `/groups/${slug}/posts`, { visibility: 'members', ...body });
+    /** Gives Olena on B a role here, which no route does yet. */
+    const promote = async (slug: string, role: 'moderator') => {
+      const actors = t.app.get<Repository<Actor>>(getRepositoryToken(Actor));
+      const members = t.app.get<Repository<GroupMember>>(
+        getRepositoryToken(GroupMember),
+      );
+      const [, name, domain] = remoteHandle(b).split('@');
+      const olena = await actors.findOneByOrFail({ username: name, domain });
+      const { affected } = await members.update(
+        {
+          groupActorId: (
+            await actors.findOneByOrFail({ username: slug, type: 'group' })
+          ).id,
+          memberActorId: olena.id,
+        },
+        { role },
+      );
+      expect(affected).toBe(1);
+    };
+    const groupUri = async (slug: string) =>
+      (await api('GET', `/groups/${slug}`).expect(200)).body.uri as string;
+
+    it('takes nothing unsigned', async () => {
+      const { slug, open } = await member();
+      const base = '/group-members-api';
+      for (const req of [
+        http()
+          .post(`${base}/groups/${slug}/posts`)
+          .send({ content: 'No', visibility: 'members' }),
+        http()
+          .patch(`${base}${at('/posts', open)}`)
+          .send({ content: 'No' }),
+        http().delete(`${base}${at('/posts', open)}`),
+        http().put(`${base}${at('/posts/pin', open)}`),
+        http().delete(`${base}${at('/posts/pin', open)}`),
+        http()
+          .put(`${base}${at('/comments/reaction', open)}`)
+          .send({ emoji: '🔥' }),
+        http().delete(`${base}${at('/comments/reaction', open)}`),
+      ])
+        expect((await req.expect(401)).body.errorCode).toBe(
+          'SIGNATURE_REQUIRED',
+        );
+    });
+
+    it('posts as a member, for members, and people here read it', async () => {
+      const { owner, slug } = await member();
+      const made = await write(slug, { content: 'Hello from B' }).expect(201);
+      expect(made.body).toMatchObject({
+        author: { handle: remoteHandle(b) },
+        visibility: 'members',
+        writtenBy: null,
+        permissions: { edit: true, delete: true, pin: false },
+      });
+      const wall = await http()
+        .get(`/api/v1/walls/${slug}/posts`)
+        .set(owner.auth)
+        .expect(200);
+      expect(wall.body.items[0]).toMatchObject({
+        url: made.body.uri,
+        text: 'Hello from B',
+        visibility: 'followers',
+      });
+    });
+
+    it('takes no post from who is no member, nor where only admins post', async () => {
+      const outside = await group();
+      expect(
+        (await write(outside.slug, { content: 'Hi' }).expect(403)).body
+          .errorCode,
+      ).toBe('NOT_A_MEMBER');
+      const closed = await member({ postPolicy: 'admins' });
+      expect(
+        (await write(closed.slug, { content: 'Hi' }).expect(403)).body
+          .errorCode,
+      ).toBe('WALL_CLOSED');
+    });
+
+    it('edits and deletes their own post and comment, not someone else’s', async () => {
+      const { slug, open } = await member();
+      const mine = (await write(slug, { content: 'Frist' }).expect(201)).body
+        .uri as string;
+      const edited = await api('PATCH', at('/posts', mine), {
+        content: 'First',
+      }).expect(200);
+      expect(edited.body.contentHtml).toContain('First');
+      expect(edited.body.editedAt).not.toBeNull();
+      const comment = (
+        await api('POST', '/posts/comments', {
+          uri: mine,
+          content: 'Commnet',
+        }).expect(201)
+      ).body;
+      expect(comment.permissions).toEqual({ edit: true, delete: true });
+      expect(
+        (
+          await api('PATCH', at('/posts', comment.uri), {
+            content: 'Comment',
+          }).expect(200)
+        ).body.contentHtml,
+      ).toContain('Comment');
+      await api('PATCH', at('/posts', open), { content: 'Mine now' }).expect(
+        403,
+      );
+      await api('DELETE', at('/posts', open)).expect(403);
+      await api('DELETE', at('/posts', mine)).expect(204);
+      expect(
+        uris(await api('GET', `/groups/${slug}/posts`).expect(200)),
+      ).not.toContain(mine);
+    });
+
+    it('writes as the group and pins that as a moderator only', async () => {
+      const { slug, open } = await member();
+      const as = await groupUri(slug);
+      const refused = await write(slug, { content: 'We', as }).expect(403);
+      expect(refused.body.errorCode).toBe('CANNOT_POST_AS');
+      await promote(slug, 'moderator');
+      const made = await write(slug, { content: 'We', as }).expect(201);
+      expect(made.body).toMatchObject({
+        author: { uri: as },
+        writtenBy: { actor: { handle: remoteHandle(b) } },
+        permissions: { edit: true, delete: true, pin: true },
+      });
+      const uri = made.body.uri as string;
+      expect(
+        (await api('PUT', at('/posts/pin', uri)).expect(200)).body.pinned,
+      ).toBe(true);
+      expect(
+        (await api('DELETE', at('/posts/pin', uri)).expect(200)).body.pinned,
+      ).toBe(false);
+      // What someone wrote as themselves is pinned by nobody, but goes by a moderator.
+      expect(
+        (await api('PUT', at('/posts/pin', open)).expect(403)).body.errorCode,
+      ).toBe('NOT_PINNABLE');
+      await api('DELETE', at('/posts', open)).expect(204);
+    });
+
+    it('writes as nobody it doesn’t know, nor as someone here', async () => {
+      const { owner, slug } = await member();
+      const me = await http()
+        .get(`/api/v1/profiles/${owner.account.username}`)
+        .set(owner.auth)
+        .expect(200);
+      for (const as of ['https://x.example/users/who', me.body.url as string])
+        expect(
+          (await write(slug, { content: 'Me?', as }).expect(403)).body
+            .errorCode,
+        ).toBe('CANNOT_POST_AS');
+    });
+
+    it('reacts to a comment with one emoji, and takes it back', async () => {
+      const { closed } = await member();
+      const { uri } = (
+        await api('POST', '/posts/comments', {
+          uri: closed,
+          content: 'React',
+        }).expect(201)
+      ).body;
+      const path = at('/comments/reaction', uri);
+      await api('PUT', path, { emoji: '🔥' }).expect(200);
+      const changed = await api('PUT', path, { emoji: '👍' }).expect(200);
+      expect(changed.body.reactions).toEqual([
+        { emoji: '👍', count: 1, mine: true, fromAskingServer: 1 },
+      ]);
+      expect((await api('DELETE', path).expect(200)).body.reactions).toEqual(
+        [],
+      );
+      await api('PUT', path, { emoji: 'words' }).expect(400);
+      const onPost = await api('PUT', at('/comments/reaction', closed), {
+        emoji: '🔥',
+      }).expect(400);
+      expect(onPost.body.errorCode).toBe('REACTION_ONLY_ON_COMMENTS');
     });
   });
 });

@@ -77,7 +77,7 @@ export class BetweenServers {
     viewer: Viewer,
     target: Actor,
     api: ServerApi,
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     schema: S | null,
     relayed: Record<string, I18nKey>,

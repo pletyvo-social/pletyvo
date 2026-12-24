@@ -1429,7 +1429,7 @@ export class RemoteGroupsService {
   private call<S extends z.ZodType>(
     viewer: Viewer,
     group: Actor,
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     schema: S | null,
     body?: object,

@@ -26,7 +26,7 @@ export class SignedFetchError extends Error {
 }
 
 export interface SignedSendOptions {
-  method: 'POST' | 'PUT' | 'DELETE';
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Read the body of an answer that isn't a success too (its error, as JSON), within `maxBytes`. */
   errorBodies?: boolean;
   /** Sent as JSON; none when left out. */
@@ -89,7 +89,7 @@ export class SignedFetch {
   }
 
   /**
-   * What `url` answers a POST, PUT or DELETE signed by `as`, an actor of
+   * What `url` answers a POST, PUT, PATCH or DELETE signed by `as`, an actor of
    * this server, with `body` as JSON (none when left out): the signature
    * covers its digest, so the other server knows it came as sent. The
    * status, and the body of a success; whatever keeps it from an answer is

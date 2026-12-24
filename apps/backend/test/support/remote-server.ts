@@ -328,7 +328,7 @@ export class RemoteServer {
    */
   async signSend(
     url: string,
-    method: 'POST' | 'PUT' | 'DELETE',
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     body?: object,
     keyId = this.keyId,
   ): Promise<{ headers: Record<string, string>; body: string | undefined }> {
@@ -402,7 +402,7 @@ export class RemoteServer {
    * `reply` gives for the URL and the JSON body; recorded in `sent`.
    */
   answer(
-    method: 'POST' | 'PUT' | 'DELETE',
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     reply: (
       url: URL,

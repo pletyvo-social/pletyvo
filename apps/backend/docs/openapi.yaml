@@ -4498,6 +4498,456 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+    post:
+      summary: Post in a group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. By the group's post policy, as for a member here."
+      operationId: groupMembersApiCreatePost
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  minLength: 1
+                  maxLength: 5000
+                  description: Plain text; line breaks are kept and http(s) addresses become links.
+                  type: string
+                visibility:
+                  type: string
+                  enum:
+                    - public
+                    - members
+                    - wall_only
+                  description: Who may read it, as a post of the group says it.
+                as:
+                  description: "Whom to write as, by ActivityPub id: a persona of the person's in the group, or the group itself. Left out: the person."
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                pinned:
+                  default: false
+                  description: Pin it to the group's wall; only with `as` the group.
+                  type: boolean
+              required:
+                - content
+                - visibility
+              additionalProperties: false
+      responses:
+        "201":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupPost"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `NOT_PINNABLE`: Only what the group writes is pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The person isn't an active member of the group.
+            - `CANNOT_POST_AS`: `as` is neither a persona of theirs in the group nor the group they may write as.
+            - `WALL_CLOSED`: Only the group’s admins post there.
+            - `NOT_PINNABLE`: Only its moderators and up pin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/posts:
+    patch:
+      summary: Edit a post or comment, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. The words of one on a group's wall that the person wrote."
+      operationId: groupMembersApiEdit
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  nullable: true
+                  maxLength: 5000
+                  description: Plain text; empty (or null) only for one with pictures.
+                  type: string
+              required:
+                - content
+              additionalProperties: false
+      responses:
+        "200":
+          description: As it is now; a comment too, in the shape of a post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupPost"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CONTENT_REQUIRED`: It has no pictures, so it needs words.
+            - `COMMENT_TOO_LONG`: Longer than a comment may be.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The person may not change it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a post, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. One the person wrote, or any as a moderator of the group."
+      operationId: groupMembersApiDeletePost
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "204":
+          description: Done.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The person may not change it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/posts/pin:
+    put:
+      summary: Pin a post, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. One the group wrote, by its moderators and up, in place of the one pinned before."
+      operationId: groupMembersApiPin
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupPost"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: The person may not pin it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Unpin a post, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Nothing to unpin is fine too."
+      operationId: groupMembersApiUnpin
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteGroupPost"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_PINNABLE`: The person may not pin it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/comments/reaction:
+    put:
+      summary: React to a comment, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. One emoji each, on a comment on a group's wall the person may read; another replaces it."
+      operationId: groupMembersApiReact
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emoji:
+                  type: string
+                  maxLength: 64
+              required:
+                - emoji
+              additionalProperties: false
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteReactions"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `REACTION_ONLY_ON_COMMENTS`: It is a post, which takes likes alone.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take back a reaction, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Nothing to take back is fine too."
+      operationId: groupMembersApiUnreact
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: uri
+          required: true
+          in: query
+          description: The post's or comment's ActivityPub id.
+          schema:
+            type: string
+            maxLength: 2048
+            format: uri
+      responses:
+        "200":
+          description: Its reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteReactions"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /group-members-api/groups/{slug}/members:
     get:
       summary: A group's members, for another server
@@ -4933,6 +5383,11 @@ paths:
                   maxLength: 2000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
                   type: string
+                as:
+                  description: "Whom to write as, by ActivityPub id: a persona of the person's in the group, or the group itself. Left out: the person."
+                  type: string
+                  maxLength: 2048
+                  format: uri
               required:
                 - uri
                 - content
@@ -4959,7 +5414,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: "- `NOT_A_MEMBER`: The person isn't an active member of the group."
+          description: |-
+            - `NOT_A_MEMBER`: The person isn't an active member of the group.
+            - `CANNOT_POST_AS`: `as` is neither a persona of theirs in the group nor the group they may write as.
           content:
             application/json:
               schema:
@@ -11606,6 +12063,26 @@ components:
           type: string
           maxLength: 2048
           format: uri
+        writtenBy:
+          description: Who wrote it as a persona or as the group, when the asking person may know. Older servers leave it out.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteWrittenBy"
+        permissions:
+          description: What the asking person may do with it, on a group's wall. Older servers leave it out.
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            pin:
+              type: boolean
+          required:
+            - edit
+            - delete
+            - pin
+          additionalProperties: false
       required:
         - uri
         - author
@@ -11644,6 +12121,52 @@ components:
         - handle
         - name
         - type
+      additionalProperties: false
+    RemoteWrittenBy:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/RemoteActor"
+        visibleTo:
+          type: string
+          enum:
+            - members
+            - moderators
+      required:
+        - actor
+        - visibleTo
+      additionalProperties: false
+    RemoteReactions:
+      type: object
+      properties:
+        reactions:
+          maxItems: 21
+          type: array
+          items:
+            type: object
+            properties:
+              emoji:
+                type: string
+                minLength: 1
+                maxLength: 64
+              count:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+                description: The asking person's reaction.
+              fromAskingServer:
+                type: integer
+                minimum: 0
+                description: "How many of them are of people of the asking server, which knows its own better: theirs may be on their way here, or never sent."
+            required:
+              - emoji
+              - count
+              - mine
+              - fromAskingServer
+            additionalProperties: false
+      required:
+        - reactions
       additionalProperties: false
     RemoteMemberPage:
       type: object
@@ -11711,6 +12234,26 @@ components:
           description: Of `comments`, those written by people of the asking person's server, so that it counts its own as it keeps them. Older servers leave it out.
           type: integer
           minimum: 0
+        writtenBy:
+          description: As a group post's `writtenBy`; on a group's wall.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteWrittenBy"
+        permissions:
+          description: As a group post's `permissions`; on a group's wall.
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            pin:
+              type: boolean
+          required:
+            - edit
+            - delete
+            - pin
+          additionalProperties: false
       required:
         - uri
         - likes
@@ -11808,6 +12351,23 @@ components:
         mine:
           type: boolean
           description: Written by the asking person.
+        writtenBy:
+          description: As a group post's `writtenBy`.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteWrittenBy"
+        permissions:
+          description: What the asking person may do with it, on a group's wall. Older servers leave it out.
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+          required:
+            - edit
+            - delete
+          additionalProperties: false
       required:
         - uri
         - postUri
@@ -13445,6 +14005,26 @@ components:
           type: string
           maxLength: 2048
           format: uri
+        writtenBy:
+          description: Who wrote it as a persona or as the group, when the asking person may know. Older servers leave it out.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteWrittenBy"
+        permissions:
+          description: What the asking person may do with it, on a group's wall. Older servers leave it out.
+          type: object
+          properties:
+            edit:
+              type: boolean
+            delete:
+              type: boolean
+            pin:
+              type: boolean
+          required:
+            - edit
+            - delete
+            - pin
+          additionalProperties: false
       required:
         - uri
         - author

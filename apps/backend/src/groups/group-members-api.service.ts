@@ -9,10 +9,19 @@ import { GroupPeers } from '../federation/group-peers.js';
 import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
-import { createCommentSchema, type PageQuery } from '../posts/post.schemas.js';
+import {
+  createCommentSchema,
+  createPostSchema,
+  type PageQuery,
+} from '../posts/post.schemas.js';
 import type { CommentView, PostView } from '../posts/post.views.js';
 import { PostsService } from '../posts/posts.service.js';
-import type { ActorSummary } from '../profiles/profile.views.js';
+import { cannotPostAs } from '../personas/post-as.js';
+import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
+import type {
+  RemoteCommentInput,
+  RemotePostInput,
+} from './group-members-api.schemas.js';
 import type {
   RemoteActor,
   RemoteComment,
@@ -27,6 +36,8 @@ import type {
   RemoteReactions,
   RemoteReactorPage,
   RemoteMembership,
+  RemoteReactionsAnswer,
+  RemoteWrittenBy,
 } from './group-members-api.views.js';
 import type { GroupMember } from './group-member.entity.js';
 import { GroupMembersService } from './group-members.service.js';
@@ -191,6 +202,8 @@ export class GroupMembersApiService {
                 comments: state.comments,
                 liked: state.likes.liked,
                 commentsFromAskingServer: fromThere.get(row.id) ?? 0,
+                ...(walls.get(row.wallActorId)?.type === 'group' &&
+                  mayDo(state)),
               },
             ]
           : [];
@@ -243,7 +256,7 @@ export class GroupMembersApiService {
     const row = await this.byUri(uri, { people: true });
     const found = await this.posts.comments(row.id, viewerOf(signer), page);
     return {
-      items: await this.commentsOf(signer, row.uri, found.items),
+      items: await this.commentsOf(signer, row, found.items),
       nextCursor: found.nextCursor,
     };
   }
@@ -270,18 +283,75 @@ export class GroupMembersApiService {
     };
   }
 
-  async comment(
+  /** A new post of the person's on the group's wall, as themselves, a persona of theirs or the group. */
+  async createPost(
+    signer: Actor,
+    slug: string,
+    { as, visibility, ...input }: RemotePostInput,
+  ): Promise<RemoteGroupPost> {
+    const { actor: group } = await this.groups.find(slug);
+    const made = await this.posts.createOnWall(
+      viewerOf(signer),
+      group.username!,
+      createPostSchema.parse({
+        ...input,
+        visibility: visibility === 'members' ? 'followers' : visibility,
+        as: await this.actorIdOf(as),
+      }),
+    );
+    return post(made);
+  }
+
+  /** New words for a post or comment the person wrote. */
+  async edit(
     signer: Actor,
     uri: string,
-    content: string,
+    content: string | null,
+  ): Promise<RemoteGroupPost> {
+    const row = await this.byUri(uri, { comments: true, people: false });
+    return post(await this.posts.update(viewerOf(signer), row.id, { content }));
+  }
+
+  /** Deletes a post the person wrote, or may delete as a moderator. */
+  async deletePost(signer: Actor, uri: string): Promise<void> {
+    const row = await this.byUri(uri, { people: false });
+    await this.posts.remove(viewerOf(signer), row.id);
+  }
+
+  async pin(
+    signer: Actor,
+    uri: string,
+    pinned: boolean,
+  ): Promise<RemoteGroupPost> {
+    const row = await this.byUri(uri, { people: false });
+    return post(await this.posts.pin(viewerOf(signer), row.id, pinned));
+  }
+
+  /** Reacts to a comment, or, without an emoji, takes the reaction back. */
+  async react(
+    signer: Actor,
+    uri: string,
+    emoji: string | null,
+  ): Promise<RemoteReactionsAnswer> {
+    const row = await this.byUri(uri, { comments: true, people: false });
+    const viewer = viewerOf(signer);
+    if (emoji) await this.posts.react(viewer, row.id, emoji);
+    else await this.posts.unreact(viewer, row.id);
+    const reactions = await this.reactionsFor(signer, [row.id]);
+    return { reactions: reactions.get(row.id) ?? [] };
+  }
+
+  async comment(
+    signer: Actor,
+    { uri, as, content }: RemoteCommentInput,
   ): Promise<RemoteComment> {
     const row = await this.byUri(uri, { people: false });
     const made = await this.posts.createComment(
       viewerOf(signer),
       row.id,
-      createCommentSchema.parse({ content }),
+      createCommentSchema.parse({ content, as: await this.actorIdOf(as) }),
     );
-    const [view] = await this.commentsOf(signer, row.uri, [made]);
+    const [view] = await this.commentsOf(signer, row, [made]);
     return view;
   }
 
@@ -310,6 +380,19 @@ export class GroupMembersApiService {
     if (!row || (row.replyToPostId && !comments)) throw postNotFound();
     if (!(await this.onSharedWall(row, { people }))) throw postNotFound();
     return row;
+  }
+
+  /** The id here of the persona or group `uri` names, to write as; PostAs says whether they may. */
+  private async actorIdOf(
+    uri: string | undefined,
+  ): Promise<string | undefined> {
+    if (uri === undefined) return undefined;
+    const found = await this.rows.manager.findOneBy(Actor, {
+      uri,
+      domain: IsNull(),
+    });
+    if (!found) throw cannotPostAs();
+    return found.id;
   }
 
   private async onSharedWall(
@@ -344,10 +427,13 @@ export class GroupMembersApiService {
 
   private async commentsOf(
     signer: Actor,
-    postUri: string,
+    parent: Post,
     views: CommentView[],
   ): Promise<RemoteComment[]> {
     if (views.length === 0) return [];
+    // On a person's wall, comments change over ActivityPub, not through here.
+    const group =
+      (await this.actors.findById(parent.wallActorId))?.type === 'group';
     const uris = new Map(
       (
         await this.rows.find({
@@ -362,7 +448,7 @@ export class GroupMembersApiService {
     );
     return views.map((view) => ({
       uri: uris.get(view.id)!,
-      postUri,
+      postUri: parent.uri,
       author: actor(view.author),
       contentHtml: view.content,
       media: (view.sticker ? [view.sticker] : view.media).map((m) =>
@@ -374,6 +460,10 @@ export class GroupMembersApiService {
       createdAt: view.createdAt,
       editedAt: view.editedAt,
       mine: view.author.id === signer.id,
+      ...(group && {
+        writtenBy: writtenBy(view.writtenBy),
+        permissions: view.permissions,
+      }),
     }));
   }
 }
@@ -453,9 +543,25 @@ export function remotePostOf(
   };
 }
 
+function writtenBy(by: WrittenBy | null): RemoteWrittenBy | null {
+  return by && { actor: actor(by.actor), visibleTo: by.visibleTo };
+}
+
+/** What a post on a group's wall says to the asking person alone. */
+function mayDo(
+  view: PostView,
+): Pick<RemoteGroupPost, 'writtenBy' | 'permissions'> {
+  const { edit, delete: remove, pin } = view.permissions;
+  return {
+    writtenBy: writtenBy(view.writtenBy),
+    permissions: { edit, delete: remove, pin },
+  };
+}
+
 function post(view: PostView): RemoteGroupPost {
   return {
     ...remotePostOf(view),
+    ...mayDo(view),
     visibility: view.visibility === 'followers' ? 'members' : view.visibility,
   };
 }

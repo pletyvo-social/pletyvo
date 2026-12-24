@@ -173,7 +173,7 @@ function config(t: TestApp): ConfigService<Env, true> {
 export async function signedApi(
   t: TestApp,
   remote: RemoteServer,
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: object,
   keyId?: string,
@@ -189,7 +189,7 @@ export async function signedApi(
   const signed = await remote.signSend(url, method, body, keyId);
   const req = t
     .http()
-    [method.toLowerCase() as 'post' | 'put' | 'delete'](path)
+    [method.toLowerCase() as 'post' | 'put' | 'patch' | 'delete'](path)
     .set(signed.headers)
     .set('Host', host);
   return signed.body === undefined ? req : req.send(signed.body);
