@@ -154,3 +154,82 @@ describe('GroupSettingsMembers: a request refused, then made again', () => {
     expect(container.textContent).toContain('@petro@pletyvo.test')
   })
 })
+
+describe('GroupSettingsMembers: roles', () => {
+  const member = (handle: string, role = 'member') => ({
+    id: `m-${handle}`,
+    actor: { id: handle, type: 'person', username: 'taras', handle, displayName: 'Taras', url: '', avatar: null },
+    role,
+    status: 'active',
+    joinedAt: '2026-12-01T00:00:00.000Z',
+  })
+  let sent: { url: string; body: unknown }[]
+  // jsdom has no modal dialogs.
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+  })
+  async function showMember(m: ReturnType<typeof member>, view: GroupView = group) {
+    sent = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          const body = JSON.parse(init.body as string) as { role: string }
+          sent.push({ url, body })
+          return answer({ ...m, ...body })
+        }
+        return answer({ items: url.includes('status=active') ? [m] : [], nextCursor: null })
+      }),
+    )
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(GroupSettingsMembers, { group: view }))))
+  }
+  const labels = () => [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)
+  const press = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => b.textContent === label)!.click(),
+    )
+
+  it('gives a role to someone of another server by their whole address, at once', async () => {
+    await showMember(member('@taras@b.example'))
+    await press('Role')
+    expect(labels()).toEqual(['Make a moderator', 'Make an admin', 'Make an owner'])
+    await press('Make a moderator')
+    expect(sent).toEqual([
+      { url: expect.stringContaining(encodeURIComponent('@taras@b.example')), body: { role: 'moderator' } },
+    ])
+    expect(container.textContent).toContain('moderator')
+  })
+
+  it('asks before making an owner, and warns of one on another server than the group', async () => {
+    await showMember(member('@taras@b.example'))
+    await press('Role')
+    await press('Make an owner')
+    expect(sent).toEqual([])
+    expect(container.querySelector('dialog')!.textContent).toContain('b.example')
+    await act(async () => container.querySelector<HTMLButtonElement>('dialog button:last-of-type')!.click())
+    expect(sent.map((s) => s.body)).toEqual([{ role: 'owner' }])
+  })
+
+  it('warns of nothing for an owner on the group’s own server', async () => {
+    await showMember(member('@taras@pletyvo.test'))
+    await press('Role')
+    await press('Make an owner')
+    expect(container.querySelector('dialog')!.textContent).not.toContain('Whoever runs that server')
+  })
+
+  it('lets an admin give roles below their own, and a moderator none', async () => {
+    const as = (role: 'admin' | 'moderator'): GroupView => ({ ...group, membership: { role, status: 'active' } })
+    await showMember(member('@taras@b.example'), as('admin'))
+    await press('Role')
+    expect(labels()).toEqual(['Make a moderator'])
+    act(() => root.unmount())
+    root = createRoot(container)
+    await showMember(member('@taras@b.example'), as('moderator'))
+    expect([...container.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Role')
+  })
+})

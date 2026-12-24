@@ -358,6 +358,7 @@ export const GROUP_MEMBER_TOPICS = {
   approved: 'group_member.approved',
   refused: 'group_member.refused',
   removed: 'group_member.removed',
+  roleChanged: 'group_member.role_changed',
 } as const;
 
 export interface GroupMemberChange {

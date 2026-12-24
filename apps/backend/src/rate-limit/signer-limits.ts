@@ -5,6 +5,7 @@ import { AppException } from '../common/app.exception.js';
 import {
   MEDIA_UPLOAD_THROTTLE,
   PERSONA_CREATE_THROTTLE,
+  SEARCH_ADDRESS_THROTTLE,
 } from './rate-limit.module.js';
 
 /**
@@ -25,6 +26,11 @@ export class SignerLimits {
   /** Counts a persona the person makes, refused ones too, as PERSONA_CREATE_THROTTLE does here. */
   personas(signer: Actor): Promise<void> {
     return this.count('personas', signer, PERSONA_CREATE_THROTTLE.default, 1);
+  }
+
+  /** Counts someone the person has looked up by address, as SEARCH_ADDRESS_THROTTLE does here. */
+  lookups(signer: Actor): Promise<void> {
+    return this.count('lookups', signer, SEARCH_ADDRESS_THROTTLE.default, 1);
   }
 
   private async count(

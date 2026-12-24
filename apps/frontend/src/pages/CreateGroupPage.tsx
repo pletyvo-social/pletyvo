@@ -340,7 +340,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   }
 
   const shownName = name.trim() || t('groupCreate.namePlaceholder')
-  const handle = `@${slug || t('groupCreate.slugPlaceholder')}@${host}`
+  const handle = group?.handle ?? `@${slug || t('groupCreate.slugPlaceholder')}@${host}`
 
   return (
     <div className={page.withAside}>

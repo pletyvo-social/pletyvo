@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { reactionEmojiSchema } from '../common/emoji.js';
 import { optionalPlainText } from '../common/plain-text.js';
+import { updateObject } from '../common/strict-object.js';
 import {
   MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
@@ -8,6 +9,7 @@ import {
 } from '../posts/post-options.js';
 import { personaFields } from '../personas/persona.schemas.js';
 import { STICKER_ALONE, TEXT_OR_PHOTO } from '../posts/post.schemas.js';
+import { groupSettingsFields } from './group.schemas.js';
 
 /*
  * What the API between Pletyvo servers takes (GroupMembersApiController).
@@ -161,3 +163,16 @@ export const remotePersonaEditSchema = z.strictObject({
   ownerVisibleTo: personaFields.ownerVisibleTo.optional(),
 });
 export type RemotePersonaEdit = z.infer<typeof remotePersonaEditSchema>;
+
+const groupPictureSchema = pictureSchema
+  .nullable()
+  .optional()
+  .describe('On the asking server, copied here; null takes it away.');
+
+/** `PATCH /group-members-api/groups/{slug}`: only the fields sent change. */
+export const remoteGroupEditSchema = updateObject({
+  ...groupSettingsFields,
+  avatar: groupPictureSchema,
+  cover: groupPictureSchema,
+});
+export type RemoteGroupEdit = z.infer<typeof remoteGroupEditSchema>;

@@ -4,7 +4,7 @@ import type { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import { newId } from '../common/ids.js';
 import { EndedGroupMembership } from '../groups/ended-group-membership.entity.js';
-import type { MemberStatus } from '../groups/group-options.js';
+import type { GroupRole, MemberStatus } from '../groups/group-options.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 
 /**
@@ -83,6 +83,8 @@ export interface MembershipOwner {
 export interface MembershipNews {
   status: Exclude<MemberStatus, 'banned'>;
   joinedAt: Date | null;
+  /** The role there; left out: a member. */
+  role?: GroupRole;
   ref: MembershipRef | null;
 }
 
@@ -124,6 +126,7 @@ export class MembershipCopies {
         // Kept as a member whatever its server says: a role above it would
         // give powers over what this server keeps (deleting its copies).
         role: 'member' as const,
+        originRole: news.role ?? ('member' as const),
         joinedAt:
           news.status === 'active'
             ? (news.joinedAt ??

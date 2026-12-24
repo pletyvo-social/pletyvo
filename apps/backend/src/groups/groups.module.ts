@@ -12,6 +12,7 @@ import { Actor } from '../actors/actor.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { RemoteGroup } from './remote-group.entity.js';
 import { StickersModule } from '../stickers/stickers.module.js';
+import { RemoteGroupModeration } from './remote-group-moderation.service.js';
 import { RemoteGroupPersonas } from './remote-group-personas.service.js';
 import { RemoteGroupStickers } from './remote-group-stickers.service.js';
 import { RemoteSticker } from './remote-sticker.entity.js';
@@ -61,6 +62,7 @@ import { GroupsService } from './groups.service.js';
     RemoteGroupWriting,
     RemoteGroupStickers,
     RemoteGroupPersonas,
+    RemoteGroupModeration,
   ],
   exports: [
     GroupsService,

@@ -8,6 +8,7 @@ import {
   Join,
   Reject,
   Remove,
+  Update,
 } from '@fedify/vocab';
 import { DataSource } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
@@ -44,7 +45,8 @@ export function inviteId(group: URL, membershipId: string): URL {
  * decided about them (GroupMembersService records it, in the change's
  * transaction): an Invite, an Accept of their Join (a request approved),
  * a Reject of their Join or of the Invite (a request refused, an
- * invitation taken back), a Remove (kicked or banned). Signed by the
+ * invitation taken back), a Remove (kicked or banned), an Update of the
+ * group with them as its target (another role). Signed by the
  * group. Their server keeps its own person's copy of the membership by
  * these (docs/guide/federation.md); what they do themselves (accept,
  * leave) goes the other way, through the API between servers, and needs
@@ -161,6 +163,31 @@ export class GroupMembershipFederation {
         }),
       ]),
     );
+  }
+
+  /** Another role: an Update of the group for them, so their server reads their membership again. */
+  @OnOutboxMessage(
+    GROUP_MEMBER_TOPICS.roleChanged,
+    consumer('GroupMembershipFederation'),
+  )
+  roleChanged(
+    change: GroupMemberChange,
+    context: OutboxHandlerContext,
+  ): Promise<void> {
+    return this.send(context, change, async ({ group, member }) => {
+      const row = await this.still(change, 'active');
+      return row
+        ? [
+            new Update({
+              id: new URL(`${group.href}#roles/${context.message.id}`),
+              actor: group,
+              object: group,
+              target: new URL(member.uri),
+              instrument: membershipRef(group, row.id, row.revision),
+            }),
+          ]
+        : [];
+    });
   }
 
   /** The row the change made, while it still has `status`; null otherwise. */

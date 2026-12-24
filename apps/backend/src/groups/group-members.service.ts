@@ -31,7 +31,6 @@ import { parseAddress } from '../instance/address.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { Viewer } from '../common/viewer.js';
-import type { User } from '../users/user.entity.js';
 import { lockGroup } from './group-lock.js';
 import { GROUP_EVENTS, type GroupEvent } from './group.events.js';
 import { GroupMember } from './group-member.entity.js';
@@ -249,7 +248,7 @@ export class GroupMembersService {
    * their role is checked before anyone is looked up there.
    */
   async invite(
-    user: User,
+    user: Viewer,
     name: string,
     { handle }: InviteInput,
   ): Promise<MemberView> {
@@ -314,7 +313,7 @@ export class GroupMembersService {
    * an active member another role. A ban takes the role away.
    */
   async update(
-    user: User,
+    user: Viewer,
     name: string,
     memberName: string,
     input: UpdateMemberInput,
@@ -384,15 +383,6 @@ export class GroupMembersService {
 
       if (input.role && input.role !== target.role) {
         if (target.status !== 'active') throw statusConflict();
-        // Roles above member are for people here, for now (their servers
-        // have no part in running the group).
-        if (person.domain !== null && input.role !== 'member') {
-          throw new AppException(
-            HttpStatus.UNPROCESSABLE_ENTITY,
-            'REMOTE_MEMBER_ROLE',
-            'errors.groups.remoteMemberRole',
-          );
-        }
         await this.authorization.authorize(
           GroupPolicy,
           'setRole',
@@ -404,6 +394,11 @@ export class GroupMembersService {
         if (target.role === 'owner') await this.keepAnOwner(manager, actor.id);
         await set({ role: input.role });
         events.push('group.member_role_changed');
+        await this.tellServer(manager, person, 'roleChanged', {
+          groupActorId: actor.id,
+          memberActorId: person.id,
+          membershipId: target.id,
+        });
       }
       return target;
     });
@@ -431,7 +426,7 @@ export class GroupMembersService {
    * meanwhile, a ban lifted and the person back) stays, a 409.
    */
   async remove(
-    user: User,
+    user: Viewer,
     name: string,
     memberName: string,
     expect?: MemberStatus,
@@ -570,7 +565,7 @@ export class GroupMembersService {
    * nobody has the name; 422 for a server that can't have members of
    * groups here (an older Pletyvo, other software).
    */
-  private async invitee(user: User, handle: string): Promise<Actor> {
+  private async invitee(user: Viewer, handle: string): Promise<Actor> {
     const notFound = () =>
       new AppException(
         HttpStatus.NOT_FOUND,

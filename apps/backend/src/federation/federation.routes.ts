@@ -204,6 +204,7 @@ export class FederationRoutes implements OnModuleInit {
       .on(
         Update,
         unlessBlocked(async (ctx, update) => {
+          if (await this.remoteGroups.roleChanged(ctx, update)) return;
           if (!(await this.remoteActorUpdates.updated(ctx, update)))
             await this.remotePosts.updated(ctx, update);
         }),
@@ -254,7 +255,7 @@ export class FederationRoutes implements OnModuleInit {
         // People of other Pletyvo servers may be members of groups here,
         // and people here of groups there; this server answers for its
         // people's profiles (GroupPeers reads it).
-        pletyvo: { groupMembers: 1, profiles: 1 },
+        pletyvo: { groupMembers: 2, profiles: 1 },
       },
     };
   }

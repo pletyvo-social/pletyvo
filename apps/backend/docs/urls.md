@@ -88,7 +88,8 @@ messages between Pletyvo servers: without a key record nothing is ever sent.
 ## Members of groups on other servers
 
 A person of another Pletyvo server can be a member of a group here. Their
-server says it can in NodeInfo (`metadata.pletyvo.groupMembers`, 1 for now),
+server says it can in NodeInfo (`metadata.pletyvo.groupMembers`: 1 for
+reading, liking and plain comments, 2 for all below),
 relays what they ask, signed with their key, and this server answers as the
 group's authority (`GroupMembersApiController` in `src/groups/`, answered by
 Nest, outside the client API). Every request carries an HTTP Signature by
@@ -103,7 +104,11 @@ rules. No answer may be kept by a shared cache.
 | --- | --- |
 | The group, as the person may see it | `GET {base}/group-members-api/groups/{slug}` |
 | Its posts the person may read | `GET {base}/group-members-api/groups/{slug}/posts` (`?cursor=`, `?limit=`) |
-| Its members, unless it hides them | `GET {base}/group-members-api/groups/{slug}/members` (`?cursor=`, `?limit=`) |
+| Its members, unless it hides them; its requests, invitations and bans, for its moderators and up | `GET {base}/group-members-api/groups/{slug}/members` (`?status=`, `?cursor=`, `?limit=`) |
+| Change its settings and pictures, for its admins and owners | `PATCH {base}/group-members-api/groups/{slug}` |
+| Invite someone, for its moderators and up | `POST {base}/group-members-api/groups/{slug}/invitations`, `{"handle"}` |
+| Approve, ban or give a role | `PATCH {base}/group-members-api/groups/{slug}/members/{@name@server}`, `{"status"}` or `{"role"}` |
+| Remove, refuse, take back an invitation, lift a ban | `DELETE {base}/group-members-api/groups/{slug}/members/{@name@server}` (`?expect=`) |
 | Join, ask to join, accept an invitation | `POST {base}/group-members-api/groups/{slug}/join` |
 | Leave, take back a request, turn down an invitation | `POST {base}/group-members-api/groups/{slug}/leave` (`?expect=`) |
 | Likes and comments of up to 50 posts | `POST {base}/group-members-api/posts/state`, `{"uris": [...]}` |
@@ -142,6 +147,7 @@ person's inbox, through the outbox (`GroupMembershipFederation`):
 | A request approved | `Accept` of the person's `Join` of the group | `{group}#accepts/{outbox message id}` |
 | A request refused, an invitation taken back | `Reject` of the `Join`, or of the `Invite` | `{group}#rejects/{outbox message id}` |
 | Kicked or banned | `Remove` (object: the person, target: the group) | `{group}#removes/{outbox message id}` |
+| Another role | `Update` (object: the group, target: the person) | `{group}#roles/{outbox message id}` |
 
 Each names the membership it is about in `instrument`:
 `{group}#memberships/{membership id}/{revision}`, without the revision when

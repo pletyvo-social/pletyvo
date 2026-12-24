@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import type { I18nKey } from '@nestjs/i18n';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
@@ -64,6 +64,7 @@ import {
   remoteGroupCardSchema,
   remoteGroupPostPageSchema,
   type RemoteImage,
+  type RemoteMember,
   type RemoteMembership,
   remoteMembershipSchema,
   remoteMemberPageSchema,
@@ -81,8 +82,10 @@ import type {
   GroupSummary,
   GroupView,
   MemberPage,
+  MemberView,
   MembershipView,
 } from './group.views.js';
+import { atLeast } from './group-options.js';
 import { RemoteGroup } from './remote-group.entity.js';
 
 /** As GroupsService says it (not imported from there: it imports this). */
@@ -249,7 +252,14 @@ const RELAYED_ERRORS: Record<string, I18nKey> = {
   POST_NOT_FOUND: 'errors.posts.notFound',
   REMOTE_GROUPS_UNSUPPORTED: 'errors.groups.remoteUnsupported',
   NOT_A_MEMBER: 'errors.groups.notAMember',
+  FEDERATION_DOMAIN_BLOCKED: 'errors.groups.blockedThere',
   FORBIDDEN: 'errors.http.forbidden',
+  LAST_OWNER: 'errors.groups.lastOwner',
+  MEMBERSHIP_EXISTS: 'errors.groups.membershipExists',
+  MEMBER_NOT_FOUND: 'errors.groups.memberNotFound',
+  MEMBER_STATUS_CONFLICT: 'errors.groups.statusConflict',
+  PROFILE_NOT_FOUND: 'errors.profiles.notFound',
+  SERVER_UNREACHABLE: 'errors.search.serverUnreachable',
   CANNOT_POST_AS: 'errors.personas.cannotPostAs',
   COMMENT_TOO_LONG: 'errors.posts.commentTooLong',
   CONTENT_REQUIRED: 'errors.posts.contentRequired',
@@ -305,6 +315,7 @@ export class RemoteGroupsService {
     private readonly urls: InstanceUrls,
     private readonly activity: ActivityLog,
     private readonly blocks: FederationBlocks,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** `name` as the address of a group on another server (`@slug@server`); null for anything else. */
@@ -327,9 +338,7 @@ export class RemoteGroupsService {
         `/groups/${this.slugOf(group)}`,
         remoteGroupCardSchema,
       );
-      await this.keepMembership(viewer, group, card.membership, { asked });
-      const kept = await this.keepCard(group, card, new Budget());
-      return this.viewOf(group, card, false, await this.pictures(kept));
+      return await this.taken(viewer, group, card, asked);
     } catch (error) {
       if (error instanceof Unreachable) return this.lastKnown(viewer, group);
       if (
@@ -339,6 +348,18 @@ export class RemoteGroupsService {
         await this.keepMembership(viewer, group, null, { asked });
       throw error;
     }
+  }
+
+  /** The group as its server just answered it: the person's membership and its card kept, and shown. */
+  async taken(
+    viewer: Viewer,
+    group: Actor,
+    card: RemoteGroupCard,
+    asked: Date,
+  ): Promise<GroupView> {
+    await this.keepMembership(viewer, group, card.membership, { asked });
+    const kept = await this.keepCard(group, card, new Budget());
+    return this.viewOf(group, card, false, await this.pictures(kept));
   }
 
   /**
@@ -393,10 +414,11 @@ export class RemoteGroupsService {
   async memberList(
     viewer: Viewer,
     name: string,
-    { cursor, limit }: Pick<MembersQuery, 'cursor' | 'limit'>,
+    { status, cursor, limit }: MembersQuery,
   ): Promise<MemberPage> {
     const group = await this.group(viewer, name);
     const query = new URLSearchParams({ limit: String(limit) });
+    if (status !== 'active') query.set('status', status);
     if (cursor) query.set('cursor', cursor);
     const page = await this.act(viewer, group, () =>
       this.call(
@@ -407,33 +429,30 @@ export class RemoteGroupsService {
         remoteMemberPageSchema,
       ),
     );
+    return {
+      items: await this.memberViews(page.items),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /** People in the group's lists, as its server gives them; who can't be read is left out. */
+  async memberViews(members: RemoteMember[]): Promise<MemberView[]> {
     const actors = new Map<string, Actor>();
     const budget = new Budget();
-    await inTurns(page.items, LOOKUPS_AT_ONCE, async (item) => {
+    await inTurns(members, LOOKUPS_AT_ONCE, async (item) => {
       const actor = await this.servers.actorAt(item.actor.uri, budget);
       if (actor) actors.set(item.actor.uri, actor);
     });
     const summaries = await this.profiles.summaries(
       [...actors.values()].map((actor) => actor.id),
     );
-    return {
-      items: page.items.flatMap((item) => {
-        const actor = actors.get(item.actor.uri);
-        const summary = actor && summaries.get(actor.id);
-        return summary
-          ? [
-              {
-                id: null,
-                actor: summary,
-                role: item.role,
-                status: 'active' as const,
-                joinedAt: item.joinedAt,
-              },
-            ]
-          : [];
-      }),
-      nextCursor: page.nextCursor,
-    };
+    return members.flatMap(({ id, actor: { uri }, role, status, joinedAt }) => {
+      const actor = actors.get(uri);
+      const summary = actor && summaries.get(actor.id);
+      return summary
+        ? [{ id: id ?? null, actor: summary, role, status, joinedAt }]
+        : [];
+    });
   }
 
   /**
@@ -1382,7 +1401,11 @@ export class RemoteGroupsService {
         cover: images.get(card?.coverMediaId ?? '') ?? null,
         counts: { members: card?.members ?? 0 },
         membership: row
-          ? { role: row.role, status: row.status, joinedAt: row.joinedAt }
+          ? {
+              role: row.originRole ?? row.role,
+              status: row.status,
+              joinedAt: row.joinedAt,
+            }
           : null,
       });
     }
@@ -1414,6 +1437,20 @@ export class RemoteGroupsService {
     }
     if (actor.type !== 'group') throw groupNotFound();
     return actor;
+  }
+
+  /** The role of someone here changed there (RemoteGroupMemberships.roleChanged()): read again. */
+  @OnEvent(GROUP_EVENTS.roleChangedThere, { async: true })
+  async roleChangedThere({
+    groupId,
+    memberActorId,
+  }: GroupEvent): Promise<void> {
+    const group = await this.actorRows.findOneBy({ id: groupId });
+    if (group?.type !== 'group' || group.domain === null) return;
+    // Silent, or an error: read when the person next opens the group.
+    await this.recheck({ id: null, actorId: memberActorId }, group).catch(
+      () => undefined,
+    );
   }
 
   /** The group whose wall the post is on. */
@@ -1541,8 +1578,8 @@ export class RemoteGroupsService {
   /**
    * Runs what asks or changes something there; its silence is a 502. When
    * its server says the person is no longer in the group (or there is no
-   * group), their copy here goes; when a post is gone for them, their
-   * membership is read again.
+   * group), their copy here goes; when a post is gone for them, or they may
+   * not do it, their membership is read again.
    */
   async act<T>(
     viewer: Viewer,
@@ -1557,7 +1594,7 @@ export class RemoteGroupsService {
       if (error instanceof AppException) {
         if (['NOT_A_MEMBER', 'GROUP_NOT_FOUND'].includes(error.errorCode))
           await this.keepMembership(viewer, group, null, { asked });
-        else if (error.errorCode === 'POST_NOT_FOUND') {
+        else if (['POST_NOT_FOUND', 'FORBIDDEN'].includes(error.errorCode)) {
           const askedAgain = await databaseNow(this.db);
           await this.call(
             viewer,
@@ -1643,7 +1680,11 @@ export class RemoteGroupsService {
         cover: null,
         counts: { members: card.members, posts: 0 },
         membership: row
-          ? { role: row.role, status: row.status, joinedAt: row.joinedAt }
+          ? {
+              role: row.originRole ?? row.role,
+              status: row.status,
+              joinedAt: row.joinedAt,
+            }
           : null,
         permissions: { comment: false, seeMembers: false },
       },
@@ -1689,8 +1730,8 @@ export class RemoteGroupsService {
       // As its server says; an older one says nothing: no.
       personasAllowed: card.personasAllowed ?? false,
       membersWriteAsGroup: card.membersWriteAsGroup ?? false,
-      membersHidden: !card.permissions.seeMembers,
-      hiddenFromSearch: false,
+      membersHidden: card.membersHidden ?? !card.permissions.seeMembers,
+      hiddenFromSearch: card.hiddenFromSearch ?? false,
       appearance: {
         accent: card.accent,
         coverPattern: card.coverPattern,
@@ -1703,10 +1744,10 @@ export class RemoteGroupsService {
         joinedAt: card.membership.joinedAt,
       },
       permissions: {
-        edit: false,
+        edit: card.permissions.edit ?? false,
         post: card.permissions.post ?? false,
         writeAsGroup: card.permissions.writeAsGroup ?? false,
-        moderate: false,
+        moderate: card.permissions.moderate ?? false,
         seeMembers: card.permissions.seeMembers,
       },
       createdAt: group.createdAt,
@@ -1736,15 +1777,22 @@ export class RemoteGroupsService {
       if (ended) await this.memberships.dropped(ended);
       return;
     }
-    const { id, revision = 0, status, joinedAt } = membership;
+    const { id, revision = 0, role, status, joinedAt } = membership;
     const applied = await this.copies.apply(
       own,
-      { status, joinedAt, ref: id ? { id, revision } : null },
+      { status, joinedAt, role, ref: id ? { id, revision } : null },
       // Gone meanwhile, when it is only read again (`anew` false).
       (step) => anew || step !== 'insert',
     );
     if (!applied) return;
-    const { before, replaced } = applied;
+    const { before, after, replaced } = applied;
+    if (moderatesThere(before) !== moderatesThere(after))
+      this.events.emit(GROUP_EVENTS.accessChanged, {
+        groupId: group.id,
+        membershipId: after.id,
+        actorId: group.id,
+        memberActorId: viewer.actorId,
+      } satisfies GroupEvent);
     // Another membership now, or no longer a member (only asking, or
     // invited again): their access goes as if the row had, and the posts
     // for members once nobody here is one; the new row stays.
@@ -1828,6 +1876,10 @@ export class RemoteGroupsService {
     });
   }
 }
+
+/** Whether the copy's person moderates the group there: they are shown its requests to join. */
+const moderatesThere = (copy: GroupMember | null): boolean =>
+  copy?.status === 'active' && atLeast(copy.originRole, 'moderator');
 
 /** The comment `item` answers, as its server names it: no copy of it here. */
 function answeredThere(

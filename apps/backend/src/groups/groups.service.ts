@@ -302,7 +302,7 @@ export class GroupsService {
 
   /** Admins and owners change the group; only the fields sent change. */
   async update(
-    user: User,
+    user: Viewer,
     name: string,
     input: UpdateGroupInput,
   ): Promise<GroupView> {
@@ -367,7 +367,7 @@ export class GroupsService {
     });
     if (shownElsewhere) this.outbox.notify();
     this.activity.record('group.updated', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       actorId: user.actorId,
       groupId: actor.id,
     });

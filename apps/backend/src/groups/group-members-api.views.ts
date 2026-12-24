@@ -98,6 +98,16 @@ export const remoteGroupCardSchema = z
       .describe(
         'Whether any member may write as the group. Older servers leave it out.',
       ),
+    membersHidden: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether its members show to moderators and up alone. Older servers leave it out.',
+      ),
+    hiddenFromSearch: z
+      .boolean()
+      .optional()
+      .describe('Whether it stays out of search. Older servers leave it out.'),
     accent: z.enum(ACCENTS),
     coverPattern: z.enum(COVER_PATTERNS),
     avatar: remoteImageSchema.nullable(),
@@ -122,6 +132,16 @@ export const remoteGroupCardSchema = z
         .optional()
         .describe('Write as the group. Older servers leave it out: no.'),
       seeMembers: z.boolean(),
+      edit: z
+        .boolean()
+        .optional()
+        .describe('Change its settings. Older servers leave it out: no.'),
+      moderate: z
+        .boolean()
+        .optional()
+        .describe(
+          'Approve requests, invite, remove and ban. Older servers leave it out: no.',
+        ),
     }),
   })
   .meta({ id: 'RemoteGroupCard' });
@@ -253,11 +273,20 @@ export type RemoteStickerPacks = z.infer<typeof remoteStickerPacksSchema>;
 
 export const remoteMemberSchema = z
   .object({
+    id: z
+      .uuid()
+      .optional()
+      .describe('The membership. Older servers leave it out.'),
     actor: remoteActorSchema,
     role: z.enum(GROUP_ROLES),
+    status: z
+      .enum(MEMBER_STATUSES)
+      .default('active')
+      .describe('Older servers list active members alone, and leave it out.'),
     joinedAt: time().nullable(),
   })
   .meta({ id: 'RemoteMember' });
+export type RemoteMember = z.infer<typeof remoteMemberSchema>;
 
 export const remoteMemberPageSchema = z
   .object({

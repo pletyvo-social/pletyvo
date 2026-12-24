@@ -1848,7 +1848,7 @@ describe('Federation (e2e)', () => {
           localPosts: expect.any(Number),
         },
         // Other Pletyvo servers read it before inviting people here to a group.
-        metadata: { pletyvo: { groupMembers: 1, profiles: 1 } },
+        metadata: { pletyvo: { groupMembers: 2, profiles: 1 } },
       });
     });
   });

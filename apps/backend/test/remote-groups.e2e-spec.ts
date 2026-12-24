@@ -333,7 +333,7 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       ]);
     });
 
-    it('keeps no role above member for people here, whatever its server says', async () => {
+    it('keeps the role its server says apart from the one rules here go by', async () => {
       const g = group();
       const olena = await registerUser(t);
       g.membership = {
@@ -342,7 +342,10 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         joinedAt: new Date().toISOString(),
       };
       await view(g, olena).expect(200);
-      expect((await copyOf(g, olena))?.role).toBe('member');
+      expect(await copyOf(g, olena)).toMatchObject({
+        role: 'member',
+        originRole: 'moderator',
+      });
     });
 
     it('drops its copy when the group’s server says the person is no longer in it', async () => {
@@ -829,14 +832,14 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
         .expect(502);
     });
 
-    it('shows no requests or bans of a group of another server', async () => {
+    it('shows no requests or bans of a group whose server gives people here no roles', async () => {
       const g = group();
       const olena = await registerUser(t);
       await http()
         .get(`${path(g)}/members`)
         .query({ status: 'pending' })
         .set(olena.auth)
-        .expect(404);
+        .expect(403);
     });
   });
 
@@ -2182,6 +2185,23 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
     afterAll(async () => {
       await limited.app.close();
     });
+
+    it('lets a moderator go through the lists of a group there more often, and counts an invitation to it by name', async () => {
+      const olena = await registerUser(limited);
+      const there = `/api/v1/groups/${encodeURIComponent(`@nobody@${host()}`)}`;
+      const list = () => limited.http().get(`${there}/members`).set(olena.auth);
+      for (let n = 0; n < 120; n++) expect((await list()).status).not.toBe(429);
+      await list().expect(429);
+      const invite = () =>
+        limited
+          .http()
+          .post(`${there}/invitations`)
+          .set(olena.auth)
+          .send({ handle: 'taras' });
+      for (let n = 0; n < 30; n++)
+        expect((await invite()).status).not.toBe(429);
+      await invite().expect(429);
+    }, 20_000);
 
     it('asks about 30 addresses of other servers a minute per person, and leaves groups here alone', async () => {
       const olena = await registerUser(limited);

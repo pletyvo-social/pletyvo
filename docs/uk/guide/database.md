@@ -278,6 +278,7 @@ erDiagram
     text status "active | pending | invited | banned"
     timestamptz joined_at
     uuid origin_id "its id on the group's server"
+    text origin_role "its role on the group's server"
     int revision
     timestamptz created_at
     timestamptz updated_at
@@ -491,7 +492,7 @@ erDiagram
 
 Група — це актор типу `group`: її slug, назва й опис лишаються в `actors`, оформлення — у `profile_appearance`. Рядок `groups` додає `topics` (до 5, з GIN-індексом для пошуку), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) і `created_by_actor_id`.
 
-`group_members` має один рядок на актора й групу з `role` (`member`, `moderator`, `admin`, `owner`) і `status` (`active`, `pending`, `invited`, `banned`). Роль вища за `member` буває лише в активних учасників, і кожен активний учасник має `joined_at`. `revision` зростає з кожною зміною ролі чи стану.
+`group_members` має один рядок на актора й групу з `role` (`member`, `moderator`, `admin`, `owner`) і `status` (`active`, `pending`, `invited`, `banned`). Роль вища за `member` буває лише в активних учасників, і кожен активний учасник має `joined_at`. `revision` зростає з кожною зміною ролі чи стану. У копії членства в групі на іншому сервері `role` завжди `member`, а роль на тому сервері — в `origin_role`: її показують, і місцеві правила зважають на неї лише тоді, коли вирішують, чи показувати заявки на вступ.
 
 `groups.hidden_from_search` не пускає групу в пошук груп, лічильники тем і пошук дописів для всіх, крім її учасників. Група рядка `group_members` — будь-який актор-група (`group_actor_id` вказує на `actors`): група тут або на іншому сервері Плетива, чиї учасники звідси зберігають копію свого членства. `remote_groups` зберігає невелику картку такої групи, поки хтось тут із нею пов'язаний: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, копії аватара й обкладинки (і звідки вони, `avatar_source`, `cover_source`), `members` і `refreshed_at`. Така копія має свій id на сервері групи (`origin_id`) і його `revision`; `ended_group_memberships` зберігає для кожної групи й людини звідси найновіший id, про який відомо, що членство завершено, тож запізніла звістка про нього нічого не змінює. `remote_stickers` зберігає для кожної групи й наліпки там копію її зображення тут. `relayed_writes` зберігає за id чернетки, надіслані між двома серверами, тож надіслана вдруге публікується один раз; старі щогодини прибирає окреме завдання.
 
@@ -555,6 +556,8 @@ erDiagram
 | `CommentReactions` | `post_reactions`; сповіщення `reaction`, яке людина може вимкнути |
 | `MessageReactionRemovals` | `message_reaction_removals` |
 | `MembershipIds` | `ended_group_memberships`; `origin_id` і `revision` у `group_members` |
+| `CommentReplies` | `reply_to_comment_id` у `posts` |
+| `OriginRole` | `origin_role` у `group_members` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

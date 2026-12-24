@@ -1,3 +1,4 @@
+import { AuthorizationService } from '@nestjs/authorization';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
@@ -28,6 +29,7 @@ import { cannotPostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import type {
   RemoteCommentInput,
+  RemoteGroupEdit,
   RemotePersonaEdit,
   RemotePersonaInput,
   RemotePostInput,
@@ -43,6 +45,7 @@ import type {
   RemoteIdentities,
   RemoteImage,
   RemoteLikes,
+  RemoteMember,
   RemoteMemberPage,
   RemotePersona,
   RemotePostStates,
@@ -55,7 +58,14 @@ import type {
 } from './group-members-api.views.js';
 import type { GroupMember } from './group-member.entity.js';
 import { GroupMembersService } from './group-members.service.js';
-import type { MembersQuery } from './group.schemas.js';
+import type { MemberStatus } from './group-options.js';
+import { GroupPolicy } from './group.policy.js';
+import type {
+  InviteInput,
+  MembersQuery,
+  UpdateMemberInput,
+} from './group.schemas.js';
+import type { MemberView } from './group.views.js';
 import { GroupsService } from './groups.service.js';
 
 const postNotFound = () =>
@@ -105,6 +115,7 @@ export class GroupMembersApiService {
     private readonly personas: PersonasService,
     private readonly limits: SignerLimits,
     private readonly relayed: RelayedWrites,
+    private readonly authorization: AuthorizationService,
     @InjectRepository(Post) private readonly rows: Repository<Post>,
   ) {}
 
@@ -124,6 +135,8 @@ export class GroupMembersApiService {
       postPolicy: view.postPolicy,
       personasAllowed: view.personasAllowed,
       membersWriteAsGroup: view.membersWriteAsGroup,
+      membersHidden: view.membersHidden,
+      hiddenFromSearch: view.hiddenFromSearch,
       accent: view.appearance.accent,
       coverPattern: view.appearance.coverPattern,
       avatar: remoteImageOf(view.appearance.avatar),
@@ -135,8 +148,89 @@ export class GroupMembersApiService {
         post: view.permissions.post,
         writeAsGroup: view.permissions.writeAsGroup,
         seeMembers: view.permissions.seeMembers,
+        edit: view.permissions.edit,
+        moderate: view.permissions.moderate,
       },
     };
+  }
+
+  /** Changes the group, as its admins and owners may; its pictures are copied here first. */
+  async update(
+    signer: Actor,
+    slug: string,
+    { avatar, cover, ...input }: RemoteGroupEdit,
+  ): Promise<RemoteGroupCard> {
+    const viewer = viewerOf(signer);
+    if (avatar || cover) {
+      // Before anything is fetched for them; checked again with the change.
+      const { actor: group } = await this.groups.find(slug);
+      await this.authorization.authorize(
+        GroupPolicy,
+        'edit',
+        viewer,
+        await this.groups.roleOf(group.id, signer.id),
+      );
+    }
+    const mediaId = async (
+      picture: SentPicture | null | undefined,
+      kind: MediaKind,
+    ) => picture && (await this.copies(signer, [picture], kind))[0];
+    const [avatarMediaId, coverMediaId] = await Promise.all([
+      mediaId(avatar, 'avatar'),
+      mediaId(cover, 'cover'),
+    ]);
+    await this.groups.update(viewer, slug, {
+      ...input,
+      avatarMediaId,
+      coverMediaId,
+    });
+    return this.card(signer, slug);
+  }
+
+  /** Invites someone, by their whole address: of here, the asking server or a third. */
+  async invite(
+    signer: Actor,
+    slug: string,
+    input: InviteInput,
+  ): Promise<RemoteMember> {
+    await this.limits.lookups(signer);
+    try {
+      return member(await this.members.invite(viewerOf(signer), slug, input));
+    } catch (error) {
+      // The invited person's server is silent, not this one, which a 5xx
+      // would say to the asking server.
+      if (
+        error instanceof AppException &&
+        error.errorCode === 'SERVER_UNREACHABLE'
+      )
+        throw new AppException(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          'SERVER_UNREACHABLE',
+          'errors.search.serverUnreachable',
+        );
+      throw error;
+    }
+  }
+
+  /** Approves, bans or gives a role to someone in the group's lists. */
+  async updateMember(
+    signer: Actor,
+    slug: string,
+    handle: string,
+    input: UpdateMemberInput,
+  ): Promise<RemoteMember> {
+    return member(
+      await this.members.update(viewerOf(signer), slug, handle, input),
+    );
+  }
+
+  removeMember(
+    signer: Actor,
+    slug: string,
+    handle: string,
+    expect?: MemberStatus,
+  ): Promise<void> {
+    return this.members.remove(viewerOf(signer), slug, handle, expect);
   }
 
   async wall(
@@ -159,18 +253,11 @@ export class GroupMembersApiService {
   async memberList(
     signer: Actor,
     slug: string,
-    query: Pick<MembersQuery, 'cursor' | 'limit'>,
+    query: MembersQuery,
   ): Promise<RemoteMemberPage> {
-    const found = await this.members.list(slug, viewerOf(signer), {
-      ...query,
-      status: 'active',
-    });
+    const found = await this.members.list(slug, viewerOf(signer), query);
     return {
-      items: found.items.map((m) => ({
-        actor: actor(m.actor),
-        role: m.role,
-        joinedAt: m.joinedAt,
-      })),
+      items: found.items.map(member),
       nextCursor: found.nextCursor,
     };
   }
@@ -801,6 +888,16 @@ function remoteMembershipOf(row: GroupMember): RemoteMembership {
     role: row.role,
     status: row.status,
     joinedAt: row.joinedAt,
+  };
+}
+
+function member(view: MemberView): RemoteMember {
+  return {
+    ...(view.id && { id: view.id }),
+    actor: actor(view.actor),
+    role: view.role,
+    status: view.status,
+    joinedAt: view.joinedAt,
   };
 }
 

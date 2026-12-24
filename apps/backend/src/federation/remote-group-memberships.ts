@@ -10,6 +10,7 @@ import {
   Join,
   type Reject,
   type Remove,
+  type Update,
 } from '@fedify/vocab';
 import { type DataSource, type EntityManager, IsNull } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
@@ -173,6 +174,27 @@ export class RemoteGroupMemberships {
       'pending',
       'invited',
     ]);
+  }
+
+  /**
+   * The group's Update for a person here: their role there changed, which
+   * RemoteGroupsService reads again there. False when it is none (an actor's
+   * or a post's), which RemoteActorUpdates and RemotePosts take.
+   */
+  async roleChanged(ctx: InboxContext<void>, update: Update): Promise<boolean> {
+    const { actorId, objectId, targetId } = update;
+    if (!actorId || !targetId || objectId?.href !== actorId.href) return false;
+    const group = await this.actors.findRemote(actorId.href);
+    const person = await this.localPerson(ctx, targetId, { withHidden: true });
+    if (group?.type !== 'group' || !person) return false;
+    const copy = await this.db.manager.findOneBy(GroupMember, {
+      groupActorId: group.id,
+      memberActorId: person.id,
+    });
+    if (!copy)
+      this.inbox.ignore(update, 'they are not in touch with the group');
+    else this.emit(GROUP_EVENTS.roleChangedThere, group, person, copy.id);
+    return true;
   }
 
   /**

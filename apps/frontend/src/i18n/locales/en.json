@@ -627,7 +627,19 @@
       "banTitle": "Ban {{name}}?",
       "banBody": "{{name}} leaves the group and can’t join again until the ban is lifted.",
       "unbanTitle": "Unban {{name}}?",
-      "unbanBody": "{{name}} will be able to join the group again."
+      "unbanBody": "{{name}} will be able to join the group again.",
+      "role": "Role",
+      "roleOf": "Change the role of {{name}}",
+      "make": {
+        "member": "Make a member",
+        "moderator": "Make a moderator",
+        "admin": "Make an admin",
+        "owner": "Make an owner"
+      },
+      "makeOwner": "Make an owner",
+      "makeOwnerTitle": "Make {{name}} an owner?",
+      "makeOwnerBody": "{{name}} will be able to do everything you can in this group. Only {{name}} can give the role up: nobody else can take it away.",
+      "makeOwnerElsewhere": "{{name}} is on {{server}}. Whoever runs that server could act in the group as {{name}}. If it closes and the group has no other owner, nobody will be able to run the group as an owner."
     }
   },
   "photo": {
