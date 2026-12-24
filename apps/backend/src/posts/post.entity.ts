@@ -9,6 +9,7 @@ import {
   PrimaryColumn,
   Unique,
 } from 'typeorm';
+import { Media } from '../media/media.entity.js';
 import { Sticker } from '../stickers/sticker.entity.js';
 import { Actor } from '../actors/actor.entity.js';
 import type { PostVisibility } from './post-options.js';
@@ -47,6 +48,17 @@ export class Post {
     foreignKeyConstraintName: 'posts_sticker_id_fkey',
   })
   sticker?: Sticker | null;
+
+  /** The copy of a sticker from a pack on another server; never with `stickerId`. */
+  @Index('posts_sticker_media_id_idx')
+  @Column('uuid', { name: 'sticker_media_id', nullable: true })
+  stickerMediaId?: string | null;
+  @ManyToOne(() => Media, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'sticker_media_id',
+    foreignKeyConstraintName: 'posts_sticker_media_id_fkey',
+  })
+  stickerMedia?: Media | null;
 
   /** UUIDv7: its order is the walls' order, and the pagination cursor. */
   @PrimaryColumn('uuid', {

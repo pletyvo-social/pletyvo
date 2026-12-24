@@ -1,10 +1,12 @@
 import { getRepositoryToken } from '@nestjs/typeorm';
+import sharp from 'sharp';
 import type { Repository } from 'typeorm';
 import { Actor } from '../src/actors/actor.entity.js';
 import { GroupMember } from '../src/groups/group-member.entity.js';
 import { PostLike } from '../src/posts/post-like.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { remoteHandle, signedApi } from './support/remote-friends.js';
+import { geotaggedJpeg } from './support/images.js';
 import { RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -858,6 +860,122 @@ describe('The API between servers for group members (e2e)', () => {
         emoji: '🔥',
       }).expect(400);
       expect(onPost.body.errorCode).toBe('REACTION_ONLY_ON_COMMENTS');
+    });
+
+    /** A picture on B, at a path of its own. */
+    const picture = async (path: string) => {
+      b.serveBytes(path, await geotaggedJpeg(300, 200));
+      return `${b.origin}${path}`;
+    };
+
+    it('copies the pictures of a post and a comment here, in order', async () => {
+      const { slug } = await member();
+      const media = [
+        { url: await picture('/p/1.jpg'), alt: 'One' },
+        { url: await picture('/p/2.jpg'), alt: null },
+      ];
+      const made = await write(slug, { media }).expect(201);
+      const copies = made.body.media as { url: string; alt: string | null }[];
+      expect(copies.map((m) => m.alt)).toEqual(['One', null]);
+      for (const { url } of copies)
+        expect(url.startsWith(b.origin)).toBe(false);
+      expect(made.body.sticker).toBeUndefined();
+      const comment = await api('POST', '/posts/comments', {
+        uri: made.body.uri,
+        media: media.slice(0, 1),
+      }).expect(201);
+      expect(comment.body.media).toHaveLength(1);
+    });
+
+    it('posts nothing when one of the pictures can’t be had', async () => {
+      const { slug } = await member();
+      b.serve('/p/gone.jpg', 404);
+      const before = uris(
+        await api('GET', `/groups/${slug}/posts`).expect(200),
+      );
+      const res = await write(slug, {
+        content: 'Two photos',
+        media: [
+          { url: await picture('/p/ok.jpg') },
+          { url: `${b.origin}/p/gone.jpg` },
+        ],
+      }).expect(422);
+      expect(res.body.errorCode).toBe('PICTURES_UNAVAILABLE');
+      expect(
+        uris(await api('GET', `/groups/${slug}/posts`).expect(200)),
+      ).toEqual(before);
+    });
+
+    it('fetches no pictures for who is not in the group', async () => {
+      const { slug } = await group();
+      let asked = 0;
+      b.serveWith('/p/bait.jpg', () => {
+        asked++;
+        return {};
+      });
+      const res = await write(slug, {
+        media: [{ url: `${b.origin}/p/bait.jpg` }],
+      }).expect(403);
+      expect(res.body.errorCode).toBe('NOT_A_MEMBER');
+      expect(asked).toBe(0);
+    });
+
+    it('sends a sticker of the group’s packs, and one of B as a picture that opens no pack', async () => {
+      const { owner, slug } = await member();
+      const upload = await http()
+        .post('/api/v1/media')
+        .set(owner.auth)
+        .field('kind', 'sticker')
+        .attach(
+          'file',
+          await sharp(await geotaggedJpeg(120, 120))
+            .png()
+            .toBuffer(),
+          'one.png',
+        )
+        .expect(201);
+      await http()
+        .post(`/api/v1/groups/${slug}/sticker-packs`)
+        .set(owner.auth)
+        .send({ name: 'Cats', stickers: [{ mediaId: upload.body.id }] })
+        .expect(201);
+      const { packs } = (
+        await api('GET', `/groups/${slug}/stickers`).expect(200)
+      ).body as { packs: { name: string; stickers: { id: string }[] }[] };
+      expect(packs.map((p) => p.name)).toEqual(['Cats']);
+      const theirs = await write(slug, {
+        sticker: { id: packs[0].stickers[0].id },
+      }).expect(201);
+      expect(theirs.body).toMatchObject({ sticker: true });
+      expect(theirs.body.media).toHaveLength(1);
+
+      b.serveBytes(
+        '/p/sticker.webp',
+        await sharp(await geotaggedJpeg(120, 120))
+          .webp()
+          .toBuffer(),
+      );
+      const own = await api('POST', '/posts/comments', {
+        uri: theirs.body.uri,
+        sticker: { url: `${b.origin}/p/sticker.webp`, alt: 'Meow' },
+      }).expect(201);
+      // A sticker comment has no words to change.
+      expect(own.body).toMatchObject({
+        sticker: true,
+        permissions: { edit: false, delete: true },
+      });
+      const id = (theirs.body.uri as string).split('/').pop()!;
+      const seen = await http()
+        .get(`/api/v1/posts/${id}/comments`)
+        .set(owner.auth)
+        .expect(200);
+      expect(seen.body.items[0]).toMatchObject({
+        media: [],
+        sticker: { packId: null, caption: 'Meow' },
+      });
+      // Another group's pack stays with its members.
+      const other = await group();
+      await api('GET', `/groups/${other.slug}/stickers`).expect(403);
     });
   });
 });

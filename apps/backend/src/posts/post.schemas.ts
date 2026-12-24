@@ -20,11 +20,11 @@ const contentSchema = optionalPlainText(MAX_POST_LENGTH, { multiline: true })
  * A post or a comment says something: words, pictures or a sticker.
  * Refused on `content`, where the words would go.
  */
-const TEXT_OR_PHOTO = {
+export const TEXT_OR_PHOTO = {
   path: ['content'],
   error: i18nIssueMessage('validation.textOrPhoto'),
 };
-const STICKER_ALONE = {
+export const STICKER_ALONE = {
   path: ['stickerId'],
   error: i18nIssueMessage('validation.stickerAlone'),
 };

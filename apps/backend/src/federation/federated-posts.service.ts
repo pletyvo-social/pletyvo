@@ -26,7 +26,10 @@ import {
 import { z } from 'zod';
 import { Actor } from '../actors/actor.entity.js';
 import type { Env } from '../config/env.schema.js';
-import { StickersService } from '../stickers/stickers.service.js';
+import {
+  sentStickerOf,
+  StickersService,
+} from '../stickers/stickers.service.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import type { PostVisibility } from '../posts/post-options.js';
@@ -751,7 +754,7 @@ export class FederatedPosts {
         published: toInstant(post.createdAt),
         updated: post.editedAt ? toInstant(post.editedAt) : null,
         attachments: [
-          stickers.get(post.stickerId ?? ''),
+          stickers.get(sentStickerOf(post)),
           ...attached
             .filter((m) => m.postId === post.id)
             .map((m) => images.get(m.mediaId)),

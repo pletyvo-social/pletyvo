@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { reactionEmojiSchema } from '../common/emoji.js';
-import { optionalPlainText, plainText } from '../common/plain-text.js';
-import { MAX_COMMENT_LENGTH, MAX_POST_LENGTH } from '../posts/post-options.js';
+import { optionalPlainText } from '../common/plain-text.js';
+import {
+  MAX_COMMENT_LENGTH,
+  MAX_POST_LENGTH,
+  MAX_POST_MEDIA,
+} from '../posts/post-options.js';
+import { STICKER_ALONE, TEXT_OR_PHOTO } from '../posts/post.schemas.js';
 
 /*
  * What the API between Pletyvo servers takes (GroupMembersApiController).
@@ -33,20 +38,55 @@ const asSchema = z
     "Whom to write as, by ActivityPub id: a persona of the person's in the group, or the group itself. Left out: the person.",
   );
 
-/** `POST /group-members-api/groups/{slug}/posts`. */
-export const remotePostInputSchema = z.strictObject({
-  content: plainText(MAX_POST_LENGTH, { multiline: true }).describe(
-    'Plain text; line breaks are kept and http(s) addresses become links.',
-  ),
-  visibility: z
-    .enum(['public', 'members', 'wall_only'])
-    .describe('Who may read it, as a post of the group says it.'),
-  as: asSchema,
-  pinned: z
-    .boolean()
-    .default(false)
-    .describe("Pin it to the group's wall; only with `as` the group."),
+/** A picture on the asking server, which is copied here before anything is stored. */
+const pictureSchema = z.strictObject({
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  alt: optionalPlainText(1500, { multiline: true }).default(null),
 });
+export type SentPicture = z.infer<typeof pictureSchema>;
+
+const mediaSchema = z
+  .array(pictureSchema)
+  .max(MAX_POST_MEDIA)
+  .default([])
+  .describe(
+    'Pictures, in order: all of them are copied, or nothing is posted.',
+  );
+
+const stickerSchema = z
+  .union([z.strictObject({ id: z.uuid() }), pictureSchema])
+  .optional()
+  .describe(
+    "One sticker, without pictures: of a group's pack here (`id`), or the picture of one from a pack on the asking server.",
+  );
+
+const hasContent = (input: {
+  content: string | null;
+  media: SentPicture[];
+  sticker?: unknown;
+}) => !!input.sticker || input.content !== null || input.media.length > 0;
+
+/** `POST /group-members-api/groups/{slug}/posts`. */
+export const remotePostInputSchema = z
+  .strictObject({
+    content: optionalPlainText(MAX_POST_LENGTH, { multiline: true })
+      .default(null)
+      .describe(
+        'Plain text; line breaks are kept and http(s) addresses become links.',
+      ),
+    media: mediaSchema,
+    sticker: stickerSchema,
+    visibility: z
+      .enum(['public', 'members', 'wall_only'])
+      .describe('Who may read it, as a post of the group says it.'),
+    as: asSchema,
+    pinned: z
+      .boolean()
+      .default(false)
+      .describe("Pin it to the group's wall; only with `as` the group."),
+  })
+  .refine(hasContent, TEXT_OR_PHOTO)
+  .refine((x) => !x.sticker || !x.media.length, STICKER_ALONE);
 export type RemotePostInput = z.infer<typeof remotePostInputSchema>;
 
 /** `PATCH /group-members-api/posts`: the words of a post or comment. */
@@ -64,11 +104,18 @@ export const remoteReactionInputSchema = z.strictObject({
 export type RemoteReactionInput = z.infer<typeof remoteReactionInputSchema>;
 
 /** `POST /group-members-api/posts/comments`. */
-export const remoteCommentInputSchema = z.strictObject({
-  uri: z.url().max(2048).describe('The post, by ActivityPub id.'),
-  content: plainText(MAX_COMMENT_LENGTH, { multiline: true }).describe(
-    'Plain text; line breaks are kept and http(s) addresses become links.',
-  ),
-  as: asSchema,
-});
+export const remoteCommentInputSchema = z
+  .strictObject({
+    uri: z.url().max(2048).describe('The post, by ActivityPub id.'),
+    content: optionalPlainText(MAX_COMMENT_LENGTH, { multiline: true })
+      .default(null)
+      .describe(
+        'Plain text; line breaks are kept and http(s) addresses become links.',
+      ),
+    media: mediaSchema,
+    sticker: stickerSchema,
+    as: asSchema,
+  })
+  .refine(hasContent, TEXT_OR_PHOTO)
+  .refine((x) => !x.sticker || (!x.content && !x.media.length), STICKER_ALONE);
 export type RemoteCommentInput = z.infer<typeof remoteCommentInputSchema>;

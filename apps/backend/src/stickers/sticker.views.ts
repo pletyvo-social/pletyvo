@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { imageSchema } from '../media/media.views.js';
 export const stickerSchema = imageSchema
-  .extend({ packId: z.uuid(), caption: z.string().nullable() })
+  .extend({
+    packId: z
+      .uuid()
+      .nullable()
+      .describe('Null for one from a pack on another server: it opens none.'),
+    caption: z.string().nullable(),
+  })
   .meta({ id: 'Sticker' });
 export type StickerView = z.infer<typeof stickerSchema>;
 export const packSchema = z

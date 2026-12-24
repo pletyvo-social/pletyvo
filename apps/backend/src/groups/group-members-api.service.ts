@@ -6,14 +6,14 @@ import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import type { Viewer } from '../common/viewer.js';
 import { GroupPeers } from '../federation/group-peers.js';
+import { Budget, inTurns } from '../federation/relay-budget.js';
+import { RemotePictures } from '../federation/remote-pictures.js';
+import { SignerLimits } from '../rate-limit/signer-limits.js';
+import { StickersService } from '../stickers/stickers.service.js';
 import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
-import {
-  createCommentSchema,
-  createPostSchema,
-  type PageQuery,
-} from '../posts/post.schemas.js';
+import type { PageQuery } from '../posts/post.schemas.js';
 import type { CommentView, PostView } from '../posts/post.views.js';
 import { PostsService } from '../posts/posts.service.js';
 import { cannotPostAs } from '../personas/post-as.js';
@@ -21,6 +21,7 @@ import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import type {
   RemoteCommentInput,
   RemotePostInput,
+  SentPicture,
 } from './group-members-api.schemas.js';
 import type {
   RemoteActor,
@@ -37,6 +38,7 @@ import type {
   RemoteReactorPage,
   RemoteMembership,
   RemoteReactionsAnswer,
+  RemoteStickerPacks,
   RemoteWrittenBy,
 } from './group-members-api.views.js';
 import type { GroupMember } from './group-member.entity.js';
@@ -50,6 +52,17 @@ const postNotFound = () =>
     'POST_NOT_FOUND',
     'errors.posts.notFound',
   );
+
+const notAMember = () =>
+  new AppException(
+    HttpStatus.FORBIDDEN,
+    'NOT_A_MEMBER',
+    'errors.groups.notAMember',
+  );
+
+/** Pictures of one post copied at once, and how long all of them may take. */
+const PICTURES_AT_ONCE = 4;
+const PICTURES_BUDGET_MS = 15_000;
 
 /** A person of another server, as the rules here see them: no local account. */
 export const viewerOf = (signer: Actor): Viewer => ({
@@ -75,6 +88,9 @@ export class GroupMembersApiService {
     private readonly posts: PostsService,
     private readonly peers: GroupPeers,
     private readonly actors: ActorsService,
+    private readonly pictures: RemotePictures,
+    private readonly stickers: StickersService,
+    private readonly limits: SignerLimits,
     @InjectRepository(Post) private readonly rows: Repository<Post>,
   ) {}
 
@@ -287,19 +303,91 @@ export class GroupMembersApiService {
   async createPost(
     signer: Actor,
     slug: string,
-    { as, visibility, ...input }: RemotePostInput,
+    { as, visibility, media, sticker, ...input }: RemotePostInput,
   ): Promise<RemoteGroupPost> {
     const { actor: group } = await this.groups.find(slug);
+    const { stickerCopy, ...sent } = await this.copied(
+      signer,
+      group.id,
+      media,
+      sticker,
+    );
     const made = await this.posts.createOnWall(
       viewerOf(signer),
       group.username!,
-      createPostSchema.parse({
+      {
         ...input,
         visibility: visibility === 'members' ? 'followers' : visibility,
         as: await this.actorIdOf(as),
-      }),
+        ...sent,
+      },
+      { stickerCopy },
     );
     return post(made);
+  }
+
+  /**
+   * What a post or comment is sent with, here before it is stored: its
+   * pictures (and a sticker of the asking server) copied as the person's
+   * uploads, all of them or none (the media cleanup takes those left). Only
+   * for an active member of the group, so nobody else has pictures fetched.
+   */
+  private async copied(
+    signer: Actor,
+    groupId: string,
+    media: SentPicture[],
+    sticker: RemotePostInput['sticker'],
+  ): Promise<{
+    mediaIds: string[];
+    stickerId?: string;
+    stickerCopy: string | null;
+  }> {
+    if (sticker && 'id' in sticker)
+      return { mediaIds: [], stickerId: sticker.id, stickerCopy: null };
+    const pictures = sticker ? [sticker] : media;
+    if (pictures.length === 0) return { mediaIds: [], stickerCopy: null };
+    if (!(await this.groups.roleOf(groupId, signer.id))) throw notAMember();
+    await this.limits.pictures(signer, pictures.length);
+    const budget = new Budget(PICTURES_BUDGET_MS);
+    const copies = await inTurns(pictures, PICTURES_AT_ONCE, (picture) =>
+      this.pictures.copy(
+        signer,
+        picture,
+        sticker ? 'sticker' : 'post_image',
+        budget,
+      ),
+    );
+    const ids = copies.filter((id) => typeof id === 'string');
+    if (ids.length < pictures.length)
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'PICTURES_UNAVAILABLE',
+        'errors.media.picturesUnavailable',
+      );
+    return sticker
+      ? { mediaIds: [], stickerCopy: ids[0] }
+      : { mediaIds: ids, stickerCopy: null };
+  }
+
+  /** The group's sticker packs, for its members. */
+  async stickerPacks(signer: Actor, slug: string): Promise<RemoteStickerPacks> {
+    const { actor: group } = await this.groups.find(slug);
+    if (!(await this.groups.roleOf(group.id, signer.id))) throw notAMember();
+    const { packs } = await this.stickers.list(
+      viewerOf(signer),
+      'group',
+      group.username!,
+    );
+    return {
+      packs: packs.map(({ id, name, stickers }) => ({
+        id,
+        name,
+        stickers: stickers.map((item) => ({
+          id: item.id,
+          ...remoteImageOf(item)!,
+        })),
+      })),
+    };
   }
 
   /** New words for a post or comment the person wrote. */
@@ -343,13 +431,20 @@ export class GroupMembersApiService {
 
   async comment(
     signer: Actor,
-    { uri, as, content }: RemoteCommentInput,
+    { uri, as, content, media, sticker }: RemoteCommentInput,
   ): Promise<RemoteComment> {
     const row = await this.byUri(uri, { people: false });
+    const { stickerCopy, ...sent } = await this.copied(
+      signer,
+      row.wallActorId,
+      media,
+      sticker,
+    );
     const made = await this.posts.createComment(
       viewerOf(signer),
       row.id,
-      createCommentSchema.parse({ content, as: await this.actorIdOf(as) }),
+      { content, as: await this.actorIdOf(as), ...sent },
+      { stickerCopy },
     );
     const [view] = await this.commentsOf(signer, row, [made]);
     return view;
@@ -454,6 +549,7 @@ export class GroupMembersApiService {
       media: (view.sticker ? [view.sticker] : view.media).map((m) =>
         remoteImageOf(m)!,
       ),
+      ...(view.sticker && { sticker: true }),
       likes: view.likes.count,
       liked: view.likes.liked,
       reactions: reactions.get(view.id) ?? [],
@@ -536,6 +632,7 @@ export function remotePostOf(
     media: (view.sticker ? [view.sticker] : view.media).map((m) =>
       remoteImageOf(m)!,
     ),
+    ...(view.sticker && { sticker: true }),
     pinned: view.pinned,
     createdAt: view.createdAt,
     editedAt: view.editedAt,

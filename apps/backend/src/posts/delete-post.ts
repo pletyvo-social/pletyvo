@@ -44,6 +44,7 @@ export async function deletePost(
     { id, deletedAt: IsNull() },
     {
       stickerId: null,
+      stickerMediaId: null,
       contentSource: '',
       contentHtml: '',
       deletedAt: () => 'now()',
@@ -79,6 +80,7 @@ export async function deletePost(
     { replyToPostId: id, deletedAt: IsNull() },
     {
       stickerId: null,
+      stickerMediaId: null,
       contentSource: '',
       contentHtml: '',
       deletedAt: () => 'now()',

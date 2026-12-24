@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { SignerLimits } from '../rate-limit/signer-limits.js';
+import { StickersModule } from '../stickers/stickers.module.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { FederationModule } from '../federation/federation.module.js';
@@ -15,6 +17,7 @@ import { GroupsModule } from './groups.module.js';
  */
 @Module({
   imports: [
+    StickersModule,
     TypeOrmModule.forFeature([Post]),
     ActorsModule,
     FederationModule,
@@ -22,6 +25,6 @@ import { GroupsModule } from './groups.module.js';
     PostsModule,
   ],
   controllers: [GroupMembersApiController],
-  providers: [GroupMembersApiService],
+  providers: [SignerLimits, GroupMembersApiService],
 })
 export class GroupMembersApiModule {}

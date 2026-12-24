@@ -4522,10 +4522,52 @@ paths:
               type: object
               properties:
                 content:
-                  minLength: 1
-                  maxLength: 5000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
+                  nullable: true
+                  maxLength: 5000
                   type: string
+                media:
+                  description: "Pictures, in order: all of them are copied, or nothing is posted."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        maxLength: 2048
+                        format: uri
+                      alt:
+                        nullable: true
+                        maxLength: 1500
+                        type: string
+                    required:
+                      - url
+                    additionalProperties: false
+                sticker:
+                  description: "One sticker, without pictures: of a group's pack here (`id`), or the picture of one from a pack on the asking server."
+                  anyOf:
+                    - type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                      required:
+                        - id
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        url:
+                          type: string
+                          maxLength: 2048
+                          format: uri
+                        alt:
+                          nullable: true
+                          maxLength: 1500
+                          type: string
+                      required:
+                        - url
+                      additionalProperties: false
                 visibility:
                   type: string
                   enum:
@@ -4543,7 +4585,6 @@ paths:
                   description: Pin it to the group's wall; only with `as` the group.
                   type: boolean
               required:
-                - content
                 - visibility
               additionalProperties: false
       responses:
@@ -4574,6 +4615,7 @@ paths:
             - `CANNOT_POST_AS`: `as` is neither a persona of theirs in the group nor the group they may write as.
             - `WALL_CLOSED`: Only the group’s admins post there.
             - `NOT_PINNABLE`: Only its moderators and up pin.
+            - `FORBIDDEN`: A sticker the person may not send.
           content:
             application/json:
               schema:
@@ -4586,6 +4628,66 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PICTURES_UNAVAILABLE`: A picture could not be fetched, or is no picture: nothing was posted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/stickers:
+    get:
+      summary: A group's sticker packs, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Those its members may send there."
+      operationId: groupMembersApiStickers
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The packs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteStickerPacks"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The person isn't an active member of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
           content:
             application/json:
               schema:
@@ -5379,10 +5481,52 @@ paths:
                   format: uri
                   description: The post, by ActivityPub id.
                 content:
-                  minLength: 1
-                  maxLength: 2000
                   description: Plain text; line breaks are kept and http(s) addresses become links.
+                  nullable: true
+                  maxLength: 2000
                   type: string
+                media:
+                  description: "Pictures, in order: all of them are copied, or nothing is posted."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        maxLength: 2048
+                        format: uri
+                      alt:
+                        nullable: true
+                        maxLength: 1500
+                        type: string
+                    required:
+                      - url
+                    additionalProperties: false
+                sticker:
+                  description: "One sticker, without pictures: of a group's pack here (`id`), or the picture of one from a pack on the asking server."
+                  anyOf:
+                    - type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                      required:
+                        - id
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        url:
+                          type: string
+                          maxLength: 2048
+                          format: uri
+                        alt:
+                          nullable: true
+                          maxLength: 1500
+                          type: string
+                      required:
+                        - url
+                      additionalProperties: false
                 as:
                   description: "Whom to write as, by ActivityPub id: a persona of the person's in the group, or the group itself. Left out: the person."
                   type: string
@@ -5390,7 +5534,6 @@ paths:
                   format: uri
               required:
                 - uri
-                - content
               additionalProperties: false
       responses:
         "201":
@@ -5417,6 +5560,7 @@ paths:
           description: |-
             - `NOT_A_MEMBER`: The person isn't an active member of the group.
             - `CANNOT_POST_AS`: `as` is neither a persona of theirs in the group nor the group they may write as.
+            - `FORBIDDEN`: A sticker the person may not send.
           content:
             application/json:
               schema:
@@ -5429,6 +5573,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PICTURES_UNAVAILABLE`: A picture could not be fetched, or is no picture: nothing was posted."
           content:
             application/json:
               schema:
@@ -11818,6 +11968,8 @@ components:
           description: Describes the picture for people who can’t see it.
           type: string
         packId:
+          nullable: true
+          description: "Null for one from a pack on another server: it opens none."
           type: string
           format: uuid
         caption:
@@ -12049,6 +12201,9 @@ components:
             - members
             - wall_only
           description: "public: anyone; members: active members; wall_only: anyone, on the wall alone (not in feeds)."
+        sticker:
+          description: Whether its one picture is a sticker. Older servers leave it out.
+          type: boolean
         pinned:
           type: boolean
         createdAt:
@@ -12135,6 +12290,61 @@ components:
       required:
         - actor
         - visibleTo
+      additionalProperties: false
+    RemoteStickerPacks:
+      type: object
+      properties:
+        packs:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+                maxLength: 200
+              stickers:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    smallUrl:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    width:
+                      type: integer
+                    height:
+                      type: integer
+                    alt:
+                      nullable: true
+                      type: string
+                      maxLength: 1500
+                    id:
+                      type: string
+                      format: uuid
+                      description: What a post or comment names it by.
+                  required:
+                    - url
+                    - smallUrl
+                    - width
+                    - height
+                    - alt
+                    - id
+                  additionalProperties: false
+            required:
+              - id
+              - name
+              - stickers
+            additionalProperties: false
+      required:
+        - packs
       additionalProperties: false
     RemoteReactions:
       type: object
@@ -12309,6 +12519,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RemoteImage"
+        sticker:
+          description: As a group post's `sticker`.
+          type: boolean
         likes:
           type: integer
           minimum: 0
@@ -13991,6 +14204,9 @@ components:
             - public
             - followers
           description: "public: anyone; followers: the wall owner's friends (written by the owner on their own wall). Posts that stay on the wall here (wall_only) are never answered."
+        sticker:
+          description: Whether its one picture is a sticker. Older servers leave it out.
+          type: boolean
         pinned:
           type: boolean
         createdAt:

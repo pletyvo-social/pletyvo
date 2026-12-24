@@ -3,6 +3,7 @@ import { DataSource, QueryFailedError } from 'typeorm';
 import { LikesAndShares1797100000000 } from '../src/database/migrations/1797100000000-likes-and-shares.js';
 import { GroupPersonas1797500000000 } from '../src/database/migrations/1797500000000-group-personas.js';
 import { StickerTakedowns1798900000000 } from '../src/database/migrations/1798900000000-sticker-takedowns.js';
+import { CopiedStickers1799800000000 } from '../src/database/migrations/1799800000000-copied-stickers.js';
 import { Stickers1798800000000 } from '../src/database/migrations/1798800000000-stickers.js';
 import { WallsService } from '../src/posts/walls.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -641,6 +642,7 @@ describe('Likes and shares (e2e)', () => {
       new GroupPersonas1797500000000(),
       new Stickers1798800000000(),
       new StickerTakedowns1798900000000(),
+      new CopiedStickers1799800000000(),
     ];
 
     /** Postgres's code for the transaction it ended to break a deadlock. */

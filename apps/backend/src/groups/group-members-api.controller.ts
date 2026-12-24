@@ -59,6 +59,8 @@ import {
   remoteReactionsAnswerSchema,
   type RemoteReactorPage,
   remoteReactorPageSchema,
+  type RemoteStickerPacks,
+  remoteStickerPacksSchema,
 } from './group-members-api.views.js';
 import {
   groupParamSchema,
@@ -93,6 +95,13 @@ const CANNOT_POST_AS = {
   CANNOT_POST_AS:
     '`as` is neither a persona of theirs in the group nor the group they may write as.',
 };
+const PICTURES_UNAVAILABLE = {
+  [HttpStatus.UNPROCESSABLE_ENTITY]: {
+    PICTURES_UNAVAILABLE:
+      'A picture could not be fetched, or is no picture: nothing was posted.',
+  },
+};
+const FORBIDDEN_STICKER = { FORBIDDEN: 'A sticker the person may not send.' };
 const FORBIDDEN = {
   [HttpStatus.FORBIDDEN]: { FORBIDDEN: 'The person may not change it.' },
 };
@@ -173,7 +182,9 @@ export class GroupMembersApiController {
         ...CANNOT_POST_AS,
         WALL_CLOSED: 'Only the group’s admins post there.',
         NOT_PINNABLE: 'Only its moderators and up pin.',
+        ...FORBIDDEN_STICKER,
       },
+      ...PICTURES_UNAVAILABLE,
     },
   })
   @Post('groups/:slug/posts')
@@ -184,6 +195,26 @@ export class GroupMembersApiController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<RemoteGroupPost> {
     return this.api.createPost(await this.signer(req, res), slug, input);
+  }
+
+  @ApiRoute({
+    summary: "A group's sticker packs, for another server",
+    description: `${BETWEEN_SERVERS} Those its members may send there.`,
+    access: 'public',
+    response: { description: 'The packs.', schema: remoteStickerPacksSchema },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: NOT_A_MEMBER,
+    },
+  })
+  @Get('groups/:slug/stickers')
+  async stickers(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteStickerPacks> {
+    return this.api.stickerPacks(await this.signer(req, res), slug);
   }
 
   @ApiRoute({
@@ -497,7 +528,9 @@ export class GroupMembersApiController {
       [HttpStatus.FORBIDDEN]: {
         ...NOT_A_MEMBER,
         ...CANNOT_POST_AS,
+        ...FORBIDDEN_STICKER,
       },
+      ...PICTURES_UNAVAILABLE,
     },
   })
   @Post('posts/comments')

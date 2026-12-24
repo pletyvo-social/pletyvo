@@ -134,6 +134,12 @@ export const remoteGroupPostSchema = z
       .describe(
         'public: anyone; members: active members; wall_only: anyone, on the wall alone (not in feeds).',
       ),
+    sticker: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether its one picture is a sticker. Older servers leave it out.',
+      ),
     pinned: z.boolean(),
     createdAt: time(),
     editedAt: time().nullable(),
@@ -166,6 +172,24 @@ export const remoteGroupPostPageSchema = z
   })
   .meta({ id: 'RemoteGroupPostPage' });
 export type RemoteGroupPostPage = z.infer<typeof remoteGroupPostPageSchema>;
+
+/** The group's sticker packs the asking person may send from there. */
+export const remoteStickerPacksSchema = z
+  .object({
+    packs: z.array(
+      z.object({
+        id: z.uuid(),
+        name: z.string().max(200),
+        stickers: z.array(
+          remoteImageSchema.extend({
+            id: z.uuid().describe('What a post or comment names it by.'),
+          }),
+        ),
+      }),
+    ),
+  })
+  .meta({ id: 'RemoteStickerPacks' });
+export type RemoteStickerPacks = z.infer<typeof remoteStickerPacksSchema>;
 
 export const remoteMemberSchema = z
   .object({
@@ -250,6 +274,7 @@ export const remoteCommentSchema = z
     author: remoteActorSchema,
     contentHtml: html().describe('Safe HTML.'),
     media: z.array(remoteImageSchema),
+    sticker: z.boolean().optional().describe("As a group post's `sticker`."),
     likes: z.int().min(0),
     liked: z.boolean(),
     reactions: remoteReactionsSchema
