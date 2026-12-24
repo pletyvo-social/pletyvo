@@ -141,10 +141,8 @@ export class RemoteWallPosts {
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
     if (!author?.domain || (await this.blocks.isBlockedUrl(author.uri)))
       return false;
-    const pletyvo = await this.peers.status(
-      new URL(author.uri).host,
-      'profiles',
-    );
+    // Its own server, which is its group's for a member's on a third one.
+    const pletyvo = await this.peers.status(new URL(post.uri).host, 'profiles');
     if (pletyvo !== 'yes') return pletyvo === 'unknown';
     return this.keepPictures(
       post,

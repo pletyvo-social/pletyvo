@@ -802,6 +802,55 @@ describe('The API between servers for group members (e2e)', () => {
       ).not.toContain(mine);
     });
 
+    it('sends what they write, as the group, to the servers of its other members', async () => {
+      const c = await RemoteServer.start();
+      try {
+        c.speaksPletyvo();
+        const { owner, slug } = await member();
+        await invite(owner, slug, c);
+        await api('POST', `/groups/${slug}/join`, undefined, c).expect(200);
+        const sender = await groupUri(slug);
+        type Sent = { type: string; actor: string; object: { id: string } };
+        const about = (type: string, uri: string) => (a: { type: string }) =>
+          a.type === type && (a as unknown as Sent).object?.id === uri;
+        for (const visibility of ['public', 'members']) {
+          const mine = (
+            await write(slug, { content: 'Frist', visibility }).expect(201)
+          ).body.uri as string;
+          const create = await c.waitFor(about('Create', mine));
+          expect(create).toMatchObject({
+            actor: sender,
+            object: { attributedTo: b.actorId },
+          });
+          expect(
+            JSON.stringify(create).includes('activitystreams#Public') ||
+              JSON.stringify(create).includes('as:Public'),
+          ).toBe(visibility === 'public');
+          expect(
+            c.posts.find(({ activity }) => activity.id === create.id)?.signedBy,
+          ).toContain(sender);
+          await api('PATCH', at('/posts', mine), { content: 'First' }).expect(
+            200,
+          );
+          const update = await c.waitFor(about('Update', mine));
+          expect(update.actor).toBe(sender);
+          expect(JSON.stringify(update.object)).toContain('First');
+          // By a moderator here: their own server is told too.
+          const id = mine.split('/').pop()!;
+          await http()
+            .delete(`/api/v1/posts/${id}`)
+            .set(owner.auth)
+            .expect(204);
+          for (const server of [b, c])
+            expect((await server.waitFor(about('Delete', mine))).actor).toBe(
+              sender,
+            );
+        }
+      } finally {
+        await c.stop();
+      }
+    });
+
     it('writes as the group and pins that as a moderator only', async () => {
       const { slug, open } = await member();
       const as = await groupUri(slug);

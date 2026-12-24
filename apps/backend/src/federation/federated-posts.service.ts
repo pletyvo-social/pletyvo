@@ -714,7 +714,12 @@ export class FederatedPosts {
           ? {
               tos: [PUBLIC_COLLECTION],
               ccs: [
-                followersOf(post.authorActorId),
+                // Of an author on another server (in a group here), whose
+                // followers aren't told: none.
+                ...(actors.find((a) => a.id === post.authorActorId)!.domain ===
+                null
+                  ? [followersOf(post.authorActorId)]
+                  : []),
                 ...(wall ? [wall] : []),
                 ...(parentAuthor ? [parentAuthor] : []),
               ],
@@ -786,11 +791,15 @@ export class FederatedPosts {
     return visibilityElsewhere(post, hidden.has(post.authorActorId));
   }
 
-  /** The author writing it, to their followers. */
-  create(post: Post, note: Note): Create {
+  /**
+   * The author writing it, to their followers. As the next two, sent by
+   * `sender` when that isn't its author: the group whose wall it is on,
+   * for a member on another server.
+   */
+  create(post: Post, note: Note, sender = note.attributionId): Create {
     return new Create({
       id: new URL(`${post.uri}#create`),
-      actor: note.attributionId,
+      actor: sender,
       object: note,
       tos: note.toIds,
       ccs: note.ccIds,
@@ -818,11 +827,11 @@ export class FederatedPosts {
   }
 
   /** An edit: one Update per version, so each has its own id. */
-  update(post: Post, note: Note): Update {
+  update(post: Post, note: Note, sender = note.attributionId): Update {
     const version = (post.editedAt ?? post.createdAt).getTime();
     return new Update({
       id: new URL(`${post.uri}#update-${version}`),
-      actor: note.attributionId,
+      actor: sender,
       object: note,
       tos: note.toIds,
       ccs: note.ccIds,
@@ -835,10 +844,10 @@ export class FederatedPosts {
    * The post is gone, sent as its author whoever deleted it, to whom its
    * Note was addressed: a comment under a post for friends tells only them.
    */
-  delete(post: Post, note: Note): Delete {
+  delete(post: Post, note: Note, sender = note.attributionId): Delete {
     return new Delete({
       id: new URL(`${post.uri}#delete`),
-      actor: note.attributionId,
+      actor: sender,
       object: this.tombstone(post),
       tos: note.toIds,
       ccs: note.ccIds,
