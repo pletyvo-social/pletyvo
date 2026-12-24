@@ -25,6 +25,7 @@ import type { ReactionsView } from '../posts/post.views.js';
 import { renderPlainText } from '../posts/render-post.js';
 import { Sticker } from '../stickers/sticker.entity.js';
 import { StickersService } from '../stickers/stickers.service.js';
+import { RemoteGroupStickers } from './remote-group-stickers.service.js';
 import type { SentPicture } from './group-members-api.schemas.js';
 import {
   remoteCommentSchema,
@@ -44,7 +45,7 @@ export const WRITING_LEVEL = 2;
  * How long a request that has the group's server fetch pictures from here
  * may take: longer than that server gives itself for them.
  */
-const PICTURES_TIMEOUT_MS = 25_000;
+export const PICTURES_TIMEOUT_MS = 25_000;
 
 /** What of a post or comment is sent along with its words. */
 interface Outgoing {
@@ -73,6 +74,7 @@ export class RemoteGroupWriting {
     private readonly relayed: RelayedWrites,
     private readonly media: MediaService,
     private readonly stickers: StickersService,
+    private readonly groupStickers: RemoteGroupStickers,
   ) {}
 
   /** Whether the group's server takes more than words in comments; a silent one is a 502. */
@@ -240,7 +242,7 @@ export class RemoteGroupWriting {
   }
 
   /** A 403 for a server that takes comments of words alone. */
-  private async ready(group: Actor): Promise<void> {
+  async ready(group: Actor): Promise<void> {
     if (!(await this.takesAll(group)))
       throw new AppException(
         HttpStatus.FORBIDDEN,
@@ -287,7 +289,14 @@ export class RemoteGroupWriting {
         return {
           ...sent,
           sticker: { id: stickerId },
-          own: { ownerActorId, mediaIds: [] },
+          own: {
+            ownerActorId,
+            mediaIds: [],
+            stickerMediaId: await this.groupStickers.copyOf(
+              group.id,
+              stickerId,
+            ),
+          },
         };
       await this.stickers.checkSend(this.db.manager, viewer, stickerId);
       const { url, caption } = await this.stickers.image(stickerId);

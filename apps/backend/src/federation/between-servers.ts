@@ -9,6 +9,8 @@ import { ActorsService } from '../actors/actors.service.js';
 import { AppException } from '../common/app.exception.js';
 import type { Viewer } from '../common/viewer.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
+import { MAX_PERSONAS_PER_GROUP } from '../personas/persona-options.js';
+import { MAX_COMMENT_LENGTH } from '../posts/post-options.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import {
   FEDERATION_SETTINGS,
@@ -45,6 +47,11 @@ const jsonOf = (body: Buffer): unknown => {
   } catch {
     return null;
   }
+};
+/** The numbers the texts of some errors name: the same on every server. */
+const LIMITS: Record<string, { max: number }> = {
+  PERSONA_LIMIT: { max: MAX_PERSONAS_PER_GROUP },
+  COMMENT_TOO_LONG: { max: MAX_COMMENT_LENGTH },
 };
 /** What an error of the API between servers says: its code, when it has one. */
 const errorEnvelopeSchema = z.object({ errorCode: z.string() });
@@ -124,7 +131,7 @@ export class BetweenServers {
         ? relayed[errorCode]
         : null;
     if (errorCode && key && answer.status >= 400 && answer.status < 500)
-      throw new AppException(answer.status, errorCode, key);
+      throw new AppException(answer.status, errorCode, key, LIMITS[errorCode]);
     // Anything else (a 404 without its error, from a proxy in front of
     // it) says nothing about what was asked: silence.
     throw new Unreachable();

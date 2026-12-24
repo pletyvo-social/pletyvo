@@ -76,6 +76,8 @@ export interface OwnAttachments {
   ownerActorId: string;
   mediaIds: string[];
   stickerId?: string;
+  /** The copy here of a sticker of the group's. */
+  stickerMediaId?: string | null;
 }
 
 /** A time another server gives, never later than now. */
@@ -296,7 +298,7 @@ export class RemoteWallPosts {
     { media }: Pick<KeptWallPost, 'media'>,
     budget: Budget,
   ): Promise<Post> {
-    if (known.stickerId) return Promise.resolve(known);
+    if (known.stickerId || known.stickerMediaId) return Promise.resolve(known);
     return this.refreshContent(
       known,
       { editedAt: known.editedAt, media },
@@ -307,11 +309,12 @@ export class RemoteWallPosts {
   /** Shows `own` with the post; false when it can no longer be (the uploads are gone). */
   async attachOwn(
     post: Post,
-    { ownerActorId, mediaIds, stickerId }: OwnAttachments,
+    { ownerActorId, mediaIds, stickerId, stickerMediaId }: OwnAttachments,
   ): Promise<boolean> {
-    if (stickerId) {
-      await this.posts.update({ id: post.id }, { stickerId });
-      post.stickerId = stickerId;
+    if (stickerId || stickerMediaId) {
+      const sticker = { stickerId, stickerMediaId };
+      await this.posts.update({ id: post.id }, sticker);
+      Object.assign(post, sticker);
       return true;
     }
     if (mediaIds.length === 0) return false;

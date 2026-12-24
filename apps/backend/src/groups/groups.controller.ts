@@ -19,6 +19,9 @@ import {
   ThrottleAddress,
 } from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
+import type { z } from 'zod';
+import { packsSchema } from '../stickers/sticker.views.js';
+import { RemoteGroupStickers } from './remote-group-stickers.service.js';
 import { GroupMembersService } from './group-members.service.js';
 import {
   type CreateGroupInput,
@@ -208,6 +211,7 @@ export class GroupMembersController {
   constructor(
     private readonly members: GroupMembersService,
     private readonly remote: RemoteGroupsService,
+    private readonly remoteStickers: RemoteGroupStickers,
   ) {}
 
   @ApiRoute({
@@ -275,6 +279,32 @@ export class GroupMembersController {
     if (this.remote.address(slug))
       return this.remote.leave(user, slug, query.expect);
     return this.members.leave(user, slug, query.expect);
+  }
+
+  @ApiRoute({
+    summary: 'The sticker packs of a group on another server',
+    description:
+      'For its members here, to send in it: read from its server, the pictures copied here (one that has not come yet is left out). A group here has `GET /groups/{slug}/sticker-packs`.',
+    response: { description: 'The packs.', schema: packsSchema },
+    errors: {
+      [HttpStatus.FORBIDDEN]: {
+        NOT_A_MEMBER: "The user isn't an active member of the group.",
+        ...SERVER_BLOCKED,
+      },
+      [HttpStatus.NOT_FOUND]: {
+        GROUP_NOT_FOUND: 'No such group on another server.',
+      },
+      ...ELSEWHERE,
+    },
+  })
+  @Can.Anyone()
+  @ThrottleAddress({ param: 'slug' })
+  @Get(':slug/stickers')
+  stickers(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @CurrentUser() user: User,
+  ): Promise<z.infer<typeof packsSchema>> {
+    return this.remoteStickers.packs(user, slug);
   }
 
   @ApiRoute({

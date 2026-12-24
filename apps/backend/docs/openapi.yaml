@@ -2661,6 +2661,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/stickers:
+    get:
+      summary: The sticker packs of a group on another server
+      description: "For its members here, to send in it: read from its server, the pictures copied here (one that has not come yet is left out). A group here has `GET /groups/{slug}/sticker-packs`."
+      operationId: groupMembersStickers
+      tags:
+        - GroupMembers
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The packs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StickerPacks"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The user isn't an active member of the group.
+            - `FEDERATION_DOMAIN_BLOCKED`: The address is on a server this server's administrators blocked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group on another server."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time. What was asked may or may not have been done there: read the group again before relying on it.
+            - `SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer, and the group isn't known here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/groups/{slug}/members:
     get:
       summary: A group's members
@@ -6154,6 +6219,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/groups/{slug}/personas:
     post:
       summary: Make a persona in a group
@@ -6268,6 +6339,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/personas/{name}:
     get:
       summary: A persona
@@ -6314,6 +6391,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time."
           content:
             application/json:
               schema:
@@ -6413,6 +6496,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a persona
       description: "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it."
@@ -6459,6 +6548,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The server of the group (another Pletyvo server) didn't answer in time."
           content:
             application/json:
               schema:
@@ -12055,6 +12150,106 @@ components:
         - counts
         - membership
       additionalProperties: false
+    StickerPacks:
+      type: object
+      properties:
+        limit:
+          type: number
+        packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/StickerPack"
+      required:
+        - limit
+        - packs
+      additionalProperties: false
+    StickerPack:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        owner:
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - friends
+            - private
+            - members
+        canEdit:
+          type: boolean
+        mine:
+          type: boolean
+        inCollection:
+          type: boolean
+        available:
+          type: boolean
+        deleted:
+          type: boolean
+        stickers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Sticker"
+      required:
+        - id
+        - name
+        - owner
+        - visibility
+        - canEdit
+        - mine
+        - inCollection
+        - available
+        - deleted
+        - stickers
+      additionalProperties: false
+    Sticker:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: The full-size WebP.
+        smallUrl:
+          type: string
+          description: A small WebP, for lists and previews.
+        width:
+          type: integer
+          description: Of the full size, in pixels.
+        height:
+          type: integer
+        blurhash:
+          nullable: true
+          description: Draws a blurred placeholder while the picture loads.
+          type: string
+        altText:
+          nullable: true
+          description: Describes the picture for people who can’t see it.
+          type: string
+        packId:
+          nullable: true
+          description: "Null for one from a pack on another server: it opens none."
+          type: string
+          format: uuid
+        caption:
+          nullable: true
+          type: string
+      required:
+        - id
+        - url
+        - smallUrl
+        - width
+        - height
+        - blurhash
+        - altText
+        - packId
+        - caption
+      additionalProperties: false
     GroupMemberPage:
       type: object
       properties:
@@ -12289,106 +12484,6 @@ components:
         - accepted
         - items
         - next
-      additionalProperties: false
-    StickerPacks:
-      type: object
-      properties:
-        limit:
-          type: number
-        packs:
-          type: array
-          items:
-            $ref: "#/components/schemas/StickerPack"
-      required:
-        - limit
-        - packs
-      additionalProperties: false
-    StickerPack:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        name:
-          type: string
-        owner:
-          type: string
-        visibility:
-          type: string
-          enum:
-            - public
-            - friends
-            - private
-            - members
-        canEdit:
-          type: boolean
-        mine:
-          type: boolean
-        inCollection:
-          type: boolean
-        available:
-          type: boolean
-        deleted:
-          type: boolean
-        stickers:
-          type: array
-          items:
-            $ref: "#/components/schemas/Sticker"
-      required:
-        - id
-        - name
-        - owner
-        - visibility
-        - canEdit
-        - mine
-        - inCollection
-        - available
-        - deleted
-        - stickers
-      additionalProperties: false
-    Sticker:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        url:
-          type: string
-          description: The full-size WebP.
-        smallUrl:
-          type: string
-          description: A small WebP, for lists and previews.
-        width:
-          type: integer
-          description: Of the full size, in pixels.
-        height:
-          type: integer
-        blurhash:
-          nullable: true
-          description: Draws a blurred placeholder while the picture loads.
-          type: string
-        altText:
-          nullable: true
-          description: Describes the picture for people who can’t see it.
-          type: string
-        packId:
-          nullable: true
-          description: "Null for one from a pack on another server: it opens none."
-          type: string
-          format: uuid
-        caption:
-          nullable: true
-          type: string
-      required:
-        - id
-        - url
-        - smallUrl
-        - width
-        - height
-        - blurhash
-        - altText
-        - packId
-        - caption
       additionalProperties: false
     RemoteGroupCard:
       type: object

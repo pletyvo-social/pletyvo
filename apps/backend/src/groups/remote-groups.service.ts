@@ -251,6 +251,9 @@ const RELAYED_ERRORS: Record<string, I18nKey> = {
   COMMENT_TOO_LONG: 'errors.posts.commentTooLong',
   CONTENT_REQUIRED: 'errors.posts.contentRequired',
   NOT_PINNABLE: 'errors.posts.notPinnable',
+  PERSONAS_OFF: 'errors.personas.off',
+  PERSONA_LIMIT: 'errors.personas.limit',
+  PERSONA_NOT_FOUND: 'errors.personas.notFound',
   PICTURES_UNAVAILABLE: 'errors.media.picturesUnavailable',
   REACTION_ONLY_ON_COMMENTS: 'errors.posts.reactionOnlyOnComments',
   TOO_MANY_REQUESTS: 'errors.http.tooManyRequests',
@@ -1636,8 +1639,9 @@ export class RemoteGroupsService {
       topics: card.topics,
       joinPolicy: card.joinPolicy,
       postPolicy: card.postPolicy,
-      personasAllowed: false,
-      membersWriteAsGroup: false,
+      // As its server says; an older one says nothing: no.
+      personasAllowed: card.personasAllowed ?? false,
+      membersWriteAsGroup: card.membersWriteAsGroup ?? false,
       membersHidden: !card.permissions.seeMembers,
       hiddenFromSearch: false,
       appearance: {
@@ -1653,8 +1657,8 @@ export class RemoteGroupsService {
       },
       permissions: {
         edit: false,
-        post: false,
-        writeAsGroup: false,
+        post: card.permissions.post ?? false,
+        writeAsGroup: card.permissions.writeAsGroup ?? false,
         moderate: false,
         seeMembers: card.permissions.seeMembers,
       },

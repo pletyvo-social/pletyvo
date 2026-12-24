@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { DataSource } from 'typeorm';
 import { newId } from '../src/common/ids.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -446,5 +447,212 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
       as: self,
     }).expect(403);
     expect(refused.body.errorCode).toBe('CANNOT_POST_AS');
+  });
+
+  it('makes, lists, changes and deletes a persona there, and writes as it', async () => {
+    const { slug, id, handle, olena } = await member();
+    const uri = `${a.origin}/personas/p_torvald${slug}`;
+    const name = `p_torvald${slug}`;
+    const document = (displayName: string) =>
+      a.personAt(`/personas/${name}`, {
+        preferredUsername: name,
+        name: displayName,
+      });
+    a.serve(`/personas/${name}`, document('Торвальд'));
+    a.webFinger(name, uri);
+    const persona = {
+      actor: {
+        uri,
+        handle: `@${name}@${host()}`,
+        name: 'Торвальд',
+        type: 'persona',
+      },
+      avatar: null,
+      bio: 'Клірик.',
+      accent: 'oak',
+      group: {
+        uri: id,
+        handle: `@${slug}@${host()}`,
+        name: 'Кіноклуб',
+        type: 'group',
+      },
+      createdAt: new Date().toISOString(),
+      deleted: false,
+      writtenBy: {
+        actor: { ...ivan(), uri: actorUri(t, olena) },
+        visibleTo: 'moderators',
+      },
+      ownerVisibleTo: 'moderators',
+      permissions: { edit: true },
+    };
+    a.answer('POST', `${api}/groups/${slug}/personas`, () => ({
+      status: 201,
+      body: persona,
+    }));
+    a.serveWith(`${api}/groups/${slug}/identities`, () => ({
+      group: false,
+      personas: [persona],
+    }));
+    a.serveWith(`${api}/personas/${name}`, () => persona);
+    a.answer('PATCH', `${api}/personas/${name}`, () => {
+      persona.actor.name = 'Елвіра';
+      a.serve(`/personas/${name}`, document('Елвіра'));
+      return { status: 200, body: persona };
+    });
+    a.answer('DELETE', `${api}/personas/${name}`, () => ({ status: 204 }));
+
+    const avatar = (
+      await http()
+        .post('/api/v1/media')
+        .set(olena.auth)
+        .field('kind', 'avatar')
+        .attach('file', await geotaggedJpeg(320, 240), 'a.jpg')
+        .expect(201)
+    ).body.id as string;
+    const made = await http()
+      .post(`/api/v1/groups/${handle}/personas`)
+      .set(olena.auth)
+      .send({
+        name: 'Торвальд',
+        bio: 'Клірик.',
+        accent: 'oak',
+        avatarMediaId: avatar,
+      })
+      .expect(201);
+    expect(made.body).toMatchObject({
+      actor: {
+        type: 'persona',
+        displayName: 'Торвальд',
+        avatar: { id: avatar },
+        persona: { accent: 'oak', deleted: false },
+      },
+      group: { slug: `@${slug}@${host()}` },
+      writtenBy: { actor: { username: olena.account.username } },
+      permissions: { edit: true },
+    });
+    expect(
+      lastSent('POST', `${api}/groups/${slug}/personas`).body,
+    ).toMatchObject({
+      name: 'Торвальд',
+      avatar: { url: expect.stringMatching(/^https?:/) },
+    });
+    const { id: actorId } = made.body.actor as { id: string };
+
+    const mine = await http()
+      .get(`/api/v1/groups/${handle}/personas/mine`)
+      .set(olena.auth)
+      .expect(200);
+    expect(
+      (mine.body.items as { actor: { id: string } }[]).map((p) => p.actor.id),
+    ).toEqual([actorId]);
+    const post = await write(handle, olena, {
+      content: 'Хо!',
+      as: actorId,
+    }).expect(201);
+    expect(post.body.author.id).toBe(actorId);
+
+    const at = `/api/v1/personas/${encodeURIComponent(`@${name}@${host()}`)}`;
+    await http().get(at).set(olena.auth).expect(200);
+    await http().get(at).expect(404);
+    const renamed = await http()
+      .patch(at)
+      .set(olena.auth)
+      .send({ name: 'Елвіра' })
+      .expect(200);
+    expect(renamed.body.actor.displayName).toBe('Елвіра');
+    // What it wrote shows the new name too.
+    expect((await wall(handle, olena))[0]).toMatchObject({
+      author: { displayName: 'Елвіра' },
+    });
+    await http().delete(at).set(olena.auth).expect(204);
+  });
+
+  it('says why its server refuses a persona, in this server’s words', async () => {
+    const { slug, handle, olena } = await member();
+    a.answer('POST', `${api}/groups/${slug}/personas`, () => ({
+      status: 409,
+      body: { statusCode: 409, errorCode: 'PERSONA_LIMIT', message: 'x' },
+    }));
+    const res = await http()
+      .post(`/api/v1/groups/${handle}/personas`)
+      .set(olena.auth)
+      .send({ name: 'Четвертий' })
+      .expect(409);
+    expect(res.body.errorCode).toBe('PERSONA_LIMIT');
+    expect(res.body.message).toContain('3');
+    expect(res.body.message).not.toContain('{');
+  });
+
+  it('sends the group’s stickers and the person’s own, copying the pictures once', async () => {
+    const { slug, handle, olena } = await member();
+    const webp = await sharp(await geotaggedJpeg(120, 120))
+      .webp()
+      .toBuffer();
+    const path = `/stickers/${slug}.webp`;
+    a.serveBytes(path, webp);
+    const sticker = {
+      id: newId(),
+      url: `${a.origin}${path}`,
+      smallUrl: `${a.origin}${path}`,
+      width: 120,
+      height: 120,
+      alt: 'Няв',
+    };
+    a.serveWith(`${api}/groups/${slug}/stickers`, () => ({
+      packs: [{ id: newId(), name: 'Коти', stickers: [sticker] }],
+    }));
+    const packs = () =>
+      http()
+        .get(`/api/v1/groups/${handle}/stickers`)
+        .set(olena.auth)
+        .expect(200);
+    const [pack] = (await packs()).body.packs as {
+      name: string;
+      stickers: { id: string; url: string; caption: string; packId: null }[];
+    }[];
+    expect(pack).toMatchObject({
+      name: 'Коти',
+      stickers: [{ id: sticker.id, caption: 'Няв', packId: null }],
+    });
+    expect(pack.stickers[0].url.startsWith(a.origin)).toBe(false);
+    await packs();
+    expect(a.gets.filter((g) => g.path === path)).toHaveLength(1);
+
+    const res = await write(handle, olena, { stickerId: sticker.id }).expect(
+      201,
+    );
+    expect(res.body.sticker).toMatchObject({ packId: null, caption: 'Няв' });
+    expect(lastSent('POST', `${api}/groups/${slug}/posts`).body).toMatchObject({
+      sticker: { id: sticker.id },
+      media: [],
+    });
+
+    const png = await sharp(await geotaggedJpeg(120, 120))
+      .png()
+      .toBuffer();
+    const upload = await http()
+      .post('/api/v1/media')
+      .set(olena.auth)
+      .field('kind', 'sticker')
+      .attach('file', png, 'one.png')
+      .expect(201);
+    const own = (
+      await http()
+        .post('/api/v1/sticker-packs')
+        .set(olena.auth)
+        .send({
+          name: 'Мої',
+          visibility: 'private',
+          stickers: [{ mediaId: upload.body.id }],
+        })
+        .expect(201)
+    ).body as { id: string; stickers: { id: string }[] };
+    const mine = await write(handle, olena, {
+      stickerId: own.stickers[0].id,
+    }).expect(201);
+    expect(mine.body.sticker).toMatchObject({ packId: own.id });
+    expect(lastSent('POST', `${api}/groups/${slug}/posts`).body).toMatchObject({
+      sticker: { url: expect.stringMatching(/^https?:/) },
+    });
   });
 });
