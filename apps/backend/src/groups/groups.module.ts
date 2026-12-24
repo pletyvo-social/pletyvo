@@ -11,6 +11,8 @@ import { ProfilesModule } from '../profiles/profiles.module.js';
 import { Actor } from '../actors/actor.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { RemoteGroup } from './remote-group.entity.js';
+import { StickersModule } from '../stickers/stickers.module.js';
+import { RemoteGroupWriting } from './remote-group-writing.service.js';
 import { RemoteGroupsService } from './remote-groups.service.js';
 import { GroupMembersService } from './group-members.service.js';
 import { GroupMember } from './group-member.entity.js';
@@ -40,6 +42,7 @@ import { GroupsService } from './groups.service.js';
     MediaModule,
     FederationModule,
     FederationBlocksModule,
+    StickersModule,
   ],
   controllers: [
     GroupsController,
@@ -51,7 +54,13 @@ import { GroupsService } from './groups.service.js';
     GroupMembersService,
     GroupPolicy,
     RemoteGroupsService,
+    RemoteGroupWriting,
   ],
-  exports: [GroupsService, GroupMembersService, RemoteGroupsService],
+  exports: [
+    GroupsService,
+    GroupMembersService,
+    RemoteGroupsService,
+    RemoteGroupWriting,
+  ],
 })
 export class GroupsModule {}

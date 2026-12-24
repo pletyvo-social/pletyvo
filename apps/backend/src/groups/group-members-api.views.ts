@@ -287,6 +287,10 @@ export const remotePostStateSchema = z
     permissions: remotePostPermissionsSchema
       .optional()
       .describe("As a group post's `permissions`; on a group's wall."),
+    pinned: z
+      .boolean()
+      .optional()
+      .describe("As a group post's `pinned`; on a group's wall."),
   })
   .meta({ id: 'RemotePostState' });
 export type RemotePostState = z.infer<typeof remotePostStateSchema>;

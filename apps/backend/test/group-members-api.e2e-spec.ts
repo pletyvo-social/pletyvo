@@ -467,6 +467,7 @@ describe('The API between servers for group members (e2e)', () => {
           liked: true,
           commentsFromAskingServer: 0,
           writtenBy: null,
+          pinned: false,
           permissions: { edit: false, delete: false, pin: false },
         },
       ]);

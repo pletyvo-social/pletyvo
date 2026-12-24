@@ -349,13 +349,13 @@ export class RemoteServer {
   /**
    * Answers NodeInfo as a Pletyvo server does, taking members of groups on
    * other servers (`metadata.pletyvo.groupMembers`) unless `groupMembers`
-   * is false, and answering for its people's profiles
+   * is false (or the version of it that is), and answering for its people's profiles
    * (`metadata.pletyvo.profiles`) unless `profiles` is false.
    */
   speaksPletyvo({
     groupMembers = true,
     profiles = true,
-  }: { groupMembers?: boolean; profiles?: boolean } = {}): void {
+  }: { groupMembers?: boolean | number; profiles?: boolean } = {}): void {
     this.serveWith('/.well-known/nodeinfo', () => ({
       links: [
         {
@@ -375,7 +375,7 @@ export class RemoteServer {
         groupMembers || profiles
           ? {
               pletyvo: {
-                ...(groupMembers && { groupMembers: 1 }),
+                ...(groupMembers && { groupMembers: Number(groupMembers) }),
                 ...(profiles && { profiles: 1 }),
               },
             }

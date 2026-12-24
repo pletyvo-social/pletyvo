@@ -50,6 +50,14 @@ const mediaIdsSchema = z
     '`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown.',
   );
 
+const draftIdSchema = z
+  .uuid()
+  .toLowerCase()
+  .optional()
+  .describe(
+    "The app's id of the draft, the same when it is sent again: in a group on another server it is then posted once, though the first answer was lost. Has no effect elsewhere.",
+  );
+
 export const createPostSchema = strictObject({
   content: contentSchema,
   visibility: z
@@ -66,6 +74,7 @@ export const createPostSchema = strictObject({
     ),
   mediaIds: mediaIdsSchema,
   as: asSchema,
+  draftId: draftIdSchema,
   pinned: z
     .boolean()
     .default(false)
@@ -105,6 +114,7 @@ export const createCommentSchema = strictObject({
     ),
   mediaIds: mediaIdsSchema,
   as: asSchema,
+  draftId: draftIdSchema,
 })
   .refine(hasContent, TEXT_OR_PHOTO)
   .refine(

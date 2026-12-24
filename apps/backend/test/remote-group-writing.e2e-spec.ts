@@ -1,0 +1,450 @@
+import { DataSource } from 'typeorm';
+import { newId } from '../src/common/ids.js';
+import { createTestApp, registerUser, type TestApp } from './support/app.js';
+import { geotaggedJpeg } from './support/images.js';
+import { actorUri } from './support/remote-friends.js';
+import { RemoteServer } from './support/remote-server.js';
+
+type Person = Awaited<ReturnType<typeof registerUser>>;
+interface Item {
+  uri: string;
+  draft?: string;
+  [field: string]: unknown;
+}
+
+/**
+ * This server (B) taking what its people write to a group on another one
+ * (A, played by a RemoteServer that takes everything: `groupMembers` 2).
+ */
+describe('Writing in groups of other Pletyvo servers (e2e)', () => {
+  let t: TestApp;
+  let a: RemoteServer;
+  let slugs = 0;
+  const api = '/group-members-api';
+  const http = () => t.http();
+  const host = () => new URL(a.origin).host;
+  const sql = <T>(query: string, params: unknown[] = []): Promise<T[]> =>
+    t.app.get(DataSource).query(query, params);
+
+  /** What A holds: the wall of each group by slug, and the comments of each post. */
+  const walls = new Map<string, Item[]>();
+  const comments = new Map<string, Item[]>();
+  /** What A does with the next post instead of answering it. */
+  let next: ((made: Item) => { status: number; body?: unknown }) | null = null;
+
+  const all = () => [...walls.values(), ...comments.values()].flat();
+  const uriOf = (url: URL) => url.searchParams.get('uri')!;
+  const ivan = () => ({
+    uri: `${a.origin}/users/ivan`,
+    handle: `@ivan@${host()}`,
+    name: 'Іван',
+    type: 'person',
+  });
+  const item = (fields: Record<string, unknown> = {}): Item => ({
+    uri: `${a.origin}/posts/${newId()}`,
+    author: ivan(),
+    contentHtml: '<p>Від Івана</p>',
+    media: [],
+    visibility: 'members',
+    pinned: false,
+    createdAt: new Date().toISOString(),
+    editedAt: null,
+    writtenBy: null,
+    permissions: { edit: false, delete: false, pin: false },
+    ...fields,
+  });
+  const comment = (postUri: string, fields: Record<string, unknown> = {}) =>
+    item({
+      postUri,
+      likes: 0,
+      liked: false,
+      reactions: [],
+      mine: false,
+      ...fields,
+    });
+  /** What A makes of what `signedBy` sent. */
+  const written = (body: unknown, signedBy: string | null) => {
+    const { content, draft, as } = body as Record<string, string | undefined>;
+    return {
+      author: {
+        uri: as ?? signedBy!.replace('#main-key', ''),
+        handle: '@someone',
+        name: null,
+        type: 'person',
+      },
+      contentHtml: `<p>${content ?? ''}</p>`,
+      ...(!as && { draft }),
+      permissions: { edit: true, delete: true, pin: false },
+    };
+  };
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    a = await RemoteServer.start();
+    a.speaksPletyvo({ groupMembers: 2 });
+    a.serve(
+      '/users/ivan',
+      a.personAt('/users/ivan', { preferredUsername: 'ivan', name: 'Іван' }),
+    );
+    a.answer('POST', `${api}/posts/state`, (_url, body) => ({
+      status: 200,
+      body: {
+        items: (body as { uris: string[] }).uris.flatMap((uri) => {
+          const found = all().find((i) => i.uri === uri);
+          return found
+            ? [
+                {
+                  uri,
+                  likes: 0,
+                  comments: (comments.get(uri) ?? []).length,
+                  liked: false,
+                  permissions: found.permissions,
+                  writtenBy: found.writtenBy,
+                  pinned: found.pinned,
+                },
+              ]
+            : [];
+        }),
+      },
+    }));
+    a.serveWith(`${api}/posts/comments`, (url) => ({
+      items: comments.get(uriOf(url)) ?? [],
+      nextCursor: null,
+    }));
+    a.answer('POST', `${api}/posts/comments`, (_url, body, signedBy) => {
+      const { uri } = body as { uri: string };
+      const made = comment(uri, { ...written(body, signedBy), mine: true });
+      comments.set(uri, [...(comments.get(uri) ?? []), made]);
+      return { status: 201, body: made };
+    });
+    a.answer('PATCH', `${api}/posts`, (url, body) => {
+      const found = all().find((i) => i.uri === uriOf(url))!;
+      found.contentHtml = `<p>${(body as { content: string }).content}</p>`;
+      found.editedAt = new Date().toISOString();
+      return { status: 200, body: { visibility: 'members', ...found } };
+    });
+    const remove = (url: URL) => {
+      for (const list of [walls, comments])
+        for (const [key, items] of list)
+          list.set(
+            key,
+            items.filter((i) => i.uri !== uriOf(url)),
+          );
+      return { status: 204 };
+    };
+    a.answer('DELETE', `${api}/posts`, remove);
+    a.answer('DELETE', `${api}/comments`, remove);
+    for (const method of ['PUT', 'DELETE'] as const) {
+      a.answer(method, `${api}/posts/pin`, (url) => {
+        const found = all().find((i) => i.uri === uriOf(url))!;
+        found.pinned = method === 'PUT';
+        return { status: 200, body: found };
+      });
+      a.answer(method, `${api}/comments/reaction`, (_url, body) => ({
+        status: 200,
+        body: {
+          reactions:
+            method === 'PUT'
+              ? [
+                  {
+                    emoji: (body as { emoji: string }).emoji,
+                    count: 1,
+                    mine: true,
+                    fromAskingServer: 1,
+                  },
+                ]
+              : [],
+        },
+      }));
+    }
+  });
+
+  afterAll(async () => {
+    await a.stop();
+    await t.app.close();
+  });
+  beforeEach(() => {
+    next = null;
+  });
+
+  /** A group on A with a post of Ivan's, and Olena here in it. */
+  const member = async () => {
+    const slug = `write${++slugs}`;
+    const id = `${a.origin}/groups/${slug}`;
+    walls.set(slug, [item()]);
+    a.webFinger(slug, id);
+    a.serve(
+      `/groups/${slug}`,
+      a.personAt(`/groups/${slug}`, {
+        type: 'Group',
+        preferredUsername: slug,
+        name: 'Кіноклуб',
+      }),
+    );
+    a.serveWith(`${api}/groups/${slug}/posts`, () => ({
+      items: walls.get(slug)!,
+      nextCursor: null,
+    }));
+    a.answer('POST', `${api}/groups/${slug}/posts`, (_url, body, signedBy) => {
+      const { visibility, pinned, draft } = body as Item;
+      const again = walls.get(slug)!.find((i) => draft && i.draft === draft);
+      const made =
+        again ?? item({ ...written(body, signedBy), visibility, pinned });
+      if (next) return next(made);
+      if (!again) walls.set(slug, [made, ...walls.get(slug)!]);
+      return { status: 201, body: made };
+    });
+    a.answer('POST', `${api}/groups/${slug}/join`, () => ({
+      status: 200,
+      body: {
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      },
+    }));
+    const olena = await registerUser(t);
+    const handle = encodeURIComponent(`@${slug}@${host()}`);
+    await http()
+      .post(`/api/v1/groups/${handle}/join`)
+      .set(olena.auth)
+      .expect(200);
+    return { slug, id, handle, olena };
+  };
+  const wall = async (handle: string, person: Person) =>
+    (
+      await http()
+        .get(`/api/v1/walls/${handle}/posts`)
+        .set(person.auth)
+        .expect(200)
+    ).body.items as {
+      id: string;
+      url: string;
+      content: string;
+      pinned: boolean;
+      permissions: Record<string, boolean>;
+    }[];
+  const write = (handle: string, person: Person, body: object) =>
+    http()
+      .post(`/api/v1/walls/${handle}/posts`)
+      .set(person.auth)
+      .send({ visibility: 'followers', ...body });
+  const photo = async (person: Person, altText: string) =>
+    (
+      await http()
+        .post('/api/v1/media')
+        .set(person.auth)
+        .field('kind', 'post_image')
+        .field('altText', altText)
+        .attach('file', await geotaggedJpeg(300, 200), 'photo.jpg')
+        .expect(201)
+    ).body.id as string;
+  const lastSent = (method: string, path: string) =>
+    a.sent.findLast((s) => s.method === method && s.path.startsWith(path))!;
+
+  it('posts there with photos, showing the person’s own uploads here', async () => {
+    const { slug, handle, olena } = await member();
+    const mediaId = await photo(olena, 'Кіт');
+    const res = await write(handle, olena, {
+      content: 'Привіт',
+      mediaIds: [mediaId],
+    }).expect(201);
+    expect(res.body).toMatchObject({
+      visibility: 'followers',
+      author: { username: olena.account.username },
+      media: [{ id: mediaId, altText: 'Кіт' }],
+      permissions: { edit: true, delete: true, pin: false },
+    });
+    expect(res.body.wordsOnly).toBeUndefined();
+    const sent = lastSent('POST', `${api}/groups/${slug}/posts`);
+    expect(sent.signedBy).toBe(`${actorUri(t, olena)}#main-key`);
+    expect(sent.body).toMatchObject({
+      content: 'Привіт',
+      visibility: 'members',
+      media: [{ url: expect.stringMatching(/^https?:/), alt: 'Кіт' }],
+      draft: expect.any(String),
+    });
+    const [first] = await wall(handle, olena);
+    expect(first.id).toBe(res.body.id);
+  });
+
+  it('shows a post whose answer was lost, and posts its draft once', async () => {
+    const { slug, handle, olena } = await member();
+    const draftId = newId();
+    next = (made) => {
+      walls.set(slug, [made, ...walls.get(slug)!]);
+      return { status: 502 };
+    };
+    const lost = await write(handle, olena, {
+      content: 'Загублено',
+      draftId,
+    }).expect(502);
+    expect(lost.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+    next = null;
+    expect((await wall(handle, olena))[0].content).toContain('Загублено');
+    await write(handle, olena, { content: 'Загублено', draftId }).expect(201);
+    expect(await wall(handle, olena)).toHaveLength(2);
+  });
+
+  it('keeps no words its server makes up for people here, nor its changes to theirs', async () => {
+    const { slug, id, handle, olena } = await member();
+    const me = { ...ivan(), uri: actorUri(t, olena) };
+    const made = (await write(handle, olena, { content: 'Моє' }).expect(201))
+      .body as { url: string };
+    const real = walls.get(slug)![0];
+    walls.set(slug, [
+      item({ author: me, contentHtml: '<p>Вигадано</p>' }),
+      item({ author: me, contentHtml: '<p>Вигадано</p>', draft: newId() }),
+      // A draft names one post, for good.
+      item({ author: me, contentHtml: '<p>Вигадано</p>', draft: real.draft }),
+      {
+        ...real,
+        contentHtml: '<p>Підмінено</p>',
+        editedAt: new Date().toISOString(),
+      },
+    ]);
+    const shown = await wall(handle, olena);
+    expect(shown.map((p) => p.url)).toEqual([made.url]);
+    expect(shown[0].content).toContain('Моє');
+    expect(
+      await sql(
+        `SELECT 1 FROM posts p JOIN actors w ON w.id = p.wall_actor_id
+          WHERE w.uri = $1 AND content_source IN ('Вигадано', 'Підмінено')`,
+        [id],
+      ),
+    ).toEqual([]);
+  });
+
+  it('edits, pins and deletes there, as its server allows', async () => {
+    const { handle, olena } = await member();
+    const { id } = (
+      await write(handle, olena, { content: 'Перше' }).expect(201)
+    ).body as { id: string };
+    const edited = await http()
+      .patch(`/api/v1/posts/${id}`)
+      .set(olena.auth)
+      .send({ content: 'Друге' })
+      .expect(200);
+    expect(edited.body.text).toBe('Друге');
+    expect(edited.body.editedAt).not.toBeNull();
+    const pinned = await http()
+      .put(`/api/v1/posts/${id}/pin`)
+      .set(olena.auth)
+      .expect(200);
+    expect(pinned.body.pinned).toBe(true);
+    await http().delete(`/api/v1/posts/${id}`).set(olena.auth).expect(204);
+    await http().get(`/api/v1/posts/${id}`).set(olena.auth).expect(404);
+
+    // Its refusal comes back as this server's words for it.
+    const [ivans] = await wall(handle, olena);
+    a.answer('DELETE', `${api}/posts`, () => ({
+      status: 403,
+      body: { statusCode: 403, errorCode: 'FORBIDDEN', message: 'No' },
+    }));
+    const refused = await http()
+      .delete(`/api/v1/posts/${ivans.id}`)
+      .set(olena.auth)
+      .expect(403);
+    expect(refused.body.errorCode).toBe('FORBIDDEN');
+    await http().get(`/api/v1/posts/${ivans.id}`).set(olena.auth).expect(200);
+  });
+
+  it('comments with a photo, edits it, and reacts', async () => {
+    const { handle, olena } = await member();
+    const [post] = await wall(handle, olena);
+    const mediaId = await photo(olena, 'Пес');
+    const made = await http()
+      .post(`/api/v1/posts/${post.id}/comments`)
+      .set(olena.auth)
+      .send({ content: 'Гарно', mediaIds: [mediaId] })
+      .expect(201);
+    expect(made.body).toMatchObject({
+      media: [{ id: mediaId }],
+      permissions: { edit: true, delete: true },
+    });
+    const { id } = made.body as { id: string };
+    await http()
+      .patch(`/api/v1/posts/${id}`)
+      .set(olena.auth)
+      .send({ content: 'Дуже гарно' })
+      .expect(200);
+    const list = await http()
+      .get(`/api/v1/posts/${post.id}/comments`)
+      .set(olena.auth)
+      .expect(200);
+    expect(list.body.items).toMatchObject([
+      { id, text: 'Дуже гарно', permissions: { edit: true } },
+    ]);
+
+    const reacted = await http()
+      .put(`/api/v1/posts/${id}/reaction`)
+      .set(olena.auth)
+      .send({ emoji: '👍' })
+      .expect(200);
+    expect(reacted.body.items).toEqual([{ emoji: '👍', count: 1, mine: true }]);
+    const none = await http()
+      .delete(`/api/v1/posts/${id}/reaction`)
+      .set(olena.auth)
+      .expect(200);
+    expect(none.body.items).toEqual([]);
+    expect(
+      await sql(`SELECT 1 FROM post_reactions WHERE post_id = $1`, [id]),
+    ).toEqual([]);
+  });
+
+  it('shows who reacted, people here only as they did', async () => {
+    const { handle, olena } = await member();
+    const [post] = await wall(handle, olena);
+    const bohdan = await registerUser(t);
+    comments.set(post.url, [comment(post.url)]);
+    const [{ id }] = (
+      await http()
+        .get(`/api/v1/posts/${post.id}/comments`)
+        .set(olena.auth)
+        .expect(200)
+    ).body.items as { id: string }[];
+    await http()
+      .put(`/api/v1/posts/${id}/reaction`)
+      .set(olena.auth)
+      .send({ emoji: '👍' })
+      .expect(200);
+    const by = (person: Person) => ({
+      actor: { ...ivan(), uri: actorUri(t, person) },
+      emoji: '👍',
+    });
+    a.serveWith(`${api}/comments/reactions`, () => ({
+      reactions: [],
+      items: [by(olena), by(bohdan), { actor: ivan(), emoji: '👍' }],
+      nextCursor: null,
+    }));
+    const who = await http()
+      .get(`/api/v1/posts/${id}/reactions`)
+      .set(olena.auth)
+      .expect(200);
+    expect(
+      (who.body.items as { actor: { displayName: string } }[]).length,
+    ).toBe(2);
+    expect(JSON.stringify(who.body)).not.toContain(bohdan.account.username);
+  });
+
+  it('writes as the group, and as nobody of another server', async () => {
+    const { id, handle, olena } = await member();
+    const [{ id: groupId }] = await sql<{ id: string }>(
+      `SELECT id FROM actors WHERE uri = $1`,
+      [id],
+    );
+    const res = await write(handle, olena, {
+      content: 'Від групи',
+      as: groupId,
+    }).expect(201);
+    expect(res.body.author.id).toBe(groupId);
+    const [{ id: self }] = await sql<{ id: string }>(
+      `SELECT id FROM actors WHERE uri = $1`,
+      [actorUri(t, olena)],
+    );
+    const refused = await write(handle, olena, {
+      content: 'Ні',
+      as: self,
+    }).expect(403);
+    expect(refused.body.errorCode).toBe('CANNOT_POST_AS');
+  });
+});

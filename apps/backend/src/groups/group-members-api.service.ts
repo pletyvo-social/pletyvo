@@ -239,8 +239,10 @@ export class GroupMembersApiService {
                 comments: state.comments,
                 liked: state.likes.liked,
                 commentsFromAskingServer: fromThere.get(row.id) ?? 0,
-                ...(walls.get(row.wallActorId)?.type === 'group' &&
-                  mayDo(state)),
+                ...(walls.get(row.wallActorId)?.type === 'group' && {
+                  ...mayDo(state),
+                  pinned: state.pinned,
+                }),
               },
             ]
           : [];
