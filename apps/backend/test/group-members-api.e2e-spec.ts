@@ -219,6 +219,14 @@ describe('The API between servers for group members (e2e)', () => {
       expect(next.body.nextCursor).toBeNull();
     });
 
+    it('names the membership, as joining did', async () => {
+      const { slug } = await member();
+      const joined = await api('POST', `/groups/${slug}/join`, {}).expect(200);
+      const card = await api('GET', `/groups/${slug}`).expect(200);
+      expect(joined.body.id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(card.body.membership).toEqual(joined.body);
+    });
+
     it('still opens a group hidden from search', async () => {
       const { owner, slug } = await group();
       await http()

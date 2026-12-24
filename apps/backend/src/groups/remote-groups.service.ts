@@ -15,12 +15,13 @@ import { Actor } from '../actors/actor.entity.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { isReactionEmoji } from '../common/emoji.js';
-import { newId, newIdAt } from '../common/ids.js';
+import { newIdAt } from '../common/ids.js';
 import type { Viewer } from '../common/viewer.js';
 import { BetweenServers, Unreachable } from '../federation/between-servers.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { GroupPeers, type PeerStatus } from '../federation/group-peers.js';
 import { Budget, databaseNow, inTurns } from '../federation/relay-budget.js';
+import { MembershipCopies } from '../federation/membership-copies.js';
 import { RemoteActors, serverBlocked } from '../federation/remote-actors.js';
 import { RemoteGroupMemberships } from '../federation/remote-group-memberships.js';
 import { RemotePictures } from '../federation/remote-pictures.js';
@@ -269,6 +270,7 @@ export class RemoteGroupsService {
     private readonly wallPosts: RemoteWallPosts,
     private readonly peers: GroupPeers,
     private readonly memberships: RemoteGroupMemberships,
+    private readonly copies: MembershipCopies,
     private readonly profiles: ProfilesService,
     private readonly media: MediaService,
     private readonly urls: InstanceUrls,
@@ -287,6 +289,7 @@ export class RemoteGroupsService {
   /** The group as its server shows it to `viewer`; as last known, saying so, while it is silent. */
   async view(viewer: Viewer, name: string): Promise<GroupView> {
     const group = await this.group(viewer, name);
+    const asked = await databaseNow(this.db);
     try {
       const card = await this.call(
         viewer,
@@ -295,7 +298,7 @@ export class RemoteGroupsService {
         `/groups/${this.slugOf(group)}`,
         remoteGroupCardSchema,
       );
-      await this.keepMembership(viewer, group, card.membership);
+      await this.keepMembership(viewer, group, card.membership, { asked });
       const kept = await this.keepCard(group, card, new Budget());
       return this.viewOf(group, card, false, await this.pictures(kept));
     } catch (error) {
@@ -304,7 +307,7 @@ export class RemoteGroupsService {
         error instanceof AppException &&
         error.errorCode === 'GROUP_NOT_FOUND'
       )
-        await this.keepMembership(viewer, group, null);
+        await this.keepMembership(viewer, group, null, { asked });
       throw error;
     }
   }
@@ -429,7 +432,9 @@ export class RemoteGroupsService {
       viewer,
       group,
     );
-    return membership;
+    // Without its id and revision, which are between servers.
+    const { role, status, joinedAt } = membership;
+    return { role, status, joinedAt };
   }
 
   /** Leaves, takes back a request or turns down an invitation, through its server. */
@@ -1004,6 +1009,9 @@ export class RemoteGroupsService {
    * when that server is silent.
    */
   private async recheck(viewer: Viewer, group: Actor): Promise<void> {
+    // Runs on its own (nobody waits for it): it never throws.
+    const asked = await databaseNow(this.db).catch(() => null);
+    if (!asked) return;
     try {
       const own = await this.members.existsBy({
         groupActorId: group.id,
@@ -1020,6 +1028,7 @@ export class RemoteGroupsService {
       );
       // Never one made anew: a Remove may have come while it was asked.
       await this.keepMembership(viewer, group, card.membership, {
+        asked,
         anew: false,
       });
     } catch (error) {
@@ -1029,7 +1038,9 @@ export class RemoteGroupsService {
         error instanceof AppException &&
         error.errorCode === 'GROUP_NOT_FOUND'
       )
-        await this.keepMembership(viewer, group, null).catch(() => undefined);
+        await this.keepMembership(viewer, group, null, { asked }).catch(
+          () => undefined,
+        );
     }
   }
 
@@ -1371,14 +1382,16 @@ export class RemoteGroupsService {
     group: Actor,
     work: () => Promise<T>,
   ): Promise<T> {
+    const asked = await databaseNow(this.db);
     try {
       return await work();
     } catch (error) {
       if (error instanceof Unreachable) throw this.unreachable(group);
       if (error instanceof AppException) {
         if (['NOT_A_MEMBER', 'GROUP_NOT_FOUND'].includes(error.errorCode))
-          await this.keepMembership(viewer, group, null);
-        else if (error.errorCode === 'POST_NOT_FOUND')
+          await this.keepMembership(viewer, group, null, { asked });
+        else if (error.errorCode === 'POST_NOT_FOUND') {
+          const askedAgain = await databaseNow(this.db);
           await this.call(
             viewer,
             group,
@@ -1386,8 +1399,13 @@ export class RemoteGroupsService {
             `/groups/${this.slugOf(group)}`,
             remoteGroupCardSchema,
           )
-            .then((card) => this.keepMembership(viewer, group, card.membership))
+            .then((card) =>
+              this.keepMembership(viewer, group, card.membership, {
+                asked: askedAgain,
+              }),
+            )
             .catch(() => undefined);
+        }
       }
       throw error;
     }
@@ -1511,7 +1529,11 @@ export class RemoteGroupsService {
         ...pictures,
       },
       counts: card.counts,
-      membership: card.membership,
+      membership: card.membership && {
+        role: card.membership.role,
+        status: card.membership.status,
+        joinedAt: card.membership.joinedAt,
+      },
       permissions: {
         edit: false,
         post: false,
@@ -1528,63 +1550,42 @@ export class RemoteGroupsService {
    * Keeps `viewer`'s copy of their membership as its server says it is:
    * none (and the group's posts for members go, once nobody here is one),
    * or its status and role. Once it becomes active, the latest posts are
-   * kept here. Without `anew`, a copy that is gone stays gone.
+   * kept here. An answer older than what is known changes nothing
+   * (MembershipCopies): by the membership it names, or, when it says there
+   * is none, by when it was `asked` for (left out: it is so for sure, the
+   * person left). Without `anew`, a copy that is gone stays gone.
    */
   private async keepMembership(
     viewer: Viewer,
     group: Actor,
     membership: RemoteMembership | null,
-    { anew = true }: { anew?: boolean } = {},
+    { asked, anew = true }: { asked?: Date; anew?: boolean } = {},
   ): Promise<void> {
     const own = { groupActorId: group.id, memberActorId: viewer.actorId };
-    const before = await this.members.findOneBy(own);
     // None, or a ban (not kept: its server answers it whenever asked).
     if (!membership || membership.status === 'banned') {
-      if (before) {
-        await this.members.delete({ id: before.id });
-        await this.memberships.dropped(before);
-      }
+      const ended = await this.copies.end(own, { id: membership?.id, asked });
+      if (ended) await this.memberships.dropped(ended);
       return;
     }
-    // Kept as a member whatever its server says: a role above it would
-    // give powers over what this server keeps (deleting its copies).
-    if (before) {
-      await this.members.update(
-        { id: before.id },
-        {
-          status: membership.status,
-          role: 'member',
-          joinedAt:
-            membership.status === 'active'
-              ? (membership.joinedAt ?? before.joinedAt ?? new Date())
-              : null,
-        },
-      );
-      // No longer a member (only asking, or invited again): their access
-      // goes as if the row had, and the posts for members once nobody here
-      // is one; the new row stays.
-      if (before.status === 'active' && membership.status !== 'active')
-        await this.memberships.dropped(before);
-    } else {
+    const { id, revision = 0, status, joinedAt } = membership;
+    const applied = await this.copies.apply(
+      own,
+      { status, joinedAt, ref: id ? { id, revision } : null },
       // Gone meanwhile, when it is only read again (`anew` false).
-      if (!anew) return;
-      await this.members
-        .createQueryBuilder()
-        .insert()
-        .values({
-          id: newId(),
-          ...own,
-          role: 'member',
-          status: membership.status,
-          joinedAt:
-            membership.status === 'active'
-              ? (membership.joinedAt ?? new Date())
-              : null,
-        })
-        .orIgnore()
-        .execute();
-    }
-    if (membership.status === 'active' && before?.status !== 'active')
+      (step) => anew || step !== 'insert',
+    );
+    if (!applied) return;
+    const { before, replaced } = applied;
+    // Another membership now, or no longer a member (only asking, or
+    // invited again): their access goes as if the row had, and the posts
+    // for members once nobody here is one; the new row stays.
+    if (
+      before &&
+      (replaced || (before.status === 'active' && status !== 'active'))
+    )
+      await this.memberships.dropped(before);
+    if (status === 'active' && before?.status !== 'active')
       await this.wall(viewer, `@${group.username}@${group.domain}`, {
         limit: 20,
       }).catch(() => undefined);

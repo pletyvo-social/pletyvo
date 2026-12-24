@@ -394,6 +394,111 @@ describe('Memberships in groups of other servers (e2e)', () => {
     });
   });
 
+  describe('membership ids', () => {
+    type Group = ReturnType<typeof remoteGroup>;
+    const ref = (group: Group, id: string, revision?: number) =>
+      `${group.id}#memberships/${id}${revision === undefined ? '' : `/${revision}`}`;
+    const invited = (group: Group, person: Person, id: string) =>
+      handled(
+        t.app.get(RemoteGroupMemberships),
+        'invited',
+        person,
+        activity('Invite', group.id, {
+          object: group.id,
+          target: actorUri(t, person),
+          instrument: ref(group, id, 0),
+        }),
+        group.keyId,
+      );
+    const removed = (group: Group, person: Person, id?: string) =>
+      handled(
+        t.app.get(RemoteGroupMemberships),
+        'removed',
+        person,
+        activity('Remove', group.id, {
+          object: actorUri(t, person),
+          target: group.id,
+          ...(id && { instrument: ref(group, id) }),
+        }),
+        group.keyId,
+      );
+    const ids = () => [newId(), newId()].sort();
+
+    it('keeps the id an invitation names', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [id] = ids();
+      await invited(group, olena, id);
+      expect(await copyOf(group, olena)).toMatchObject({
+        originId: id,
+        revision: 0,
+        status: 'invited',
+      });
+    });
+
+    it('keeps a newer membership when the Remove of an earlier one comes again', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first, second] = ids();
+      await invited(group, olena, first);
+      await removed(group, olena, first);
+      expect(await copyOf(group, olena)).toBeNull();
+      await invited(group, olena, second);
+      await removed(group, olena, first);
+      expect(await copyOf(group, olena)).toMatchObject({ originId: second });
+      await removed(group, olena, second);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('brings back no membership that ended, by an Invite that comes late', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first] = ids();
+      await removed(group, olena, first);
+      await invited(group, olena, first);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('puts a new invitation in place of a membership whose Remove was lost, and tells of it', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      const [first, second] = ids();
+      await invited(group, olena, first);
+      const before = (await copyOf(group, olena))!;
+      await memberships().update(
+        { id: before.id },
+        { status: 'active', joinedAt: new Date(), revision: 1 },
+      );
+      await invited(group, olena, second);
+      const after = (await copyOf(group, olena))!;
+      expect(after).toMatchObject({ originId: second, status: 'invited' });
+      expect(after.id).not.toBe(before.id);
+      await until(
+        async () =>
+          (await notificationsOf(olena)).filter(
+            (n) => n.type === 'group_invite',
+          ).length > 0,
+      );
+    });
+
+    it('still ends a copy kept before there were ids', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await memberOf(group, olena);
+      expect((await copyOf(group, olena))?.originId).toBeNull();
+      await removed(group, olena, newId());
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+
+    it('takes a Remove without an id, of an older server, as before', async () => {
+      const group = remoteGroup();
+      const olena = await registerUser(t);
+      await invited(group, olena, newId());
+      await removed(group, olena);
+      expect(await copyOf(group, olena)).toBeNull();
+    });
+  });
+
   describe('ending and approving, for everyone here', () => {
     const removeOf = (group: ReturnType<typeof remoteGroup>, person: Person) =>
       deliver(

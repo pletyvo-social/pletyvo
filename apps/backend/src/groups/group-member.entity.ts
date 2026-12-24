@@ -88,6 +88,20 @@ export class GroupMember {
   @Column('timestamptz', { name: 'joined_at', nullable: true })
   joinedAt: Date | null;
 
+  /**
+   * For a copy of a membership in a group of another server: its id there
+   * (MembershipCopies). Null for a group here, and until its server says.
+   */
+  @Column('uuid', { name: 'origin_id', nullable: true })
+  originId: string | null;
+
+  /**
+   * How often its status or role changed, so other servers can tell older
+   * news of it from newer; for a copy, as the group's server counts.
+   */
+  @Column('integer', { default: 0 })
+  revision: number;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

@@ -69,6 +69,8 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       role: string;
       status: string;
       joinedAt: string | null;
+      id?: string;
+      revision?: number;
     } | null;
     posts: object[];
     joinAnswer: { status: number; body?: unknown };
@@ -356,6 +358,117 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       g.membership = null;
       await view(g, olena).expect(200);
       expect(await copyOf(g, olena)).toBeNull();
+    });
+
+    describe('answers that come late', () => {
+      const active = (id: string, revision = 0) => ({
+        id,
+        revision,
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      });
+      /** Opens the group; `meanwhile` runs once its server has answered, before the answer is read. */
+      const viewWhile = async (
+        g: Group,
+        person: Person,
+        meanwhile: () => Promise<unknown>,
+      ) => {
+        const api = `/group-members-api/groups/${g.slug}`;
+        a.serveWith(api, async () => {
+          const answer = card(g);
+          a.serveWith(api, () => card(g));
+          await meanwhile();
+          return answer;
+        });
+        await view(g, person).expect(200);
+      };
+
+      it('keeps the membership’s id and revision, and shows neither to the app', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        g.membership = active(id, 3);
+        const res = await view(g, olena).expect(200);
+        expect(Object.keys(res.body.membership as object).sort()).toEqual([
+          'joinedAt',
+          'role',
+          'status',
+        ]);
+        expect(await copyOf(g, olena)).toMatchObject({
+          originId: id,
+          revision: 3,
+        });
+        g.membership = {
+          ...active(id, 2),
+          status: 'pending',
+          joinedAt: null,
+        };
+        await view(g, olena).expect(200);
+        expect(await copyOf(g, olena)).toMatchObject({
+          status: 'active',
+          revision: 3,
+        });
+      });
+
+      it('brings back no membership its server ended since', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        g.membership = active(id);
+        await view(g, olena).expect(200);
+        await viewWhile(g, olena, async () => {
+          await deliver(
+            t,
+            a,
+            `/users/${olena.account.username}/inbox`,
+            {
+              '@context': 'https://www.w3.org/ns/activitystreams',
+              id: `${g.id}#removes/${newId()}`,
+              type: 'Remove',
+              actor: g.id,
+              object: actorUri(t, olena),
+              target: g.id,
+              instrument: `${g.id}#memberships/${id}`,
+            },
+            `${g.id}#main-key`,
+          );
+          await until(async () => (await copyOf(g, olena)) === null);
+        });
+        expect(await copyOf(g, olena)).toBeNull();
+      });
+
+      it('ends no membership begun after it was asked', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        const id = newId();
+        await viewWhile(g, olena, async () => {
+          g.joinAnswer = { status: 200, body: active(id) };
+          const res = await http()
+            .post(`${path(g)}/join`)
+            .set(olena.auth)
+            .expect(200);
+          expect(res.body).not.toHaveProperty('id');
+        });
+        expect(await copyOf(g, olena)).toMatchObject({
+          originId: id,
+          status: 'active',
+        });
+      });
+
+      it('leaves for good: an answer from before says nothing', async () => {
+        const g = group();
+        const olena = await registerUser(t);
+        g.membership = active(newId());
+        await view(g, olena).expect(200);
+        await viewWhile(g, olena, () =>
+          http()
+            .post(`${path(g)}/leave`)
+            .set(olena.auth)
+            .expect(204),
+        );
+        expect(await copyOf(g, olena)).toBeNull();
+      });
     });
 
     it('relays the members list', async () => {

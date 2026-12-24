@@ -124,6 +124,10 @@ person's inbox, through the outbox (`GroupMembershipFederation`):
 | A request refused, an invitation taken back | `Reject` of the `Join`, or of the `Invite` | `{group}#rejects/{outbox message id}` |
 | Kicked or banned | `Remove` (object: the person, target: the group) | `{group}#removes/{outbox message id}` |
 
+Each names the membership it is about in `instrument`:
+`{group}#memberships/{membership id}/{revision}`, without the revision when
+the membership ended (`Reject`, `Remove`).
+
 ## People of other servers
 
 A person of another Pletyvo server can open the page of a person here.

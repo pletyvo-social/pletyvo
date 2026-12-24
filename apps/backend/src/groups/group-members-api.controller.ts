@@ -42,6 +42,7 @@ import {
   remoteLikesSchema,
   type RemoteMemberPage,
   remoteMemberPageSchema,
+  type RemoteMembership,
   remoteMembershipSchema,
   type RemotePostStates,
   remotePostStatesSchema,
@@ -55,7 +56,6 @@ import {
   type MembersQuery,
   membersQuerySchema,
 } from './group.schemas.js';
-import type { MembershipView } from './group.views.js';
 
 const BETWEEN_SERVERS =
   'For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules.';
@@ -183,7 +183,7 @@ export class GroupMembersApiController {
     @Param('slug', { schema: groupParamSchema }) slug: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<MembershipView> {
+  ): Promise<RemoteMembership> {
     return this.api.join(await this.signer(req, res), slug);
   }
 

@@ -11519,6 +11519,15 @@ components:
     RemoteMembership:
       type: object
       properties:
+        id:
+          description: "The membership: another, later one (UUIDv7) when the person leaves and comes back. Older servers leave it out."
+          type: string
+          format: uuid
+        revision:
+          description: "Up by one with each change of its status or role: a lower one is older news. Older servers leave it out."
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         role:
           type: string
           enum:

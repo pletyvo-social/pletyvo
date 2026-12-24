@@ -142,6 +142,14 @@ export class GroupsService {
     );
   }
 
+  /** `actorId`'s row in the group, whatever its status; null if none. */
+  membershipOf(
+    groupActorId: string,
+    actorId: string,
+  ): Promise<GroupMember | null> {
+    return this.members.findOneBy({ groupActorId, memberActorId: actorId });
+  }
+
   /** `actorId`'s roles in those of the given actors that are groups it's active in. */
   async rolesOf(
     actorId: string | null,

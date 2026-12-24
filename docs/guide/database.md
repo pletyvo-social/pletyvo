@@ -276,6 +276,8 @@ erDiagram
     text role "member | moderator | admin | owner"
     text status "active | pending | invited | banned"
     timestamptz joined_at
+    uuid origin_id "its id on the group's server"
+    int revision
     timestamptz created_at
     timestamptz updated_at
   }
@@ -487,9 +489,9 @@ Taking a photo out of its album, or deleting the album, leaves the picture attac
 
 A group is an actor of type `group`: its slug, name and description stay in `actors`, its look in `profile_appearance`. The `groups` row adds `topics` (up to 5, with a GIN index for search), `join_policy` (`open`, `request`, `invite`), `post_policy` (`members`, `admins`) and `created_by_actor_id`.
 
-`group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`.
+`group_members` has one row per actor and group, with a `role` (`member`, `moderator`, `admin`, `owner`) and a `status` (`active`, `pending`, `invited`, `banned`). Only active members carry a role above `member`, and every active member has `joined_at`. `revision` goes up with each change of either.
 
-`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`.
+`groups.hidden_from_search` keeps a group out of group search, topic counts and post search for anyone but its members. A `group_members` row's group is any group's actor (`group_actor_id` points at `actors`): a group here, or one on another Pletyvo server whose members here keep their copy of the membership. `remote_groups` keeps a small card of each such group while someone here is in touch with it: `rules`, `topics`, `join_policy`, `post_policy`, `accent`, `cover_pattern`, copies of its avatar and cover (with where they came from, `avatar_source`, `cover_source`), `members` and `refreshed_at`. Such a copy has its id on the group's server (`origin_id`) and that server's `revision`; `ended_group_memberships` keeps, per group and person here, the newest id known to have ended, so late news of it changes nothing.
 
 ### `media`
 
@@ -550,6 +552,7 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `MessageReactions` | `message_reactions` |
 | `CommentReactions` | `post_reactions`; the `reaction` notification, which a person can turn off |
 | `MessageReactionRemovals` | `message_reaction_removals` |
+| `MembershipIds` | `ended_group_memberships`; `origin_id` and `revision` of `group_members` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

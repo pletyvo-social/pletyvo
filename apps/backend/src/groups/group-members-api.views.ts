@@ -21,6 +21,21 @@ const html = () => z.string().max(100_000);
 /** The asking person's membership: a member, a request, an invitation or a ban. */
 export const remoteMembershipSchema = z
   .object({
+    id: z
+      .uuid()
+      .toLowerCase()
+      .optional()
+      .describe(
+        'The membership: another, later one (UUIDv7) when the person leaves and comes back. Older servers leave it out.',
+      ),
+    revision: z
+      .int()
+      .min(0)
+      .max(2 ** 31 - 1)
+      .optional()
+      .describe(
+        'Up by one with each change of its status or role: a lower one is older news. Older servers leave it out.',
+      ),
     role: z.enum(GROUP_ROLES),
     status: z.enum(MEMBER_STATUSES),
     joinedAt: time().nullable(),

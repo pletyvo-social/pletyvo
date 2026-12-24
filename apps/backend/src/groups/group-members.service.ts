@@ -64,6 +64,9 @@ const statusConflict = () =>
 const moderates = (row: GroupMember | null | undefined): boolean =>
   row?.status === 'active' && atLeast(row.role, 'moderator');
 
+/** Every change of a membership's status or role counts it up (`revision`). */
+const NEXT_REVISION = () => 'revision + 1';
+
 /** Joining, leaving, and what moderators and admins do with members. */
 @Injectable()
 export class GroupMembersService {
@@ -90,6 +93,11 @@ export class GroupMembersService {
    * again changes nothing; a ban is a 403.
    */
   async join(user: Viewer, name: string): Promise<MembershipView> {
+    return membershipView(await this.joined(user, name));
+  }
+
+  /** `join()`, answering the row itself: the API between servers names it. */
+  async joined(user: Viewer, name: string): Promise<GroupMember> {
     const { actor } = await this.groups.find(name);
     const { row, event } = await this.inGroup(actor, async (manager, group) => {
       const own = { groupActorId: actor.id, memberActorId: user.actorId };
@@ -110,7 +118,11 @@ export class GroupMembersService {
         await manager.update(
           GroupMember,
           { id: existing.id },
-          { status: 'active', joinedAt: () => 'now()' },
+          {
+            status: 'active',
+            joinedAt: () => 'now()',
+            revision: NEXT_REVISION,
+          },
         );
         return {
           row: await manager.findOneByOrFail(GroupMember, { id: existing.id }),
@@ -149,7 +161,7 @@ export class GroupMembersService {
         memberActorId: user.actorId,
       });
     }
-    return membershipView(row);
+    return row;
   }
 
   /**
@@ -327,7 +339,11 @@ export class GroupMembersService {
         await this.authorization.authorize(GroupPolicy, 'moderate', user, role);
       }
       const set = async (changes: QueryDeepPartialEntity<GroupMember>) => {
-        await manager.update(GroupMember, { id: target.id }, changes);
+        await manager.update(
+          GroupMember,
+          { id: target.id },
+          { ...changes, revision: NEXT_REVISION },
+        );
         target = await manager.findOneByOrFail(GroupMember, { id: target.id });
       };
 

@@ -26,10 +26,11 @@ import type {
   RemotePostStates,
   RemoteReactions,
   RemoteReactorPage,
+  RemoteMembership,
 } from './group-members-api.views.js';
+import type { GroupMember } from './group-member.entity.js';
 import { GroupMembersService } from './group-members.service.js';
 import type { MembersQuery } from './group.schemas.js';
-import type { MembershipView } from './group.views.js';
 import { GroupsService } from './groups.service.js';
 
 const postNotFound = () =>
@@ -68,6 +69,8 @@ export class GroupMembersApiService {
 
   async card(signer: Actor, slug: string): Promise<RemoteGroupCard> {
     const view = await this.groups.view(slug, viewerOf(signer));
+    // The row, for its id and revision: the app's view has neither.
+    const membership = await this.groups.membershipOf(view.id, signer.id);
     return {
       slug: view.slug,
       handle: view.handle,
@@ -83,9 +86,9 @@ export class GroupMembersApiService {
       avatar: remoteImageOf(view.appearance.avatar),
       cover: remoteImageOf(view.appearance.cover),
       counts: view.counts,
-      membership: view.membership,
+      membership: membership && remoteMembershipOf(membership),
       permissions: {
-        comment: view.membership?.status === 'active',
+        comment: membership?.status === 'active',
         seeMembers: view.permissions.seeMembers,
       },
     };
@@ -128,7 +131,7 @@ export class GroupMembersApiService {
    * Joins, asks to join or accepts an invitation, as the group's join
    * policy says; only for a server that takes group members.
    */
-  async join(signer: Actor, slug: string): Promise<MembershipView> {
+  async join(signer: Actor, slug: string): Promise<RemoteMembership> {
     // Only a server that says it can't: a silent one just signed this.
     if (!signer.domain || (await this.peers.status(signer.domain)) === 'no') {
       throw new AppException(
@@ -137,7 +140,9 @@ export class GroupMembersApiService {
         'errors.groups.remoteUnsupported',
       );
     }
-    return this.members.join(viewerOf(signer), slug);
+    return remoteMembershipOf(
+      await this.members.joined(viewerOf(signer), slug),
+    );
   }
 
   leave(
@@ -387,6 +392,17 @@ function sharedOn(
   if (!wall || wall.domain !== null) return false;
   if (wall.type === 'group') return true;
   return people && wall.type === 'person' && row.visibility !== 'wall_only';
+}
+
+/** A membership here, named so that its person's server can tell it from others. */
+function remoteMembershipOf(row: GroupMember): RemoteMembership {
+  return {
+    id: row.id,
+    revision: row.revision,
+    role: row.role,
+    status: row.status,
+    joinedAt: row.joinedAt,
+  };
 }
 
 function actor(summary: ActorSummary): RemoteActor {

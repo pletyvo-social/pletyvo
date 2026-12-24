@@ -1,7 +1,9 @@
 import { Group as GroupSettings } from '../groups/group.entity.js';
 import { GroupPeers } from './group-peers.js';
 import { GroupMembershipFederation } from './group-membership-federation.js';
+import { MembershipCopies } from './membership-copies.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
+import { EndedGroupMembership } from '../groups/ended-group-membership.entity.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { RemoteGroup } from '../groups/remote-group.entity.js';
 import { Persona } from '../personas/persona.entity.js';
@@ -105,6 +107,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
       ActorKey,
       GroupSettings,
       GroupMember,
+      EndedGroupMembership,
       RemoteGroup,
       Post,
       PostLike,
@@ -177,6 +180,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     GroupMembershipFederation,
     ActorFederation,
     RemoteGroupMemberships,
+    MembershipCopies,
     BetweenServers,
     RemotePictures,
     RemoteWallPosts,
@@ -196,6 +200,7 @@ import { UndoneLikesCleanup } from './undone-likes.cleanup.js';
     RemoteMessages,
     GroupPeers,
     RemoteGroupMemberships,
+    MembershipCopies,
     SignedRequests,
     SignedFetch,
     BetweenServers,

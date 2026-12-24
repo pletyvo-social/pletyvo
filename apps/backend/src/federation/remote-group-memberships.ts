@@ -15,7 +15,6 @@ import { type DataSource, type EntityManager, IsNull } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
-import { newId } from '../common/ids.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { GROUP_EVENTS, type GroupEvent } from '../groups/group.events.js';
 import { RemoteGroup } from '../groups/remote-group.entity.js';
@@ -30,6 +29,11 @@ import {
 } from './federation.service.js';
 import { GroupPeers } from './group-peers.js';
 import { InboxHandlers } from './inbox.handlers.js';
+import {
+  MembershipCopies,
+  type MembershipRef,
+  readMembershipRef,
+} from './membership-copies.js';
 import { toRemoteActor } from './remote-actor.js';
 
 /**
@@ -57,6 +61,7 @@ export class RemoteGroupMemberships {
     private readonly peers: GroupPeers,
     private readonly activity: ActivityLog,
     private readonly events: EventEmitter2,
+    private readonly copies: MembershipCopies,
     @InjectDataSource() private readonly db: DataSource,
     @Inject(FEDERATION_SETTINGS) private readonly settings: FederationSettings,
   ) {}
@@ -75,32 +80,24 @@ export class RemoteGroupMemberships {
       return this.inbox.ignore(invite, 'it invites to something else');
     const person = await this.localPerson(ctx, invite.targetId);
     if (!person) return this.inbox.ignore(invite, 'it is for nobody here');
-    const id = newId();
-    const { raw } = await this.db
-      .createQueryBuilder()
-      .insert()
-      .into(GroupMember)
-      .values({
-        id,
-        groupActorId: group.id,
-        memberActorId: person.id,
-        role: 'member',
-        status: 'invited',
-        joinedAt: null,
-      })
-      .orIgnore()
-      .returning('id')
-      .execute();
-    if ((raw as unknown[]).length === 0)
+    const applied = await this.copies.apply(
+      { groupActorId: group.id, memberActorId: person.id },
+      { status: 'invited', joinedAt: null, ref: refOf(invite, group) },
+      // Only a new one: never over a request or a membership that stands.
+      (step) => step !== 'update',
+    );
+    if (!applied)
       return this.inbox.ignore(
         invite,
-        'they are in touch with the group already',
+        'they are in touch with the group already, or it ended since',
       );
+    // An earlier membership, whose Remove never came: it ended.
+    if (applied.before) await this.dropped(applied.before);
     this.activity.record('federation.group_invited', {
       actorId: person.id,
       groupId: group.id,
     });
-    this.emit(GROUP_EVENTS.invited, group, person, id);
+    this.emit(GROUP_EVENTS.invited, group, person, applied.after.id);
   }
 
   /**
@@ -116,27 +113,20 @@ export class RemoteGroupMemberships {
       withHidden: true,
     });
     if (!person) return true;
-    const row = await this.db.manager.findOneBy(GroupMember, {
-      groupActorId: group.id,
-      memberActorId: person.id,
-      status: 'pending',
-    });
-    if (!row) {
+    const applied = await this.copies.apply(
+      { groupActorId: group.id, memberActorId: person.id },
+      { status: 'active', joinedAt: null, ref: refOf(accept, group) },
+      (_step, copy) => copy?.status === 'pending',
+    );
+    if (!applied) {
       this.inbox.ignore(accept, 'they asked nothing, or are in already');
       return true;
     }
-    const { affected } = await this.db.manager.update(
-      GroupMember,
-      { id: row.id, status: 'pending' },
-      { status: 'active', joinedAt: () => 'now()' },
-    );
-    if (affected) {
-      this.activity.record('federation.group_approved', {
-        actorId: person.id,
-        groupId: group.id,
-      });
-      this.emit(GROUP_EVENTS.approved, group, person, row.id);
-    }
+    this.activity.record('federation.group_approved', {
+      actorId: person.id,
+      groupId: group.id,
+    });
+    this.emit(GROUP_EVENTS.approved, group, person, applied.after.id);
     return true;
   }
 
@@ -161,11 +151,14 @@ export class RemoteGroupMemberships {
       withHidden: true,
     });
     if (!person) return true;
-    await this.end(group, person, [status]);
+    await this.end(group, person, refOf(reject, group), [status]);
     return true;
   }
 
-  /** A person here removed from the group (kicked or banned): their row goes, whatever it was. */
+  /**
+   * A person here removed from the group (kicked or banned): their row
+   * goes, whatever it was, unless it is of a later membership.
+   */
   async removed(ctx: InboxContext<void>, remove: Remove): Promise<void> {
     const group = await this.groupOf(ctx, remove);
     if (!group) return;
@@ -175,7 +168,11 @@ export class RemoteGroupMemberships {
       withHidden: true,
     });
     if (!person) return this.inbox.ignore(remove, 'it is about nobody here');
-    await this.end(group, person, ['active', 'pending', 'invited']);
+    await this.end(group, person, refOf(remove, group), [
+      'active',
+      'pending',
+      'invited',
+    ]);
   }
 
   /**
@@ -230,30 +227,28 @@ export class RemoteGroupMemberships {
   }
 
   /**
-   * Deletes the person's row if it has one of `statuses`, tells who it
-   * told, and forgets the group's posts when it was the last member here;
-   * forgets them too when the row is gone already (a Remove sent again).
+   * Deletes the person's row of the membership `ref` (or an earlier one);
+   * when none is named, their row if it has one of `statuses`. Tells who
+   * it told, and forgets the group's posts when it was the last member
+   * here; forgets them too when the row is gone already (a Remove sent
+   * again).
    */
   private async end(
     group: Actor,
     person: Actor,
+    ref: MembershipRef | null,
     statuses: GroupMember['status'][],
   ): Promise<void> {
-    const row = await this.db.manager.findOneBy(GroupMember, {
-      groupActorId: group.id,
-      memberActorId: person.id,
-    });
+    const row = await this.copies.end(
+      { groupActorId: group.id, memberActorId: person.id },
+      { id: ref?.id, statuses },
+    );
     // Gone already (a retry, or stopped before what followed): what it
-    // left behind goes all the same.
+    // left behind goes all the same. (Nothing, while anyone here is in.)
     if (!row) {
       await this.forget(group.id);
       return;
     }
-    if (!statuses.includes(row.status)) return;
-    await this.db.manager.delete(GroupMember, {
-      id: row.id,
-      status: row.status,
-    });
     this.activity.record('federation.group_membership_ended', {
       actorId: person.id,
       groupId: group.id,
@@ -346,4 +341,9 @@ export class RemoteGroupMemberships {
       memberActorId: person.id,
     } satisfies GroupEvent);
   }
+}
+
+/** The membership the group's activity is about; null when it names none (an older server). */
+function refOf(activity: Activity, group: Actor): MembershipRef | null {
+  return readMembershipRef(group.uri, activity.instrumentId?.href);
 }
