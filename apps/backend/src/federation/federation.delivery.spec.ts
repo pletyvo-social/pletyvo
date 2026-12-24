@@ -103,15 +103,19 @@ function setUp(
     posts as unknown as FederatedPosts,
     actors as unknown as FederatedActors,
     follows as unknown as FollowsService,
-    // These posts are no comments: read for who shared them only.
+    // These posts are no comments: read for whose they are, and who shared them.
     {
+      findOneBy: () => Promise.resolve(live),
       find: () =>
         Promise.resolve(
           Object.keys(sharers).map((authorActorId) => ({ authorActorId })),
         ),
     } as unknown as Repository<Post>,
-    // A person's wall.
-    { existsBy: () => Promise.resolve(false) } as unknown as Repository<Actor>,
+    // A person here, on a person's wall.
+    {
+      findOneBy: () => Promise.resolve({ id: 'a1', domain: null }),
+      existsBy: () => Promise.resolve(false),
+    } as unknown as Repository<Actor>,
   );
   return { delivery, sent, recipients, release, posts, actors };
 }

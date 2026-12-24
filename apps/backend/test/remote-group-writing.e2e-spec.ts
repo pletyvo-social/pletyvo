@@ -549,7 +549,12 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
       content: 'Хо!',
       as: actorId,
     }).expect(201);
-    expect(post.body.author.id).toBe(actorId);
+    // Shown as the persona it is, not as a person of that server.
+    expect(post.body.author).toMatchObject({
+      id: actorId,
+      type: 'persona',
+      persona: { deleted: false },
+    });
 
     const at = `/api/v1/personas/${encodeURIComponent(`@${name}@${host()}`)}`;
     await http().get(at).set(olena.auth).expect(200);
