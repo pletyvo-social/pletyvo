@@ -6,6 +6,7 @@ import {
   MAX_POST_LENGTH,
   MAX_POST_MEDIA,
 } from '../posts/post-options.js';
+import { personaFields } from '../personas/persona.schemas.js';
 import { STICKER_ALONE, TEXT_OR_PHOTO } from '../posts/post.schemas.js';
 
 /*
@@ -129,3 +130,27 @@ export const remoteCommentInputSchema = z
   .refine(hasContent, TEXT_OR_PHOTO)
   .refine((x) => !x.sticker || (!x.content && !x.media.length), STICKER_ALONE);
 export type RemoteCommentInput = z.infer<typeof remoteCommentInputSchema>;
+
+const personaAvatarSchema = pictureSchema
+  .nullable()
+  .describe('Its picture, on the asking server; null for none.');
+
+/** `POST /group-members-api/groups/{slug}/personas`. */
+export const remotePersonaInputSchema = z.strictObject({
+  name: personaFields.name,
+  bio: personaFields.bio.default(null),
+  avatar: personaAvatarSchema.default(null),
+  accent: personaFields.accent.default('sand'),
+  ownerVisibleTo: personaFields.ownerVisibleTo.default('moderators'),
+});
+export type RemotePersonaInput = z.infer<typeof remotePersonaInputSchema>;
+
+/** `PATCH /group-members-api/personas/{name}`: only the fields sent change. */
+export const remotePersonaEditSchema = z.strictObject({
+  name: personaFields.name.optional(),
+  bio: personaFields.bio.optional(),
+  avatar: personaAvatarSchema.optional(),
+  accent: personaFields.accent.optional(),
+  ownerVisibleTo: personaFields.ownerVisibleTo.optional(),
+});
+export type RemotePersonaEdit = z.infer<typeof remotePersonaEditSchema>;

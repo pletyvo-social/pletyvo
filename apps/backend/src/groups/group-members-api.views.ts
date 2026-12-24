@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_EMOJI_BYTES } from '../common/emoji.js';
 import { MAX_REACTION_KINDS } from '../posts/post.views.js';
+import { PERSONA_OWNER_VISIBILITIES } from '../personas/persona-options.js';
 import { ACCENTS, COVER_PATTERNS } from '../profiles/profile-options.js';
 import {
   GROUP_POST_POLICIES,
@@ -85,6 +86,18 @@ export const remoteGroupCardSchema = z
     topics: z.array(z.string().max(30)).max(MAX_GROUP_TOPICS),
     joinPolicy: z.enum(JOIN_POLICIES),
     postPolicy: z.enum(GROUP_POST_POLICIES),
+    personasAllowed: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether members may make personas. Older servers leave it out.',
+      ),
+    membersWriteAsGroup: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether any member may write as the group. Older servers leave it out.',
+      ),
     accent: z.enum(ACCENTS),
     coverPattern: z.enum(COVER_PATTERNS),
     avatar: remoteImageSchema.nullable(),
@@ -100,6 +113,14 @@ export const remoteGroupCardSchema = z
       ),
     permissions: z.object({
       comment: z.boolean().describe('Active members comment.'),
+      post: z
+        .boolean()
+        .optional()
+        .describe('Post on its wall. Older servers leave it out: no.'),
+      writeAsGroup: z
+        .boolean()
+        .optional()
+        .describe('Write as the group. Older servers leave it out: no.'),
       seeMembers: z.boolean(),
     }),
   })
@@ -114,6 +135,39 @@ const remoteWrittenBySchema = z
   })
   .meta({ id: 'RemoteWrittenBy' });
 export type RemoteWrittenBy = z.infer<typeof remoteWrittenBySchema>;
+
+/** A persona of a group here, as the asking person sees it. */
+export const remotePersonaSchema = z
+  .object({
+    actor: remoteActorSchema,
+    avatar: remoteImageSchema.nullable(),
+    bio: z.string().max(2000).nullable(),
+    accent: z.enum(ACCENTS),
+    group: remoteActorSchema.describe('The one group it lives in.'),
+    createdAt: time(),
+    deleted: z.boolean(),
+    writtenBy: remoteWrittenBySchema
+      .nullable()
+      .describe('Who plays it, when the asking person may know.'),
+    ownerVisibleTo: z
+      .enum(PERSONA_OWNER_VISIBILITIES)
+      .nullable()
+      .describe("The owner's choice; null for anyone else."),
+    permissions: z.object({ edit: z.boolean() }),
+  })
+  .meta({ id: 'RemotePersona' });
+export type RemotePersona = z.infer<typeof remotePersonaSchema>;
+
+/** Whom the asking person may write as in a group, besides themselves. */
+export const remoteIdentitiesSchema = z
+  .object({
+    group: z.boolean().describe('The group itself.'),
+    personas: z
+      .array(remotePersonaSchema)
+      .describe('Their live personas there, the oldest first.'),
+  })
+  .meta({ id: 'RemoteIdentities' });
+export type RemoteIdentities = z.infer<typeof remoteIdentitiesSchema>;
 
 /** What the asking person may do with a post; its server decides, the asking one shows it. */
 const remotePostPermissionsSchema = z.object({

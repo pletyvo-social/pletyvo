@@ -2,7 +2,10 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
-import { MEDIA_UPLOAD_THROTTLE } from './rate-limit.module.js';
+import {
+  MEDIA_UPLOAD_THROTTLE,
+  PERSONA_CREATE_THROTTLE,
+} from './rate-limit.module.js';
 
 /**
  * Limits for people of other servers, each on their own: the guard counts
@@ -15,11 +18,24 @@ export class SignerLimits {
   ) {}
 
   /** Counts `count` pictures the person sends, as MEDIA_UPLOAD_THROTTLE does uploads here; a 429 past it. */
-  async pictures(signer: Actor, count: number): Promise<void> {
-    const { ttl, limit } = MEDIA_UPLOAD_THROTTLE.default;
-    for (let n = 0; n < count; n++) {
+  pictures(signer: Actor, count: number): Promise<void> {
+    return this.count('pictures', signer, MEDIA_UPLOAD_THROTTLE.default, count);
+  }
+
+  /** Counts a persona the person makes, refused ones too, as PERSONA_CREATE_THROTTLE does here. */
+  personas(signer: Actor): Promise<void> {
+    return this.count('personas', signer, PERSONA_CREATE_THROTTLE.default, 1);
+  }
+
+  private async count(
+    what: string,
+    signer: Actor,
+    { ttl, limit }: { ttl: number; limit: number },
+    times: number,
+  ): Promise<void> {
+    for (let n = 0; n < times; n++) {
       const { isBlocked } = await this.storage.increment(
-        `signer-pictures:${signer.id}`,
+        `signer-${what}:${signer.id}`,
         ttl,
         limit,
         ttl,

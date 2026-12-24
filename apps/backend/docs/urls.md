@@ -113,6 +113,9 @@ rules. No answer may be kept by a shared cache.
 | Comment | `POST {base}/group-members-api/posts/comments`, `{"uri", "content", "media", "sticker", "as", "draft"}` |
 | Post | `POST {base}/group-members-api/groups/{slug}/posts`, `{"content", "media", "sticker", "visibility", "as", "pinned", "draft"}` |
 | The sticker packs its members send from | `GET {base}/group-members-api/groups/{slug}/stickers` |
+| Whom the person may write as there: their personas, the group | `GET {base}/group-members-api/groups/{slug}/identities` |
+| Make a persona there | `POST {base}/group-members-api/groups/{slug}/personas`, `{"name", "bio", "avatar", "accent", "ownerVisibleTo"}` |
+| See, change or delete a persona | `GET`, `PATCH` or `DELETE {base}/group-members-api/personas/{name}` |
 | Edit one's own post or comment | `PATCH {base}/group-members-api/posts?uri=`, `{"content"}` |
 | Delete a post, one's own or as a moderator | `DELETE {base}/group-members-api/posts?uri=` |
 | Pin what the group wrote, unpin it | `PUT`, `DELETE {base}/group-members-api/posts/pin?uri=` |

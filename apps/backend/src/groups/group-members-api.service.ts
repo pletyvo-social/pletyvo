@@ -11,16 +11,25 @@ import { Budget, inTurns } from '../federation/relay-budget.js';
 import { RemotePictures } from '../federation/remote-pictures.js';
 import { SignerLimits } from '../rate-limit/signer-limits.js';
 import { StickersService } from '../stickers/stickers.service.js';
+import type { MediaKind } from '../media/media-options.js';
 import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
 import type { PageQuery } from '../posts/post.schemas.js';
 import type { CommentView, PostView } from '../posts/post.views.js';
 import { AlreadyWritten, PostsService } from '../posts/posts.service.js';
+import type { DeletePersonaQuery } from '../personas/persona.schemas.js';
+import type { PersonaView } from '../personas/persona.views.js';
+import {
+  personaNotFound,
+  PersonasService,
+} from '../personas/personas.service.js';
 import { cannotPostAs } from '../personas/post-as.js';
 import type { ActorSummary, WrittenBy } from '../profiles/profile.views.js';
 import type {
   RemoteCommentInput,
+  RemotePersonaEdit,
+  RemotePersonaInput,
   RemotePostInput,
   SentPicture,
 } from './group-members-api.schemas.js';
@@ -31,9 +40,11 @@ import type {
   RemoteGroupCard,
   RemoteGroupPost,
   RemoteGroupPostPage,
+  RemoteIdentities,
   RemoteImage,
   RemoteLikes,
   RemoteMemberPage,
+  RemotePersona,
   RemotePostStates,
   RemoteReactions,
   RemoteReactorPage,
@@ -91,6 +102,7 @@ export class GroupMembersApiService {
     private readonly actors: ActorsService,
     private readonly pictures: RemotePictures,
     private readonly stickers: StickersService,
+    private readonly personas: PersonasService,
     private readonly limits: SignerLimits,
     private readonly relayed: RelayedWrites,
     @InjectRepository(Post) private readonly rows: Repository<Post>,
@@ -110,6 +122,8 @@ export class GroupMembersApiService {
       topics: view.topics,
       joinPolicy: view.joinPolicy,
       postPolicy: view.postPolicy,
+      personasAllowed: view.personasAllowed,
+      membersWriteAsGroup: view.membersWriteAsGroup,
       accent: view.appearance.accent,
       coverPattern: view.appearance.coverPattern,
       avatar: remoteImageOf(view.appearance.avatar),
@@ -118,6 +132,8 @@ export class GroupMembersApiService {
       membership: membership && remoteMembershipOf(membership),
       permissions: {
         comment: membership?.status === 'active',
+        post: view.permissions.post,
+        writeAsGroup: view.permissions.writeAsGroup,
         seeMembers: view.permissions.seeMembers,
       },
     };
@@ -366,15 +382,26 @@ export class GroupMembersApiService {
     const pictures = sticker ? [sticker] : media;
     if (pictures.length === 0) return { mediaIds: [], stickerCopy: null };
     if (!(await this.groups.roleOf(groupId, signer.id))) throw notAMember();
+    const ids = await this.copies(
+      signer,
+      pictures,
+      sticker ? 'sticker' : 'post_image',
+    );
+    return sticker
+      ? { mediaIds: [], stickerCopy: ids[0] }
+      : { mediaIds: ids, stickerCopy: null };
+  }
+
+  /** The pictures copied here as the person's uploads: all of them, or a 422. */
+  private async copies(
+    signer: Actor,
+    pictures: SentPicture[],
+    kind: MediaKind,
+  ): Promise<string[]> {
     await this.limits.pictures(signer, pictures.length);
     const budget = new Budget(PICTURES_BUDGET_MS);
     const copies = await inTurns(pictures, PICTURES_AT_ONCE, (picture) =>
-      this.pictures.copy(
-        signer,
-        picture,
-        sticker ? 'sticker' : 'post_image',
-        budget,
-      ),
+      this.pictures.copy(signer, picture, kind, budget),
     );
     const ids = copies.filter((id) => typeof id === 'string');
     if (ids.length < pictures.length)
@@ -383,9 +410,93 @@ export class GroupMembersApiService {
         'PICTURES_UNAVAILABLE',
         'errors.media.picturesUnavailable',
       );
-    return sticker
-      ? { mediaIds: [], stickerCopy: ids[0] }
-      : { mediaIds: ids, stickerCopy: null };
+    return ids;
+  }
+
+  /** Whom the person may write as in the group, besides themselves: active members only. */
+  async identities(signer: Actor, slug: string): Promise<RemoteIdentities> {
+    const viewer = viewerOf(signer);
+    const [{ items }, { permissions }] = await Promise.all([
+      this.personas.mine(viewer, slug),
+      this.groups.view(slug, viewer),
+    ]);
+    return {
+      group: permissions.writeAsGroup,
+      personas: await Promise.all(items.map((view) => this.personaOf(view))),
+    };
+  }
+
+  async createPersona(
+    signer: Actor,
+    slug: string,
+    { avatar, ...input }: RemotePersonaInput,
+  ): Promise<RemotePersona> {
+    await this.limits.personas(signer);
+    const { actor: group } = await this.groups.find(slug);
+    // Nobody else has a picture fetched here.
+    if (!(await this.groups.roleOf(group.id, signer.id))) throw notAMember();
+    const [avatarMediaId = null] = avatar
+      ? await this.copies(signer, [avatar], 'avatar')
+      : [];
+    return this.personaOf(
+      await this.personas.create(viewerOf(signer), slug, {
+        ...input,
+        avatarMediaId,
+      }),
+    );
+  }
+
+  async persona(signer: Actor, name: string): Promise<RemotePersona> {
+    return this.personaOf(await this.personas.view(name, viewerOf(signer)));
+  }
+
+  /** Changes a persona of the person's; one not theirs is a 404, as here. */
+  async updatePersona(
+    signer: Actor,
+    name: string,
+    { avatar, ...input }: RemotePersonaEdit,
+  ): Promise<RemotePersona> {
+    const viewer = viewerOf(signer);
+    const before = await this.personas.view(name, viewer);
+    if (!before.permissions.edit) throw personaNotFound();
+    const [avatarMediaId = null] = avatar
+      ? await this.copies(signer, [avatar], 'avatar')
+      : [];
+    return this.personaOf(
+      await this.personas.update(viewer, name, {
+        ...input,
+        ...(avatar !== undefined && { avatarMediaId }),
+      }),
+    );
+  }
+
+  removePersona(
+    signer: Actor,
+    name: string,
+    query: DeletePersonaQuery,
+  ): Promise<void> {
+    return this.personas.remove(viewerOf(signer), name, query);
+  }
+
+  private async personaOf(view: PersonaView): Promise<RemotePersona> {
+    const { actor: group } = await this.groups.find(view.group.slug);
+    return {
+      actor: actor(view.actor),
+      avatar: remoteImageOf(view.actor.avatar),
+      bio: view.bio,
+      accent: view.accent,
+      group: {
+        uri: group.uri,
+        handle: view.group.handle,
+        name: view.group.name,
+        type: 'group',
+      },
+      createdAt: view.createdAt,
+      deleted: view.deleted,
+      writtenBy: writtenBy(view.writtenBy),
+      ownerVisibleTo: view.ownerVisibleTo,
+      permissions: view.permissions,
+    };
   }
 
   /** The group's sticker packs, for its members. */

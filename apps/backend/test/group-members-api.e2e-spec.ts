@@ -1032,5 +1032,81 @@ describe('The API between servers for group members (e2e)', () => {
       t.clock.advance(8 * 24 * 60 * 60 * 1000);
       expect(await writes.cleanUp()).toBeGreaterThan(0);
     });
+
+    it('makes, shows, changes and deletes a persona, and writes as it', async () => {
+      const { slug } = await member();
+      const card = await api('GET', `/groups/${slug}`).expect(200);
+      expect(card.body).toMatchObject({
+        personasAllowed: true,
+        permissions: { post: true, writeAsGroup: false },
+      });
+      b.serveBytes('/p/avatar.jpg', await geotaggedJpeg(320, 240));
+      const made = await api('POST', `/groups/${slug}/personas`, {
+        name: 'Торвальд',
+        avatar: { url: `${b.origin}/p/avatar.jpg`, alt: null },
+      }).expect(201);
+      const { uri } = made.body.actor as { uri: string };
+      const name = uri.split('/').pop()!;
+      expect(made.body).toMatchObject({
+        actor: { type: 'persona', name: 'Торвальд' },
+        group: { uri: await groupUri(slug), type: 'group' },
+        writtenBy: { actor: { type: 'person' }, visibleTo: 'moderators' },
+        ownerVisibleTo: 'moderators',
+        permissions: { edit: true },
+      });
+      const avatar = made.body.avatar as { url: string };
+      expect(avatar.url.startsWith(b.origin)).toBe(false);
+
+      const whom = await api('GET', `/groups/${slug}/identities`).expect(200);
+      expect(whom.body.group).toBe(false);
+      expect(
+        (whom.body.personas as { actor: { uri: string } }[]).map(
+          (p) => p.actor.uri,
+        ),
+      ).toEqual([uri]);
+
+      const post = await write(slug, { content: 'Ho!', as: uri }).expect(201);
+      expect(post.body.author.uri).toBe(uri);
+
+      // Left out, the picture stays; null takes it away.
+      const renamed = await api('PATCH', `/personas/${name}`, {
+        name: 'Елвіра',
+      }).expect(200);
+      expect(renamed.body).toMatchObject({ actor: { name: 'Елвіра' } });
+      expect(renamed.body.avatar).not.toBeNull();
+      const bare = await api('PATCH', `/personas/${name}`, {
+        avatar: null,
+      }).expect(200);
+      expect(bare.body.avatar).toBeNull();
+
+      await api('DELETE', `/personas/${name}`).expect(204);
+      expect(
+        (await api('GET', `/personas/${name}`).expect(200)).body,
+      ).toMatchObject({ deleted: true, permissions: { edit: false } });
+      await write(slug, { content: 'Ho!', as: uri }).expect(403);
+    });
+
+    it('lets nobody change a persona of someone here, or make one from outside', async () => {
+      const { owner, slug } = await member();
+      const theirs = await http()
+        .post(`/api/v1/groups/${slug}/personas`)
+        .set(owner.auth)
+        .send({ name: 'Гліб' })
+        .expect(201);
+      const name = theirs.body.actor.username as string;
+      const seen = await api('GET', `/personas/${name}`).expect(200);
+      expect(seen.body.actor.name).toBe('Гліб');
+      expect(seen.body.writtenBy).toBeNull();
+      expect(seen.body.ownerVisibleTo).toBeNull();
+      await api('PATCH', `/personas/${name}`, { name: 'Mine' }).expect(404);
+      await api('DELETE', `/personas/${name}`).expect(404);
+
+      const other = await group();
+      const res = await api('POST', `/groups/${other.slug}/personas`, {
+        name: 'Чужий',
+      }).expect(403);
+      expect(res.body.errorCode).toBe('NOT_A_MEMBER');
+      await api('GET', `/groups/${other.slug}/identities`).expect(403);
+    });
   });
 });

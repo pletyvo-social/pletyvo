@@ -19,6 +19,11 @@ import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import { SignedRequests } from '../federation/signed-requests.js';
 import { ApiRoute } from '../openapi/api-route.js';
+import {
+  type DeletePersonaQuery,
+  deletePersonaQuerySchema,
+  personaParamSchema,
+} from '../personas/persona.schemas.js';
 import { type PageQuery, pageQuerySchema } from '../posts/post.schemas.js';
 import { GROUP_MEMBERS_API_THROTTLE } from '../rate-limit/rate-limit.module.js';
 import {
@@ -30,6 +35,10 @@ import {
   remoteCommentInputSchema,
   type RemoteEditInput,
   remoteEditInputSchema,
+  type RemotePersonaEdit,
+  remotePersonaEditSchema,
+  type RemotePersonaInput,
+  remotePersonaInputSchema,
   type RemotePostInput,
   remotePostInputSchema,
   type RemoteReactionInput,
@@ -47,12 +56,16 @@ import {
   type RemoteGroupPostPage,
   remoteGroupPostPageSchema,
   remoteGroupPostSchema,
+  type RemoteIdentities,
+  remoteIdentitiesSchema,
   type RemoteLikes,
   remoteLikesSchema,
   type RemoteMemberPage,
   remoteMemberPageSchema,
   type RemoteMembership,
   remoteMembershipSchema,
+  type RemotePersona,
+  remotePersonaSchema,
   type RemotePostStates,
   remotePostStatesSchema,
   type RemoteReactionsAnswer,
@@ -100,6 +113,10 @@ const PICTURES_UNAVAILABLE = {
     PICTURES_UNAVAILABLE:
       'A picture could not be fetched, or is no picture: nothing was posted.',
   },
+};
+const PERSONA_NOT_FOUND = {
+  PERSONA_NOT_FOUND:
+    "No such persona here, or (to change it) it isn't the person's, it was deleted, or they're no longer in its group.",
 };
 const FORBIDDEN_STICKER = { FORBIDDEN: 'A sticker the person may not send.' };
 const FORBIDDEN = {
@@ -215,6 +232,112 @@ export class GroupMembersApiController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<RemoteStickerPacks> {
     return this.api.stickerPacks(await this.signer(req, res), slug);
+  }
+
+  @ApiRoute({
+    summary: 'Whom to write as in a group, for another server',
+    description: `${BETWEEN_SERVERS} Their personas there, and whether they may write as the group.`,
+    access: 'public',
+    response: { description: 'Whom.', schema: remoteIdentitiesSchema },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: NOT_A_MEMBER,
+    },
+  })
+  @Get('groups/:slug/identities')
+  async identities(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemoteIdentities> {
+    return this.api.identities(await this.signer(req, res), slug);
+  }
+
+  @ApiRoute({
+    summary: 'Make a persona in a group, for another server',
+    description: `${BETWEEN_SERVERS} Active members, while the group allows personas, up to 3 each. \`avatar\` is a picture on the asking server, copied here.`,
+    access: 'public',
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The new persona.',
+      schema: remotePersonaSchema,
+    },
+    errors: {
+      ...SIGNED,
+      ...GROUP_NOT_FOUND,
+      [HttpStatus.FORBIDDEN]: {
+        ...NOT_A_MEMBER,
+        PERSONAS_OFF: "The group's admins turned personas off.",
+      },
+      [HttpStatus.CONFLICT]: {
+        PERSONA_LIMIT: 'The person has 3 live personas in the group already.',
+      },
+      ...PICTURES_UNAVAILABLE,
+    },
+  })
+  @Post('groups/:slug/personas')
+  async createPersona(
+    @Param('slug', { schema: groupParamSchema }) slug: string,
+    @Body({ schema: remotePersonaInputSchema }) input: RemotePersonaInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemotePersona> {
+    return this.api.createPersona(await this.signer(req, res), slug, input);
+  }
+
+  @ApiRoute({
+    summary: 'A persona, for another server',
+    description: `${BETWEEN_SERVERS} Who plays it only for who may know.`,
+    access: 'public',
+    response: { description: 'The persona.', schema: remotePersonaSchema },
+    errors: { ...SIGNED, [HttpStatus.NOT_FOUND]: PERSONA_NOT_FOUND },
+  })
+  @Get('personas/:name')
+  async persona(
+    @Param('name', { schema: personaParamSchema }) name: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemotePersona> {
+    return this.api.persona(await this.signer(req, res), name);
+  }
+
+  @ApiRoute({
+    summary: 'Change a persona, for another server',
+    description: `${BETWEEN_SERVERS} Its owner, while a member of its group. Only the fields sent change.`,
+    access: 'public',
+    response: { description: 'The persona now.', schema: remotePersonaSchema },
+    errors: {
+      ...SIGNED,
+      [HttpStatus.NOT_FOUND]: PERSONA_NOT_FOUND,
+      ...PICTURES_UNAVAILABLE,
+    },
+  })
+  @Patch('personas/:name')
+  async updatePersona(
+    @Param('name', { schema: personaParamSchema }) name: string,
+    @Body({ schema: remotePersonaEditSchema }) input: RemotePersonaEdit,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RemotePersona> {
+    return this.api.updatePersona(await this.signer(req, res), name, input);
+  }
+
+  @ApiRoute({
+    summary: 'Delete a persona, for another server',
+    description: `${BETWEEN_SERVERS} For good, by its owner while a member of its group.`,
+    access: 'public',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
+    errors: { ...SIGNED, [HttpStatus.NOT_FOUND]: PERSONA_NOT_FOUND },
+  })
+  @Delete('personas/:name')
+  async removePersona(
+    @Param('name', { schema: personaParamSchema }) name: string,
+    @Query({ schema: deletePersonaQuerySchema }) query: DeletePersonaQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    return this.api.removePersona(await this.signer(req, res), name, query);
   }
 
   @ApiRoute({

@@ -4702,6 +4702,394 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/identities:
+    get:
+      summary: Whom to write as in a group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Their personas there, and whether they may write as the group."
+      operationId: groupMembersApiIdentities
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: Whom.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteIdentities"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The person isn't an active member of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/groups/{slug}/personas:
+    post:
+      summary: Make a persona in a group, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Active members, while the group allows personas, up to 3 each. `avatar` is a picture on the asking server, copied here."
+      operationId: groupMembersApiCreatePersona
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatar:
+                  nullable: true
+                  description: Its picture, on the asking server; null for none.
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    alt:
+                      nullable: true
+                      maxLength: 1500
+                      type: string
+                  required:
+                    - url
+                  additionalProperties: false
+                accent:
+                  default: sand
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  default: moderators
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
+              required:
+                - name
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePersona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The person isn't an active member of the group.
+            - `PERSONAS_OFF`: The group's admins turned personas off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No such group here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `PERSONA_LIMIT`: The person has 3 live personas in the group already."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PICTURES_UNAVAILABLE`: A picture could not be fetched, or is no picture: nothing was posted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-members-api/personas/{name}:
+    get:
+      summary: A persona, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Who plays it only for who may know."
+      operationId: groupMembersApiPersona
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePersona"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona here, or (to change it) it isn't the person's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change a persona, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. Its owner, while a member of its group. Only the fields sent change."
+      operationId: groupMembersApiUpdatePersona
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatar:
+                  nullable: true
+                  description: Its picture, on the asking server; null for none.
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    alt:
+                      nullable: true
+                      maxLength: 1500
+                      type: string
+                  required:
+                    - url
+                  additionalProperties: false
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
+              additionalProperties: false
+      responses:
+        "200":
+          description: The persona now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemotePersona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona here, or (to change it) it isn't the person's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PICTURES_UNAVAILABLE`: A picture could not be fetched, or is no picture: nothing was posted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a persona, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST, PUT or DELETE covers its body with its digest. The person is treated as someone without an account here, by the same rules. For good, by its owner while a member of its group."
+      operationId: groupMembersApiRemovePersona
+      tags:
+        - GroupMembersApi
+      security: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: withPosts
+          required: false
+          in: query
+          description: "true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name."
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona here, or (to change it) it isn't the person's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /group-members-api/posts:
     patch:
       summary: Edit a post or comment, for another server
@@ -5701,6 +6089,370 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "- `POST_NOT_FOUND`: No such post or comment on a group's wall here, or the person may not read it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/personas/mine:
+    get:
+      summary: The user's personas in a group
+      description: 'Their live personas there, for the "post as" choice. Active members only: who left the group has theirs back when they return.'
+      operationId: personasMine
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: Their personas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonaList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `NOT_A_MEMBER`: The user isn't an active member of the group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/groups/{slug}/personas:
+    post:
+      summary: Make a persona in a group
+      description: A profile of the user's that lives in this group only, with its own name, avatar and bio, to write there as. Active members, while the group allows personas, up to 3 each.
+      operationId: personasCreate
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: slug
+          required: true
+          in: path
+          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatarMediaId:
+                  default: null
+                  nullable: true
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
+                  type: string
+                  format: uuid
+                accent:
+                  default: sand
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  default: moderators
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
+              required:
+                - name
+              additionalProperties: false
+      responses:
+        "201":
+          description: The new persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `NOT_A_MEMBER`: The user isn't an active member of the group.
+            - `PERSONAS_OFF`: The group's admins turned personas off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_NOT_FOUND`: No local group by that name."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `PERSONA_LIMIT`: The user has 3 live personas in the group already."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/personas/{name}:
+    get:
+      summary: A persona
+      description: "Its card, for anyone. Who plays it (`writtenBy`) only for who may know: its owner, the group's moderators, and its members when the owner allows. A deleted one says so (`deleted`); it keeps its name, bio and avatar, unless what it wrote was deleted with it."
+      operationId: personasView
+      tags:
+        - Personas
+      security:
+        - {}
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      responses:
+        "200":
+          description: The persona.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Change a persona
+      description: Its owner, while a member of its group. Only the fields sent change.
+      operationId: personasUpdate
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  minLength: 1
+                  maxLength: 50
+                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
+                  type: string
+                bio:
+                  nullable: true
+                  maxLength: 500
+                  description: Who it is, for everyone in the group; empty or null for none.
+                  type: string
+                avatarMediaId:
+                  nullable: true
+                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
+                  type: string
+                  format: uuid
+                accent:
+                  type: string
+                  enum:
+                    - sand
+                    - oak
+                    - grey_wood
+                    - beige
+                  description: The colour of its letter avatar, when it has no picture.
+                ownerVisibleTo:
+                  type: string
+                  enum:
+                    - members
+                    - moderators
+                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
+              additionalProperties: false
+              minProperties: 1
+      responses:
+        "200":
+          description: The persona now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Persona"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Delete a persona
+      description: "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it."
+      operationId: personasRemove
+      tags:
+        - Personas
+      security:
+        - bearer: []
+      parameters:
+        - name: name
+          required: true
+          in: path
+          description: The persona's name, as in its address (`p_…`), or its handle.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+        - name: withPosts
+          required: false
+          in: query
+          description: "true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name."
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
           content:
             application/json:
               schema:
@@ -6791,370 +7543,6 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/groups/{slug}/personas/mine:
-    get:
-      summary: The user's personas in a group
-      description: 'Their live personas there, for the "post as" choice. Active members only: who left the group has theirs back when they return.'
-      operationId: personasMine
-      tags:
-        - Personas
-      security:
-        - bearer: []
-      parameters:
-        - name: slug
-          required: true
-          in: path
-          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-      responses:
-        "200":
-          description: Their personas.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PersonaList"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: "- `NOT_A_MEMBER`: The user isn't an active member of the group."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/groups/{slug}/personas:
-    post:
-      summary: Make a persona in a group
-      description: A profile of the user's that lives in this group only, with its own name, avatar and bio, to write there as. Active members, while the group allows personas, up to 3 each.
-      operationId: personasCreate
-      tags:
-        - Personas
-      security:
-        - bearer: []
-      parameters:
-        - name: slug
-          required: true
-          in: path
-          description: A group slug (`kyiv_cats`) or handle (`@kyiv_cats@example.org`).
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  minLength: 1
-                  maxLength: 50
-                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
-                  type: string
-                bio:
-                  nullable: true
-                  maxLength: 500
-                  description: Who it is, for everyone in the group; empty or null for none.
-                  type: string
-                avatarMediaId:
-                  default: null
-                  nullable: true
-                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
-                  type: string
-                  format: uuid
-                accent:
-                  default: sand
-                  type: string
-                  enum:
-                    - sand
-                    - oak
-                    - grey_wood
-                    - beige
-                  description: The colour of its letter avatar, when it has no picture.
-                ownerVisibleTo:
-                  default: moderators
-                  type: string
-                  enum:
-                    - members
-                    - moderators
-                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
-              required:
-                - name
-              additionalProperties: false
-      responses:
-        "201":
-          description: The new persona.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Persona"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          description: |-
-            - `NOT_A_MEMBER`: The user isn't an active member of the group.
-            - `PERSONAS_OFF`: The group's admins turned personas off.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `GROUP_NOT_FOUND`: No local group by that name."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: "- `PERSONA_LIMIT`: The user has 3 live personas in the group already."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-  /api/v1/personas/{name}:
-    get:
-      summary: A persona
-      description: "Its card, for anyone. Who plays it (`writtenBy`) only for who may know: its owner, the group's moderators, and its members when the owner allows. A deleted one says so (`deleted`); it keeps its name, bio and avatar, unless what it wrote was deleted with it."
-      operationId: personasView
-      tags:
-        - Personas
-      security:
-        - {}
-        - bearer: []
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The persona's name, as in its address (`p_…`), or its handle.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-      responses:
-        "200":
-          description: The persona.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Persona"
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    patch:
-      summary: Change a persona
-      description: Its owner, while a member of its group. Only the fields sent change.
-      operationId: personasUpdate
-      tags:
-        - Personas
-      security:
-        - bearer: []
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The persona's name, as in its address (`p_…`), or its handle.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  minLength: 1
-                  maxLength: 50
-                  description: 'What it is called in the group: "Torvald the dwarf cleric".'
-                  type: string
-                bio:
-                  nullable: true
-                  maxLength: 500
-                  description: Who it is, for everyone in the group; empty or null for none.
-                  type: string
-                avatarMediaId:
-                  nullable: true
-                  description: An `avatar` picture the user uploaded (`POST /api/v1/media`); null for none, and its letter on `accent`.
-                  type: string
-                  format: uuid
-                accent:
-                  type: string
-                  enum:
-                    - sand
-                    - oak
-                    - grey_wood
-                    - beige
-                  description: The colour of its letter avatar, when it has no picture.
-                ownerVisibleTo:
-                  type: string
-                  enum:
-                    - members
-                    - moderators
-                  description: "Who learns it is the user's: `members`, every member of the group (its posts say \"written by\"); `moderators`, the group's moderators alone. Moderators always do."
-              additionalProperties: false
-              minProperties: 1
-      responses:
-        "200":
-          description: The persona now.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Persona"
-        "400":
-          description: |-
-            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
-            - `BAD_REQUEST`: The body isn't valid JSON.
-            - `INVALID_MEDIA`: `avatarMediaId` is not an avatar picture the user uploaded.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    delete:
-      summary: Delete a persona
-      description: "For good, by its owner while a member of its group: nobody writes as it again. What it wrote stays under its name, or, with `withPosts`, goes too, and its name, bio and avatar with it."
-      operationId: personasRemove
-      tags:
-        - Personas
-      security:
-        - bearer: []
-      parameters:
-        - name: name
-          required: true
-          in: path
-          description: The persona's name, as in its address (`p_…`), or its handle.
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 320
-        - name: withPosts
-          required: false
-          in: query
-          description: "true: everything it wrote goes too, posts and comments, and its name, bio and avatar with them. false: it is the owner’s no more (nobody writes as it again), and what it wrote stays as it was, under its name."
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Deleted.
-        "400":
-          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "404":
-          description: "- `PERSONA_NOT_FOUND`: No such persona, or (to change it) it isn't the user's, it was deleted, or they're no longer in its group."
           content:
             application/json:
               schema:
@@ -12037,6 +12425,12 @@ components:
           enum:
             - members
             - admins
+        personasAllowed:
+          description: Whether members may make personas. Older servers leave it out.
+          type: boolean
+        membersWriteAsGroup:
+          description: Whether any member may write as the group. Older servers leave it out.
+          type: boolean
         accent:
           type: string
           enum:
@@ -12083,6 +12477,12 @@ components:
             comment:
               type: boolean
               description: Active members comment.
+            post:
+              description: "Post on its wall. Older servers leave it out: no."
+              type: boolean
+            writeAsGroup:
+              description: "Write as the group. Older servers leave it out: no."
+              type: boolean
             seeMembers:
               type: boolean
           required:
@@ -12357,6 +12757,82 @@ components:
             additionalProperties: false
       required:
         - packs
+      additionalProperties: false
+    RemoteIdentities:
+      type: object
+      properties:
+        group:
+          type: boolean
+          description: The group itself.
+        personas:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemotePersona"
+          description: Their live personas there, the oldest first.
+      required:
+        - group
+        - personas
+      additionalProperties: false
+    RemotePersona:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/RemoteActor"
+        avatar:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/RemoteImage"
+        bio:
+          nullable: true
+          type: string
+          maxLength: 2000
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+        group:
+          description: The one group it lives in.
+          allOf:
+            - $ref: "#/components/schemas/RemoteActor"
+        createdAt:
+          type: string
+          format: date-time
+        deleted:
+          type: boolean
+        writtenBy:
+          nullable: true
+          description: Who plays it, when the asking person may know.
+          allOf:
+            - $ref: "#/components/schemas/RemoteWrittenBy"
+        ownerVisibleTo:
+          nullable: true
+          description: The owner's choice; null for anyone else.
+          type: string
+          enum:
+            - members
+            - moderators
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+          required:
+            - edit
+          additionalProperties: false
+      required:
+        - actor
+        - avatar
+        - bio
+        - accent
+        - group
+        - createdAt
+        - deleted
+        - writtenBy
+        - ownerVisibleTo
+        - permissions
       additionalProperties: false
     RemoteReactions:
       type: object
@@ -12664,6 +13140,104 @@ components:
         - items
         - nextCursor
       additionalProperties: false
+    PersonaList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Persona"
+          description: The oldest first.
+      required:
+        - items
+      additionalProperties: false
+    Persona:
+      type: object
+      properties:
+        actor:
+          description: Its name (`displayName`), address and avatar, as its posts show them.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        bio:
+          nullable: true
+          description: Plain text with line breaks.
+          type: string
+        accent:
+          type: string
+          enum:
+            - sand
+            - oak
+            - grey_wood
+            - beige
+        group:
+          type: object
+          properties:
+            slug:
+              type: string
+            handle:
+              type: string
+              description: "`@slug@domain`."
+            name:
+              type: string
+          required:
+            - slug
+            - handle
+            - name
+          additionalProperties: false
+          description: The one group it lives in.
+        createdAt:
+          type: string
+          format: date-time
+        deleted:
+          type: boolean
+          description: "Deleted by its owner: nobody writes as it any more. Its name, bio and avatar stay with what it wrote, or went with it."
+        writtenBy:
+          nullable: true
+          description: Who plays it, when the viewer may know.
+          allOf:
+            - $ref: "#/components/schemas/WrittenBy"
+        ownerVisibleTo:
+          nullable: true
+          description: The owner's choice; null for anyone else.
+          type: string
+          enum:
+            - members
+            - moderators
+        permissions:
+          type: object
+          properties:
+            edit:
+              type: boolean
+              description: "Change or delete it: its owner, while a member of the group."
+          required:
+            - edit
+          additionalProperties: false
+      required:
+        - actor
+        - bio
+        - accent
+        - group
+        - createdAt
+        - deleted
+        - writtenBy
+        - ownerVisibleTo
+        - permissions
+      additionalProperties: false
+    WrittenBy:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/ActorSummary"
+        visibleTo:
+          type: string
+          enum:
+            - members
+            - moderators
+          description: "Who else knows: the group's members, or its moderators alone (shown to them as such)."
+      required:
+        - actor
+        - visibleTo
+      additionalProperties: false
     PostPage:
       type: object
       properties:
@@ -12795,21 +13369,6 @@ components:
         - likes
         - comments
         - permissions
-      additionalProperties: false
-    WrittenBy:
-      type: object
-      properties:
-        actor:
-          $ref: "#/components/schemas/ActorSummary"
-        visibleTo:
-          type: string
-          enum:
-            - members
-            - moderators
-          description: "Who else knows: the group's members, or its moderators alone (shown to them as such)."
-      required:
-        - actor
-        - visibleTo
       additionalProperties: false
     SharedPost:
       type: object
@@ -13006,89 +13565,6 @@ components:
       required:
         - items
         - nextCursor
-      additionalProperties: false
-    PersonaList:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Persona"
-          description: The oldest first.
-      required:
-        - items
-      additionalProperties: false
-    Persona:
-      type: object
-      properties:
-        actor:
-          description: Its name (`displayName`), address and avatar, as its posts show them.
-          allOf:
-            - $ref: "#/components/schemas/ActorSummary"
-        bio:
-          nullable: true
-          description: Plain text with line breaks.
-          type: string
-        accent:
-          type: string
-          enum:
-            - sand
-            - oak
-            - grey_wood
-            - beige
-        group:
-          type: object
-          properties:
-            slug:
-              type: string
-            handle:
-              type: string
-              description: "`@slug@domain`."
-            name:
-              type: string
-          required:
-            - slug
-            - handle
-            - name
-          additionalProperties: false
-          description: The one group it lives in.
-        createdAt:
-          type: string
-          format: date-time
-        deleted:
-          type: boolean
-          description: "Deleted by its owner: nobody writes as it any more. Its name, bio and avatar stay with what it wrote, or went with it."
-        writtenBy:
-          nullable: true
-          description: Who plays it, when the viewer may know.
-          allOf:
-            - $ref: "#/components/schemas/WrittenBy"
-        ownerVisibleTo:
-          nullable: true
-          description: The owner's choice; null for anyone else.
-          type: string
-          enum:
-            - members
-            - moderators
-        permissions:
-          type: object
-          properties:
-            edit:
-              type: boolean
-              description: "Change or delete it: its owner, while a member of the group."
-          required:
-            - edit
-          additionalProperties: false
-      required:
-        - actor
-        - bio
-        - accent
-        - group
-        - createdAt
-        - deleted
-        - writtenBy
-        - ownerVisibleTo
-        - permissions
       additionalProperties: false
     Profile:
       type: object
