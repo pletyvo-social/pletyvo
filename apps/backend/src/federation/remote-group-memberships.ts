@@ -218,6 +218,13 @@ export class RemoteGroupMemberships {
       });
       const deleted: string[] = [];
       for (const post of posts) {
+        // What people here wrote comes back with their own words.
+        await manager.query(
+          `UPDATE posts SET forgotten_source = COALESCE(content_source, '')
+            WHERE (id = $1 OR reply_to_post_id = $1) AND deleted_at IS NULL
+              AND author_actor_id IN (SELECT id FROM actors WHERE domain IS NULL)`,
+          [post.id],
+        );
         if (await deletePost(manager, post)) deleted.push(post.id);
       }
       const anyone = await manager.existsBy(GroupMember, {

@@ -137,13 +137,16 @@ export class GroupNotices {
       throw new Error('The member’s server is silent');
     if ((await this.peers.level(member.domain)) < NOTICES_LEVEL) return;
     const actor = await this.uriOf(handOff, notice, over);
+    const commentOver =
+      over && (notice.type === 'comment' || notice.type === 'reply');
     const subject =
       notice.subjectId &&
       (await manager.findOneBy(Post, {
         id: notice.subjectId,
-        deletedAt: IsNull(),
+        ...(!commentOver && { deletedAt: IsNull() }),
       }));
-    // Gone with its subject: their server hears of that deletion.
+    // Gone with its subject: their server hears of that deletion. But a
+    // deleted comment's answers stay, each until its own.
     if (!actor || (notice.subjectId && !subject)) return;
     const groupUri = handOff.ctx.getActorUri(group.identifier);
     const about: About = {

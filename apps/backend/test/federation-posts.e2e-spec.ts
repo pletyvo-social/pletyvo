@@ -2524,6 +2524,39 @@ describe('Posts from other servers (e2e)', () => {
       );
     });
 
+    it('tells who was answered that the answer is deleted, though the post is hidden since', async () => {
+      const author = await registerUser(t);
+      const own = await write(author, { content: 'Mine' });
+      const created = watch('created');
+      const theirs = noteBy(stranger, {
+        inReplyTo: uriOf(own.id),
+        content: '<p>A question</p>',
+      });
+      await send(stranger, 'Create', theirs);
+      await handled(created, 1);
+      const [question] = await commentsOf(author, own.id);
+      const answer = await t
+        .http()
+        .post(`/api/v1/posts/${own.id}/comments`)
+        .set(taras.auth)
+        .send({ content: 'An answer', replyTo: question.id })
+        .expect(201);
+      const uri = uriOf(answer.body.id);
+      await receivedAbout(stranger, 'Create', uri);
+      await t
+        .http()
+        .patch('/api/v1/profiles/me/settings')
+        .set(author.auth)
+        .send({ profileVisibility: 'signed_in' })
+        .expect(200);
+      await t
+        .http()
+        .delete(`/api/v1/posts/${answer.body.id as string}`)
+        .set(taras.auth)
+        .expect(204);
+      await receivedAbout(stranger, 'Delete', uri);
+    });
+
     it('takes a reply from another server under the post it replies to, once, and tells its author', async () => {
       const own = await write(olena, { content: 'Mine' });
       const created = watch('created');

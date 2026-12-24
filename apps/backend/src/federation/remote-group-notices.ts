@@ -13,7 +13,7 @@ import {
   Note,
   Undo,
 } from '@fedify/vocab';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, IsNull, MoreThanOrEqual } from 'typeorm';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
@@ -28,6 +28,7 @@ import {
 } from '../groups/group-notice.js';
 import { deletePost } from '../posts/delete-post.js';
 import { POST_EVENTS, type PostEvent } from '../posts/post.events.js';
+import { PostReaction } from '../posts/post-reaction.entity.js';
 import { Post } from '../posts/post.entity.js';
 import { BetweenServers } from './between-servers.js';
 import { FederatedActors } from './federated-actors.service.js';
@@ -37,10 +38,11 @@ import { readRemoteNote } from './remote-note.js';
 import { RemotePosts } from './remote-posts.js';
 import { ofServer } from './remote-wall-posts.js';
 import { toDate } from './temporal.js';
+import { UndoneLike } from './undone-like.entity.js';
 
-/** A comment of someone here is kept once its server's answer is in: looked for this often, and this long. */
-const OWN_COMMENT_TRIES = 6;
-const OWN_COMMENT_EVERY_MS = 500;
+/** What someone here did there is kept once that server's answer is in: looked for this often, and this long. */
+const OWN_TRIES = 6;
+const OWN_EVERY_MS = 500;
 
 /** A notice, once it is known to be the group's, for a member here. */
 interface Notice {
@@ -67,8 +69,8 @@ interface Done {
  * that person. Taken only from the group whose wall it is on, about
  * something on that group's server, for a person here who is an active
  * member. Who did it is taken on its word, someone of a third server or of
- * this one included: a false one is a wrong line in a list. Words by
- * someone here never are: their comment must be one sent from here.
+ * this one included: a false one is a wrong line in a list. Words,
+ * reactions and shares by someone here never are: they must be theirs here.
  *
  * A notice that ends something is remembered for a day (UndoneLike, with
  * when it was said), so one said before it but read after it tells
@@ -139,7 +141,9 @@ export class RemoteGroupNotices {
     const actor = await this.actorOf(done.actorUri);
     if (!actor)
       return this.inbox.ignore(notice.announce, 'who did it is unknown');
-    if (done.type === 'reaction') {
+    if (!(await this.standsHere(done, actor)))
+      return this.inbox.ignore(notice.announce, 'nobody here did it');
+    if (done.type === 'reaction' && actor.domain !== null) {
       if (!done.emoji)
         return this.inbox.ignore(notice.announce, 'its content is no emoji');
       // What the notification shows; the group's server counts them.
@@ -158,8 +162,46 @@ export class RemoteGroupNotices {
       postId: done.post?.id ?? null,
       commentId: done.comment?.id ?? null,
       groupId: done.post ? null : notice.group.id,
-      sourceKey: sourceKeyOf(done, actor),
+      sourceKey: await this.toldKeyOf(done, actor),
     });
+  }
+
+  /**
+   * Whether what someone here is said to have done is theirs here: their
+   * reaction or share, waited for a moment, as the notice may come before
+   * the answer to it. True for anyone else, and for the rest.
+   */
+  private async standsHere(done: Done, actor: Actor): Promise<boolean> {
+    if (actor.domain !== null) return true;
+    if (done.type === 'reaction')
+      return !!(await soon(() =>
+        this.db.manager.findOneBy(PostReaction, {
+          postId: done.comment!.id,
+          actorId: actor.id,
+        }),
+      ));
+    if (done.type === 'repost')
+      return !!(await soon(() => this.shareHere(done, actor)));
+    return true;
+  }
+
+  /** The share, when it is stored here too. */
+  private shareHere(done: Done, actor: Actor): Promise<Post | null> {
+    return this.db.manager.findOne(Post, {
+      where: {
+        authorActorId: actor.id,
+        sharedPostId: done.post!.id,
+        deletedAt: IsNull(),
+      },
+      order: { id: 'DESC' },
+    });
+  }
+
+  /** `sourceKeyOf()`; for a share stored here too, as NotificationListeners tells of it. */
+  private async toldKeyOf(done: Done, actor: Actor): Promise<string> {
+    const share =
+      done.type === 'repost' ? await this.shareHere(done, actor) : null;
+    return share ? `repost:${share.id}` : sourceKeyOf(done, actor);
   }
 
   private async ended(notice: Notice, done: Done): Promise<void> {
@@ -169,7 +211,8 @@ export class RemoteGroupNotices {
       uri: done.actorUri,
     });
     if (!actor) return;
-    if (done.type === 'reaction')
+    // Those of people here end here.
+    if (done.type === 'reaction' && actor.domain !== null)
       await this.db.manager.query(
         `DELETE FROM post_reactions
          WHERE post_id = $1 AND actor_id = $2 AND created_at <= $3`,
@@ -203,6 +246,9 @@ export class RemoteGroupNotices {
       return this.inbox.ignore(announce, 'it is about nothing here');
     const author = await this.actorOf(note.authorUri);
     if (!author) return this.inbox.ignore(announce, 'its author is unknown');
+    // Deleted there since, by a notice read before this one.
+    if (await this.overSince(notice, note.uri))
+      return this.inbox.ignore(announce, 'its comment is deleted since');
     const comment =
       author.domain === null
         ? await this.sentFromHere(note.uri)
@@ -214,6 +260,11 @@ export class RemoteGroupNotices {
       comment.authorActorId !== author.id
     )
       return this.inbox.ignore(announce, 'its comment is not kept here');
+    // Deleted while it was being kept: that found no comment to delete.
+    if (author.domain !== null && (await this.overSince(notice, note.uri))) {
+      await this.db.transaction((manager) => deletePost(manager, comment));
+      return this.inbox.ignore(announce, 'its comment is deleted since');
+    }
     const type = subject.replyToPostId ? 'reply' : 'comment';
     this.tell(notice, note.uri, {
       type,
@@ -257,6 +308,15 @@ export class RemoteGroupNotices {
       groupUri: group.uri,
       said,
     } satisfies NoticeTold);
+  }
+
+  /** Whether the group said `uri` was over, when it said this or later. */
+  private overSince({ group, said }: Notice, uri: string): Promise<boolean> {
+    return this.db.manager.existsBy(UndoneLike, {
+      uri,
+      actorUri: group.uri,
+      createdAt: MoreThanOrEqual(said),
+    });
   }
 
   /** Notes that `uri` was over when the notice said so; a day ahead at most, so it is forgotten in time. */
@@ -334,12 +394,17 @@ export class RemoteGroupNotices {
    * A comment someone here wrote there, by its id there. The notice may
    * come before the answer that brings the comment: waited for a moment.
    */
-  private async sentFromHere(uri: string): Promise<Post | null> {
-    for (let tries = 1; ; tries += 1) {
-      const comment = await this.db.manager.findOneBy(Post, { uri });
-      if (comment || tries === OWN_COMMENT_TRIES) return comment;
-      await wait(OWN_COMMENT_EVERY_MS);
-    }
+  private sentFromHere(uri: string): Promise<Post | null> {
+    return soon(() => this.db.manager.findOneBy(Post, { uri }));
+  }
+}
+
+/** What `find` finds, asked a few times when it is nothing yet. */
+async function soon<T>(find: () => Promise<T | null>): Promise<T | null> {
+  for (let tries = 1; ; tries += 1) {
+    const found = await find();
+    if (found || tries === OWN_TRIES) return found;
+    await wait(OWN_EVERY_MS);
   }
 }
 

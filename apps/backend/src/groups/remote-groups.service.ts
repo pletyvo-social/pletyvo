@@ -273,6 +273,12 @@ const RELAYED_ERRORS: Record<string, I18nKey> = {
   WALL_CLOSED: 'errors.posts.wallClosed',
 };
 
+/** For what is only read, a server that is asked too often is a silent one. */
+const { TOO_MANY_REQUESTS: _, ...READ_ERRORS } = RELAYED_ERRORS;
+
+/** What is read with a POST: it names many posts. */
+const POSTS_STATE = '/posts/state';
+
 /**
  * Groups on other Pletyvo servers, for people here (docs/guide/federation.md):
  * what they ask of one goes to its server, signed with their key, through
@@ -609,7 +615,7 @@ export class RemoteGroupsService {
             viewer,
             target,
             'POST',
-            '/posts/state',
+            POSTS_STATE,
             remotePostStatesSchema,
             { uris: theirs.map((post) => post.uri) },
             Math.max(until - Date.now(), 1),
@@ -1144,7 +1150,7 @@ export class RemoteGroupsService {
         `/comments/reactions?${query}`,
         remoteReactorPageSchema,
         // What an older server says of a route it doesn't have.
-        { ...RELAYED_ERRORS, NOT_FOUND: 'errors.posts.notFound' },
+        { ...READ_ERRORS, NOT_FOUND: 'errors.posts.notFound' },
         undefined,
         timeoutMs,
       );
@@ -1511,12 +1517,15 @@ export class RemoteGroupsService {
       // Forgotten with its post: back with it.
       if (known.deletedAt) {
         if (post.visibility !== 'followers' || !asked) return null;
+        const back = await this.wallPosts.wordsBack(known, { text, html });
+        if (!back) return null;
         const { affected } = await this.posts.update(
           { id: known.id, deletedAt: LessThan(asked) },
           {
             deletedAt: null,
-            contentSource: text,
-            contentHtml: html,
+            forgottenSource: null,
+            contentSource: back.text,
+            contentHtml: back.html,
             editedAt: notLater(item.editedAt),
           },
         );
@@ -1628,7 +1637,8 @@ export class RemoteGroupsService {
    * A signed request of the group API there, in `viewer`'s name
    * (BetweenServers.call): its errors come back as this server's for the
    * same code (RELAYED_ERRORS); silence, a failure there or an answer that
-   * isn't what the schema says, as Unreachable.
+   * isn't what the schema says, as Unreachable. So does its being asked too
+   * often, for what is only read: the copy kept here is shown then.
    */
   call<S extends z.ZodType>(
     viewer: Viewer,
@@ -1646,7 +1656,7 @@ export class RemoteGroupsService {
       method,
       path,
       schema,
-      RELAYED_ERRORS,
+      method === 'GET' || path === POSTS_STATE ? READ_ERRORS : RELAYED_ERRORS,
       body,
       timeoutMs,
     );

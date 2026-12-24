@@ -26,6 +26,7 @@ import { renderPlainText } from '../posts/render-post.js';
 import { Sticker } from '../stickers/sticker.entity.js';
 import { StickersService } from '../stickers/stickers.service.js';
 import { RemoteGroupStickers } from './remote-group-stickers.service.js';
+import { GroupMember } from './group-member.entity.js';
 import type { SentPicture } from './group-members-api.schemas.js';
 import {
   remoteCommentSchema,
@@ -211,19 +212,37 @@ export class RemoteGroupWriting {
     );
   }
 
-  /** Deletes a post or comment there, then here. */
+  /**
+   * Deletes a post or comment there, then here: here alone when it is gone
+   * there already (its Delete was lost). That is a 404 to someone who may
+   * read it: anyone, or, for members, one who still is (`act()` read their
+   * membership again).
+   */
   async remove(viewer: Viewer, post: Post): Promise<void> {
     const group = await this.groups.wallOf(post);
     await this.ready(group);
-    await this.groups.act(viewer, group, () =>
-      this.groups.call(
-        viewer,
-        group,
-        'DELETE',
-        `${post.replyToPostId ? '/comments' : '/posts'}?uri=${encodeURIComponent(post.uri)}`,
-        null,
-      ),
-    );
+    await this.groups
+      .act(viewer, group, () =>
+        this.groups.call(
+          viewer,
+          group,
+          'DELETE',
+          `${post.replyToPostId ? '/comments' : '/posts'}?uri=${encodeURIComponent(post.uri)}`,
+          null,
+        ),
+      )
+      .catch(async (error: unknown) => {
+        const gone =
+          error instanceof AppException &&
+          error.errorCode === 'POST_NOT_FOUND' &&
+          (post.visibility === 'public' ||
+            (await this.db.manager.existsBy(GroupMember, {
+              groupActorId: group.id,
+              memberActorId: viewer.actorId,
+              status: 'active',
+            })));
+        if (!gone) throw error;
+      });
     await this.db.transaction((manager) => deletePost(manager, post));
   }
 

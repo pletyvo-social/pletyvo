@@ -113,6 +113,15 @@ export class Post {
   @Column('text', { name: 'content_source', nullable: true })
   contentSource: string | null;
 
+  /**
+   * For a copy of what someone here wrote in a group of another server,
+   * forgotten since (`deletedAt` set, RemoteGroupMemberships.forget()):
+   * their words (empty for none), to bring it back with. Null once it is
+   * back, and for one that was deleted.
+   */
+  @Column('text', { name: 'forgotten_source', nullable: true })
+  forgottenSource?: string | null;
+
   /** HTML for display and federation, rendered here from the source. */
   @Column('text', { name: 'content_html' })
   contentHtml: string;

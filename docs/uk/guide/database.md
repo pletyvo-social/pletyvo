@@ -183,6 +183,7 @@ erDiagram
     text visibility "public | followers | wall_only"
     uuid reply_to_post_id FK
     uuid reply_to_comment_id FK
+    text forgotten_source
     timestamptz created_at
     timestamptz edited_at
     timestamptz deleted_at
@@ -468,6 +469,7 @@ erDiagram
 | `visibility` | `public`, `followers` або `wall_only` |
 | `reply_to_post_id` | Для коментаря: допис, під яким він є |
 | `reply_to_comment_id` | Для коментаря-відповіді: коментар, на який він відповідає, під тим самим дописом. Рядок видаленого лишається, але вже не показується |
+| `forgotten_source` | Для копії написаного кимось звідси в групі на іншому сервері, забутої, коли тут не лишилося її учасників: слова автора, з якими вона повернеться. Інакше null |
 | `edited_at`, `deleted_at` | Видалення стирає текст і медіа, але лишає рядок, щоб федеративний id міг відповісти, що поста більше немає |
 
 Індекс стіни — `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: сторінка стіни — це `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, і вона не зсувається, коли з'являються нові пости.
@@ -558,6 +560,7 @@ erDiagram
 | `MembershipIds` | `ended_group_memberships`; `origin_id` і `revision` у `group_members` |
 | `CommentReplies` | `reply_to_comment_id` у `posts` |
 | `OriginRole` | `origin_role` у `group_members` |
+| `ForgottenWords` | `forgotten_source` у `posts` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

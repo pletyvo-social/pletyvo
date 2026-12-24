@@ -5,6 +5,7 @@ import { GroupPersonas1797500000000 } from '../src/database/migrations/179750000
 import { StickerTakedowns1798900000000 } from '../src/database/migrations/1798900000000-sticker-takedowns.js';
 import { CopiedStickers1799800000000 } from '../src/database/migrations/1799800000000-copied-stickers.js';
 import { CommentReplies1800100000000 } from '../src/database/migrations/1800100000000-comment-replies.js';
+import { ForgottenWords1800300000000 } from '../src/database/migrations/1800300000000-forgotten-words.js';
 import { Stickers1798800000000 } from '../src/database/migrations/1798800000000-stickers.js';
 import { WallsService } from '../src/posts/walls.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -645,6 +646,7 @@ describe('Likes and shares (e2e)', () => {
       new StickerTakedowns1798900000000(),
       new CopiedStickers1799800000000(),
       new CommentReplies1800100000000(),
+      new ForgottenWords1800300000000(),
     ];
 
     /** Postgres's code for the transaction it ended to break a deadlock. */

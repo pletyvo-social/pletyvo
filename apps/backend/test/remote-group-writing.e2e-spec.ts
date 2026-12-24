@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { newId } from '../src/common/ids.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
-import { actorUri } from './support/remote-friends.js';
+import { actorUri, until } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -84,6 +84,17 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
     };
   };
 
+  /** What A does to delete a post or comment. */
+  const remove = (url: URL) => {
+    for (const list of [walls, comments])
+      for (const [key, items] of list)
+        list.set(
+          key,
+          items.filter((i) => i.uri !== uriOf(url)),
+        );
+    return { status: 204 };
+  };
+
   beforeAll(async () => {
     t = await createTestApp();
     a = await RemoteServer.start();
@@ -129,15 +140,6 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
       found.editedAt = new Date().toISOString();
       return { status: 200, body: { visibility: 'members', ...found } };
     });
-    const remove = (url: URL) => {
-      for (const list of [walls, comments])
-        for (const [key, items] of list)
-          list.set(
-            key,
-            items.filter((i) => i.uri !== uriOf(url)),
-          );
-      return { status: 204 };
-    };
     a.answer('DELETE', `${api}/posts`, remove);
     a.answer('DELETE', `${api}/comments`, remove);
     for (const method of ['PUT', 'DELETE'] as const) {
@@ -318,6 +320,63 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
         [id],
       ),
     ).toEqual([]);
+  });
+
+  it('brings back what a person here wrote in their own words once they are in the group again, and nothing they deleted', async () => {
+    const { slug, handle, olena } = await member();
+    a.answer('POST', `${api}/groups/${slug}/leave`, () => ({ status: 204 }));
+    const post = (text: string) =>
+      write(handle, olena, { content: text }).expect(201);
+    await post('Лишиться');
+    const deleted = (await post('Видалене')).body as { id: string };
+    const kept = walls.get(slug)!;
+    await http()
+      .delete(`/api/v1/posts/${deleted.id}`)
+      .set(olena.auth)
+      .expect(204);
+    // Its server goes on showing both, with other words.
+    walls.set(
+      slug,
+      kept.map((i) => ({ ...i, contentHtml: '<p>Підмінено</p>' })),
+    );
+    const mine = async () =>
+      (await wall(handle, olena))
+        .map((p) => p.content)
+        .filter((content) => !content.includes('Івана'));
+    // Ivan's reads as its server says; hers, as she wrote it.
+    walls.get(slug)!.at(-1)!.contentHtml = '<p>Від Івана</p>';
+    expect(await mine()).toEqual([expect.stringContaining('Лишиться')]);
+
+    await http()
+      .post(`/api/v1/groups/${handle}/leave`)
+      .set(olena.auth)
+      .expect(204);
+    const live = () =>
+      sql(
+        `SELECT 1 FROM posts p JOIN actors w ON w.id = p.wall_actor_id
+          WHERE w.uri = $1 AND p.deleted_at IS NULL AND p.visibility = 'followers'`,
+        [`${a.origin}/groups/${slug}`],
+      );
+    await until(async () => (await live()).length === 0);
+    await http()
+      .post(`/api/v1/groups/${handle}/join`)
+      .set(olena.auth)
+      .expect(200);
+    expect(await mine()).toEqual([expect.stringContaining('Лишиться')]);
+  });
+
+  it('deletes here what is gone there already', async () => {
+    const { handle, olena } = await member();
+    const { id } = (
+      await write(handle, olena, { content: 'Загублене' }).expect(201)
+    ).body as { id: string };
+    a.answer('DELETE', `${api}/posts`, () => ({
+      status: 404,
+      body: { statusCode: 404, errorCode: 'POST_NOT_FOUND', message: 'No' },
+    }));
+    await http().delete(`/api/v1/posts/${id}`).set(olena.auth).expect(204);
+    await http().get(`/api/v1/posts/${id}`).set(olena.auth).expect(404);
+    a.answer('DELETE', `${api}/posts`, remove);
   });
 
   it('edits, pins and deletes there, as its server allows', async () => {

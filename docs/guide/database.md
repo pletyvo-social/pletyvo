@@ -183,6 +183,7 @@ erDiagram
     text visibility "public | followers | wall_only"
     uuid reply_to_post_id FK
     uuid reply_to_comment_id FK
+    text forgotten_source
     timestamptz created_at
     timestamptz edited_at
     timestamptz deleted_at
@@ -468,6 +469,7 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 | `visibility` | `public`, `followers` or `wall_only` |
 | `reply_to_post_id` | For a comment, the post it is under |
 | `reply_to_comment_id` | For a comment that answers another, that one, under the same post. One deleted since keeps its row and is shown as none |
+| `forgotten_source` | For a copy of what someone here wrote in a group of another server, forgotten once nobody here is a member: their words, to bring it back with. Null otherwise |
 | `edited_at`, `deleted_at` | Deleting erases the text and media but keeps the row, so the federated id can answer that the post is gone |
 
 The wall index is `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: a page of a wall is `WHERE wall_actor_id = ? AND id < :cursor ORDER BY id DESC`, and stays stable while new posts arrive.
@@ -558,6 +560,7 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `MembershipIds` | `ended_group_memberships`; `origin_id` and `revision` of `group_members` |
 | `CommentReplies` | `reply_to_comment_id` of `posts` |
 | `OriginRole` | `origin_role` of `group_members` |
+| `ForgottenWords` | `forgotten_source` of `posts` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

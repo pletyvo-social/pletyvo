@@ -2164,6 +2164,29 @@ describe('Groups of other Pletyvo servers, through this one (e2e)', () => {
       expect(res.body.handle).toBe(g.handle);
     });
 
+    it('shows a group as last known while its server is asked too often', async () => {
+      const g = group();
+      const olena = await registerUser(t);
+      g.membership = {
+        role: 'member',
+        status: 'active',
+        joinedAt: new Date().toISOString(),
+      };
+      await view(g, olena).expect(200);
+      const api = `/group-members-api/groups/${g.slug}`;
+      a.serveWith(
+        api,
+        () =>
+          new Reply(429, {
+            statusCode: 429,
+            errorCode: 'TOO_MANY_REQUESTS',
+            message: 'Slow down',
+          }),
+      );
+      const res = await view(g, olena).expect(200);
+      expect(res.body).toMatchObject({ handle: g.handle, unreachable: true });
+    });
+
     it('takes no card past the limits of a group here', async () => {
       const g = group();
       a.serveWith(`/group-members-api/groups/${g.slug}`, () => ({

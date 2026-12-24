@@ -203,8 +203,13 @@ export class RemoteWallPosts {
       };
       // Forgotten when nobody here was a member (RemoteGroupMemberships
       // .forget()): back, as its server shows it now.
-      if (known.deletedAt)
-        return this.revive(wall, known, now, text, html, budget, asked);
+      if (known.deletedAt) {
+        const back = await this.wordsBack(known, { text, html });
+        return (
+          back &&
+          this.revive(wall, known, now, back.text, back.html, budget, asked)
+        );
+      }
       return this.refreshContent(known, now, budget, text, html);
     }
     const author = await this.servers.actorOrLater(item.author.uri, budget);
@@ -260,6 +265,22 @@ export class RemoteWallPosts {
     if (post && stored && !(own && (await this.attachOwn(post, own))))
       await this.keepPictures(post, author, item.media, budget);
     return post;
+  }
+
+  /**
+   * The words a forgotten post or comment comes back with: `there`, as its
+   * server shows it, or, for one someone here wrote, theirs as they were
+   * here. Null for one of theirs that was deleted, not forgotten: that
+   * server can't bring it back.
+   */
+  async wordsBack(
+    known: Post,
+    there: { text: string | null; html: string },
+  ): Promise<{ text: string | null; html: string } | null> {
+    if (!(await this.writtenHere(known))) return there;
+    if (known.forgottenSource == null) return null;
+    const text = known.forgottenSource || null;
+    return { text, html: text ? renderPlainText(text) : '' };
   }
 
   /** Whether someone here wrote the post, on another server. */
@@ -529,6 +550,7 @@ export class RemoteWallPosts {
         { id: known.id, deletedAt: LessThan(asked) },
         {
           deletedAt: null,
+          forgottenSource: null,
           contentSource: text,
           contentHtml: html,
           editedAt: notLater(item.editedAt),

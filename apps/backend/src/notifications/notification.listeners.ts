@@ -170,8 +170,15 @@ export class NotificationListeners {
     });
   }
 
-  /** Whom a comment tells, and what; not who wrote it, through any of their names. */
-  private async toldOf(comment: Post): Promise<NotifyInput[]> {
+  /**
+   * Whom a comment tells, and what; not who wrote it, through any of their
+   * names. With `over`, whom it told: the comment it answers may be deleted
+   * since.
+   */
+  private async toldOf(
+    comment: Post,
+    { over = false } = {},
+  ): Promise<NotifyInput[]> {
     const post =
       comment.replyToPostId &&
       (await this.posts.findOneBy({ id: comment.replyToPostId }));
@@ -180,7 +187,7 @@ export class NotificationListeners {
       comment.replyToCommentId &&
       (await this.posts.findOneBy({
         id: comment.replyToCommentId,
-        deletedAt: IsNull(),
+        ...(!over && { deletedAt: IsNull() }),
       }));
     const replied = answered ? await this.recipientOf(answered) : null;
     const author = await this.recipientOf(post);
@@ -211,7 +218,7 @@ export class NotificationListeners {
       await this.notifications.unnotifyComment(postId);
       const comment = await this.posts.findOneBy({ id: postId });
       if (comment)
-        for (const input of await this.toldOf(comment))
+        for (const input of await this.toldOf(comment, { over: true }))
           await this.elsewhere('over', input);
     });
   }

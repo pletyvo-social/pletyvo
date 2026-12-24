@@ -522,7 +522,7 @@ export class RemotePosts {
       // (RemoteGroupsService.revive()).
       await this.posts.update(
         { id: post.id, deletedAt: Not(IsNull()) },
-        { deletedAt: () => 'now()' },
+        { deletedAt: () => 'now()', forgottenSource: null },
       );
       return this.inbox.ignore(activity, 'its object is deleted already');
     }

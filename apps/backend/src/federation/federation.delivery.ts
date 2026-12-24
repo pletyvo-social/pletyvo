@@ -331,6 +331,16 @@ export class FederationDelivery {
     )
       return true;
     const servers = await this.follows.remoteMembers(group.actor.id);
+    // Its author's server has it even once they are no member.
+    if (
+      change === 'deleted' &&
+      !servers.some((server) => server.uri === author.uri)
+    )
+      servers.push({
+        uri: author.uri,
+        inboxUrl: author.inboxUrl,
+        sharedInboxUrl: author.sharedInboxUrl,
+      });
     if (servers.length === 0) return true;
     const { ctx, signal } = handOff;
     const [note] = await this.posts.notes(ctx, [post], {
@@ -421,11 +431,9 @@ export class FederationDelivery {
     ]);
     const elsewhere = visibilityElsewhere(post, hidden.has(post.authorActorId));
     // The deletion of one under a public post, to whoever may have had it.
-    const servers = await this.serversOf(
-      post,
-      change === 'deleted' ? post.visibility : elsewhere,
-    );
-    if (elsewhere === 'public')
+    const reached = change === 'deleted' ? post.visibility : elsewhere;
+    const servers = await this.serversOf(post, reached);
+    if (reached === 'public')
       servers.push(...(await this.answeredElsewhere(comment)));
     let note: Note;
     try {

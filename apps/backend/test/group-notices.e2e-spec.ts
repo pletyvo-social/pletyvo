@@ -5,6 +5,7 @@ import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import {
   actorUri,
   deliver,
+  remoteHandle,
   signedApi,
   until,
 } from './support/remote-friends.js';
@@ -177,6 +178,45 @@ describe('Notices of groups between servers (e2e)', () => {
           ),
       ).toBe(true);
     }, 20_000);
+
+    it('tells that an answer is gone though the comment it answered went first', async () => {
+      const { owner, api, post, comment } = await setUp(other);
+      const answer = await http()
+        .post(`/api/v1/posts/${post.id}/comments`)
+        .set(owner.auth)
+        .send({ content: 'An answer', replyTo: comment.id })
+        .expect(201);
+      await notice('Create', comment.uri);
+      await api('DELETE', `/comments?uri=${encodeURIComponent(comment.uri)}`);
+      await http()
+        .delete(`/api/v1/posts/${answer.body.id as string}`)
+        .set(owner.auth)
+        .expect(204);
+      const gone = await notice('Delete', comment.uri);
+      expect((gone.object as Received).object).toMatch(
+        new RegExp(`${answer.body.id as string}$`),
+      );
+    });
+
+    it('tells the server of a banned author that a moderator deleted their post', async () => {
+      const { owner, slug, post } = await setUp(other);
+      await http()
+        .patch(
+          `/api/v1/groups/${slug}/members/${encodeURIComponent(remoteHandle(other))}`,
+        )
+        .set(owner.auth)
+        .send({ status: 'banned' })
+        .expect(200);
+      await http()
+        .delete(`/api/v1/posts/${post.id}`)
+        .set(owner.auth)
+        .expect(204);
+      await other.waitFor(
+        (activity) =>
+          activity.type === 'Delete' &&
+          JSON.stringify(activity.object).includes(post.uri),
+      );
+    });
 
     it('says nothing of what they did, of who hides their profile, nor once they left', async () => {
       const { owner, slug, api, post, comment } = await setUp(other);
@@ -478,6 +518,90 @@ describe('Notices of groups between servers (e2e)', () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       await lines(1);
     }, 20_000);
+
+    it('takes nothing a person here is said to have done unless they did, and ends nothing of theirs', async () => {
+      const { db, id, olena, post, comment, announce, undo, lines } =
+        await setUp();
+      const taras = await registerUser(t);
+      const him = actorUri(t, taras);
+      const { id: tarasId } = (await t.app
+        .get(ActorsService)
+        .findLocal(taras.account.username))!;
+      const reaction = {
+        id: `${id}#reactions/1`,
+        type: 'EmojiReact',
+        actor: him,
+        object: comment.uri,
+        content: '🔥',
+      };
+      const share = {
+        id: `${id}#shares/1`,
+        type: 'Announce',
+        actor: him,
+        object: post.uri,
+      };
+      const reactions = () =>
+        db.query(`SELECT emoji FROM post_reactions WHERE post_id = $1`, [
+          comment.id,
+        ]);
+      await announce(reaction, comment.uri);
+      await announce(share, post.uri);
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      expect(await reactions()).toEqual([]);
+      expect(await notificationsOf(olena)).toEqual([]);
+
+      await db.query(
+        `INSERT INTO post_reactions (post_id, actor_id, emoji) VALUES ($1, $2, '👍')`,
+        [comment.id, tarasId],
+      );
+      await announce(reaction, comment.uri, { said: 1000 });
+      await lines(1);
+      await announce(undo(reaction), comment.uri, { said: 2000 });
+      await lines(0);
+      expect(await reactions()).toEqual([{ emoji: '👍' }]);
+
+      // A share of theirs is one line, told here and by the group.
+      const shareId = newId();
+      await db.query(
+        `INSERT INTO posts (id, uri, author_actor_id, wall_actor_id, content_source, content_html, visibility, shared_post_id)
+         VALUES ($1, $2, $3, $3, '', '', 'public', $4)`,
+        [shareId, `${him}/shares/${shareId}`, tarasId, post.id],
+      );
+      await announce(share, post.uri);
+      await lines(1);
+      expect(
+        await db.query(`SELECT 1 FROM notifications WHERE source_key = $1`, [
+          `repost:${shareId}`,
+        ]),
+      ).toHaveLength(1);
+    }, 20_000);
+
+    it('keeps no comment deleted there before its notice was read', async () => {
+      const { db, id, post, ivan, announce, written, lines } = await setUp();
+      const said = written('Deleted already', post.uri);
+      await announce(
+        {
+          id: `${id}#undos/y`,
+          type: 'Delete',
+          actor: ivan,
+          object: said.object.id,
+        },
+        post.uri,
+      );
+      await until(
+        async () =>
+          (
+            (await db.query(`SELECT 1 FROM undone_likes WHERE uri = $1`, [
+              said.object.id,
+            ])) as unknown[]
+          ).length === 1,
+      );
+      await announce(said, post.uri, { said: -60_000 });
+      await lines(0);
+      expect(
+        await db.query(`SELECT 1 FROM posts WHERE uri = $1`, [said.object.id]),
+      ).toEqual([]);
+    });
 
     it('notifies as the person chose here', async () => {
       const { olena, post, announce, like, written, lines } = await setUp();
