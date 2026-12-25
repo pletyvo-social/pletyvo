@@ -1826,7 +1826,9 @@ describe('ConversationsService (database)', () => {
           file.id,
         );
       const theirs = await conversations.attachment(id, seen.id, b.id);
-      expect(theirs.storageKey).toMatch(/^e2ee\/[0-9a-f]{64}$/);
+      expect(theirs.storageKey).toMatch(
+        /^e2ee\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/[0-9a-f]{32}$/,
+      );
       expect(theirs.byteSize).toBe(69);
       expect(await onDisk(theirs.storageKey!)).toBe(true);
       for (const file of [waiting, unseen])

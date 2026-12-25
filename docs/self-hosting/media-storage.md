@@ -76,7 +76,7 @@ A public bucket must allow reading single files only (S3's `s3:GetObject`), neve
 
 ## Encrypted files of messages
 
-Files people send in private messages are encrypted on their device before upload, so the server stores bytes it cannot read. They live in the same storage as pictures, under `e2ee/`, each at a random 64-character name with no extension, and are never processed.
+Files people send in private messages are encrypted on their device before upload, so the server stores bytes it cannot read. They live in the same storage as pictures, under `e2ee/`, each at a random path with no extension (`e2ee/4f1/a09/…/7c/9e2b…`), and are never processed. Files sent before this layout stay directly in `e2ee/` and keep working.
 
 They are served like the rest: by the backend at `/media/e2ee/...` with a private bucket, or straight from `MEDIA_PUBLIC_URL` when it is set. A link gives ciphertext only, and only the two people of a conversation are handed it. The rule above matters here too: a bucket that can be listed gives every link away.
 

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { access, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { encryptFile, generateFileKey } from '@pletyvo/e2ee';
 import type { Env } from '../src/config/env.schema.js';
@@ -121,7 +121,9 @@ describe('Encrypted files in messages (e2e)', () => {
 
     expect(body).toEqual({ url: expect.any(String), size: attachment.size });
     const path = new URL(body.url).pathname;
-    expect(path).toMatch(/^\/media\/e2ee\/[0-9a-f]{64}$/);
+    expect(path).toMatch(
+      /^\/media\/e2ee\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/[0-9a-f]{32}$/,
+    );
     const bytes = await readFile(onDisk(body.url));
     expect(bytes.length).toBe(attachment.size);
     expect(bytes.length).toBeGreaterThan(file.bytes.length);
@@ -139,6 +141,17 @@ describe('Encrypted files in messages (e2e)', () => {
       'public, max-age=31536000, immutable',
     );
     expect(res.headers['content-length']).toBe(String(attachment.size));
+  });
+
+  it('still serves a file stored before the paths had folders', async () => {
+    const flat = `/media/e2ee/${'0f'.repeat(32)}`;
+    const file = onDisk(`http://any.example${flat}`);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, 'ciphertext');
+
+    const res = await http().get(flat).expect(200);
+
+    expect(res.headers['content-type']).toBe('application/octet-stream');
   });
 
   it('gives the link to the two people of the conversation only', async () => {

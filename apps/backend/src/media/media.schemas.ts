@@ -25,7 +25,7 @@ export const fileKeyParamSchema = z
     z.union([variantKeySchema, videoKeySchema, opaqueKeySchema]),
   )
   .describe(
-    'The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `post_videos/{id in folders of three}/video/{token}.mp4` for a video, `e2ee/{64 hex digits}` for an encrypted file of a message.',
+    'The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `post_videos/{id in folders of three}/video/{token}.mp4` for a video, `e2ee/{32 hex digits in folders of three}/{32 hex digits}` for an encrypted file of a message (older ones: `e2ee/{64 hex digits}`).',
   );
 
 /** A picture's id to attach, or `null` to take it away. */

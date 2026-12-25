@@ -7,13 +7,37 @@ import type { Env } from '../config/env.schema.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { IMMUTABLE, MEDIA_DISK } from './media-storage.js';
 
-/** Random bytes in a file's name: 256 bits, so only a link finds it. */
+/** Random bytes in a file's path: 256 bits, so only a link finds it. */
 const NAME_BYTES = 32;
 
-/** The key of a file `OpaqueFiles` stored: only what `put()` makes. */
+/** The hex digits of them that name its folders; the rest name the file. */
+const FOLDER_DIGITS = 32;
+
+/**
+ * Where a new file goes: `e2ee/{32 hex digits in folders of three}/{32 more}`,
+ * laid out as pictures are (`newStorageKey`), which keeps each folder of a
+ * local disk small. All of it is random: nothing in it tells when or whose.
+ */
+function newOpaqueKey(): string {
+  const name = randomBytes(NAME_BYTES).toString('hex');
+  const folders = name
+    .slice(0, FOLDER_DIGITS)
+    .match(/.{1,3}/g)!
+    .join('/');
+  return `e2ee/${folders}/${name.slice(FOLDER_DIGITS)}`;
+}
+
+/**
+ * The key of a file `OpaqueFiles` stored: what `put()` makes, or made
+ * before it used folders (`e2ee/{64 hex digits}`), as those files stay
+ * where they are.
+ */
 export const opaqueKeySchema = z
   .string()
-  .regex(/^e2ee\/[0-9a-f]{64}$/, 'Not an encrypted file');
+  .regex(
+    /^e2ee\/(?:(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/[0-9a-f]{32}|[0-9a-f]{64})$/,
+    'Not an encrypted file',
+  );
 
 /**
  * Files the server can't read, on the media disk: what people's devices
@@ -39,7 +63,7 @@ export class OpaqueFiles {
 
   /** Stores the bytes under a new random key, which it answers. */
   async put(bytes: Buffer): Promise<string> {
-    const key = `e2ee/${randomBytes(NAME_BYTES).toString('hex')}`;
+    const key = newOpaqueKey();
     await this.disk.put(key, bytes, {
       contentType: 'application/octet-stream',
       cacheControl: IMMUTABLE,
