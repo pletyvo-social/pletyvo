@@ -64,6 +64,13 @@ export class PendingPost {
   @Column('smallint', { default: 0 })
   attempts: number;
 
+  /**
+   * When it was first sent to its group's server, for a wall there. It may
+   * be published there from then on, so it can't be taken back.
+   */
+  @Column('timestamptz', { name: 'sent_at', nullable: true })
+  sentAt: Date | null;
+
   @Index('pending_posts_created_at_idx')
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

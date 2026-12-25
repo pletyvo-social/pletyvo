@@ -1,5 +1,5 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, readdir, readFile, writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema.js';
 import {
@@ -101,6 +101,74 @@ describe('VideoProcessor', { timeout: 30_000 }, () => {
       pix_fmt: 'yuv420p',
       color_transfer: 'bt709',
     });
+  });
+
+  it('converts HDR that names only its transfer curve', async () => {
+    const hdr = await testVideo('untold.mp4', [
+      '-an',
+      '-c:v',
+      'libx265',
+      '-pix_fmt',
+      'yuv420p10le',
+      '-x265-params',
+      'log-level=error:transfer=smpte2084',
+    ]);
+    const [stream] = (await probe(hdr)).streams;
+    expect(stream).toMatchObject({ color_transfer: 'smpte2084' });
+    expect(stream).not.toMatchObject({ color_primaries: 'bt2020' });
+    const { streams } = await probe((await processed(hdr)).bytes);
+    expect(streams[0]).toMatchObject({
+      codec_name: 'h264',
+      color_transfer: 'bt709',
+    });
+  });
+
+  it('takes the first frame of a picture that ends before its sound', async () => {
+    const still = await testVideo(
+      'still.mp4',
+      ['-vf', 'trim=end_frame=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
+      { seconds: 5 },
+    );
+    const video = await processed(still);
+    expect(video.durationMs).toBeGreaterThan(4000);
+    expect(video.poster.variants.full).toMatchObject({ width: 320 });
+  });
+
+  it('says nothing of the file when the disk is full', async () => {
+    const bytes = await phoneVideo();
+    await inTempDir(async (bin) => {
+      const tool = join(bin, 'ffmpeg');
+      await writeFile(
+        tool,
+        '#!/bin/sh\necho "Error writing trailer: No space left on device" >&2\nexit 228\n',
+      );
+      await chmod(tool, 0o755);
+      vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH}`);
+      try {
+        const error: unknown = await processed(bytes).catch((e: unknown) => e);
+        expect(error).toMatchObject({
+          message: expect.stringContaining('no disk space'),
+        });
+        expect(error).not.toHaveProperty('errorCode');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  it('says nothing of the file when a tool takes too long', async () => {
+    const processor = new VideoProcessor({
+      get: (key: string) => (key === 'VIDEO_MAX_MB' ? 100 : '30m'),
+    } as unknown as ConfigService<Env, true>);
+    const endless = ['-v', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc'];
+    await expect(
+      processor['run'](
+        'ffmpeg',
+        [...endless, '-f', 'null', '-'],
+        signal(),
+        300,
+      ),
+    ).rejects.toThrow('took over 0.3 s');
   });
 
   it('refuses one too long', async () => {

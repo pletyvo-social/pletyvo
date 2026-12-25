@@ -189,10 +189,10 @@ A post with photos or videos is published in two steps, so that no request carri
 
 1. **Upload.** `UploadsService` (`src/media`) signs a link for one file of a stated type and size, to `to_process/{actor}/{random name}`. The browser `PUT`s the file there: to S3 directly, or to the app (`/uploads/file`) when files are kept on a local disk.
 2. **Post.** `POST /walls/:wall/pending-posts` takes the post's fields and the paths of its uploads. `PendingPostsService` checks that the person may write there and that the files are theirs, stores a `pending_posts` row and queues it: on `pending-posts-videos` when it has a video, on `pending-posts-photos` otherwise, so photos don't wait behind videos.
-3. **Processing.** The worker downloads each file, checks what it really is, and makes WebP of a photo (`image-processing.ts`) or MP4 and a poster of a video (`VideoProcessor`, with `ffmpeg`). It then publishes through `PostsService`, which checks the rights again, and deletes the row and the originals.
-4. **Failure.** What can't get better (a broken file, a wall closed meanwhile) deletes the pending post at once and leaves its author a `post_failed` notification with its text. Anything else is tried again, six times in all.
+3. **Processing.** The worker downloads each file, checks what it really is, and makes WebP of a photo (`image-processing.ts`) or MP4 and a poster of a video (`VideoProcessor`, with `ffmpeg`). It then publishes through `PostsService`, which checks the rights again, and deletes the row and the originals. For a group on another server it first marks the row as sent (`sent_at`): from then on the author can't take the post back.
+4. **Failure.** What can't get better (a broken file, a wall closed meanwhile) deletes the pending post at once and leaves its author a `post_failed` notification with its text. Anything else, a full disk included, is tried again, six times in all.
 
-A pending post is never in `posts`, so no feed, search or federation can show it; its author lists theirs at `/pending-posts`. A job every five minutes queues again those whose job was lost. Comments, albums, avatars, covers and stickers still upload through `/media`.
+A pending post is never in `posts`, so no feed, search or federation can show it; its author lists theirs at `/pending-posts`. A job every five minutes queues again those whose job was lost. A published one leaves its draft id in `published_drafts` for a week, so the same draft sent again after a lost answer isn't posted twice. With files on a local disk and `LOCAL_UPLOADS_CLEANUP=true`, `UploadsCleanup` deletes uploads no post took within a day. Comments, albums, avatars, covers and stickers still upload through `/media`.
 
 ## People across Pletyvo servers
 

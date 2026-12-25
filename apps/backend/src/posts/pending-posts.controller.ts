@@ -91,6 +91,10 @@ export class PendingPostsController {
         POST_NOT_FOUND:
           'No such pending post of the user’s: published already, or failed.',
       },
+      [HttpStatus.CONFLICT]: {
+        POST_ALREADY_SENT:
+          'It is for a group on another server and was sent there, so it may be published already.',
+      },
     },
   })
   @Can.Anyone()

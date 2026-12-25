@@ -65,8 +65,11 @@ export class Media {
   @Column('integer')
   height: number;
 
-  /** Bytes of the `full` variant, or of the video. */
-  @Column('integer')
+  /** Bytes of the `full` variant, or of the video (which may pass 2 GiB). */
+  @Column('bigint', {
+    // `pg` gives a bigint as text.
+    transformer: { from: Number, to: (value: number) => value },
+  })
   size: number;
 
   /** How long a video is; null for a picture. */

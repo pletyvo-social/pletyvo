@@ -123,6 +123,19 @@ export class UploadsService {
     }
   }
 
+  /** The uploads last written before `cutoff`, a page at a time. */
+  async *writtenBefore(cutoff: Date): AsyncGenerator<string[]> {
+    let cursor: string | undefined;
+    do {
+      const page = await this.disk.list({ prefix: `${TO_PROCESS}/`, cursor });
+      const old = page.entries.filter(
+        ({ lastModified }) => lastModified < cutoff,
+      );
+      if (old.length > 0) yield old.map(({ key }) => key);
+      cursor = page.cursor;
+    } while (cursor);
+  }
+
   private maxBytes(path: string): number {
     return isVideoPath(path) ? this.maxVideoBytes : MAX_UPLOAD_BYTES;
   }

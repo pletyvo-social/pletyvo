@@ -154,6 +154,9 @@ const baseSchema = z.object({
   // Where videos are converted: needs room for a few of the largest ones.
   // Emptied after each; on disk rather than in memory.
   MEDIA_WORK_DIR: unsetIfEmpty(z.string().min(1).default('./var/work')),
+  // With MEDIA_STORAGE=local: whether files uploaded for a post that was
+  // never sent are deleted once a day old. On S3 a lifecycle rule does that.
+  LOCAL_UPLOADS_CLEANUP: unsetIfEmpty(z.stringbool().default(false)),
   // Where the stored files are public, when they are: a CDN, an R2 custom
   // domain, a public bucket, a web server over MEDIA_DIR. Media links then
   // point there, `{MEDIA_PUBLIC_URL}/{key}`. Unset: the app serves them at

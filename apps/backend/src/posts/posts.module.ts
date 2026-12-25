@@ -41,6 +41,9 @@ import {
 } from './pending-posts.processors.js';
 import { PendingPosts } from './pending-posts.service.js';
 import { PostsService } from './posts.service.js';
+import { PublishedDraft } from './published-draft.entity.js';
+import { PublishedDrafts } from './published-drafts.js';
+import { UploadsCleanup } from './uploads.cleanup.js';
 import { WallsService } from './walls.service.js';
 
 @Module({
@@ -51,6 +54,7 @@ import { WallsService } from './walls.service.js';
       PostLike,
       PostReaction,
       PendingPost,
+      PublishedDraft,
       User,
       // WallsService.visibleOf: many walls at once.
       Actor,
@@ -91,6 +95,8 @@ import { WallsService } from './walls.service.js';
     WallsService,
     PostPolicy,
     PendingPosts,
+    PublishedDrafts,
+    UploadsCleanup,
     PendingPostsJobs,
     PendingPhotosProcessor,
     PendingVideosProcessor,

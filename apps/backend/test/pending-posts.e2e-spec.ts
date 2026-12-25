@@ -1,5 +1,10 @@
+import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
+import { NotificationsService } from '../src/notifications/notifications.service.js';
+import type { Env } from '../src/config/env.schema.js';
 import { PendingPosts } from '../src/posts/pending-posts.service.js';
+import { PublishedDrafts } from '../src/posts/published-drafts.js';
+import { UploadsCleanup } from '../src/posts/uploads.cleanup.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
 import { until } from './support/remote-friends.js';
@@ -183,6 +188,50 @@ describe('Pending posts (e2e)', () => {
     expect([202, 400]).toContain(first.status);
     await processed(ivan);
     expect(await wallOf(ivan)).toHaveLength(1);
+
+    // Sent again though published, as when the answer was lost.
+    const { body } = await send(ivan, [{ path }], { draftId }).expect(202);
+    expect(body).toMatchObject({ wall: ivan.account.username, photos: 1 });
+    expect(await pending(ivan)).toEqual([]);
+    expect(await wallOf(ivan)).toHaveLength(1);
+    // Someone else's draft of that id is another.
+    await send(olena, [{ path }], { draftId }).expect(400);
+  });
+
+  it('keeps a failed post until its author is told', async () => {
+    const path = await upload(olena, 'video/mp4', Buffer.from('no video'));
+    const service = t.app.get(PendingPosts);
+    const jobs = vi.spyOn(service['jobs'], 'add').mockResolvedValue(undefined);
+    const { body } = await send(olena, [{ path }], {
+      content: 'Not lost',
+    }).expect(202);
+    jobs.mockRestore();
+    const notify = vi
+      .spyOn(t.app.get(NotificationsService), 'notify')
+      .mockRejectedValueOnce(new Error('The database is away'));
+    const { signal } = new AbortController();
+    await expect(service.process(body.id, signal)).rejects.toThrow('away');
+    notify.mockRestore();
+    expect(await pending(olena)).toHaveLength(1);
+
+    await service.process(body.id, signal);
+    expect(await pending(olena)).toEqual([]);
+    const { items } = await get(olena, '/notifications');
+    expect(items[0].failedPost.text).toBe('Not lost');
+  });
+
+  it('shows a video over 2 GiB with its size', async () => {
+    const [{ id, size }] = await sql<{ id: string; size: string }>(
+      `SELECT id, size FROM media WHERE kind = 'post_video' LIMIT 1`,
+    );
+    const resize = (to: string | number) =>
+      sql('UPDATE media SET size = $1 WHERE id = $2', [to, id]);
+    await resize(3 * 1024 ** 3);
+    const sizes = (await wallOf(olena)).flatMap(({ media }) =>
+      media.map(({ video }) => video?.size),
+    );
+    expect(sizes).toContain(3 * 1024 ** 3);
+    await resize(size);
   });
 
   it('publishes nothing that was taken back', async () => {
@@ -288,5 +337,43 @@ describe('Pending posts (e2e)', () => {
       mediaType: 'video/mp4',
       url: expect.stringMatching(/\.mp4$/),
     });
+  });
+
+  // Last: they move the clock on.
+  it('deletes uploads never sent, a day later and only when asked to', async () => {
+    const unsent = await upload(ivan, 'image/jpeg', photo);
+    const waiting = await upload(ivan, 'image/jpeg', photo);
+    const service = t.app.get(PendingPosts);
+    const jobs = vi.spyOn(service['jobs'], 'add').mockResolvedValue(undefined);
+    await send(ivan, [{ path: waiting }]).expect(202);
+    jobs.mockRestore();
+    const cleanup = (env: Record<string, unknown>) =>
+      new UploadsCleanup(service['pending'], service['uploads'], t.clock, {
+        get: (key: string) => env[key],
+      } as unknown as ConfigService<Env, true>);
+    const on = { MEDIA_STORAGE: 'local', LOCAL_UPLOADS_CLEANUP: true };
+    const there = (path: string) =>
+      service['uploads']
+        .writtenBefore(new Date(t.clock.now() + 1000))
+        .next()
+        .then(({ value }) => (value as string[]).includes(path));
+
+    expect(await cleanup(on).run()).toBe(0);
+    t.clock.advance(25 * 60 * 60 * 1000);
+    expect(await t.app.get(UploadsCleanup).run()).toBe(0);
+    expect(await cleanup({ ...on, MEDIA_STORAGE: 's3' }).run()).toBe(0);
+    expect(await there(unsent)).toBe(true);
+
+    expect(await cleanup(on).run()).toBeGreaterThan(0);
+    expect(await there(unsent)).toBe(false);
+    expect(await there(waiting)).toBe(true);
+  });
+
+  it('forgets published drafts after a week', async () => {
+    const drafts = t.app.get(PublishedDrafts);
+    t.clock.advance(5 * 24 * 60 * 60 * 1000);
+    expect(await drafts.cleanUp()).toBe(0);
+    t.clock.advance(2 * 24 * 60 * 60 * 1000);
+    expect(await drafts.cleanUp()).toBeGreaterThan(0);
   });
 });

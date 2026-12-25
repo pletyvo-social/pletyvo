@@ -166,6 +166,7 @@ erDiagram
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
   users ||--o{ pending_posts : "user_id"
+  users ||--o{ published_drafts : "user_id"
   posts ||--o{ post_reactions : "post_id"
   actors ||--o{ post_reactions : "actor_id"
   actors {
@@ -197,6 +198,14 @@ erDiagram
     jsonb input "поля допису"
     jsonb files "шляхи в to_process/"
     smallint attempts
+    timestamptz sent_at
+    timestamptz created_at
+  }
+  published_drafts {
+    uuid user_id PK, FK
+    uuid draft_id PK
+    uuid pending_id
+    text wall
     timestamptz created_at
   }
   post_media {
@@ -211,7 +220,7 @@ erDiagram
     text mime
     integer width
     integer height
-    integer size
+    bigint size
     integer duration_ms
     text blurhash
     text alt_text
@@ -492,7 +501,11 @@ erDiagram
 
 ### `pending_posts`
 
-Пост із фото чи відео чекає тут, доки його файли не оброблено ([як](./architecture#фото-й-відео-дописів)): `wall` та `input` — те, що надіслав автор, `files` — завантажені файли, `attempts` — скільки було спроб. Рядок зникає, коли пост опубліковано, скасовано або він не вдався. Невдалий лишає сповіщення `post_failed`: текст поста — у `failed_post_text`, причина — у `failure`.
+Пост із фото чи відео чекає тут, доки його файли не оброблено ([як](./architecture#фото-й-відео-дописів)): `wall` та `input` — те, що надіслав автор, `files` — завантажені файли, `attempts` — скільки було спроб. Рядок зникає, коли пост опубліковано, скасовано або він не вдався. Невдалий лишає сповіщення `post_failed`: текст поста — у `failed_post_text`, причина — у `failure`. `sent_at` заповнюється, коли допис для групи на іншому сервері надіслано туди; після цього автор уже не може його забрати.
+
+### `published_drafts`
+
+Опублікований допис, що чекав, зберігається тиждень за `user_id` і `draft_id`: та сама чернетка, надіслана знову після втраченої відповіді, отримує ту саму відповідь і не публікується двічі. `pending_id` і `wall` — з рядка `pending_posts`.
 
 ### `post_reactions`
 

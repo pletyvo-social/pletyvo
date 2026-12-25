@@ -30,10 +30,12 @@ const CLEANUPS = [
   'message-retention-cleanup',
   'notifications-cleanup',
   'pending-posts-requeue',
+  'published-drafts-cleanup',
   'outbox-dead-letters-cleanup',
   'refresh-token-cleanup',
   'retry-media-deletions',
   'undone-likes-cleanup',
+  'uploads-cleanup',
   'relayed-writes-cleanup',
 ];
 

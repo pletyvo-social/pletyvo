@@ -50,6 +50,12 @@ const HDR_TRANSFERS = ['smpte2084', 'arib-std-b67'];
 const TONE_MAP =
   'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
+/**
+ * What a tool says when the server has no room, whatever it was given:
+ * nothing about the file.
+ */
+const NO_ROOM = /No space left on device|Disk quota exceeded/;
+
 const invalid = () =>
   new AppException(
     HttpStatus.BAD_REQUEST,
@@ -67,6 +73,8 @@ const probeSchema = z.object({
       width: z.int().optional(),
       height: z.int().optional(),
       color_transfer: z.string().optional(),
+      color_primaries: z.string().optional(),
+      color_space: z.string().optional(),
       disposition: z.object({ attached_pic: z.int() }).partial().optional(),
     }),
   ),
@@ -76,7 +84,12 @@ const probeSchema = z.object({
 interface Probed {
   /** Null when the file doesn't say (a recording by a browser). */
   durationMs: number | null;
-  video: { codec: string; pixels: string; hdr: boolean };
+  video: {
+    codec: string;
+    pixels: string;
+    /** The filters that make HDR of it what every screen shows; null when it isn't HDR. */
+    toneMap: string | null;
+  };
   sides: { long: number; short: number };
   audio: string | null;
 }
@@ -164,7 +177,7 @@ export class VideoProcessor {
         '-dn',
         ...(fits
           ? ['-c:v', 'copy']
-          : encodeVideo(video.hdr, this.maxRate(probed.durationMs))),
+          : encodeVideo(video.toneMap, this.maxRate(probed.durationMs))),
         ...(audio === 'aac'
           ? ['-c:a', 'copy']
           : ['-c:a', 'aac', '-b:a', String(AUDIO_RATE), '-ac', '2']),
@@ -184,9 +197,27 @@ export class VideoProcessor {
     const made = await this.probe(path, signal);
     if (!made.durationMs) throw invalid();
     this.checkDuration(made.durationMs);
-    // A moment in, as many videos start black.
+    // A moment in, as many videos start black; the first frame when the
+    // picture ends before that and only sound goes on.
     const at = Math.min(1000, made.durationMs / 2) / 1000;
-    const frame = await this.run(
+    let frame = await this.frame(path, at, signal);
+    if (frame.length === 0) frame = await this.frame(path, 0, signal);
+    if (frame.length === 0) throw invalid();
+    return {
+      path,
+      size: (await stat(path)).size,
+      durationMs: made.durationMs,
+      poster: await processImage(frame, 'post_video'),
+    };
+  }
+
+  /** The frame `at` seconds in, as PNG; empty when the picture has ended by then. */
+  private frame(
+    path: string,
+    at: number,
+    signal: AbortSignal,
+  ): Promise<Buffer> {
+    return this.run(
       'ffmpeg',
       [
         '-nostdin',
@@ -211,13 +242,6 @@ export class VideoProcessor {
       signal,
       PROBE_TIMEOUT_MS,
     ).catch(asInvalid);
-    if (frame.length === 0) throw invalid();
-    return {
-      path,
-      size: (await stat(path)).size,
-      durationMs: made.durationMs,
-      poster: await processImage(frame, 'post_video'),
-    };
   }
 
   /**
@@ -273,7 +297,7 @@ export class VideoProcessor {
       video: {
         codec: video.codec_name,
         pixels: video.pix_fmt ?? '',
-        hdr: HDR_TRANSFERS.includes(video.color_transfer ?? ''),
+        toneMap: toneMap(video),
       },
       sides: {
         long: Math.max(video.width, video.height),
@@ -286,7 +310,8 @@ export class VideoProcessor {
   /**
    * Runs a tool; what it wrote to its output. ToolFailed when it ended with
    * an error of its own; any other error (not installed, stopped by
-   * `signal`, killed by the system) says nothing about the file.
+   * `signal`, killed by the system, out of time or of disk space) says
+   * nothing about the file.
    */
   private run(
     tool: 'ffmpeg' | 'ffprobe',
@@ -330,7 +355,11 @@ export class VideoProcessor {
       child.on('close', (code) => {
         clearTimeout(timer);
         if (code === 0) done(Buffer.concat(chunks));
-        else if (code !== null || timedOut || size > MAX_OUTPUT_BYTES)
+        else if (timedOut)
+          fail(new Error(`${tool} took over ${timeoutMs / 1000} s`));
+        else if (NO_ROOM.test(errors))
+          fail(new Error(`${tool} had no disk space left: ${errors}`));
+        else if (code !== null || size > MAX_OUTPUT_BYTES)
           fail(new ToolFailed(`${tool} ended with ${code}: ${errors}`));
         else fail(new Error(`${tool} was killed`));
       });
@@ -338,8 +367,29 @@ export class VideoProcessor {
   }
 }
 
+/** Null for a video that isn't HDR. */
+function toneMap({
+  color_transfer: transfer = '',
+  color_primaries: primaries = 'unknown',
+  color_space: space = 'unknown',
+}: {
+  color_transfer?: string;
+  color_primaries?: string;
+  color_space?: string;
+}): string | null {
+  if (!HDR_TRANSFERS.includes(transfer)) return null;
+  // zscale converts nothing whose colours it isn't told: HDR's are BT.2020.
+  const untold = [
+    ...(primaries === 'unknown' ? ['color_primaries=bt2020'] : []),
+    ...(space === 'unknown' ? ['colorspace=bt2020nc'] : []),
+  ];
+  return untold.length > 0
+    ? `setparams=${untold.join(':')},${TONE_MAP}`
+    : TONE_MAP;
+}
+
 /** At most 1080p, lying or standing, with even sides, as H.264 needs. */
-function encodeVideo(hdr: boolean, maxRate: number): string[] {
+function encodeVideo(toneMap: string | null, maxRate: number): string[] {
   const { long, short } = MAX_VIDEO_SIDES;
   const scale =
     `scale=w='if(gte(iw,ih),min(${long},iw),min(${short},iw))'` +
@@ -347,7 +397,7 @@ function encodeVideo(hdr: boolean, maxRate: number): string[] {
     ':force_original_aspect_ratio=decrease:force_divisible_by=2';
   return [
     '-vf',
-    [...(hdr ? [TONE_MAP] : []), scale, 'format=yuv420p'].join(','),
+    [...(toneMap ? [toneMap] : []), scale, 'format=yuv420p'].join(','),
     '-c:v',
     'libx264',
     '-preset',

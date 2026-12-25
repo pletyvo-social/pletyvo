@@ -52,7 +52,7 @@ import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
-import { PendingPost } from './pending-post.entity.js';
+import { markPublished, markSent } from './published-drafts.js';
 import { PostLike } from './post-like.entity.js';
 import { PostReaction } from './post-reaction.entity.js';
 import { PostMedia } from './post-media.entity.js';
@@ -211,17 +211,19 @@ export class PostsService {
     input: CreatePostInput,
     { stickerCopy = null, draft, pendingId }: WrittenElsewhere = {},
   ): Promise<PostView> {
-    if (user.id && this.remoteGroups.address(wallName))
-      return this.createThere(user, wallName, input, {
+    if (user.id && this.remoteGroups.address(wallName)) {
+      if (pendingId && !(await markSent(this.db.manager, pendingId)))
+        throw new PendingPostGone();
+      const made = await this.createThere(user, wallName, input, {
         videos: pendingId !== undefined,
       });
+      if (pendingId) await markPublished(this.db.manager, pendingId);
+      return made;
+    }
     const wall = await this.openWall(user, wallName);
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
-      if (
-        pendingId &&
-        !(await manager.delete(PendingPost, { id: pendingId })).affected
-      )
+      if (pendingId && !(await markPublished(manager, pendingId)))
         throw new PendingPostGone();
       await this.writtenOnce(manager, user, wall.actor.id, id, draft);
       const author = await this.postAs.resolve(manager, user, wall, input.as, {

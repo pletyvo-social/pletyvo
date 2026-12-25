@@ -52,6 +52,7 @@
     "tooManyPending": "{max} of your posts are still being processed. Wait for one to finish.",
     "wallClosed": "You can't post on this wall.",
     "wallNotFound": "This wall doesn't exist.",
+    "alreadySent": "This post has already been sent to the group's server. Once it appears there, you can delete it.",
     "notShareable": "This post can't be shared: only public posts can.",
     "notPinnable": "Only a post written as the group can be pinned, and only by its moderators.",
     "reactionOnlyOnComments": "Only comments take reactions.",

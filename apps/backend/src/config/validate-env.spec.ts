@@ -66,6 +66,7 @@ describe('validateEnv', () => {
       VIDEO_MAX_MB: 100,
       VIDEO_MAX_DURATION: '30m',
       MEDIA_WORK_DIR: './var/work',
+      LOCAL_UPLOADS_CLEANUP: false,
       S3_REGION: 'us-east-1',
       S3_FORCE_PATH_STYLE: false,
       DEFAULT_LOCALE: 'uk',

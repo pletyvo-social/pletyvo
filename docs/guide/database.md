@@ -166,6 +166,7 @@ erDiagram
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
   users ||--o{ pending_posts : "user_id"
+  users ||--o{ published_drafts : "user_id"
   posts ||--o{ post_reactions : "post_id"
   actors ||--o{ post_reactions : "actor_id"
   actors {
@@ -197,6 +198,14 @@ erDiagram
     jsonb input "the post's fields"
     jsonb files "paths under to_process/"
     smallint attempts
+    timestamptz sent_at
+    timestamptz created_at
+  }
+  published_drafts {
+    uuid user_id PK, FK
+    uuid draft_id PK
+    uuid pending_id
+    text wall
     timestamptz created_at
   }
   post_media {
@@ -211,7 +220,7 @@ erDiagram
     text mime
     integer width
     integer height
-    integer size
+    bigint size
     integer duration_ms
     text blurhash
     text alt_text
@@ -492,7 +501,11 @@ Who may read a post is decided in one place for queries, `whereVisible()` in `sr
 
 ### `pending_posts`
 
-A post with photos or videos waits here until its files are processed ([how](./architecture#photos-and-videos-of-posts)): `wall` and `input` are what its author sent, `files` the uploads, `attempts` the tries so far. The row goes once the post is published, taken back or failed. A failed one leaves a `post_failed` notification, with the post's text in `failed_post_text` and the reason in `failure`.
+A post with photos or videos waits here until its files are processed ([how](./architecture#photos-and-videos-of-posts)): `wall` and `input` are what its author sent, `files` the uploads, `attempts` the tries so far. The row goes once the post is published, taken back or failed. A failed one leaves a `post_failed` notification, with the post's text in `failed_post_text` and the reason in `failure`. `sent_at` is set once a post for a group on another server is sent there; its author can't take it back after that.
+
+### `published_drafts`
+
+A pending post that was published, kept a week by its `user_id` and `draft_id`: the same draft sent again after a lost answer is answered as accepted and isn't posted twice. `pending_id` and `wall` are those of the `pending_posts` row.
 
 ### `post_reactions`
 

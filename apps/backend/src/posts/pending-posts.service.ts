@@ -4,7 +4,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { IsNull, LessThan, Repository } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
 import { Clock } from '../common/clock.js';
@@ -25,6 +25,7 @@ import {
 import type { PendingPostInput } from './post.schemas.js';
 import type { PendingPostView } from './post.views.js';
 import { PendingPostGone, PostsService } from './posts.service.js';
+import { PublishedDrafts } from './published-drafts.js';
 
 /** Posts one person may have waiting at once. */
 export const MAX_PENDING_POSTS = 10;
@@ -39,11 +40,21 @@ const PASSING: readonly string[] = [
   'TOO_MANY_REQUESTS',
 ];
 
+/** What is shown of a pending post. */
+type Shown = Pick<PendingPost, 'id' | 'wall' | 'input' | 'files' | 'createdAt'>;
+
 const notFound = () =>
   new AppException(
     HttpStatus.NOT_FOUND,
     'POST_NOT_FOUND',
     'errors.posts.notFound',
+  );
+
+const sentAlready = () =>
+  new AppException(
+    HttpStatus.CONFLICT,
+    'POST_ALREADY_SENT',
+    'errors.posts.alreadySent',
   );
 
 /** Whether a failure is about the post itself, so trying again changes nothing. */
@@ -66,6 +77,7 @@ export class PendingPosts {
     @InjectRepository(PendingPost)
     private readonly pending: Repository<PendingPost>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly published: PublishedDrafts,
     private readonly posts: PostsService,
     private readonly profiles: ProfilesService,
     private readonly media: MediaService,
@@ -81,7 +93,7 @@ export class PendingPosts {
    * Takes a post whose files are uploaded, and has them processed. Whether
    * the person may write there is checked now, so they hear of it at once,
    * and again when it is published. The same draft sent again is answered
-   * as it is.
+   * as it is, or was, when it is published by now.
    */
   async create(
     user: User,
@@ -90,6 +102,9 @@ export class PendingPosts {
   ): Promise<PendingPostView> {
     const before = await this.pending.findOneBy({ userId: user.id, draftId });
     if (before) return this.viewOne(before, user);
+    // Looked for after the pending one: it goes from there to here.
+    const done = await this.published.find(user.id, draftId);
+    if (done) return this.viewOne({ ...done, input, files: uploads }, user);
     const paths = uploads.map(({ path }) => path);
     const wall = await this.posts.writableWall(user, wallName, {
       videos: paths.some(isVideoPath),
@@ -148,11 +163,18 @@ export class PendingPosts {
     );
   }
 
-  /** Takes a pending post back: it isn't published. */
+  /** Takes a pending post back: it isn't published. A 409 once another server may have it. */
   async cancel(user: User, id: string): Promise<void> {
     const row = await this.pending.findOneBy({ id, userId: user.id });
-    const { affected } = await this.pending.delete({ id, userId: user.id });
-    if (!row || !affected) throw notFound();
+    const { affected } = await this.pending.delete({
+      id,
+      userId: user.id,
+      sentAt: IsNull(),
+    });
+    if (!row || !affected)
+      throw (await this.pending.existsBy({ id, userId: user.id }))
+        ? sentAlready()
+        : notFound();
     this.activity.record('pending_post.cancelled', {
       userId: user.id,
       actorId: user.actorId,
@@ -195,7 +217,8 @@ export class PendingPosts {
         { pendingId: id },
       );
     } catch (error) {
-      if (error instanceof PendingPostGone) return;
+      // Taken back, or its draft is published already.
+      if (error instanceof PendingPostGone) return this.remove(row);
       if (stopping.aborted) {
         // Not the post's fault: this try doesn't count.
         await this.pending.decrement({ id }, 'attempts', 1);
@@ -280,8 +303,8 @@ export class PendingPosts {
     this.logger.warn(
       `Pending post ${row.id} can't be published: ${error instanceof Error ? error.message : String(error)}`,
     );
-    // Told first: should this end here, the next try tells it once more,
-    // which is still told once (its source key).
+    // Told first: should that fail, or this end here, the post stays and the
+    // next try tells it again, which is still told once (its source key).
     await this.events.emitAsync(PENDING_POST_EVENTS.failed, {
       pendingId: row.id,
       actorId: user.actorId,
@@ -302,18 +325,12 @@ export class PendingPosts {
     await this.uploads.discard(row.files.map(({ path }) => path));
   }
 
-  private async viewOne(
-    row: PendingPost,
-    user: User,
-  ): Promise<PendingPostView> {
+  private async viewOne(row: Shown, user: User): Promise<PendingPostView> {
     return (await this.views([row], user))[0];
   }
 
-  private async views(
-    rows: PendingPost[],
-    user: User,
-  ): Promise<PendingPostView[]> {
-    const authorOf = (row: PendingPost) => row.input.as ?? user.actorId;
+  private async views(rows: Shown[], user: User): Promise<PendingPostView[]> {
+    const authorOf = (row: Shown) => row.input.as ?? user.actorId;
     const authors = await this.profiles.summaries([
       ...new Set([user.actorId, ...rows.map(authorOf)]),
     ]);

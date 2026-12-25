@@ -317,6 +317,25 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
     });
   });
 
+  it('takes no video back once its group’s server may have it', async () => {
+    const { handle, olena } = await member();
+    let asked = false;
+    next = () => {
+      asked = true;
+      return { status: 503 };
+    };
+    const { body } = await sendVideo(handle, olena);
+    await until(async () => asked);
+    const cancel = () =>
+      http().delete(`/api/v1/pending-posts/${body.id}`).set(olena.auth);
+    const refused = await cancel();
+    expect(refused.status).toBe(409);
+    expect(refused.body.errorCode).toBe('POST_ALREADY_SENT');
+    next = null;
+    await sql('DELETE FROM pending_posts WHERE id = $1', [body.id]);
+    expect((await cancel()).status).toBe(404);
+  });
+
   it('shows a video someone posted there, copied in the background', async () => {
     const { slug, handle, olena } = await member();
     a.serveBytes('/media/clip.mp4', await phoneVideo());

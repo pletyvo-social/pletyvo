@@ -48,7 +48,7 @@ import {
 /**
  * Turns other modules' events into notifications. Each runs after the
  * change is committed, on its own: a failure is logged and never fails the
- * request that made the change.
+ * request that made the change (`pendingPostFailed` aside).
  */
 @Injectable()
 export class NotificationListeners {
@@ -129,18 +129,20 @@ export class NotificationListeners {
     });
   }
 
-  /** A post whose photos or videos couldn't be processed tells its author. */
-  @OnEvent(PENDING_POST_EVENTS.failed)
+  /**
+   * A post whose photos or videos couldn't be processed tells its author.
+   * Unlike the others, a failure here reaches who emitted the event: the
+   * post, with its text, is deleted only once this is written.
+   */
+  @OnEvent(PENDING_POST_EVENTS.failed, { suppressErrors: false })
   pendingPostFailed(event: PendingPostFailedEvent): Promise<void> {
-    return this.safely(() =>
-      this.notify({
-        type: 'post_failed',
-        recipientActorId: event.actorId,
-        actorId: event.actorId,
-        sourceKey: `post_failed:${event.pendingId}`,
-        failedPost: { text: event.text, reason: event.failure },
-      }),
-    );
+    return this.notify({
+      type: 'post_failed',
+      recipientActorId: event.actorId,
+      actorId: event.actorId,
+      sourceKey: `post_failed:${event.pendingId}`,
+      failedPost: { text: event.text, reason: event.failure },
+    });
   }
 
   @OnEvent(POST_EVENTS.deleted)

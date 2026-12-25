@@ -58,7 +58,7 @@ Videos are converted with `ffmpeg`, which the image includes. One already in H.2
 `VIDEO_MAX_MB` (100) and `VIDEO_MAX_DURATION` (30 minutes) limit a video. A file being processed is kept in the `work` volume (`MEDIA_WORK_DIR`): leave room there for several times `VIDEO_MAX_MB`.
 
 ::: tip Uploads nobody posted
-A file uploaded for a post that was never sent stays in `to_process/`. On S3, a lifecycle rule that deletes objects under `to_process/` after a few days removes them; make it no shorter, as a post still waiting needs its files. With `S3_PREFIX`, that folder is inside it.
+A file uploaded for a post that was never sent stays in `to_process/`. On S3, a lifecycle rule that deletes objects under `to_process/` after a few days removes them; make it no shorter, as a post still waiting needs its files. With `S3_PREFIX`, that folder is inside it. With local storage, set `LOCAL_UPLOADS_CLEANUP=true`: every hour, the backend then deletes those over a day old. It is off by default.
 :::
 
 ::: warning Originals carry their metadata
