@@ -51,6 +51,8 @@ export interface NotifyInput {
   sourceKey: string;
   /** The activity's id, when it came from another server. */
   activityUri?: string | null;
+  /** For `post_failed`. */
+  failedPost?: { text: string | null; reason: string };
 }
 
 /**
@@ -108,6 +110,8 @@ interface LatestRow {
   comment_id: string | null;
   group_id: string | null;
   created_at: Date;
+  failed_post_text: string | null;
+  failure: string | null;
   /** The wall of `post_id`'s post. */
   wall_id: string | null;
 }
@@ -143,7 +147,8 @@ export class NotificationsService {
 
   /**
    * Tells the recipient, if they are a person of this server (someone on
-   * another server is told by their own), it isn't their own doing, they
+   * another server is told by their own), it isn't their own doing (but for
+   * `post_failed`), they
    * haven't turned the type off, and they may read the post it's about.
    * The same `sourceKey` is told once. The new row's id, or null.
    *
@@ -161,7 +166,11 @@ export class NotificationsService {
       undo,
     }: { current?: () => Promise<boolean>; undo?: () => Promise<void> } = {},
   ): Promise<string | null> {
-    if (input.actorId === input.recipientActorId) return null;
+    if (
+      input.actorId === input.recipientActorId &&
+      input.type !== 'post_failed'
+    )
+      return null;
     const recipient = await this.users.findOneBy({
       actorId: input.recipientActorId,
       disabledAt: IsNull(),
@@ -170,7 +179,11 @@ export class NotificationsService {
     const settings = await this.settingsRepo.findOneBy({
       userId: recipient.id,
     });
-    if (settings?.mutedTypes.includes(input.type)) return null;
+    if (
+      input.type !== 'post_failed' &&
+      settings?.mutedTypes.includes(input.type)
+    )
+      return null;
     if (input.postId && !(await this.canRead(input.postId, recipient.actorId)))
       return null;
 
@@ -193,6 +206,8 @@ export class NotificationsService {
         ),
         sourceKey: input.sourceKey,
         activityUri: input.activityUri ?? null,
+        failedPostText: input.failedPost?.text ?? null,
+        failure: input.failedPost?.reason ?? null,
       })
       .orIgnore()
       .returning('id')
@@ -486,7 +501,7 @@ export class NotificationsService {
     return this.db.query<LatestRow[]>(
       `SELECT * FROM (
          SELECT DISTINCT ON (n.group_key) n.id, n.group_key, n.type, n.post_id, n.comment_id, n.group_id,
-           n.created_at, p.wall_actor_id AS wall_id
+           n.created_at, n.failed_post_text, n.failure, p.wall_actor_id AS wall_id
          FROM notifications n
          LEFT JOIN posts p ON p.id = n.post_id
          WHERE n.recipient_user_id = $1
@@ -624,6 +639,9 @@ export class NotificationsService {
             row.type === 'reaction' && row.comment_id
               ? (emoji.get(`${row.comment_id} ${group.actorIds[0]}`) ?? null)
               : null,
+          failedPost: row.failure
+            ? { text: row.failed_post_text, reason: row.failure }
+            : null,
           read: !group.unread,
           createdAt: row.created_at,
         },

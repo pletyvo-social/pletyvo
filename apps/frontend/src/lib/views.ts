@@ -16,6 +16,8 @@ export type Image = {
   height: number
   blurhash: string | null
   altText: string | null
+  /** Set when a post's media is a video: the rest is then its poster. `duration` in seconds. */
+  video?: { url: string; duration: number; size: number }
 }
 
 /** `ActorSummary`: a person, a group or a persona, on posts and in lists. */
@@ -199,6 +201,7 @@ export type NotificationType =
   | 'group_join_request'
   | 'group_join_approved'
   | 'reaction'
+  | 'post_failed'
 
 /**
  * `Notification`: one line of the list, which may stand for several of one
@@ -221,6 +224,8 @@ export type NotificationView = {
   friendship: Friendship | null
   /** On a reaction: the emoji of who reacted last, as it is now (null once taken back). */
   emoji: string | null
+  /** On `post_failed`: the user's post that is gone, what it said and why (an error code). */
+  failedPost?: { text: string | null; reason: string } | null
   read: boolean
   createdAt: string
 }

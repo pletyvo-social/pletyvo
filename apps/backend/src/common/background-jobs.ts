@@ -17,7 +17,8 @@ import type { Env } from '../config/env.schema.js';
  * sender (SignupCodeProcessor), the copiers of remote pictures
  * (RemoteActorPicturesProcessor, with its backfill, and
  * RemotePostPicturesProcessor), the reader of new friends' walls
- * (FriendWallsProcessor) and the scheduled
+ * (FriendWallsProcessor), the processors of uploaded photos and videos
+ * (PendingPhotosProcessor, PendingVideosProcessor) and the scheduled
  * cleanups (ScheduledJobsSwitch). Off, it answers HTTP only and
  * still records that work (outbox messages, queued activities and pushes)
  * for a worker, an instance with it on, to do. Tests replace it:
@@ -49,7 +50,7 @@ export class ScheduledJobsSwitch implements OnApplicationBootstrap {
   onApplicationBootstrap(): void {
     if (this.settings.enabled) {
       this.logger.log(
-        'Background jobs on: this instance runs the outbox relay, the federation queue, Web Push, the mail sender, the copies of remote pictures and the cleanups',
+        'Background jobs on: this instance runs the outbox relay, the federation queue, Web Push, the mail sender, the copies of remote pictures, the processing of uploads and the cleanups',
       );
       return;
     }

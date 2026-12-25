@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CaptchaVerifier } from '../captcha/captcha-verifier.js';
+import { durationMs } from '../config/duration.js';
 import type { Env } from '../config/env.schema.js';
 import { WebPushService } from '../notifications/web-push.service.js';
 import { ApiRoute } from '../openapi/api-route.js';
@@ -19,7 +20,7 @@ export class InstanceController {
   @ApiRoute({
     summary: 'About this instance',
     description:
-      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications.',
+      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, and the key for push notifications.',
     access: 'public',
     response: { description: 'The instance.', schema: instanceSchema },
   })
@@ -34,6 +35,13 @@ export class InstanceController {
         this.captcha.enabled && siteKey !== null
           ? { provider: 'hcaptcha', siteKey }
           : null,
+      video: {
+        maxBytes:
+          this.config.get('VIDEO_MAX_MB', { infer: true }) * 1024 * 1024,
+        maxSeconds:
+          durationMs(this.config.get('VIDEO_MAX_DURATION', { infer: true })) /
+          1000,
+      },
       push: this.webPush.publicKey
         ? { publicKey: this.webPush.publicKey }
         : null,

@@ -29,6 +29,14 @@ export function useFormatRelative() {
   return (iso: string) => formatRelative(iso, locale)
 }
 
+/** A video's length: "0:07", "12:30", "1:02:03". */
+export function formatDuration(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds))
+  const [h, m, s] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
+  const two = (n: number) => String(n).padStart(2, '0')
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
+}
+
 /** "3 December", with the year when it isn't this one: "14 August 2025". */
 export function formatDay(iso: string, locale: string, now = new Date()) {
   const date = new Date(iso)

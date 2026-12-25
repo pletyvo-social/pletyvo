@@ -2,13 +2,28 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Image } from '../lib/views'
 import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
+import { VideoTile } from './VideoTile'
 import styles from './Gallery.module.css'
 
 /**
  * Up to four pictures in a grid; the last one says how many more there are.
- * A picture opens in the viewer, which goes through all of them.
+ * A picture opens in the viewer, which goes through all of them. Videos go
+ * above the pictures, each as wide as the post, and play in place.
  */
-export function Gallery({
+export function Gallery({ media, ...rest }: Parameters<typeof Pictures>[0]) {
+  const videos = media.filter((item) => item.video)
+  const pictures = media.filter((item) => !item.video)
+  return (
+    <>
+      {videos.map((video, n) => (
+        <VideoTile key={video.id} media={video} n={n + 1} count={videos.length} />
+      ))}
+      {pictures.length > 0 && <Pictures media={pictures} {...rest} />}
+    </>
+  )
+}
+
+function Pictures({
   media,
   about,
   size = 'md',

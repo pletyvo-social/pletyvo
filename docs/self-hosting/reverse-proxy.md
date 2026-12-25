@@ -70,7 +70,8 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 26m;
+        # The largest video (VIDEO_MAX_MB), with local media storage.
+        client_max_body_size 101m;
     }
 
     location / {

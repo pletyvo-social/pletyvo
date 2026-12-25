@@ -21,6 +21,8 @@ export type PostStream = Omit<State, 'key' | 'cursor'> & {
   /** A new post, on top (on a group's wall, below its pinned one). */
   add: (post: Post) => void
   remove: (post: Post) => void
+  /** Reads the newest page again and puts what is new in its place; the new ones. */
+  refresh: () => Promise<Post[]>
   /** A post was pinned or unpinned; `post` is as it is now. */
   pinChanged: (post: Post) => void
 }
@@ -35,6 +37,12 @@ export function withNewPost(posts: Post[], post: Post, pinnedFirst = false): Pos
   const pinned = posts.findIndex((shown) => !shown.pinned)
   const at = pinned === -1 ? posts.length : pinned
   return [...posts.slice(0, at), post, ...posts.slice(at)]
+}
+
+/** `posts` with the first page read again: as it is now, then the older ones shown. */
+export function withFreshPage(posts: Post[], page: Post[]): Post[] {
+  const fresh = new Set(page.map((post) => post.id))
+  return [...page, ...posts.filter((post) => !fresh.has(post.id))]
 }
 
 /**
@@ -95,11 +103,25 @@ export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: 
     )
   }
 
+  async function refresh(): Promise<Post[]> {
+    if (current.status !== 'ready') return []
+    try {
+      const page = await api<Page<Post>>(`${path}?limit=${PAGE_SIZE}`)
+      const known = new Set(current.posts.map((post) => post.id))
+      change((s) => ({ ...s, posts: withFreshPage(s.posts, page.items) }))
+      return page.items.filter((post) => !known.has(post.id))
+    } catch {
+      // Offline: the posts shown stay.
+      return []
+    }
+  }
+
   const { key: _key, cursor: _cursor, ...shown } = current
   return {
     ...shown,
     retry: () => setAttempt((n) => n + 1),
     loadMore,
+    refresh,
     add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post, pinnedFirst) })),
     remove: (post) => change((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== post.id) })),
     pinChanged: (post) => change((s) => ({ ...s, posts: withPinChange(s.posts, post) })),

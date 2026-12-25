@@ -39,6 +39,7 @@ import {
   sentStickerOf,
   StickersService,
 } from '../stickers/stickers.service.js';
+import { POST_MEDIA_KINDS } from '../media/media-options.js';
 import { MediaService } from '../media/media.service.js';
 import { Persona } from '../personas/persona.entity.js';
 import { PersonasService } from '../personas/personas.service.js';
@@ -51,6 +52,7 @@ import type { Viewer } from '../common/viewer.js';
 import type { User } from '../users/user.entity.js';
 import { deletePost } from './delete-post.js';
 import { lockLivePostOrComment } from './live-post-lock.js';
+import { PendingPost } from './pending-post.entity.js';
 import { PostLike } from './post-like.entity.js';
 import { PostReaction } from './post-reaction.entity.js';
 import { PostMedia } from './post-media.entity.js';
@@ -105,6 +107,12 @@ const wallNotFound = () =>
     'errors.posts.wallNotFound',
   );
 
+/** Of a person on another server, or of nobody: no wall people here write on. */
+const asWallError = (error: unknown): unknown =>
+  error instanceof AppException && error.errorCode === 'GROUP_NOT_FOUND'
+    ? wallNotFound()
+    : error;
+
 const NO_LIKES: LikesView = { count: 0, liked: false };
 
 const reactionOnlyOnComments = () =>
@@ -152,8 +160,13 @@ const invalidMedia = () =>
 /** Someone of another server sent what is stored here already, as this. */
 export class AlreadyWritten extends Error {}
 
+/** The pending post to publish was taken back, or published already. */
+export class PendingPostGone extends Error {}
+
 /** What someone of another server writes with that the app's own input has no word for. */
 interface WrittenElsewhere {
+  /** The PendingPost this is, which it takes the place of. */
+  pendingId?: string;
   /** The copy here (its media id, theirs) of a sticker from a pack on their server. */
   stickerCopy?: string | null;
   /** What their server names it by, so one sent again is stored once (RelayedWrites). */
@@ -196,27 +209,20 @@ export class PostsService {
     user: Viewer,
     wallName: string,
     input: CreatePostInput,
-    { stickerCopy = null, draft }: WrittenElsewhere = {},
+    { stickerCopy = null, draft, pendingId }: WrittenElsewhere = {},
   ): Promise<PostView> {
     if (user.id && this.remoteGroups.address(wallName))
-      return this.createThere(user, wallName, input);
-    const wall = await this.walls.byName(wallName, user);
-    if (
-      !(await this.authorization.can(
-        PostPolicy,
-        'writeOnWall',
-        user,
-        wall.rules,
-      ))
-    ) {
-      // Outside a group, joining comes first; a member it still refuses
-      // (an admins-only group) or a person's closed wall is just closed.
-      throw wall.rules.type === 'group' && wall.rules.role === null
-        ? notAMember()
-        : wallClosed();
-    }
+      return this.createThere(user, wallName, input, {
+        videos: pendingId !== undefined,
+      });
+    const wall = await this.openWall(user, wallName);
     const id = newId();
     const author = await this.db.transaction(async (manager) => {
+      if (
+        pendingId &&
+        !(await manager.delete(PendingPost, { id: pendingId })).affected
+      )
+        throw new PendingPostGone();
       await this.writtenOnce(manager, user, wall.actor.id, id, draft);
       const author = await this.postAs.resolve(manager, user, wall, input.as, {
         post: true,
@@ -263,7 +269,11 @@ export class PostsService {
       await this.stickers.checkSend(manager, user, input.stickerId);
       if (stickerCopy)
         await this.media.claim(manager, user.actorId, [stickerCopy], 'sticker');
-      await this.claimMedia(manager, user, input.mediaIds);
+      await this.claimMedia(manager, user, input.mediaIds, {
+        // Videos come processed: from here with a pending post, or from
+        // the person's own server.
+        videos: pendingId !== undefined || user.id === null,
+      });
       await manager.insert(Post, {
         stickerId: input.stickerId ?? null,
         stickerMediaId: stickerCopy,
@@ -308,23 +318,60 @@ export class PostsService {
     return this.viewOne(await this.posts.findOneByOrFail({ id }), user);
   }
 
+  /**
+   * The name to post under later on the wall `wallName` names (`me`: the
+   * user's), if they may post there now; of a group on another server, if
+   * that server is there and, with `videos`, takes them. What is thrown
+   * otherwise is what posting would throw.
+   */
+  async writableWall(
+    user: Viewer,
+    wallName: string,
+    { videos }: { videos: boolean },
+  ): Promise<string> {
+    if (this.remoteGroups.address(wallName)) {
+      try {
+        await this.writing.takesPosts(user, wallName, { videos });
+      } catch (error) {
+        throw asWallError(error);
+      }
+      return wallName;
+    }
+    return (await this.openWall(user, wallName)).actor.username!;
+  }
+
+  /** The wall `wallName` names here, if the user may post on it. */
+  private async openWall(user: Viewer, wallName: string): Promise<Wall> {
+    const wall = await this.walls.byName(wallName, user);
+    if (
+      !(await this.authorization.can(
+        PostPolicy,
+        'writeOnWall',
+        user,
+        wall.rules,
+      ))
+    ) {
+      // Outside a group, joining comes first; a member it still refuses
+      // (an admins-only group) or a person's closed wall is just closed.
+      throw wall.rules.type === 'group' && wall.rules.role === null
+        ? notAMember()
+        : wallClosed();
+    }
+    return wall;
+  }
+
   /** Posts in a group on another server: its server says whether they may. */
   private async createThere(
     user: Viewer,
     wallName: string,
     input: CreatePostInput,
+    options: { videos: boolean },
   ): Promise<PostView> {
     let made: Post;
     try {
-      made = await this.writing.post(user, wallName, input);
+      made = await this.writing.post(user, wallName, input, options);
     } catch (error) {
-      // Of a person there, or of nobody: no wall people here write on.
-      if (
-        error instanceof AppException &&
-        error.errorCode === 'GROUP_NOT_FOUND'
-      )
-        throw wallNotFound();
-      throw error;
+      throw asWallError(error);
     }
     this.activity.record('post.created', {
       userId: user.id ?? undefined,
@@ -1562,8 +1609,8 @@ export class PostsService {
   }
 
   /**
-   * The user's `post_image` uploads for a post or a comment, claimed in its
-   * transaction. A photo in an album is in no post: an album taking one of
+   * The user's `post_image` uploads for a post or a comment (and, with
+   * `videos`, their videos), claimed in its transaction. A photo in an album is in no post: an album taking one of
    * these claims it exclusively (AlbumsService.addPhotos), so this waited
    * for it, and its row is seen here.
    */
@@ -1571,8 +1618,14 @@ export class PostsService {
     manager: EntityManager,
     user: Viewer,
     mediaIds: string[],
+    { videos = false }: { videos?: boolean } = {},
   ): Promise<void> {
-    await this.media.claim(manager, user.actorId, mediaIds, 'post_image');
+    await this.media.claim(
+      manager,
+      user.actorId,
+      mediaIds,
+      videos ? POST_MEDIA_KINDS : 'post_image',
+    );
     if (mediaIds.length === 0) return;
     const inAlbums = await manager.query<unknown[]>(
       'SELECT 1 FROM "album_photos" WHERE "media_id" = ANY($1) LIMIT 1',

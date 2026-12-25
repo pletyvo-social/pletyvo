@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -8,6 +9,7 @@ import {
   S3Disk,
   serveFile,
   type StorageDisk,
+  type StorageSignedUrlOptions,
 } from '@nestjs/storage';
 import type { StreamableFile } from '@nestjs/common';
 import { z } from 'zod';
@@ -18,6 +20,7 @@ import {
   MEDIA_VARIANTS,
   type MediaVariant,
   STORED_TYPE,
+  STORED_VIDEO_TYPE,
 } from './media-options.js';
 import type { ProcessedImage } from './image-processing.js';
 
@@ -44,7 +47,11 @@ type MediaEnv = Pick<
  * bucket in any S3-compatible store (AWS, R2, MinIO, B2, ...). Credentials
  * come from the configuration only, never from code.
  */
-export function createMediaDisk(env: MediaEnv): StorageDisk {
+export function createMediaDisk(
+  env: MediaEnv,
+  /** How a local disk signs upload links, which the app itself answers (UploadsController). */
+  signedUrls?: StorageSignedUrlOptions,
+): StorageDisk {
   if (env.MEDIA_STORAGE === 's3') {
     return new S3Disk({
       bucket: env.S3_BUCKET!,
@@ -58,7 +65,7 @@ export function createMediaDisk(env: MediaEnv): StorageDisk {
       },
     });
   }
-  return new LocalDisk({ root: resolve(env.MEDIA_DIR) });
+  return new LocalDisk({ root: resolve(env.MEDIA_DIR), signedUrls });
 }
 
 /** The folder of each kind's files, like Mastodon's `accounts/avatars`. */
@@ -67,6 +74,7 @@ const KIND_FOLDERS = {
   cover: 'covers',
   post_image: 'post_images',
   sticker: 'stickers',
+  post_video: 'post_videos',
 } as const satisfies Record<MediaKind, string>;
 
 /** Random bytes in a file name: 64 bits, as Mastodon's. */
@@ -96,6 +104,26 @@ export function variantKey(storageKey: string, variant: MediaVariant): string {
   const slash = storageKey.lastIndexOf('/');
   return `${storageKey.slice(0, slash)}/${variant}/${storageKey.slice(slash + 1)}.webp`;
 }
+
+/** A video's own file, beside its poster's variants: `post_videos/{id ...}/video/{token}.mp4`. */
+export function videoKey(storageKey: string): string {
+  const slash = storageKey.lastIndexOf('/');
+  return `${storageKey.slice(0, slash)}/video/${storageKey.slice(slash + 1)}.mp4`;
+}
+
+const isVideo = (storageKey: string) =>
+  storageKey.startsWith(`${KIND_FOLDERS.post_video}/`);
+
+/** A video's key as a link carries it: only what `videoKey` makes. */
+export const videoKeySchema = z
+  .string()
+  .regex(
+    new RegExp(
+      `^${KIND_FOLDERS.post_video}/(?:[0-9a-f]{3}/){10}[0-9a-f]{2}` +
+        `/video/[0-9a-f]{${TOKEN_BYTES * 2}}\\.mp4$`,
+    ),
+    'Not a video file',
+  );
 
 /** A variant's key as a link carries it: only what `variantKey` makes. */
 export const variantKeySchema = z
@@ -127,7 +155,15 @@ export class MediaLinks {
     variant: MediaVariant,
   ): string {
     if (media.remoteUrl || !media.storageKey) return media.remoteUrl!;
-    const key = variantKey(media.storageKey, variant);
+    return this.to(variantKey(media.storageKey, variant));
+  }
+
+  /** The video's own file; `of()` links its poster. */
+  video(storageKey: string): string {
+    return this.to(videoKey(storageKey));
+  }
+
+  private to(key: string): string {
     return this.publicUrl
       ? `${this.publicUrl}/${this.prefix}${key}`
       : this.urls.media(key);
@@ -172,12 +208,33 @@ export class MediaStorage {
     throw failed.reason;
   }
 
-  /** Deletes every variant of these pictures. Missing files are fine. */
+  /** Writes a video, from the file at `path`, and its poster; all of it or nothing. */
+  async putVideo(
+    storageKey: string,
+    path: string,
+    size: number,
+    poster: ProcessedImage,
+  ): Promise<void> {
+    try {
+      await this.disk.put(videoKey(storageKey), createReadStream(path), {
+        contentType: STORED_VIDEO_TYPE,
+        cacheControl: IMMUTABLE,
+        contentLength: size,
+      });
+      await this.put(storageKey, poster);
+    } catch (error) {
+      await this.delete([storageKey]).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Deletes every file of these pictures and videos. Missing files are fine. */
   delete(storageKeys: readonly string[]): Promise<void> {
     return this.disk.delete(
-      storageKeys.flatMap((key) =>
-        MEDIA_VARIANTS.map((variant) => variantKey(key, variant)),
-      ),
+      storageKeys.flatMap((key) => [
+        ...MEDIA_VARIANTS.map((variant) => variantKey(key, variant)),
+        ...(isVideo(key) ? [videoKey(key)] : []),
+      ]),
     );
   }
 

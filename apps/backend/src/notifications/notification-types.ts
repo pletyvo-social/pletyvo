@@ -11,6 +11,9 @@
  * - `group_invite`: an invitation to a group. `group_join_request`: someone
  *   asks to join a group they moderate. `group_join_approved`: their request
  *   to join was approved.
+ * - `post_failed`: their own post couldn't be published, as a photo or a video
+ *   of it couldn't be processed. From themselves; can't be turned off, as
+ *   nothing else tells them the post is gone.
  */
 export const NOTIFICATION_TYPES = [
   'friend_request',
@@ -25,6 +28,7 @@ export const NOTIFICATION_TYPES = [
   'group_join_request',
   'group_join_approved',
   'reaction',
+  'post_failed',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -60,8 +64,11 @@ export const NOTIFICATION_TYPES_SQL = NOTIFICATION_TYPES.map(
  * notifications (they have no line in the list, and the open tabs still
  * hear of them); only the push stops.
  */
-export const MUTE_TYPES = [...NOTIFICATION_TYPES, 'message'] as const;
-export type MuteType = (typeof MUTE_TYPES)[number];
+export type MuteType = Exclude<NotificationType, 'post_failed'> | 'message';
+export const MUTE_TYPES: readonly MuteType[] = [
+  ...NOTIFICATION_TYPES.filter((type) => type !== 'post_failed'),
+  'message',
+];
 
 /** The same as SQL literals, for the settings' CHECK constraint. */
 export const MUTE_TYPES_SQL = MUTE_TYPES.map((type) => `'${type}'`).join(', ');

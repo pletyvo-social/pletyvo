@@ -1,4 +1,5 @@
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
+import { Media } from '../media/media.entity.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import { Post } from '../posts/post.entity.js';
 import type { Viewer } from '../common/viewer.js';
@@ -19,6 +20,12 @@ export function postPhotos(
     .getRepository(PostMedia)
     .createQueryBuilder('pm')
     .innerJoin(Post, 'post', 'post.id = pm.postId')
+    // Videos aren't photos.
+    .innerJoin(
+      Media,
+      'picture',
+      "picture.id = pm.mediaId AND picture.kind = 'post_image'",
+    )
     .where('post.authorActorId = :actorId', { actorId })
     .andWhere('post.wallActorId = :actorId')
     .andWhere('post.replyToPostId IS NULL');

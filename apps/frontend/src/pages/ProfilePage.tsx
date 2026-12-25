@@ -11,6 +11,7 @@ import { WriteButton } from "../components/WriteButton";
 import { LoadState } from "../components/LoadState";
 import { PhotoButton } from "../components/PhotoButton";
 import type { PhotoAbout } from "../components/PhotoViewer";
+import { PendingPosts } from "../components/PendingPosts";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { albumPath, type AlbumList, photosPath } from "../lib/albums";
@@ -54,7 +55,9 @@ export function ProfilePage() {
    */
   const recount = (post: Post, by: 1 | -1) => {
     const photos =
-      post.author.id === post.wall.id ? post.media.length * by : 0;
+      post.author.id === post.wall.id
+        ? post.media.filter((media) => !media.video).length * by
+        : 0;
     profile.update((p) => ({
       ...p,
       counts: {
@@ -323,6 +326,7 @@ export function ProfilePage() {
             hint={isMe ? undefined : t("composer.hint.otherWall")}
             onSubmit={async (draft) => {
               const post = await publishPost(username ?? "me", draft);
+              if (!post) return;
               posts.add(post);
               recount(post, 1);
             }}
@@ -333,6 +337,17 @@ export function ProfilePage() {
           </p>
         )}
       </Card>
+
+      {!remote && (
+        <PendingPosts
+          walls={view.username ? [view.username] : []}
+          onGone={() =>
+            void posts
+              .refresh()
+              .then((fresh) => fresh.forEach((post) => recount(post, 1)))
+          }
+        />
+      )}
 
       <PostStream
         stream={posts}

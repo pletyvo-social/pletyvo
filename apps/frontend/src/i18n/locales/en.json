@@ -292,6 +292,7 @@
     "menu": "Post actions",
     "onWallOf": "on the wall of",
     "openImage": "Open photo {{n}} of {{count}}",
+    "playVideo": "Play video {{n}} of {{count}}",
     "audience": {
       "private": "private",
       "friends": "friends",
@@ -820,6 +821,16 @@
     "seeAll": "All notifications",
     "unread": "Unread",
     "dismiss": "Dismiss notification",
+    "copyText": "Copy its text",
+    "textCopied": "Copied",
+    "copyFailed": "Couldn’t copy the text.",
+    "failure": {
+      "INVALID_VIDEO": "A video in it can’t be read.",
+      "VIDEO_TOO_LONG": "A video in it is too long.",
+      "INVALID_IMAGE": "A photo in it can’t be read.",
+      "WALL_CLOSED": "You can no longer post there.",
+      "other": "Its photos or videos couldn’t be processed. Try posting it again."
+    },
     "more": "Show more",
     "loadFailed": "Couldn't load notifications.",
     "noWorker": "Couldn't turn on notifications: the app hasn't finished loading in this browser. Reload the page and try again.",
@@ -854,6 +865,7 @@
       "group_join_request": "<b>{{name}}</b> asks to join “{{group}}”",
       "group_join_approved": "Your request to join “{{group}}” was approved",
       "reaction": "<b>{{name}}</b> reacted {{emoji}} to your comment",
+      "post_failed": "<b>Your post wasn’t published</b>",
       "reactionPlain": "<b>{{name}}</b> reacted to your comment",
       "reactionOthers_one": "<b>{{name}}</b> and {{count}} other reacted to your comment",
       "reactionOthers_other": "<b>{{name}}</b> and {{count}} others reacted to your comment"
@@ -1027,13 +1039,30 @@
       "reason": "Reason from the administrators:"
     }
   },
+  "pending": {
+    "label": "Processing",
+    "explain": "Only you see this post until its photos and videos are ready.",
+    "cancel": "Don’t publish",
+    "photos_one": "{{count}} photo",
+    "photos_other": "{{count}} photos",
+    "videos_one": "{{count}} video",
+    "videos_other": "{{count}} videos"
+  },
   "composer": {
-    "addImage": "Photo",
-    "attached_one": "{{count}} photo for the post",
-    "attached_other": "{{count}} photos for the post",
+    "addImage": "Photo or video",
+    "attached_one": "{{count}} file for the post",
+    "attached_other": "{{count}} files for the post",
     "imageN": "Photo {{n}}",
     "removeImage": "Remove photo {{n}}",
     "describeImage": "Describe photo {{n}}",
+    "videoN": "Video {{n}}",
+    "removeVideo": "Remove video {{n}}",
+    "describeVideo": "Describe video {{n}}",
+    "altLabelVideo": "Describe video {{n}} for people who can’t see it",
+    "altPlaceholderVideo": "What happens in the video? Optional, but it helps a lot",
+    "uploading": "Uploading…",
+    "uploadOf": "Uploading “{{name}}”",
+    "retryUpload": "Try again",
     "alt": "ALT",
     "altLabel": "Describe photo {{n}} for people who can’t see it",
     "altPlaceholder": "What’s in the photo? Optional, but it helps a lot",
@@ -1048,7 +1077,12 @@
       "personaMembers": "The post comes from {{name}}, your group profile. Group members see it’s you."
     },
     "errors": {
-      "tooMany": "A post can have at most {{count}} photos.",
+      "tooMany": "A post can have at most {{count}} photos and videos.",
+      "tooManyVideos": "A post can have at most {{count}} videos.",
+      "tooLong_one": "“{{name}}” is too long: up to {{count}} minute.",
+      "tooLong_other": "“{{name}}” is too long: up to {{count}} minutes.",
+      "typeOrVideo": "“{{name}}”: only JPG, PNG, WebP or GIF photos, and MP4, MOV or WebM videos.",
+      "upload": "“{{name}}” couldn’t be uploaded. Try again.",
       "type": "“{{name}}”: only JPG, PNG, WebP or GIF.",
       "size": "“{{name}}” is too big: up to {{mb}} MB.",
       "broken": "“{{name}}” couldn’t be opened as a picture."

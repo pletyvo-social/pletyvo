@@ -165,6 +165,7 @@ erDiagram
   posts ||--o{ post_media : "post_id"
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
+  users ||--o{ pending_posts : "user_id"
   posts ||--o{ post_reactions : "post_id"
   actors ||--o{ post_reactions : "actor_id"
   actors {
@@ -188,6 +189,16 @@ erDiagram
     timestamptz edited_at
     timestamptz deleted_at
   }
+  pending_posts {
+    uuid id PK
+    uuid user_id FK
+    uuid draft_id UK "один на людину"
+    text wall
+    jsonb input "поля допису"
+    jsonb files "шляхи в to_process/"
+    smallint attempts
+    timestamptz created_at
+  }
   post_media {
     uuid post_id PK, FK
     smallint position PK "0-9"
@@ -196,11 +207,12 @@ erDiagram
   media {
     uuid id PK
     uuid owner_actor_id FK
-    text kind "avatar | cover | post_image"
+    text kind "avatar | cover | post_image | sticker | post_video"
     text mime
     integer width
     integer height
     integer size
+    integer duration_ms
     text blurhash
     text alt_text
     text storage_key "ours, or"
@@ -476,7 +488,11 @@ erDiagram
 
 Хто може читати пост, вирішується в одному місці для запитів — `whereVisible()` у `src/posts/post-visibility.ts` — і в `PostPolicy` для окремого поста.
 
-`post_media` прикріплює до поста до 10 зображень, по порядку (`position` від 0 до 9).
+`post_media` прикріплює до поста до 10 зображень і відео, з них не більше 4 відео, по порядку (`position` від 0 до 9).
+
+### `pending_posts`
+
+Пост із фото чи відео чекає тут, доки його файли не оброблено ([як](./architecture#фото-й-відео-дописів)): `wall` та `input` — те, що надіслав автор, `files` — завантажені файли, `attempts` — скільки було спроб. Рядок зникає, коли пост опубліковано, скасовано або він не вдався. Невдалий лишає сповіщення `post_failed`: текст поста — у `failed_post_text`, причина — у `failure`.
 
 ### `post_reactions`
 
@@ -500,7 +516,7 @@ erDiagram
 
 ### `media`
 
-Один рядок на завантажене чи віддалене зображення: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` і `alt_text`. Заповнено рівно одне з двох: `storage_key` (файл у нас) або `remote_url` (зображення на іншому сервері). Завантаження, яких не використано ні в пості, ні в профілі, ні в альбомі, видаляє запланована задача.
+Один рядок на завантажене чи віддалене зображення або відео: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`, `sticker`, `post_video`), `mime`, `width`, `height`, `size`, `blurhash` і `alt_text`; відео має ще `duration_ms`, а його заставка лежить поруч. Заповнено рівно одне з двох: `storage_key` (файл у нас) або `remote_url` (зображення на іншому сервері). Завантаження, яких не використано ні в пості, ні в профілі, ні в альбомі, видаляє запланована задача.
 
 ### `follows`
 

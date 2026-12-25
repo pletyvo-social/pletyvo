@@ -9,7 +9,11 @@ type InstanceResponse = {
   captcha: { provider: 'hcaptcha'; siteKey: string } | null
   /** The VAPID key for Web Push; null with push off on the server. */
   push: { publicKey: string } | null
+  video: VideoLimits
 }
+
+/** The largest and the longest video a post takes. */
+export type VideoLimits = { maxBytes: number; maxSeconds: number }
 
 /** What this server says about itself before sign-in. */
 export type InstanceInfo = {
@@ -22,6 +26,7 @@ export type InstanceInfo = {
   captcha: InstanceResponse['captcha']
   /** Set when the server can push notifications to closed browsers. */
   pushKey: string | null
+  video: VideoLimits
   // Not served by the backend yet: shown once it is.
   /** Optional note from the admin, shown when sign-ups are closed. Not translated. */
   registrationClosedMessage?: string
@@ -37,12 +42,13 @@ let request: Promise<InstanceInfo> | null = null
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
   request ??= api<InstanceResponse>('/instance', { auth: false }).then(
-    ({ name, domain, registrationOpen, captcha, push }) => ({
+    ({ name, domain, registrationOpen, captcha, push, video }) => ({
       name,
       host: domain,
       registrationOpen,
       captcha,
       pushKey: push?.publicKey ?? null,
+      video,
       rules: [],
     }),
     (error: unknown) => {

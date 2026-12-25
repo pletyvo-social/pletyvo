@@ -12,7 +12,7 @@ import { Budget, inTurns } from '../federation/relay-budget.js';
 import { RemotePictures } from '../federation/remote-pictures.js';
 import { SignerLimits } from '../rate-limit/signer-limits.js';
 import { StickersService } from '../stickers/stickers.service.js';
-import type { MediaKind } from '../media/media-options.js';
+import type { PictureKind } from '../media/media-options.js';
 import type { ImageView } from '../media/media.views.js';
 import { Post } from '../posts/post.entity.js';
 import { reactionsOfMany } from '../posts/post-reactions.js';
@@ -33,6 +33,7 @@ import type {
   RemotePersonaEdit,
   RemotePersonaInput,
   RemotePostInput,
+  SentMedium,
   SentPicture,
 } from './group-members-api.schemas.js';
 import type {
@@ -85,6 +86,8 @@ const notAMember = () =>
 /** Pictures of one post copied at once, and how long all of them may take. */
 const PICTURES_AT_ONCE = 4;
 const PICTURES_BUDGET_MS = 15_000;
+/** The same with videos: that server's worker waits, not a person. */
+const VIDEOS_BUDGET_MS = 4 * 60_000;
 
 /** A person of another server, as the rules here see them: no local account. */
 export const viewerOf = (signer: Actor): Viewer => ({
@@ -173,7 +176,7 @@ export class GroupMembersApiService {
     }
     const mediaId = async (
       picture: SentPicture | null | undefined,
-      kind: MediaKind,
+      kind: PictureKind,
     ) => picture && (await this.copies(signer, [picture], kind))[0];
     const [avatarMediaId, coverMediaId] = await Promise.all([
       mediaId(avatar, 'avatar'),
@@ -459,7 +462,7 @@ export class GroupMembersApiService {
   private async copied(
     signer: Actor,
     groupId: string,
-    media: SentPicture[],
+    media: SentMedium[],
     sticker: RemotePostInput['sticker'],
   ): Promise<{
     mediaIds: string[];
@@ -484,13 +487,23 @@ export class GroupMembersApiService {
   /** The pictures copied here as the person's uploads: all of them, or a 422. */
   private async copies(
     signer: Actor,
-    pictures: SentPicture[],
-    kind: MediaKind,
+    pictures: SentMedium[],
+    kind: PictureKind,
   ): Promise<string[]> {
     await this.limits.pictures(signer, pictures.length);
-    const budget = new Budget(PICTURES_BUDGET_MS);
+    const budget = new Budget(
+      pictures.some(({ video }) => video)
+        ? VIDEOS_BUDGET_MS
+        : PICTURES_BUDGET_MS,
+    );
     const copies = await inTurns(pictures, PICTURES_AT_ONCE, (picture) =>
-      this.pictures.copy(signer, picture, kind, budget),
+      picture.video
+        ? this.pictures.copyVideo(
+            signer,
+            { video: picture.video, alt: picture.alt },
+            budget,
+          )
+        : this.pictures.copy(signer, picture, kind, budget),
     );
     const ids = copies.filter((id) => typeof id === 'string');
     if (ids.length < pictures.length)
@@ -919,6 +932,7 @@ export function remoteImageOf(view: ImageView | null): RemoteImage | null {
       width: view.width,
       height: view.height,
       alt: view.altText ?? null,
+      ...(view.video && { video: view.video.url }),
     }
   );
 }

@@ -18,7 +18,7 @@ So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is t
 
 ## Background work
 
-Besides answering requests, an instance does background work: the outbox's relay hands what other servers must be told to Fedify's queue ([Delivery through the outbox](#delivery-through-the-outbox)), the queue's tasks deliver activities and process the ones received, the push queue's sends Web Push, the `remote-actor-pictures` queue's copy here the avatars of people and groups of other servers, the `remote-post-pictures` queue's the pictures of their posts, the `friend-walls` queue's the newest posts of new friends there ([People across Pletyvo servers](#people-across-pletyvo-servers)), and `@Cron()` jobs clean up (old uploads, notifications, refresh tokens, dead letters). `BACKGROUND_JOBS` decides where it runs (`src/common/background-jobs.ts`):
+Besides answering requests, an instance does background work: the outbox's relay hands what other servers must be told to Fedify's queue ([Delivery through the outbox](#delivery-through-the-outbox)), the queue's tasks deliver activities and process the ones received, the push queue's sends Web Push, the `remote-actor-pictures` queue's copy here the avatars of people and groups of other servers, the `remote-post-pictures` queue's the pictures of their posts, the `friend-walls` queue's the newest posts of new friends there ([People across Pletyvo servers](#people-across-pletyvo-servers)), the `pending-posts-photos` and `pending-posts-videos` queues' process the photos and videos of new posts ([Photos and videos of posts](#photos-and-videos-of-posts)), and `@Cron()` jobs clean up (old uploads, notifications, refresh tokens, dead letters). `BACKGROUND_JOBS` decides where it runs (`src/common/background-jobs.ts`):
 
 - `true`, the default: the instance does all of it. One backend is a whole install.
 - `false`: the instance answers HTTP only. It still records the work (outbox messages in Postgres, queued activities and pushes in Redis), and stops its scheduled jobs at start. Workers, the same image with `true`, do the work; one or more, sharing it. Nothing is lost while no worker runs: the work waits until one starts.
@@ -83,8 +83,8 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*`, through `ProfilesController` in `RemotePeopleModule` ([below](#people-across-pletyvo-servers)) |
 | `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, kicks and bans, a member list only moderators see (`members_hidden`), the pinned post, with `GroupPolicy` | `/groups/*` |
 | `PersonasModule` | `src/personas` | `personas`: profiles people make for one group each, with `PersonaPolicy`; `PostAs`, who a post is written as | `/groups/{slug}/personas*`, `/personas/*` |
-| `PostsModule` | `src/posts` | `posts`, `post_media`: walls, posts, the feed, with `PostPolicy` | `/walls/*`, `/posts/*`, `/feed` |
-| `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP, local or S3 storage, cleanup of unused files | `/media`, and files at `/media/*` |
+| `PostsModule` | `src/posts` | `posts`, `post_media`, `pending_posts`: walls, posts, the feed, posts waiting for their files, with `PostPolicy` | `/walls/*`, `/posts/*`, `/pending-posts/*`, `/feed` |
+| `MediaModule` | `src/media` | `media`: uploads, re-encoding to WebP and MP4, local or S3 storage, cleanup of unused files | `/media`, `/uploads`, and files at `/media/*` |
 | `FollowsModule` | `src/follows` | `follows`: who follows whom, local or remote | none yet |
 | `FederationModule` | `src/federation` | Fedify: actors, outboxes, posts, inboxes (`Follow`, `Undo`), WebFinger, NodeInfo, delivery; encrypted messages to and from other Pletyvo servers | root paths |
 | `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: people's key records for encrypted messages, and what a person's devices remember of other people's keys | `/e2ee/account*` |
@@ -182,6 +182,17 @@ Groups and people of other servers share the relay's parts, in `src/federation`:
 - `relay-budget.ts`: `Budget`, the time one request here may spend fetching from other servers, so a slow server holds no request for long; `inTurns()`, a few fetches at a time.
 - `remote-pictures.ts`: `RemotePictures` copies a picture of another server here, with the care federation takes (https, a public address, no redirect, within the upload limit and the budget).
 - `remote-wall-posts.ts`: `RemoteWallPosts` keeps the posts of a wall there by uri, as their server shows them, with their pictures.
+
+## Photos and videos of posts
+
+A post with photos or videos is published in two steps, so that no request carries or converts a large file:
+
+1. **Upload.** `UploadsService` (`src/media`) signs a link for one file of a stated type and size, to `to_process/{actor}/{random name}`. The browser `PUT`s the file there: to S3 directly, or to the app (`/uploads/file`) when files are kept on a local disk.
+2. **Post.** `POST /walls/:wall/pending-posts` takes the post's fields and the paths of its uploads. `PendingPostsService` checks that the person may write there and that the files are theirs, stores a `pending_posts` row and queues it: on `pending-posts-videos` when it has a video, on `pending-posts-photos` otherwise, so photos don't wait behind videos.
+3. **Processing.** The worker downloads each file, checks what it really is, and makes WebP of a photo (`image-processing.ts`) or MP4 and a poster of a video (`VideoProcessor`, with `ffmpeg`). It then publishes through `PostsService`, which checks the rights again, and deletes the row and the originals.
+4. **Failure.** What can't get better (a broken file, a wall closed meanwhile) deletes the pending post at once and leaves its author a `post_failed` notification with its text. Anything else is tried again, six times in all.
+
+A pending post is never in `posts`, so no feed, search or federation can show it; its author lists theirs at `/pending-posts`. A job every five minutes queues again those whose job was lost. Comments, albums, avatars, covers and stickers still upload through `/media`.
 
 ## People across Pletyvo servers
 

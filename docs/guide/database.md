@@ -165,6 +165,7 @@ erDiagram
   posts ||--o{ post_media : "post_id"
   media ||--o{ post_media : "media_id"
   actors ||--o{ media : "owner_actor_id"
+  users ||--o{ pending_posts : "user_id"
   posts ||--o{ post_reactions : "post_id"
   actors ||--o{ post_reactions : "actor_id"
   actors {
@@ -188,6 +189,16 @@ erDiagram
     timestamptz edited_at
     timestamptz deleted_at
   }
+  pending_posts {
+    uuid id PK
+    uuid user_id FK
+    uuid draft_id UK "one per person"
+    text wall
+    jsonb input "the post's fields"
+    jsonb files "paths under to_process/"
+    smallint attempts
+    timestamptz created_at
+  }
   post_media {
     uuid post_id PK, FK
     smallint position PK "0-9"
@@ -196,11 +207,12 @@ erDiagram
   media {
     uuid id PK
     uuid owner_actor_id FK
-    text kind "avatar | cover | post_image"
+    text kind "avatar | cover | post_image | sticker | post_video"
     text mime
     integer width
     integer height
     integer size
+    integer duration_ms
     text blurhash
     text alt_text
     text storage_key "ours, or"
@@ -476,7 +488,11 @@ The wall index is `(wall_actor_id, id DESC) WHERE deleted_at IS NULL`: a page of
 
 Who may read a post is decided in one place for queries, `whereVisible()` in `src/posts/post-visibility.ts`, and in `PostPolicy` for a single post.
 
-`post_media` attaches up to 10 pictures to a post, in order (`position` 0 to 9).
+`post_media` attaches up to 10 pictures and videos to a post, at most 4 of them videos, in order (`position` 0 to 9).
+
+### `pending_posts`
+
+A post with photos or videos waits here until its files are processed ([how](./architecture#photos-and-videos-of-posts)): `wall` and `input` are what its author sent, `files` the uploads, `attempts` the tries so far. The row goes once the post is published, taken back or failed. A failed one leaves a `post_failed` notification, with the post's text in `failed_post_text` and the reason in `failure`.
 
 ### `post_reactions`
 
@@ -500,7 +516,7 @@ A group is an actor of type `group`: its slug, name and description stay in `act
 
 ### `media`
 
-One row per uploaded or remote picture: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`), `mime`, `width`, `height`, `size`, `blurhash` and `alt_text`. Exactly one of `storage_key` (a file we store) or `remote_url` (a picture on another server) is set. Uploads that no post, profile or album uses are deleted by a scheduled job.
+One row per uploaded or remote picture or video: `owner_actor_id`, `kind` (`avatar`, `cover`, `post_image`, `sticker`, `post_video`), `mime`, `width`, `height`, `size`, `blurhash` and `alt_text`; a video also has `duration_ms`, and its poster lies beside it. Exactly one of `storage_key` (a file we store) or `remote_url` (a picture on another server) is set. Uploads that no post, profile or album uses are deleted by a scheduled job.
 
 ### `follows`
 

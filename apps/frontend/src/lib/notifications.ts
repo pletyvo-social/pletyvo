@@ -23,7 +23,7 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
 }
 
 /** What can be turned off: each notification type, and `message` (pushes of encrypted messages). */
-export type MutableType = NotificationType | 'message'
+export type MutableType = Exclude<NotificationType, 'post_failed'> | 'message'
 
 /**
  * The switches in settings, by kind: the types the server writes today.
@@ -91,6 +91,25 @@ export function notificationMessage(view: NotificationView): {
   return { key: `notifications.text.${view.type}`, values: { name, group } }
 }
 
+/** Why a post wasn't published, for `post_failed`; the reasons without words of their own share one. */
+export function failureKey(reason: string) {
+  switch (reason) {
+    case 'INVALID_VIDEO':
+    case 'VIDEO_TOO_LONG':
+    case 'INVALID_IMAGE':
+      return `notifications.failure.${reason}` as const
+    case 'UNSUPPORTED_MEDIA_TYPE':
+      return 'notifications.failure.INVALID_IMAGE' as const
+    case 'WALL_CLOSED':
+    case 'NOT_A_MEMBER':
+    case 'WALL_NOT_FOUND':
+    case 'CANNOT_POST_AS':
+      return 'notifications.failure.WALL_CLOSED' as const
+    default:
+      return 'notifications.failure.other' as const
+  }
+}
+
 /**
  * Where a line leads: the post itself, the group (its requests, for a
  * request to join), or the person's page, here or on another server (by
@@ -98,6 +117,7 @@ export function notificationMessage(view: NotificationView): {
  * the friends page.
  */
 export function notificationPath(view: NotificationView, myHandle: string): string {
+  if (view.type === 'post_failed') return '/notifications'
   if (view.post) return `/p/${view.post.id}`
   // A request to join is answered in the group's settings, where requests are.
   if (view.group && view.type === 'group_join_request') return `${actorPath(view.group, myHandle)}/settings/members`

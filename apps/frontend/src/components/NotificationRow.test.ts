@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import type { ActorSummary, NotificationView } from '../lib/views'
 import { NotificationRow } from './NotificationRow'
@@ -70,5 +70,16 @@ describe('NotificationRow likes', () => {
     show(like({}))
     expect(host.textContent).toContain('liked your post')
     expect(host.textContent).toContain('The post text')
+  })
+
+  it('says why a post failed, and gives back what it said', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }))
+    show(like({ type: 'post_failed', post: null, failedPost: { text: 'My words', reason: 'INVALID_VIDEO' } }))
+    expect(host.textContent).toContain('Your post wasn’t published')
+    expect(host.textContent).toContain('A video in it can’t be read.')
+    await act(async () => host.querySelector('button')!.click())
+    expect(writeText).toHaveBeenCalledWith('My words')
+    vi.unstubAllGlobals()
   })
 })

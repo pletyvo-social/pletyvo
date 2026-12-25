@@ -8,7 +8,7 @@
 # reverse proxy with TLS in front of ports 3000 (backend) and 8080 (web app).
 #
 # The backend does the background work itself (federation deliveries,
-# Web Push, cleanups) unless .env has BACKGROUND_JOBS=false. Then the
+# Web Push, processing photos and videos, cleanups) unless .env has BACKGROUND_JOBS=false. Then the
 # `worker` service does it: add the `worker` profile to COMPOSE_PROFILES
 # (proxy,worker), and WORKERS=2 for more than one
 # (docs/self-hosting/docker.md).
@@ -49,7 +49,7 @@ x-backend: &backend
   image: ghcr.io/pletyvo-social/pletyvo-backend:${PLETYVO_VERSION:-latest}
   env_file: .env
   environment: *backend-environment
-  # Hardening: nothing written outside the media volume and /tmp, no Linux
+  # Hardening: nothing written outside the volumes and /tmp, no Linux
   # capabilities, no privilege escalation.
   read_only: true
   tmpfs:
@@ -115,6 +115,9 @@ services:
         condition: service_healthy
     volumes:
       - media:/app/var/media
+      # Photos and videos of posts while they are processed: on disk, as one
+      # may take several times VIDEO_MAX_MB.
+      - work:/app/var/work
     # Caddy reaches it over the Compose network. This port is for a reverse
     # proxy of your own on this machine, and for health checks; change to
     # "3000:3000" if your proxy runs elsewhere.
@@ -127,7 +130,8 @@ services:
 
   # The background work, for a backend with BACKGROUND_JOBS=false in .env:
   # hands what other servers are sent to federation's queue, delivers it,
-  # processes what other servers send, sends Web Push, runs the cleanups.
+  # processes what other servers send, processes the photos and videos of
+  # posts, sends Web Push, runs the cleanups.
   # The `worker` profile: on when COMPOSE_PROFILES has it. Answers no
   # visitors: no port, and off the edge network Caddy reaches. Several at
   # once share the work: WORKERS in .env says how many.
@@ -149,6 +153,9 @@ services:
     # The cleanups delete uploads attached nowhere from it.
     volumes:
       - media:/app/var/media
+      # Photos and videos of posts while they are processed: on disk, as one
+      # may take several times VIDEO_MAX_MB.
+      - work:/app/var/work
     # Time to finish deliveries in progress on `docker compose stop`.
     stop_grace_period: 30s
 
@@ -260,6 +267,7 @@ volumes:
   postgres-data:
   redis-data:
   media:
+  work:
   caddy-data:
   caddy-logs:
   crowdsec-config:

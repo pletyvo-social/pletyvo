@@ -108,6 +108,14 @@ export class Notification {
   @Column('text', { name: 'activity_uri', nullable: true })
   activityUri: string | null;
 
+  /** `post_failed`: what the post said, for its author to use again. */
+  @Column('text', { name: 'failed_post_text', nullable: true })
+  failedPostText: string | null;
+
+  /** `post_failed`: the error code of why. */
+  @Column('text', { nullable: true })
+  failure: string | null;
+
   /** Read by opening it. "Mark all as read" moves `NotificationSettings.readUpto` instead. */
   @Column('timestamptz', { name: 'read_at', nullable: true })
   readAt: Date | null;

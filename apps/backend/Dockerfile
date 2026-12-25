@@ -46,7 +46,8 @@ LABEL org.opencontainers.image.title="Pletyvo backend" \
 # cleanly (enableShutdownHooks: the queue drains, connections close), and it
 # reaps zombie processes.
 # npm, npx and yarn aren't needed to run the app: one less thing to patch.
-RUN apk add --no-cache tini \
+# ffmpeg checks and converts the videos of posts.
+RUN apk add --no-cache tini ffmpeg \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
       /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn*
 ENV NODE_ENV=production
@@ -56,8 +57,9 @@ COPY --from=build /out/package.json ./
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
 # Local media storage, MEDIA_DIR's default; mount a volume here.
-RUN mkdir -p var/media && chown node:node var/media
-VOLUME ["/app/var/media"]
+# MEDIA_WORK_DIR's default: photos and videos while they are processed.
+RUN mkdir -p var/media var/work && chown node:node var/media var/work
+VOLUME ["/app/var/media", "/app/var/work"]
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

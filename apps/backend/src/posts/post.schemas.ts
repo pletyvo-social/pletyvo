@@ -3,10 +3,13 @@ import { reactionEmojiSchema } from '../common/emoji.js';
 import { z } from 'zod';
 import { optionalPlainText } from '../common/plain-text.js';
 import { strictObject } from '../common/strict-object.js';
+import { MAX_ALT_TEXT_LENGTH } from '../media/media-options.js';
+import { isVideoPath, uploadPathSchema } from '../media/uploads.schemas.js';
 import {
   MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
   MAX_POST_MEDIA,
+  MAX_POST_VIDEOS,
   POST_VISIBILITIES,
 } from './post-options.js';
 
@@ -58,7 +61,8 @@ const draftIdSchema = z
     "The app's id of the draft, the same when it is sent again: in a group on another server it is then posted once, though the first answer was lost. Has no effect elsewhere.",
   );
 
-export const createPostSchema = strictObject({
+/** What a post is made of, but for its pictures, videos or sticker. */
+const postFields = {
   content: contentSchema,
   visibility: z
     .enum(POST_VISIBILITIES)
@@ -66,13 +70,6 @@ export const createPostSchema = strictObject({
     .describe(
       "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too).",
     ),
-  stickerId: z
-    .uuid()
-    .optional()
-    .describe(
-      'One live sticker, without photos. A sticker comment also omits text.',
-    ),
-  mediaIds: mediaIdsSchema,
   as: asSchema,
   draftId: draftIdSchema,
   pinned: z
@@ -81,10 +78,56 @@ export const createPostSchema = strictObject({
     .describe(
       "Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.",
     ),
+};
+
+export const createPostSchema = strictObject({
+  ...postFields,
+  stickerId: z
+    .uuid()
+    .optional()
+    .describe(
+      'One live sticker, without photos. A sticker comment also omits text.',
+    ),
+  mediaIds: mediaIdsSchema,
 })
   .refine(hasContent, TEXT_OR_PHOTO)
   .refine((x) => !x.stickerId || !x.mediaIds.length, STICKER_ALONE);
 export type CreatePostInput = z.infer<typeof createPostSchema>;
+
+/** `POST /walls/{wall}/pending-posts`: a post with files the browser uploaded to the storage. */
+export const pendingPostSchema = strictObject({
+  ...postFields,
+  uploads: z
+    .array(
+      strictObject({
+        path: uploadPathSchema.describe(
+          'The `path` `POST /uploads` gave, once the upload has finished.',
+        ),
+        altText: optionalPlainText(MAX_ALT_TEXT_LENGTH, { multiline: true })
+          .default(null)
+          .describe(
+            'Describes the photo or the video for people who can’t see it.',
+          ),
+      }),
+    )
+    .min(1)
+    .max(MAX_POST_MEDIA)
+    .refine(
+      (files) => new Set(files.map((f) => f.path)).size === files.length,
+      'expected no repeats',
+    )
+    .refine(
+      (files) =>
+        files.filter((f) => isVideoPath(f.path)).length <= MAX_POST_VIDEOS,
+      `expected at most ${MAX_POST_VIDEOS} videos`,
+    )
+    .describe(
+      `Photos and videos, in the order shown: up to ${MAX_POST_MEDIA}, of them up to ${MAX_POST_VIDEOS} videos.`,
+    ),
+});
+export type PendingPostInput = z.infer<typeof pendingPostSchema>;
+/** What of it is kept until it is published, beside its files. */
+export type PendingInput = Omit<PendingPostInput, 'uploads' | 'draftId'>;
 
 /**
  * Only the text changes: who could read a post may already have it (and

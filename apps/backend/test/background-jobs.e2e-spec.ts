@@ -7,6 +7,10 @@ import type { Env } from '../src/config/env.schema.js';
 import { RemoteActorPicturesProcessor } from '../src/federation/remote-actor-pictures.processor.js';
 import { RemotePostPicturesProcessor } from '../src/federation/remote-post-pictures.processor.js';
 import { FriendWallsProcessor } from '../src/profiles/friend-walls.processor.js';
+import {
+  PendingPhotosProcessor,
+  PendingVideosProcessor,
+} from '../src/posts/pending-posts.processors.js';
 import { PushProcessor } from '../src/notifications/push.processor.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { TEST_VAPID } from './support/push.js';
@@ -25,6 +29,7 @@ const CLEANUPS = [
   'media-cleanup',
   'message-retention-cleanup',
   'notifications-cleanup',
+  'pending-posts-requeue',
   'outbox-dead-letters-cleanup',
   'refresh-token-cleanup',
   'retry-media-deletions',
@@ -93,6 +98,8 @@ describe('Background jobs (e2e)', () => {
     expect(cronJobs(web)).toEqual(all(false));
     expect(web.app.get(OutboxRelay).running).toBe(false);
     expect(web.app.get(PushProcessor).worker.isRunning()).toBe(false);
+    expect(web.app.get(PendingPhotosProcessor).worker.isRunning()).toBe(false);
+    expect(web.app.get(PendingVideosProcessor).worker.isRunning()).toBe(false);
     expect(web.app.get(RemoteActorPicturesProcessor).worker.isRunning()).toBe(
       false,
     );

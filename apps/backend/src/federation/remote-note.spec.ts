@@ -375,9 +375,22 @@ describe('readRemoteNote', () => {
     );
     expect(wordless?.pictured?.words).toEqual({ text: '', html: '' });
 
-    // A video too, or more than a post here has: the link stays.
+    const clip = await readRemoteNote(
+      await noteOf({ attachment: [picture(1, 'video/mp4')] }),
+      'post',
+    );
+    expect(clip?.pictured?.pictures).toEqual([
+      {
+        url: `${ORIGIN}/media/1.webp`,
+        alt: 'Picture 1',
+        video: `${ORIGIN}/media/1.webp`,
+      },
+    ]);
+    expect(clip?.pictured?.words?.text).toBe('Hello');
+
+    // Sound too, or more than a post here has: the link stays.
     for (const attachment of [
-      [picture(1), picture(2, 'video/mp4')],
+      [picture(1), picture(2, 'audio/mpeg')],
       Array.from({ length: 11 }, (_, n) => picture(n)),
     ]) {
       const mixed = await readRemoteNote(await noteOf({ attachment }), 'post');

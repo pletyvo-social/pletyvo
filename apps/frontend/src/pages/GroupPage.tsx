@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
 import { PhotoButton } from '../components/PhotoButton'
+import { PendingPosts } from '../components/PendingPosts'
 import { PostStream } from '../components/PostStream'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { api, ApiError, errorText } from '../lib/api'
@@ -305,8 +306,9 @@ export function GroupPage() {
                   onSubmit={async (draft) => {
                     const pinned = ids.chosen.kind === 'group' && view.permissions.moderate && pinning
                     const made = await publishPost(slug, draft, { as: asOf(ids.chosen), pinned })
-                    recount(1)
                     setPinning(false)
+                    if (!made) return
+                    recount(1)
                     // A pinned one leads the wall: read it again in its new order.
                     if (pinned) posts.retry()
                     else posts.add(made)
@@ -330,6 +332,11 @@ export function GroupPage() {
                 </p>
               )}
             </Card>
+
+            <PendingPosts
+              walls={[slug]}
+              onGone={() => void posts.refresh().then((fresh) => recount(fresh.length))}
+            />
 
             <IdentityProvider
               wallId={view.id}

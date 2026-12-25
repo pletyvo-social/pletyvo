@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorText } from '../lib/api'
 import { acceptFriend, dropFriendRequest } from '../lib/friends'
-import { notificationMessage, notificationPath, readNotification, requestAnswered } from '../lib/notifications'
+import { failureKey, notificationMessage, notificationPath, readNotification, requestAnswered } from '../lib/notifications'
 import { useFormatRelative } from '../lib/time'
 import type { Friendship, NotificationView } from '../lib/views'
 import { ActorAvatar } from './ActorAvatar'
@@ -35,11 +35,13 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   const formatRelative = useFormatRelative()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
   const link = useRef<HTMLAnchorElement>(null)
   const { key, values } = notificationMessage(view)
   const [first, second] = view.actors
   // A liked comment shows its own start, not its post's.
-  const excerpt = (view.comment ?? view.post)?.excerpt
+  const excerpt = (view.comment ?? view.post)?.excerpt ?? view.failedPost?.text
+  const failedText = view.failedPost?.text
   const person = first?.handle ?? first?.username ?? ''
 
   function answered(friendship: Friendship) {
@@ -71,6 +73,16 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
     }
   }
 
+  async function copy(text: string) {
+    setError('')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      setError(t('notifications.copyFailed'))
+    }
+  }
+
   const avatar = (actor: NonNullable<typeof first>, size: number, className?: string) => (
     <ActorAvatar actor={actor} size={size} className={className} />
   )
@@ -86,6 +98,7 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
           <span className={styles.text}>
             <Trans i18nKey={key} values={values} components={{ b: <b /> }} />
           </span>
+          {view.failedPost && <span className={styles.reason}>{t(failureKey(view.failedPost.reason))}</span>}
           {excerpt && <span className={styles.excerpt}>{excerpt}</span>}
           <time dateTime={view.createdAt} className={styles.time}>
             {formatRelative(view.createdAt)}
@@ -97,6 +110,13 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
           </span>
         )}
       </Link>
+      {failedText && (
+        <div className={styles.actions}>
+          <Button size="sm" variant="secondary" onClick={() => void copy(failedText)}>
+            {copied ? t('notifications.textCopied') : t('notifications.copyText')}
+          </Button>
+        </div>
+      )}
       {view.type === 'friend_request' && view.friendship === 'friends' && (
         <p className={styles.state}>{t('friends.areFriends')}</p>
       )}

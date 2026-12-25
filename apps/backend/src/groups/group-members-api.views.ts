@@ -70,6 +70,9 @@ export const remoteImageSchema = z
     width: z.int(),
     height: z.int(),
     alt: z.string().max(1500).nullable(),
+    video: webUrl()
+      .optional()
+      .describe('The MP4, for a video in a post; the rest is its poster.'),
   })
   .meta({ id: 'RemoteImage' });
 export type RemoteImage = z.infer<typeof remoteImageSchema>;

@@ -36,6 +36,8 @@ Secret=pletyvo-jwt-access-key,type=env,target=JWT_ACCESS_KEY
 #Secret=pletyvo-s3-secret-access-key,type=env,target=S3_SECRET_ACCESS_KEY
 # The cleanups delete uploads attached nowhere from it.
 Volume=pletyvo-media:/app/var/media
+# Photos and videos of posts while they are processed.
+Volume=pletyvo-work:/app/var/work
 ReadOnly=true
 DropCapability=ALL
 NoNewPrivileges=true

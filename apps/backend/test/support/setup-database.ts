@@ -25,6 +25,7 @@ const mediaDir = await mkdtemp(join(tmpdir(), 'pletyvo-media-'));
 process.env.MEDIA_STORAGE = 'local';
 process.env.MEDIA_DIR = mediaDir;
 process.env.MEDIA_PUBLIC_URL = '';
+process.env.MEDIA_WORK_DIR = `${mediaDir}/work`;
 
 // Federation's cache and queue under a prefix of the file's own, in the
 // Redis from .env: files never take each other's queued activities.

@@ -12,18 +12,22 @@ import { Actor } from '../actors/actor.entity.js';
 import type { MediaKind } from './media-options.js';
 
 /**
- * A picture: uploaded here (stored under `storage_key`, in every variant) or,
+ * A picture, or a video (then with its poster's variants): uploaded here (stored under `storage_key`, in every variant) or,
  * later, another server's (`remote_url`). Uploads nobody attached within a
  * day are deleted (`MediaCleanup`).
  */
 @Entity('media')
 @Check(
   'media_kind_check',
-  `"kind" IN ('avatar', 'cover', 'post_image','sticker')`,
+  `"kind" IN ('avatar', 'cover', 'post_image', 'sticker', 'post_video')`,
 )
 @Check(
   'media_storage_check',
   `("storage_key" IS NULL) <> ("remote_url" IS NULL)`,
+)
+@Check(
+  'media_duration_check',
+  `("kind" = 'post_video') = ("duration_ms" IS NOT NULL)`,
 )
 @Check('media_alt_text_check', `char_length("alt_text") <= 1500`)
 @Index('media_owner_actor_id_idx', ['ownerActorId'])
@@ -50,7 +54,7 @@ export class Media {
   @Column('text')
   kind: MediaKind;
 
-  /** Of the stored files: `image/webp` for uploads. */
+  /** Of the stored files: `image/webp` for pictures, `video/mp4` for videos. */
   @Column('text')
   mime: string;
 
@@ -61,9 +65,13 @@ export class Media {
   @Column('integer')
   height: number;
 
-  /** Bytes of the `full` variant. */
+  /** Bytes of the `full` variant, or of the video. */
   @Column('integer')
   size: number;
+
+  /** How long a video is; null for a picture. */
+  @Column('integer', { name: 'duration_ms', nullable: true })
+  durationMs: number | null;
 
   /** A few dozen characters the web app draws a blurred placeholder from. */
   @Column('text', { nullable: true })

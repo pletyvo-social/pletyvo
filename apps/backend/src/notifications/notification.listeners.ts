@@ -31,6 +31,8 @@ import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import {
   type LikeEvent,
+  PENDING_POST_EVENTS,
+  type PendingPostFailedEvent,
   type ReactionEvent,
   POST_EVENTS,
   type PostEvent,
@@ -125,6 +127,20 @@ export class NotificationListeners {
         () => this.posts.existsBy({ id: postId, deletedAt: IsNull() }),
       );
     });
+  }
+
+  /** A post whose photos or videos couldn't be processed tells its author. */
+  @OnEvent(PENDING_POST_EVENTS.failed)
+  pendingPostFailed(event: PendingPostFailedEvent): Promise<void> {
+    return this.safely(() =>
+      this.notify({
+        type: 'post_failed',
+        recipientActorId: event.actorId,
+        actorId: event.actorId,
+        sourceKey: `post_failed:${event.pendingId}`,
+        failedPost: { text: event.text, reason: event.failure },
+      }),
+    );
   }
 
   @OnEvent(POST_EVENTS.deleted)

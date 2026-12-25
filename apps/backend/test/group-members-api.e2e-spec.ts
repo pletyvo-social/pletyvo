@@ -9,6 +9,7 @@ import { PostLike } from '../src/posts/post-like.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { remoteHandle, signedApi } from './support/remote-friends.js';
 import { geotaggedJpeg } from './support/images.js';
+import { phoneVideo } from './support/videos.js';
 import { RemoteServer } from './support/remote-server.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -980,6 +981,20 @@ describe('The API between servers for group members (e2e)', () => {
         media: media.slice(0, 1),
       }).expect(201);
       expect(comment.body.media).toHaveLength(1);
+    });
+
+    it('copies a video of a post here, and refuses what is none', async () => {
+      const { slug } = await member();
+      b.serveBytes('/v/clip.mp4', await phoneVideo());
+      const url = await picture('/v/poster.jpg');
+      const made = await write(slug, {
+        media: [{ url, alt: 'Clip', video: `${b.origin}/v/clip.mp4` }],
+      }).expect(201);
+      const [copy] = made.body.media as { alt: string; video: string }[];
+      expect(copy.alt).toBe('Clip');
+      expect(copy.video).toMatch(/\.mp4$/);
+      expect(copy.video.startsWith(b.origin)).toBe(false);
+      await write(slug, { media: [{ url, video: url }] }).expect(422);
     });
 
     it('posts nothing when one of the pictures can’t be had', async () => {

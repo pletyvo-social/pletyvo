@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, and the key for push notifications."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, and the key for push notifications."
       operationId: instanceGet
       tags:
         - Instance
@@ -158,11 +158,13 @@ paths:
         - name: key
           required: true
           in: path
-          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `e2ee/{64 hex digits}` for an encrypted file of a message."
+          description: "The file’s key: `{kind}/{id in folders of three}/{variant}/{token}.webp` for a picture, `post_videos/{id in folders of three}/video/{token}.mp4` for a video, `e2ee/{64 hex digits}` for an encrypted file of a message."
           schema:
             anyOf:
               - type: string
-                pattern: ^(avatars|covers|post_images|stickers)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+                pattern: ^(avatars|covers|post_images|stickers|post_videos)\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/(full|small)\/[0-9a-f]{16}\.webp$
+              - type: string
+                pattern: ^post_videos\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/video\/[0-9a-f]{16}\.mp4$
               - type: string
                 pattern: ^e2ee\/[0-9a-f]{64}$
       responses:
@@ -181,6 +183,104 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "- `MEDIA_NOT_FOUND`: No such file here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/uploads:
+    post:
+      summary: Get a link to upload a photo or a video of a new post
+      description: "The file goes straight to the storage: `PUT` it to `url`. Then name its `path` in `uploads` of `POST /walls/{wall}/pending-posts`, which has it checked, converted and published. Pictures for anything else go to `POST /media`."
+      operationId: uploadsLink
+      tags:
+        - Uploads
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - image/jpeg
+                    - image/png
+                    - image/webp
+                    - image/gif
+                    - video/mp4
+                    - video/quicktime
+                    - video/webm
+                  description: The file’s type; the upload must be sent with it.
+                size:
+                  type: integer
+                  minimum: 0
+                  exclusiveMinimum: true
+                  description: The file’s size in bytes; the upload must be exactly as long.
+              required:
+                - type
+                - size
+              additionalProperties: false
+      responses:
+        "201":
+          description: The link, for this one file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadLink"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: A photo over 10 MiB, or a video over the server’s limit (`video.maxBytes` of `GET /instance`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/uploads/file:
+    put:
+      summary: Upload a file to a link
+      description: Where the links of `POST /uploads` point when the server keeps files on its own disk. The link’s signature is what allows it; the body is the file.
+      operationId: uploadsReceive
+      tags:
+        - Uploads
+      security: []
+      responses:
+        "204":
+          description: Uploaded.
+        "400":
+          description: "- `BAD_REQUEST`: The body isn’t as long as its `Content-Length`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: The link expired or was changed, or the type or length isn’t the one it is for."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
           content:
             application/json:
               schema:
@@ -4786,7 +4886,7 @@ paths:
                   maxLength: 5000
                   type: string
                 media:
-                  description: "Pictures, in order: all of them are copied, or nothing is posted."
+                  description: "Pictures and videos, in order: all of them are copied, or nothing is posted. With videos the answer can take minutes; asked again with the same `draft`, it is posted once."
                   maxItems: 10
                   type: array
                   items:
@@ -4800,6 +4900,11 @@ paths:
                         nullable: true
                         maxLength: 1500
                         type: string
+                      video:
+                        description: The MP4 (H.264, AAC) at the asking server, for a video.
+                        type: string
+                        maxLength: 2048
+                        format: uri
                     required:
                       - url
                     additionalProperties: false
@@ -7167,18 +7272,6 @@ paths:
                     - public
                     - followers
                     - wall_only
-                stickerId:
-                  description: One live sticker, without photos. A sticker comment also omits text.
-                  type: string
-                  format: uuid
-                mediaIds:
-                  default: []
-                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
-                  maxItems: 10
-                  type: array
-                  items:
-                    type: string
-                    format: uuid
                 as:
                   description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
                   type: string
@@ -7191,6 +7284,18 @@ paths:
                   default: false
                   description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
                   type: boolean
+                stickerId:
+                  description: One live sticker, without photos. A sticker comment also omits text.
+                  type: string
+                  format: uuid
+                mediaIds:
+                  default: []
+                  description: "`post_image` pictures the author uploaded (`POST /api/v1/media`), in the order shown."
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
               additionalProperties: false
       responses:
         "201":
@@ -8142,6 +8247,212 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/walls/{wall}/pending-posts:
+    post:
+      summary: Post photos and videos on a wall
+      description: For files uploaded with the links of `POST /uploads`, once every upload has finished. The post is published when all of them are checked and converted, which takes seconds for photos and up to a video’s length for videos; until then its author alone sees it (`GET /pending-posts`). When a file can’t be taken nothing is published, and the author gets a `post_failed` notification with the text.
+      operationId: pendingPostsCreate
+      tags:
+        - PendingPosts
+      security:
+        - bearer: []
+      parameters:
+        - name: wall
+          required: true
+          in: path
+          description: "Whose wall: a username or group slug (`olena`, `kyiv_cats`), a handle (`@olena@example.org`), or `me`."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 320
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  description: Plain text; line breaks are kept and http(s) addresses become links. May be left out (or empty) when `mediaIds` names a picture.
+                  nullable: true
+                  maxLength: 5000
+                  type: string
+                visibility:
+                  default: public
+                  description: "public: whoever may see the wall, and later other servers. wall_only: the same readers, but it stays on the wall (not in feeds of friends or members, not sent to other servers). followers: on a group's wall, its members; on a person's, the author and the wall owner, and the owner's friends too when the owner writes it on their own wall (sent to their friends on other servers too)."
+                  type: string
+                  enum:
+                    - public
+                    - followers
+                    - wall_only
+                as:
+                  description: "Whom to write as, on a group's wall: one of the user's personas in that group (its actor id), or the group itself (its actor id; moderators and up). Left out: the user."
+                  type: string
+                  format: uuid
+                draftId:
+                  description: "The app's id of the draft, the same when it is sent again: in a group on another server it is then posted once, though the first answer was lost. Has no effect elsewhere."
+                  type: string
+                  format: uuid
+                pinned:
+                  default: false
+                  description: Pin it to the top of the group's wall, in place of the post pinned before; only with `as` the group.
+                  type: boolean
+                uploads:
+                  minItems: 1
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      path:
+                        type: string
+                        pattern: ^to_process\/[0-9a-f-]{36}\/[0-9a-f]{32}\.(jpg|png|webp|gif|mp4|mov|webm)$
+                        description: The `path` `POST /uploads` gave, once the upload has finished.
+                      altText:
+                        description: Describes the photo or the video for people who can’t see it.
+                        nullable: true
+                        maxLength: 1500
+                        type: string
+                    required:
+                      - path
+                    additionalProperties: false
+                  description: "Photos and videos, in the order shown: up to 10, of them up to 4 videos."
+              required:
+                - uploads
+              additionalProperties: false
+      responses:
+        "202":
+          description: Being processed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingPost"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `INVALID_MEDIA`: One of `uploads` isn’t the user’s, was never finished, or is in another post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `WALL_CLOSED`: The wall's owner doesn't let the user post there, or the group lets only its admins post.
+            - `NOT_A_MEMBER`: The wall is a group's and the user isn't an active member (not joined, asking or invited, or banned).
+            - `VIDEOS_NOT_TAKEN`: The group is on another server, whose version takes no videos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `TOO_MANY_PENDING_POSTS`: Ten of the user’s posts are being processed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: One of the uploads is over the limit."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The server of a group of another Pletyvo server didn't answer, and the group isn't known here (one known shows what is kept here instead)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/pending-posts:
+    get:
+      summary: The user’s posts still being processed
+      operationId: pendingPostsList
+      tags:
+        - PendingPosts
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: Newest first. One gone from it was published, or failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingPosts"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/pending-posts/{id}:
+    delete:
+      summary: Take back a post still being processed
+      operationId: pendingPostsCancel
+      tags:
+        - PendingPosts
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The post id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: It is gone.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `POST_NOT_FOUND`: No such pending post of the user’s: published already, or failed."
           content:
             application/json:
               schema:
@@ -11797,6 +12108,20 @@ components:
             - provider
             - siteKey
           additionalProperties: false
+        video:
+          type: object
+          properties:
+            maxBytes:
+              type: integer
+              description: VIDEO_MAX_MB, in bytes.
+            maxSeconds:
+              type: number
+              description: VIDEO_MAX_DURATION, in seconds.
+          required:
+            - maxBytes
+            - maxSeconds
+          additionalProperties: false
+          description: The largest and the longest video a post takes.
         push:
           nullable: true
           description: Set when the server can push notifications to closed browsers; null when push is off.
@@ -11813,6 +12138,7 @@ components:
         - domain
         - registrationOpen
         - captcha
+        - video
         - push
       additionalProperties: false
     Media:
@@ -11840,6 +12166,10 @@ components:
           nullable: true
           description: Describes the picture for people who can’t see it.
           type: string
+        video:
+          description: "Set in a post’s media when it is a video: the rest is then its poster, and its size in pixels."
+          allOf:
+            - $ref: "#/components/schemas/Video"
         kind:
           type: string
           enum:
@@ -11868,6 +12198,46 @@ components:
         - mime
         - size
         - createdAt
+      additionalProperties: false
+    Video:
+      type: object
+      properties:
+        url:
+          type: string
+          description: The MP4 (H.264, AAC), at most 1080p.
+        duration:
+          type: number
+          description: In seconds.
+        size:
+          type: integer
+          description: In bytes.
+      required:
+        - url
+        - duration
+        - size
+      additionalProperties: false
+    UploadLink:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Names the upload in `uploads` of `POST /walls/{wall}/pending-posts`.
+        url:
+          type: string
+          description: "`PUT` the file here, with `headers` and no access token. On another host with files in S3."
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          description: The upload must start before this.
+          type: string
+          format: date-time
+      required:
+        - path
+        - url
+        - headers
+        - expiresAt
       additionalProperties: false
     AccessToken:
       type: object
@@ -12117,6 +12487,10 @@ components:
           nullable: true
           description: Describes the picture for people who can’t see it.
           type: string
+        video:
+          description: "Set in a post’s media when it is a video: the rest is then its poster, and its size in pixels."
+          allOf:
+            - $ref: "#/components/schemas/Video"
       required:
         - id
         - url
@@ -12165,6 +12539,7 @@ components:
             - group_join_request
             - group_join_approved
             - reaction
+            - post_failed
         actors:
           type: array
           items:
@@ -12226,6 +12601,22 @@ components:
           nullable: true
           description: For a `reaction`, the emoji of who reacted last, as it is now; null otherwise, or once taken back.
           type: string
+        failedPost:
+          nullable: true
+          description: "For `post_failed`: the user’s post that couldn’t be published, and is gone."
+          type: object
+          properties:
+            text:
+              nullable: true
+              description: What it said, whole.
+              type: string
+            reason:
+              type: string
+              description: "The error code of why: `INVALID_VIDEO`, `VIDEO_TOO_LONG`, `INVALID_IMAGE`, `WALL_CLOSED`, ...; `PROCESSING_FAILED` for anything else."
+          required:
+            - text
+            - reason
+          additionalProperties: false
         read:
           type: boolean
         createdAt:
@@ -12242,6 +12633,7 @@ components:
         - group
         - friendship
         - emoji
+        - failedPost
         - read
         - createdAt
       additionalProperties: false
@@ -12727,6 +13119,10 @@ components:
           nullable: true
           description: Describes the picture for people who can’t see it.
           type: string
+        video:
+          description: "Set in a post’s media when it is a video: the rest is then its poster, and its size in pixels."
+          allOf:
+            - $ref: "#/components/schemas/Video"
         packId:
           nullable: true
           description: "Null for one from a pack on another server: it opens none."
@@ -13137,6 +13533,11 @@ components:
           nullable: true
           type: string
           maxLength: 1500
+        video:
+          description: The MP4, for a video in a post; the rest is its poster.
+          type: string
+          maxLength: 2048
+          format: uri
       required:
         - url
         - smallUrl
@@ -13349,6 +13750,11 @@ components:
                       nullable: true
                       type: string
                       maxLength: 1500
+                    video:
+                      description: The MP4, for a video in a post; the rest is its poster.
+                      type: string
+                      maxLength: 2048
+                      format: uri
                     id:
                       type: string
                       format: uuid
@@ -13942,7 +14348,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Image"
-          description: Its pictures, in order.
+          description: Its pictures and videos, in order.
         share:
           nullable: true
           description: The post this one shares; null when it shares none.
@@ -14228,6 +14634,59 @@ components:
       required:
         - items
         - nextCursor
+      additionalProperties: false
+    PendingPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Its own; the post gets another once published.
+        wall:
+          type: string
+          description: "The name of the wall it is for: a username, a group’s slug, or `@slug@server`."
+        author:
+          description: In whose name it will be.
+          allOf:
+            - $ref: "#/components/schemas/ActorSummary"
+        text:
+          nullable: true
+          type: string
+        visibility:
+          type: string
+          enum:
+            - public
+            - followers
+            - wall_only
+        photos:
+          type: integer
+          minimum: 0
+          description: How many it has.
+        videos:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - wall
+        - author
+        - text
+        - visibility
+        - photos
+        - videos
+        - createdAt
+      additionalProperties: false
+    PendingPosts:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingPost"
+      required:
+        - items
       additionalProperties: false
     Profile:
       type: object

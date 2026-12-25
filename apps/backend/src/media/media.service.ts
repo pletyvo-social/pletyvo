@@ -12,11 +12,16 @@ import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
 import type { User } from '../users/user.entity.js';
 import { processImage } from './image-processing.js';
-import { type MediaKind, STORED_TYPE } from './media-options.js';
+import {
+  type MediaKind,
+  STORED_TYPE,
+  STORED_VIDEO_TYPE,
+} from './media-options.js';
 import { Media } from './media.entity.js';
 import type { UploadInput } from './media.schemas.js';
 import { MediaStorage, newStorageKey } from './media-storage.js';
 import type { ImageView, MediaView } from './media.views.js';
+import type { ProcessedVideo } from './video-processor.js';
 import { opaqueKeySchema, OpaqueFiles } from './opaque-files.js';
 
 /** What the upload parser hands over: the bytes, in memory. */
@@ -115,10 +120,53 @@ export class MediaService {
   }
 
   /**
+   * Stores a video `VideoProcessor` made, with its poster, and records it as
+   * `ownerActorId`'s; its id. Unattached, it goes as pictures do.
+   */
+  async storeVideo(
+    ownerActorId: string,
+    video: ProcessedVideo,
+    altText: string | null,
+  ): Promise<string> {
+    const id = newId();
+    const storageKey = newStorageKey(id, 'post_video');
+    const { width, height } = video.poster.variants.full;
+    await this.storage.putVideo(
+      storageKey,
+      video.path,
+      video.size,
+      video.poster,
+    );
+    try {
+      await this.media.insert(
+        this.media.create({
+          id,
+          ownerActorId,
+          kind: 'post_video',
+          mime: STORED_VIDEO_TYPE,
+          width,
+          height,
+          size: video.size,
+          durationMs: video.durationMs,
+          blurhash: video.poster.blurhash,
+          altText,
+          storageKey,
+          remoteUrl: null,
+          createdAt: new Date(this.clock.now()),
+        }),
+      );
+    } catch (error) {
+      await this.storage.delete([storageKey]).catch(() => undefined);
+      throw error;
+    }
+    return id;
+  }
+
+  /**
    * Checks, inside the caller's transaction, that every id is a stored
-   * picture of `kind` that `ownerActorId` uploaded, and locks them (FOR
-   * SHARE) until it commits, so the cleanup can't delete one being attached.
-   * Anything else is a 400 INVALID_MEDIA.
+   * picture (or video) of `kind`, or of one of several, that `ownerActorId`
+   * uploaded, and locks them (FOR SHARE) until it commits, so the cleanup
+   * can't delete one being attached. Anything else is a 400 INVALID_MEDIA.
    *
    * `exclusive` locks them FOR NO KEY UPDATE instead, which waits for every
    * other transaction that claimed one of them, and makes those wait: so a
@@ -129,7 +177,7 @@ export class MediaService {
     manager: EntityManager,
     ownerActorId: string,
     ids: readonly string[],
-    kind: MediaKind,
+    kind: MediaKind | readonly MediaKind[],
     { exclusive = false }: { exclusive?: boolean } = {},
   ): Promise<void> {
     const unique = [...new Set(ids)];
@@ -139,7 +187,7 @@ export class MediaService {
       .select('media.id')
       .where('media.id IN (:...ids)', { ids: unique })
       .andWhere('media.ownerActorId = :owner', { owner: ownerActorId })
-      .andWhere('media.kind = :kind', { kind })
+      .andWhere('media.kind IN (:...kinds)', { kinds: [kind].flat() })
       .andWhere('media.storageKey IS NOT NULL')
       .orderBy('media.id')
       .setLock(exclusive ? 'for_no_key_update' : 'pessimistic_read')
@@ -193,13 +241,21 @@ export class MediaService {
       height: row.height,
       blurhash: row.blurhash,
       altText: row.altText,
+      ...(row.storageKey &&
+        row.durationMs !== null && {
+          video: {
+            url: this.storage.links.video(row.storageKey),
+            duration: row.durationMs / 1000,
+            size: row.size,
+          },
+        }),
     };
   }
 
   private view(row: Media): MediaView {
     return {
       ...this.image(row),
-      kind: row.kind,
+      kind: row.kind as MediaView['kind'],
       mime: row.mime,
       size: row.size,
       createdAt: row.createdAt,
