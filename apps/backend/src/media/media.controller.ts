@@ -99,7 +99,7 @@ export class MediaFilesController {
   @ApiRoute({
     summary: 'A stored file',
     description:
-      'The `url` or `smallUrl` of an `Image`, or the `url` of an `AttachmentLink`, when the app serves its files itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, so only a link finds a file, not its id. A picture’s is laid out as Mastodon’s, `{kind}/{id in folders of three}/{variant}/{random token}.webp`: WebP, shown inline. An encrypted file of a message is at `e2ee/{64 random hex digits}`: ciphertext only its message’s two people can decrypt, answered as `application/octet-stream` to save, never shown. Both are cacheable for good.',
+      'The `url` or `smallUrl` of an `Image`, or the `url` of an `AttachmentLink`, when the app serves its files itself (no `MEDIA_PUBLIC_URL`). The path is the stored file’s key, so only a link finds a file, not its id. A picture’s is laid out as Mastodon’s, `{kind}/{id in folders of three}/{variant}/{random token}.webp`: WebP, shown inline. An encrypted file of a message is at `e2ee/{random digits in folders of three}/{more random digits}`: ciphertext only its message’s two people can decrypt, answered as `application/octet-stream` to save, never shown. Both are cacheable for good.',
     access: 'public',
     rateLimited: false,
     response: { description: 'The file.', contentType: 'image/webp' },

@@ -31,6 +31,8 @@ import { Post } from '../posts/post.entity.js';
 import { whereVisible } from '../posts/post-visibility.js';
 import {
   type LikeEvent,
+  PENDING_POST_EVENTS,
+  type PendingPostFailedEvent,
   type ReactionEvent,
   POST_EVENTS,
   type PostEvent,
@@ -46,7 +48,7 @@ import {
 /**
  * Turns other modules' events into notifications. Each runs after the
  * change is committed, on its own: a failure is logged and never fails the
- * request that made the change.
+ * request that made the change (`pendingPostFailed` aside).
  */
 @Injectable()
 export class NotificationListeners {
@@ -124,6 +126,22 @@ export class NotificationListeners {
         },
         () => this.posts.existsBy({ id: postId, deletedAt: IsNull() }),
       );
+    });
+  }
+
+  /**
+   * A post whose photos or videos couldn't be processed tells its author.
+   * Unlike the others, a failure here reaches who emitted the event: the
+   * post, with its text, is deleted only once this is written.
+   */
+  @OnEvent(PENDING_POST_EVENTS.failed, { suppressErrors: false })
+  pendingPostFailed(event: PendingPostFailedEvent): Promise<void> {
+    return this.notify({
+      type: 'post_failed',
+      recipientActorId: event.actorId,
+      actorId: event.actorId,
+      sourceKey: `post_failed:${event.pendingId}`,
+      failedPost: { text: event.text, reason: event.failure },
     });
   }
 

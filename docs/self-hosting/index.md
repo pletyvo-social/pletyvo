@@ -11,18 +11,18 @@ Pletyvo is under active development. Public servers already run ([the list](http
 | Part | What it does | Where it comes from |
 | --- | --- | --- |
 | Backend | The API the web app talks to, ActivityPub federation, uploaded pictures and the files of messages, and the background work | `ghcr.io/pletyvo-social/pletyvo-backend` |
-| Workers (optional) | The background work in containers of their own: deliveries to other servers, Web Push, emails, copies of pictures from other servers, cleanups ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)) | The backend's image |
+| Workers (optional) | The background work in containers of their own: deliveries to other servers, Web Push, emails, photos and videos of posts, copies of pictures from other servers, cleanups ([Docker](./docker.md#a-worker-beside-the-backend), [Podman](./podman.md#a-worker-beside-the-backend)) | The backend's image |
 | Web app | What people open in the browser | `ghcr.io/pletyvo-social/pletyvo-frontend` |
 | PostgreSQL 18 | Accounts, profiles, posts, groups, follows, encrypted messages, the actors' keys, and what other servers are still to be told | The official `postgres` image |
 | Redis 8 | Federation's cache and its queue of activities to deliver, and the queues of Web Push, emails and pictures to copy from other servers | The official `redis` image |
 | Caddy | HTTPS with a certificate it gets and renews on its own, and splitting requests between the backend and the web app | `pletyvo-caddy`, Caddy with CrowdSec's bouncer, published with each release; or a reverse proxy of your own (nginx or any other) |
 | CrowdSec | Bans addresses that scan or attack the instance, never other servers' federation requests | The official `crowdsecurity/crowdsec` image |
 
-Pictures and the encrypted files of messages are stored on a Docker volume, or in any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2): see [Media storage](./media-storage.md).
+Pictures, videos and the encrypted files of messages are stored on a Docker volume, or in any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2): see [Media storage](./media-storage.md).
 
 ## What you need
 
-- A Linux server with Docker Engine and Docker Compose v2, or with Podman 4.9 or newer and systemd. Start with 1 CPU and 2 GB of memory.
+- A Linux server with Docker Engine and Docker Compose v2, or with Podman 4.9 or newer and systemd. Start with 1 CPU and 2 GB of memory; converting videos goes faster with more CPUs.
 - A domain name pointing at the server, with ports 80 and 443 open (and UDP 443 for HTTP/3). Federation only works over HTTPS.
 - About ten minutes.
 

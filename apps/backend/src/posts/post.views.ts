@@ -106,7 +106,7 @@ export const postViewSchema = z
       .enum(POST_VISIBILITIES)
       .describe('Who may read it; see the `visibility` of a new post.'),
     sticker: stickerSchema.nullable(),
-    media: z.array(imageSchema).describe('Its pictures, in order.'),
+    media: z.array(imageSchema).describe('Its pictures and videos, in order.'),
     share: z
       .object({
         post: sharedPostViewSchema
@@ -157,6 +157,29 @@ export const postViewSchema = z
   })
   .meta({ id: 'Post' });
 export type PostView = z.infer<typeof postViewSchema>;
+
+/** A post whose photos and videos are still being processed, as its author sees it. */
+export const pendingPostViewSchema = z
+  .object({
+    id: z.uuid().describe('Its own; the post gets another once published.'),
+    wall: z
+      .string()
+      .describe(
+        'The name of the wall it is for: a username, a group’s slug, or `@slug@server`.',
+      ),
+    author: actorSummarySchema.describe('In whose name it will be.'),
+    text: z.string().nullable(),
+    visibility: z.enum(POST_VISIBILITIES),
+    photos: z.int().min(0).describe('How many it has.'),
+    videos: z.int().min(0),
+    createdAt: z.date(),
+  })
+  .meta({ id: 'PendingPost' });
+export type PendingPostView = z.infer<typeof pendingPostViewSchema>;
+
+export const pendingPostsViewSchema = z
+  .object({ items: z.array(pendingPostViewSchema) })
+  .meta({ id: 'PendingPosts' });
 
 export const postPageSchema = z
   .object({

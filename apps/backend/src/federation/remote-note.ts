@@ -1,6 +1,7 @@
 import { Document, Image, Link, type Note } from '@fedify/vocab';
 import { z } from 'zod';
 import { normalizePlainText } from '../common/plain-text.js';
+import { STORED_VIDEO_TYPE } from '../media/media-options.js';
 import {
   MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
@@ -24,13 +25,15 @@ const MAX_LENGTH: Record<RemoteNoteKind, number> = {
 const MAX_URI_LENGTH = 1000;
 const webUrl = z.url({ protocol: /^https?$/ }).max(MAX_URI_LENGTH);
 
-/** A picture among a Note's attachments. */
+/** A picture, or a video, among a Note's attachments. */
 const notePictureSchema = z.object({
   url: webUrl,
   alt: z
     .string()
     .transform((text) => text.slice(0, 1500))
     .nullable(),
+  /** The MP4, when it is a video. */
+  video: webUrl.optional(),
 });
 export type NotePicture = z.infer<typeof notePictureSchema>;
 
@@ -277,7 +280,7 @@ async function hasAttachments(note: Note): Promise<boolean> {
 }
 
 /**
- * The pictures a Note embeds, read as it came (nothing is fetched), as many
+ * The pictures and videos a Note embeds, read as it came (nothing is fetched), as many
  * as a post here may have; `complete` when they are all it has attached.
  */
 async function picturesOf(
@@ -290,18 +293,22 @@ async function picturesOf(
     documentLoader: refuse,
     suppressError: true,
   })) {
-    const picture =
-      attachment instanceof Document &&
-      (attachment instanceof Image ||
-        attachment.mediaType?.startsWith('image/'))
-        ? notePictureSchema.safeParse({
-            url: (attachment.url instanceof URL
-              ? attachment.url
-              : attachment.url?.href
-            )?.href,
-            alt: attachment.name?.toString() ?? null,
-          }).data
-        : undefined;
+    let picture: NotePicture | undefined;
+    if (attachment instanceof Document) {
+      const { url: link, mediaType } = attachment;
+      const url = (link instanceof URL ? link : link?.href)?.href;
+      const video = mediaType === STORED_VIDEO_TYPE;
+      if (
+        video ||
+        attachment instanceof Image ||
+        mediaType?.startsWith('image/')
+      )
+        picture = notePictureSchema.safeParse({
+          url,
+          alt: attachment.name?.toString() ?? null,
+          ...(video && { video: url }),
+        }).data;
+    }
     if (!picture || pictures.length >= MAX_POST_MEDIA) complete = false;
     else pictures.push(picture);
   }

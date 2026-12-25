@@ -362,12 +362,14 @@ export class PushSubscriptionsService {
     const title =
       view.type === 'group_join_approved'
         ? group
-        : others > 0
-          ? this.i18n.translate('notifications.push.others', {
-              locale,
-              args: { name, count: others },
-            })
-          : name;
+        : view.type === 'post_failed'
+          ? this.i18n.translate('notifications.push.postFailed', { locale })
+          : others > 0
+            ? this.i18n.translate('notifications.push.others', {
+                locale,
+                args: { name, count: others },
+              })
+            : name;
     const body = this.i18n.translate(
       `notifications.push.body.${pushBodyKey(view)}`,
       {

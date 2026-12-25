@@ -71,7 +71,7 @@ Other servers see only what a visitor who isn't signed in would see. They can't 
 
 ## A worker beside the backend
 
-By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, the `worker` service, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, processing the photos and videos of posts, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, the `worker` service, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
 
 Start the worker before turning the work off on the backend, so the work never stops:
 
@@ -117,7 +117,7 @@ Start the worker before turning the work off on the backend, so the work never s
 
 A worker whose queue stops for good (Redis unreachable as it starts) ends itself, and Compose starts it again, so a running worker is one that takes the work.
 
-The worker reads the same `.env` as the backend (Web Push needs its keys there too), except `BACKGROUND_JOBS`, which it sets to `true` itself. It publishes no port and isn't on the network Caddy reaches; it shares the `media` volume, whose old uploads it cleans up.
+The worker reads the same `.env` as the backend (Web Push needs its keys there too), except `BACKGROUND_JOBS`, which it sets to `true` itself. It publishes no port and isn't on the network Caddy reaches; it shares the `media` volume, whose old uploads it cleans up, and the `work` volume, where it converts videos.
 
 For more than one worker, set `WORKERS=2` in `.env` and run `docker compose up -d` again. `docker compose up -d --scale worker=3` tries a number for once; the next `up -d` goes back to `WORKERS`.
 
@@ -142,6 +142,7 @@ docker build -f apps/backend/Dockerfile -t pletyvo-backend .
 - It runs `node dist/main.js` as an unprivileged user, under [tini](https://github.com/krallin/tini). On `SIGTERM` it finishes what it's doing and exits.
 - It listens on `PORT` (3000) and has a built-in health check at `/api/v1/health`.
 - Local uploads go to the volume at `/app/var/media`.
+- Photos and videos of posts are processed in `/app/var/work`: with a read-only container, mount a volume there too.
 - Run migrations as a release step with the same image, and set `DB_RUN_MIGRATIONS=false` on the app:
 
   ```bash

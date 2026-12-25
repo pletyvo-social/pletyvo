@@ -1,6 +1,7 @@
 import type { DraftImage, PostDraft } from '../components/Composer'
 import { api, ApiError } from './api'
 import { uploadImage } from './media'
+import { type PendingPost, pendingPostAdded } from './pendingPosts'
 import type { ActorSummary, Image, WrittenBy } from './views'
 
 /*
@@ -9,8 +10,8 @@ import type { ActorSummary, Image, WrittenBy } from './views'
  * with each post (`permissions`); the app only words it.
  */
 
-/** Same as the backend's MAX_POST_LENGTH and MAX_POST_MEDIA. */
-export const POST_LIMITS = { text: 5000, media: 10 } as const
+/** Same as the backend's MAX_POST_LENGTH, MAX_POST_MEDIA (photos and videos together) and MAX_POST_VIDEOS. */
+export const POST_LIMITS = { text: 5000, media: 10, videos: 4 } as const
 
 /** Who reads a post; the backend's `POST_VISIBILITIES`. */
 export type PostVisibility = 'public' | 'wall_only' | 'followers'
@@ -94,7 +95,7 @@ export function deleteRight(post: Post, myHandle: string): DeleteRight {
 }
 
 /**
- * The ids of pictures already uploaded, by file: when posting fails, the
+ * The ids of a comment's pictures already uploaded, by file: when sending fails, the
  * draft stays and a retry uploads only what isn't on the server yet. The
  * alt text goes up with the picture, so a changed one means a new upload;
  * the server deletes the unused one after a day.
@@ -131,17 +132,26 @@ export async function sendDraft<T>(path: string, body: object): Promise<T> {
 /** On a group's wall: whom to write as (a persona's or the group's actor id), and pinning (as the group). */
 export type PostAs = { as?: string; pinned?: boolean }
 
-/** Uploads the draft's pictures, then posts it on `wall`: a username, a group's slug or `me`. */
-export async function publishPost(wall: string, draft: PostDraft, { as, pinned }: PostAs = {}): Promise<Post> {
-  const mediaIds = await Promise.all(draft.images.map(uploadOnce))
-  return sendDraft<Post>(`/walls/${encodeURIComponent(wall)}/posts`, {
-    ...(draft.stickerId && { stickerId: draft.stickerId }),
+/**
+ * Posts the draft on `wall`: a username, a group's slug or `me`. With photos
+ * or videos (uploaded by then) the server processes them first: the answer
+ * is null, and the post is among the pending ones (lib/pendingPosts.ts)
+ * until it is published.
+ */
+export async function publishPost(wall: string, draft: PostDraft, { as, pinned }: PostAs = {}): Promise<Post | null> {
+  const path = `/walls/${encodeURIComponent(wall)}`
+  const fields = {
     content: draft.text,
     visibility: draft.visibility,
-    mediaIds,
     ...(as && { as }),
     ...(pinned && { pinned }),
-  })
+  }
+  if (draft.images.length === 0) {
+    return sendDraft<Post>(`${path}/posts`, { ...(draft.stickerId && { stickerId: draft.stickerId }), ...fields })
+  }
+  const uploads = draft.images.flatMap(({ upload, altText }) => (upload?.path ? [{ path: upload.path, altText }] : []))
+  pendingPostAdded(await sendDraft<PendingPost>(`${path}/pending-posts`, { ...fields, uploads }))
+  return null
 }
 
 /** Changes the words of a post, or of a comment; the answer is it now, a comment too in the shape of a post. */

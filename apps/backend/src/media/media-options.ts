@@ -1,5 +1,5 @@
 /**
- * What a picture is for. Each kind has its own sizes (`VARIANTS`) and can be
+ * What a picture or a video is for. Each kind has its own sizes (`VARIANTS`) and can be
  * attached only where it fits: an avatar as an avatar, and so on. Mirrored
  * by media_kind_check.
  */
@@ -8,8 +8,24 @@ export const MEDIA_KINDS = [
   'cover',
   'post_image',
   'sticker',
+  'post_video',
 ] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
+
+/** What `POST /media` takes: pictures alone. A video comes with its post (`POST /uploads`). */
+export const PICTURE_KINDS = [
+  'avatar',
+  'cover',
+  'post_image',
+  'sticker',
+] as const satisfies readonly MediaKind[];
+export type PictureKind = (typeof PICTURE_KINDS)[number];
+
+/** What a post may have attached. */
+export const POST_MEDIA_KINDS = [
+  'post_image',
+  'post_video',
+] as const satisfies readonly MediaKind[];
 
 /**
  * The sizes every picture is stored in: `full` to show, `small` for lists and
@@ -43,6 +59,11 @@ export const VARIANTS: Record<MediaKind, Record<MediaVariant, Size>> = {
     full: { width: 2048, height: 2048, fit: 'inside' },
     small: { width: 640, height: 640, fit: 'inside' },
   },
+  // Of a video's poster, the frame shown before it plays.
+  post_video: {
+    full: { width: 1920, height: 1920, fit: 'inside' },
+    small: { width: 640, height: 640, fit: 'inside' },
+  },
 };
 
 /** Types accepted, detected from the file's bytes (never the client's claim). SVG can carry script: never. */
@@ -62,8 +83,17 @@ export const MAX_INPUT_PIXELS = 40_000_000;
 /** Frames kept of an animated GIF or WebP (post images and stickers; avatars and covers keep the first). */
 export const MAX_FRAMES = 200;
 
-/** What everything is stored as. */
+/** What every picture is stored as. */
 export const STORED_TYPE = 'image/webp';
+
+/** What every video is stored as: H.264 with AAC, which every browser plays. */
+export const STORED_VIDEO_TYPE = 'video/mp4';
+
+/** The longest and the shortest side of a stored video; a bigger one is scaled down. */
+export const MAX_VIDEO_SIDES = { long: 1920, short: 1080 } as const;
+
+/** Largest video frame decoded, in pixels: 8K, so a small file can't unpack into gigabytes. */
+export const MAX_VIDEO_INPUT_PIXELS = 7680 * 4320;
 
 export const MAX_ALT_TEXT_LENGTH = 1500;
 

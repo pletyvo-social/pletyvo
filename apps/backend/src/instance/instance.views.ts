@@ -23,6 +23,12 @@ export const instanceSchema = z
       .describe(
         'Set when sign-up and sign-in need a `captchaToken` from this widget; null when they need none.',
       ),
+    video: z
+      .object({
+        maxBytes: z.int().describe('VIDEO_MAX_MB, in bytes.'),
+        maxSeconds: z.number().describe('VIDEO_MAX_DURATION, in seconds.'),
+      })
+      .describe('The largest and the longest video a post takes.'),
     push: z
       .object({
         publicKey: z

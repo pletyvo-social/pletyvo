@@ -42,12 +42,12 @@ Each run of the second line, with the newer image, undoes the newest applied mig
 Back up three things:
 
 - **The database** holds everything people wrote, their accounts, and each actor's private signing keys.
-- **The `media` volume** holds the uploaded pictures (with S3 storage, the bucket holds them instead).
+- **The `media` volume** holds the uploaded pictures and videos (with S3 storage, the bucket holds them instead).
 - **`.env`** holds the secrets.
 
 The `caddy-data` volume holds the TLS certificate; without it Caddy simply asks Let's Encrypt for a new one. CrowdSec's volumes hold its bans and settings, which it rebuilds too.
 
-Redis holds a cache, the queue of activities waiting to be delivered to other servers, the Web Push notifications waiting to be sent, and the pictures of people on other servers waiting to be copied. Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
+Redis holds a cache, the queue of activities waiting to be delivered to other servers, the Web Push notifications waiting to be sent, the pictures of people on other servers waiting to be copied, and the queue of posts whose photos and videos are to be processed (the posts are in the database, and queued again if Redis lost them). Nothing people wrote lives only there, but the queue matters: while a server is down, its deliveries wait in Redis, deletions and edits included. Lose Redis and those are never sent, so that server keeps showing a post that was deleted here, or its older text. The `redis-data` volume keeps the queue across restarts; to keep it across a move or a restore onto a new machine too, back up that volume with the others.
 
 ```bash
 # Database

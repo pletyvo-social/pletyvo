@@ -235,7 +235,7 @@ To check what systemd makes of the units before starting them:
 
 ## A worker beside the backend
 
-By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, workers, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
+By default the backend does everything: it answers people and other servers, and does the background work, delivering to other servers, processing what they send, Web Push, processing the photos and videos of posts, copying the pictures of people on other servers and the cleanups of old data. That work can run in containers of its own instead, workers, so it never slows down the answers. The backend then answers HTTP only, and the workers share the work among them.
 
 The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` installs one backend that does it all. Start the worker before turning the work off on the backend, so the work never stops:
 
@@ -286,7 +286,7 @@ The worker's unit is kept apart, in `quadlet-worker/`, so that `cp quadlet/*` in
 
    If they keep growing, put the `#` back in front of `Environment=BACKGROUND_JOBS=false` and restart the backend, which takes the work again, and look at the worker's log.
 
-The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up. A worker that fails its health check is killed and started again, as the backend is. One whose queue stops for good (Redis unreachable as it starts) ends itself and is started again too, so a running worker is one that takes the work.
+The worker reads the same `pletyvo.env` and secrets as the backend, sets `BACKGROUND_JOBS=true` itself, publishes no port, and shares the `pletyvo-media` volume, whose old uploads it cleans up, and `pletyvo-work`, where it converts videos. A worker that fails its health check is killed and started again, as the backend is. One whose queue stops for good (Redis unreachable as it starts) ends itself and is started again too, so a running worker is one that takes the work.
 
 For a second worker, copy the unit under a new name and give its container that name:
 

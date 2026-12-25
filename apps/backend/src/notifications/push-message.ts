@@ -50,6 +50,7 @@ export function pathOf(
   ownActorId: string,
   domain: string,
 ): string {
+  if (view.type === 'post_failed') return '/notifications';
   if (view.post) return `/p/${view.post.id}`;
   if (view.group) return actorPath(view.group, ownActorId);
   const [first] = view.actors;
@@ -104,7 +105,10 @@ export function messagePush({
     type: 'message',
     title: sender?.banned
       ? bannedName
-      : sender?.displayName?.trim() || sender?.handle || sender?.username || '?',
+      : sender?.displayName?.trim() ||
+        sender?.handle ||
+        sender?.username ||
+        '?',
     body,
     url: `/messages/${conversationId}`,
     tag: `message:${conversationId}`,

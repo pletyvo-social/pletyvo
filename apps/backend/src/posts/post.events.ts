@@ -28,6 +28,22 @@ export const POST_EVENTS = {
   unreacted: 'comment.unreacted',
 } as const;
 
+/** What becomes of posts whose files are being processed (PendingPosts), when they aren't published. */
+export const PENDING_POST_EVENTS = {
+  /** A file couldn't be taken, or the author may no longer write there: the post is deleted. */
+  failed: 'pending-post.failed',
+} as const;
+
+export interface PendingPostFailedEvent {
+  pendingId: string;
+  /** The author: a person here. */
+  actorId: string;
+  /** What the post said, for them to use again. */
+  text: string | null;
+  /** The error code of why. */
+  failure: string;
+}
+
 export interface PostEvent {
   postId: string;
 }

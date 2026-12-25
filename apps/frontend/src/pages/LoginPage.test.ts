@@ -16,6 +16,7 @@ const instance: InstanceInfo = {
   registrationOpen: true,
   captcha: null,
   pushKey: null,
+  video: { maxBytes: 100 * 1024 * 1024, maxSeconds: 1800 },
   rules: [],
 }
 

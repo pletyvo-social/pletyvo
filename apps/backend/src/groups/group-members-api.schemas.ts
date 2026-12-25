@@ -6,6 +6,7 @@ import {
   MAX_COMMENT_LENGTH,
   MAX_POST_LENGTH,
   MAX_POST_MEDIA,
+  MAX_POST_VIDEOS,
 } from '../posts/post-options.js';
 import { personaFields } from '../personas/persona.schemas.js';
 import { STICKER_ALONE, TEXT_OR_PHOTO } from '../posts/post.schemas.js';
@@ -56,6 +57,28 @@ const mediaSchema = z
     'Pictures, in order: all of them are copied, or nothing is posted.',
   );
 
+/** A picture or a video (then `url` is its poster's), as `groupMembers` 3 takes them. */
+const postMediumSchema = pictureSchema.extend({
+  video: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .optional()
+    .describe('The MP4 (H.264, AAC) at the asking server, for a video.'),
+});
+export type SentMedium = z.infer<typeof postMediumSchema>;
+
+const postMediaSchema = z
+  .array(postMediumSchema)
+  .max(MAX_POST_MEDIA)
+  .refine(
+    (media) => media.filter((m) => m.video).length <= MAX_POST_VIDEOS,
+    `expected at most ${MAX_POST_VIDEOS} videos`,
+  )
+  .default([])
+  .describe(
+    'Pictures and videos, in order: all of them are copied, or nothing is posted. With videos the answer can take minutes; asked again with the same `draft`, it is posted once.',
+  );
+
 const stickerSchema = z
   .union([z.strictObject({ id: z.uuid() }), pictureSchema])
   .optional()
@@ -85,7 +108,7 @@ export const remotePostInputSchema = z
       .describe(
         'Plain text; line breaks are kept and http(s) addresses become links.',
       ),
-    media: mediaSchema,
+    media: postMediaSchema,
     sticker: stickerSchema,
     draft: draftSchema,
     visibility: z

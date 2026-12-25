@@ -55,6 +55,19 @@ export const notificationSchema = z
       .describe(
         'For a `reaction`, the emoji of who reacted last, as it is now; null otherwise, or once taken back.',
       ),
+    failedPost: z
+      .object({
+        text: z.string().nullable().describe('What it said, whole.'),
+        reason: z
+          .string()
+          .describe(
+            'The error code of why: `INVALID_VIDEO`, `VIDEO_TOO_LONG`, `INVALID_IMAGE`, `WALL_CLOSED`, ...; `PROCESSING_FAILED` for anything else.',
+          ),
+      })
+      .nullable()
+      .describe(
+        'For `post_failed`: the user’s post that couldn’t be published, and is gone.',
+      ),
     read: z.boolean(),
     createdAt: z.date().describe('When the latest of the group happened.'),
   })

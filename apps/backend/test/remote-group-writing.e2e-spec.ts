@@ -5,6 +5,8 @@ import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { geotaggedJpeg } from './support/images.js';
 import { actorUri, until } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
+import { uploadForPost } from './support/uploads.js';
+import { phoneVideo } from './support/videos.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 interface Item {
@@ -15,7 +17,7 @@ interface Item {
 
 /**
  * This server (B) taking what its people write to a group on another one
- * (A, played by a RemoteServer that takes everything: `groupMembers` 2).
+ * (A, played by a RemoteServer that takes everything: `groupMembers` 3).
  */
 describe('Writing in groups of other Pletyvo servers (e2e)', () => {
   let t: TestApp;
@@ -98,7 +100,7 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
   beforeAll(async () => {
     t = await createTestApp();
     a = await RemoteServer.start();
-    a.speaksPletyvo({ groupMembers: 2 });
+    a.speaksPletyvo({ groupMembers: 3 });
     a.serve(
       '/users/ivan',
       a.personAt('/users/ivan', { preferredUsername: 'ivan', name: 'Іван' }),
@@ -273,6 +275,115 @@ describe('Writing in groups of other Pletyvo servers (e2e)', () => {
     });
     const [first] = await wall(handle, olena);
     expect(first.id).toBe(res.body.id);
+  });
+
+  const sendVideo = async (handle: string, person: Person) =>
+    http()
+      .post(`/api/v1/walls/${handle}/pending-posts`)
+      .set(person.auth)
+      .send({
+        visibility: 'followers',
+        content: 'Відео',
+        uploads: [
+          {
+            path: await uploadForPost(
+              t,
+              person,
+              'video/mp4',
+              await phoneVideo(),
+            ),
+          },
+        ],
+      });
+
+  it('posts a video there once it is processed here', async () => {
+    const { slug, handle, olena } = await member();
+    expect((await sendVideo(handle, olena)).status).toBe(202);
+    let shown: { media: { video?: { url: string } }[] } | undefined;
+    await until(async () => {
+      shown = (await wall(handle, olena)).find((p) =>
+        p.content.includes('Відео'),
+      ) as unknown as typeof shown;
+      return !!shown;
+    });
+    expect(shown!.media[0].video!.url).toMatch(/\.mp4$/);
+    expect(lastSent('POST', `${api}/groups/${slug}/posts`).body).toMatchObject({
+      media: [
+        {
+          url: expect.stringMatching(/\.webp$/),
+          video: shown!.media[0].video!.url,
+        },
+      ],
+    });
+  });
+
+  it('takes no video back once its group’s server may have it', async () => {
+    const { handle, olena } = await member();
+    let asked = false;
+    next = () => {
+      asked = true;
+      return { status: 503 };
+    };
+    const { body } = await sendVideo(handle, olena);
+    await until(async () => asked);
+    const cancel = () =>
+      http().delete(`/api/v1/pending-posts/${body.id}`).set(olena.auth);
+    const refused = await cancel();
+    expect(refused.status).toBe(409);
+    expect(refused.body.errorCode).toBe('POST_ALREADY_SENT');
+    next = null;
+    await sql('DELETE FROM pending_posts WHERE id = $1', [body.id]);
+    expect((await cancel()).status).toBe(404);
+  });
+
+  it('shows a video someone posted there, copied in the background', async () => {
+    const { slug, handle, olena } = await member();
+    a.serveBytes('/media/clip.mp4', await phoneVideo());
+    walls.set(slug, [
+      item({
+        media: [
+          {
+            url: `${a.origin}/media/clip.webp`,
+            smallUrl: `${a.origin}/media/clip.webp`,
+            width: 320,
+            height: 240,
+            alt: 'Кліп',
+            video: `${a.origin}/media/clip.mp4`,
+          },
+        ],
+      }),
+    ]);
+    let media: { altText: string; video?: object }[] = [];
+    await until(async () => {
+      [{ media }] = (await wall(handle, olena)) as unknown as {
+        media: typeof media;
+      }[];
+      return media.length > 0;
+    });
+    expect(media[0].altText).toBe('Кліп');
+    expect(media[0].video).toBeDefined();
+  });
+
+  it('sends no video to a server that takes none', async () => {
+    const older = await RemoteServer.start();
+    try {
+      older.speaksPletyvo({ groupMembers: 2 });
+      const { host } = new URL(older.origin);
+      older.webFinger('older', `${older.origin}/groups/older`);
+      older.serve(
+        '/groups/older',
+        older.personAt('/groups/older', {
+          type: 'Group',
+          preferredUsername: 'older',
+        }),
+      );
+      const olena = await registerUser(t);
+      const res = await sendVideo(encodeURIComponent(`@older@${host}`), olena);
+      expect(res.status).toBe(403);
+      expect(res.body.errorCode).toBe('VIDEOS_NOT_TAKEN');
+    } finally {
+      await older.stop();
+    }
   });
 
   it('shows a post whose answer was lost, and posts its draft once', async () => {

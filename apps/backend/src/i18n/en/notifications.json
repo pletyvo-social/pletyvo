@@ -6,6 +6,7 @@
     },
     "message": "New message",
     "chatRequest": "Wants to write to you",
+    "postFailed": "Your post wasn’t published",
     "bannedName": "Banned User",
     "body": {
       "friend_request": "wants to be friends",
@@ -21,7 +22,8 @@
       "group_join_request": "asks to join “{group}”",
       "group_join_approved": "Your request to join was approved",
       "reaction": "reacted {emoji} to your comment",
-      "reaction_plain": "reacted to your comment"
+      "reaction_plain": "reacted to your comment",
+      "post_failed": "A photo or a video in it couldn’t be processed"
     }
   }
 }

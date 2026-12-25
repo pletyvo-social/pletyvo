@@ -26,6 +26,11 @@ export type ActivityEvent =
   | 'profile.updated'
   | 'profile.settings_updated'
   | 'post.created'
+  // A post with photos or videos to process was sent, taken back, or given
+  // up on (`post.created` follows when it is published).
+  | 'pending_post.created'
+  | 'pending_post.cancelled'
+  | 'pending_post.failed'
   | 'post.edited'
   | 'post.deleted'
   | 'post.liked'
@@ -178,6 +183,8 @@ export interface ActivityIds {
   /** Whom a post or comment was written as, when not the user: a persona or the group. */
   asActorId?: string;
   postId?: string;
+  /** A post whose files are being processed; the post it becomes has another id. */
+  pendingPostId?: string;
   /** A comment; `postId` is then the post it is under. */
   commentId?: string;
   mediaId?: string;
@@ -227,6 +234,7 @@ const ACTIVITY_ID_KEYS = [
   'targetActorId',
   'asActorId',
   'postId',
+  'pendingPostId',
   'commentId',
   'mediaId',
   'packId',

@@ -1876,7 +1876,9 @@ describe('Encrypted messages between servers (e2e)', () => {
 
         const link = await fileLink(alice, id, file.id).expect(200);
         expect(link.body).toEqual({
-          url: expect.stringMatching(/\/e2ee\/[0-9a-f]{64}$/),
+          url: expect.stringMatching(
+            /\/e2ee\/(?:[0-9a-f]{3}\/){10}[0-9a-f]{2}\/[0-9a-f]{32}$/,
+          ),
           size: announced.size,
         });
         expect(new URL(link.body.url as string).origin).not.toBe(

@@ -3,7 +3,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import { jpeg, pick, stubPictures } from '../test/pictures'
+import { ApiError } from '../lib/api'
+import { uploadToStorage } from '../lib/uploads'
 import { Composer } from './Composer'
+
+vi.mock('../lib/instance', () => ({
+  loadInstance: () => Promise.resolve({ video: { maxBytes: 1000, maxSeconds: 60 } }),
+}))
+vi.mock('../lib/uploads', async (original) => ({ ...(await original<object>()), uploadToStorage: vi.fn() }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -14,6 +21,7 @@ describe('Composer', () => {
 
   beforeEach(() => {
     stubPictures()
+    vi.mocked(uploadToStorage).mockReset().mockResolvedValue('to_process/a/1.jpg')
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -40,4 +48,66 @@ describe('Composer', () => {
       expect.objectContaining({ text: '', images: [expect.objectContaining({ width: 800, height: 600 })] }),
     )
   })
+
+  it('waits for the uploads, and tries a failed one again', async () => {
+    let finish: (path: string) => void = () => undefined
+    vi.mocked(uploadToStorage).mockImplementation((_file, { onProgress }) => {
+      onProgress(0.5)
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    })
+    await pick(host, [jpeg()])
+    expect(host.querySelector('progress')!.value).toBe(0.5)
+    expect(submit().disabled).toBe(true)
+    await act(async () => finish('to_process/a/2.jpg'))
+    expect(host.querySelector('progress')).toBeNull()
+    expect(submit().disabled).toBe(false)
+
+    vi.mocked(uploadToStorage).mockRejectedValueOnce(new ApiError(0, 'UPLOAD_FAILED', 'No luck'))
+    await pick(host, [jpeg('second.jpg')])
+    expect(submit().disabled).toBe(true)
+    const again = [...host.querySelectorAll('button')].find((b) => b.title === 'No luck')!
+    vi.mocked(uploadToStorage).mockResolvedValue('to_process/a/3.jpg')
+    await act(async () => again.click())
+    expect(submit().disabled).toBe(false)
+    await act(async () => submit().click())
+    expect(
+      (onSubmit.mock.calls[0][0] as { images: { upload: { path: string } }[] }).images.map((i) => i.upload.path),
+    ).toEqual(['to_process/a/2.jpg', 'to_process/a/3.jpg'])
+  })
+
+  it('takes videos within the limits, and stops the upload of one removed', async () => {
+    readVideos(30)
+    let signal: AbortSignal | undefined
+    vi.mocked(uploadToStorage).mockImplementation((_file, options) => {
+      signal = options.signal
+      return new Promise(() => undefined)
+    })
+    const video = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'video/mp4' })
+    await pick(host, [video('big.mp4', 1001)])
+    expect(host.textContent).toContain('“big.mp4” is too big')
+    await pick(host, [video('clip.mp4')])
+    expect(host.querySelector('li')!.textContent).toContain('0:30')
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Remove video 1"]')!.click())
+    expect(signal!.aborted).toBe(true)
+
+    readVideos(61)
+    await pick(host, [video('long.mp4')])
+    expect(host.textContent).toContain('“long.mp4” is too long: up to 1 minute.')
+
+    readVideos(5)
+    await pick(host, ['1', '2', '3', '4', '5'].map((n) => video(`${n}.mp4`)))
+    expect(host.querySelectorAll('li')).toHaveLength(4)
+    expect(host.textContent).toContain('at most 4 videos')
+  })
 })
+
+/** jsdom reads no videos: each says it is `seconds` long. */
+function readVideos(seconds: number) {
+  vi.restoreAllMocks()
+  vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLMediaElement) {
+    Object.defineProperty(this, 'duration', { configurable: true, value: seconds })
+    queueMicrotask(() => this.onloadedmetadata?.(new Event('loadedmetadata')))
+  })
+}

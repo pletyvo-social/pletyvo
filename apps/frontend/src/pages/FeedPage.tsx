@@ -5,6 +5,7 @@ import { Avatar } from '../components/Avatar'
 import { Card, CardTitle } from '../components/Card'
 import { Composer } from '../components/Composer'
 import { FilterTabs } from '../components/FilterTabs'
+import { PendingPosts } from '../components/PendingPosts'
 import { PostStream } from '../components/PostStream'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
@@ -71,10 +72,15 @@ export function FeedPage() {
               rows={1}
               place="ownWall"
               // A post from the feed goes on the author's own wall, as in the backend.
-              onSubmit={async (draft) => feed.add(await publishPost('me', draft))}
+              onSubmit={async (draft) => {
+                const post = await publishPost('me', draft)
+                if (post) feed.add(post)
+              }}
             />
           </div>
         </Card>
+
+        <PendingPosts onGone={() => void feed.refresh()} />
 
         <PostStream
           stream={feed}

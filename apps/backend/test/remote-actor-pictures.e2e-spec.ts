@@ -23,6 +23,7 @@ import {
   until,
 } from './support/remote-friends.js';
 import { RemoteServer } from './support/remote-server.js';
+import { phoneVideo } from './support/videos.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
 
@@ -153,6 +154,25 @@ describe('Pictures of people on other servers (e2e)', () => {
       ).toBe(202);
     const inFeed = async (of: Person, uri: string) =>
       (await feed(of)).find((post) => post.url === uri);
+
+    it('show a video in the feed as one', async () => {
+      remote.serveBytes('/media/clip.mp4', await phoneVideo());
+      const olena = await registerUser(t);
+      await befriendRemote(t, olena, remote);
+      const note = noteWith('/media/clip.mp4');
+      note.attachment[0].mediaType = 'video/mp4';
+      await send('Create', note);
+      let item: FeedItem | undefined;
+      await until(async () => {
+        item = await inFeed(olena, note.id);
+        return !!item?.media.length && item.text === 'Дивись';
+      });
+      expect(item!.media).toHaveLength(1);
+      expect(item!.media[0]).toMatchObject({
+        altText: 'Гора',
+        video: { url: expect.stringContaining(base()) },
+      });
+    });
 
     it('show in the feed and under a comment without opening the wall, and stay after an edit', async () => {
       remote.serveBytes('/media/post.webp', await picture());

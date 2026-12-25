@@ -31,6 +31,7 @@ import {
   sentStickerOf,
   StickersService,
 } from '../stickers/stickers.service.js';
+import { STORED_TYPE, STORED_VIDEO_TYPE } from '../media/media-options.js';
 import { MediaService } from '../media/media.service.js';
 import { PostMedia } from '../posts/post-media.entity.js';
 import type { PostVisibility } from '../posts/post-options.js';
@@ -798,8 +799,8 @@ export class FederatedPosts {
           return image
             ? [
                 new Document({
-                  url: new URL(image.url),
-                  mediaType: 'image/webp',
+                  url: new URL(image.video?.url ?? image.url),
+                  mediaType: image.video ? STORED_VIDEO_TYPE : STORED_TYPE,
                   width: image.width,
                   height: image.height,
                   name: image.altText,

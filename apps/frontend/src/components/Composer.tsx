@@ -58,8 +58,8 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
 
   const length = [...text.trim()].length
   const tooLong = length > POST_LIMITS.text
-  // Words, pictures, or both.
-  const canSubmit = (length > 0 || images.length > 0 || !!sticker) && !tooLong && !pictures.reading
+  // Words, pictures and videos (all uploaded), or both.
+  const canSubmit = (length > 0 || images.length > 0 || !!sticker) && !tooLong && !pictures.reading && !pictures.unsent
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -163,7 +163,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
           </span>
         )}
         <Button type="submit" size="sm" className={styles.submit} disabled={!canSubmit || busy}>
-          {busy ? t('composer.publishing') : (submitLabel ?? t('post.publish'))}
+          {busy ? t('composer.publishing') : pictures.uploading ? t('composer.uploading') : (submitLabel ?? t('post.publish'))}
         </Button>
       </div>
 

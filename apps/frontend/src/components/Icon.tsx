@@ -90,6 +90,7 @@ const paths = {
       <path d="M20.5 16l-5-5-8.5 8" />
     </>
   ),
+  play: <path d="M8 5.5v13l11-6.5z" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   more: (
     <>

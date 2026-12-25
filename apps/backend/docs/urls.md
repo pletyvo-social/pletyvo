@@ -89,7 +89,8 @@ messages between Pletyvo servers: without a key record nothing is ever sent.
 
 A person of another Pletyvo server can be a member of a group here. Their
 server says it can in NodeInfo (`metadata.pletyvo.groupMembers`: 1 for
-reading, liking and plain comments, 2 for all below),
+reading, liking and plain comments, 2 for all below but videos, 3 for
+videos too),
 relays what they ask, signed with their key, and this server answers as the
 group's authority (`GroupMembersApiController` in `src/groups/`, answered by
 Nest, outside the client API). Every request carries an HTTP Signature by
@@ -129,7 +130,8 @@ rules. No answer may be kept by a shared cache.
 
 Pictures (`media`, and a `sticker` of the asking server) are sent as their
 addresses, `{"url", "alt"}`: the group's server copies all of them before it
-stores the post, or posts nothing (422 `PICTURES_UNAVAILABLE`). A sticker of
+stores the post, or posts nothing (422 `PICTURES_UNAVAILABLE`). A video in a
+post's `media` also has `video`, and its `url` is then its poster. A sticker of
 the group's packs is sent as its `{"id"}`.
 
 `draft` is the asking server's own id (a UUID) of what the person writes: sent

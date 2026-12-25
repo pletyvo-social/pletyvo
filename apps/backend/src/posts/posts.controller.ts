@@ -49,7 +49,7 @@ import {
   postViewSchema,
 } from './post.views.js';
 
-const WALL_NOT_FOUND = {
+export const WALL_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
     WALL_NOT_FOUND:
       'No local person or group by that name, or the person shows their wall to signed-in people only.',

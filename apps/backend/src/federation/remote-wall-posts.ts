@@ -14,6 +14,7 @@ import { newIdAt } from '../common/ids.js';
 import type { RemoteGroupPost } from '../groups/group-members-api.views.js';
 import { GroupMember } from '../groups/group-member.entity.js';
 import { removeCopiedPictures } from '../media/media.cleanup.js';
+import { POST_MEDIA_KINDS } from '../media/media-options.js';
 import { MediaService } from '../media/media.service.js';
 import { MAX_POST_LENGTH, MAX_POST_MEDIA } from '../posts/post-options.js';
 import { PostMedia } from '../posts/post-media.entity.js';
@@ -25,6 +26,7 @@ import { GroupPeers } from './group-peers.js';
 import { Budget, inTurns, LATER } from './relay-budget.js';
 import { RelayedWrites } from './relayed-writes.js';
 import { type NotePicture, withoutQuoteLine } from './remote-note.js';
+import { RemotePostPicturesJobs } from './remote-post-pictures.jobs.js';
 import { RemotePictures } from './remote-pictures.js';
 import type { RemotePostPicturesData } from './remote-post-pictures.jobs.js';
 import { QuoteLater, RemotePosts } from './remote-posts.js';
@@ -34,6 +36,8 @@ import { cutPlainText, htmlToPlainText } from './remote-text.js';
 const PICTURES_AT_ONCE = 4;
 /** How long the pictures of one post may take in the background. */
 const BACKGROUND_BUDGET_MS = 30_000;
+/** The same with videos among them. */
+const VIDEOS_BUDGET_MS = 10 * 60_000;
 
 /**
  * A line naming the post a Note quotes, as servers write it for those
@@ -111,6 +115,7 @@ export class RemoteWallPosts {
     private readonly blocks: FederationBlocks,
     private readonly media: MediaService,
     private readonly relayed: RelayedWrites,
+    private readonly jobs: RemotePostPicturesJobs,
   ) {}
 
   /**
@@ -135,11 +140,16 @@ export class RemoteWallPosts {
     if (
       !post ||
       (post.editedAt?.getTime() ?? null) !== revision ||
-      (post.contentSource !== text && post.contentSource !== words?.text)
+      ((post.contentSource ?? '') !== text &&
+        post.contentSource !== words?.text)
     )
       return false;
     const author = await this.actorRows.findOneBy({ id: post.authorActorId });
-    if (!author?.domain || (await this.blocks.isBlockedUrl(author.uri)))
+    // Of someone here, in a group there: that group's server is asked.
+    if (
+      !author ||
+      (await this.blocks.isBlockedUrl(author.domain ? author.uri : post.uri))
+    )
       return false;
     // Its own server, which is its group's for a member's on a third one.
     const pletyvo = await this.peers.status(new URL(post.uri).host, 'profiles');
@@ -148,8 +158,12 @@ export class RemoteWallPosts {
       post,
       author,
       pictures,
-      new Budget(BACKGROUND_BUDGET_MS),
-      words,
+      new Budget(
+        pictures.some(({ video }) => video)
+          ? VIDEOS_BUDGET_MS
+          : BACKGROUND_BUDGET_MS,
+      ),
+      { words, background: true },
     );
   }
 
@@ -339,7 +353,12 @@ export class RemoteWallPosts {
     if (mediaIds.length === 0) return false;
     try {
       await this.db.transaction(async (manager) => {
-        await this.media.claim(manager, ownerActorId, mediaIds, 'post_image');
+        await this.media.claim(
+          manager,
+          ownerActorId,
+          mediaIds,
+          POST_MEDIA_KINDS,
+        );
         await manager.insert(
           PostMedia,
           mediaIds.map((mediaId, position) => ({
@@ -626,18 +645,39 @@ export class RemoteWallPosts {
    * same time: the first to write them all wins. What isn't written is left
    * unattached, for the media cleanup. With `words`, the post says those
    * from then on, when none was left out. Whether one may still come.
+   * Videos take longer than a request may: outside the `background`, a post
+   * with one is queued for it (`copyPictures()`).
    */
   private async keepPictures(
     post: Post,
     author: Actor,
     pictures: NotePicture[],
     budget: Budget,
-    words: { text: string; html: string } | null = null,
+    {
+      words = null,
+      background = false,
+    }: {
+      words?: { text: string; html: string } | null;
+      background?: boolean;
+    } = {},
   ): Promise<boolean> {
+    if (!background && pictures.some(({ video }) => video)) {
+      await this.jobs.add({
+        postId: post.id,
+        revision: post.editedAt?.getTime() ?? null,
+        text: post.contentSource ?? '',
+        pictures: pictures.map(({ url, alt, video }) => ({ url, alt, video })),
+        words,
+      });
+      return false;
+    }
     const copied = await inTurns(
       pictures.slice(0, MAX_POST_MEDIA),
       PICTURES_AT_ONCE,
-      (picture) => this.pictures.copy(author, picture, 'post_image', budget),
+      ({ url, alt, video }) =>
+        video
+          ? this.pictures.copyVideo(author, { video, alt }, budget)
+          : this.pictures.copy(author, { url, alt }, 'post_image', budget),
     );
     if (copied.includes(LATER)) {
       budget.incomplete = true;

@@ -14,6 +14,7 @@ import {
   type OwnAttachments,
   RemoteWallPosts,
 } from '../federation/remote-wall-posts.js';
+import { POST_MEDIA_KINDS } from '../media/media-options.js';
 import { MediaService } from '../media/media.service.js';
 import { deletePost } from '../posts/delete-post.js';
 import { Post } from '../posts/post.entity.js';
@@ -27,7 +28,7 @@ import { Sticker } from '../stickers/sticker.entity.js';
 import { StickersService } from '../stickers/stickers.service.js';
 import { RemoteGroupStickers } from './remote-group-stickers.service.js';
 import { GroupMember } from './group-member.entity.js';
-import type { SentPicture } from './group-members-api.schemas.js';
+import type { SentMedium, SentPicture } from './group-members-api.schemas.js';
 import {
   remoteCommentSchema,
   remoteGroupPostSchema,
@@ -42,11 +43,17 @@ import {
 /** From this `groupMembers` in NodeInfo on, a server takes everything here. */
 export const WRITING_LEVEL = 2;
 
+/** From this one on, videos in posts too. */
+export const VIDEOS_LEVEL = 3;
+
 /**
  * How long a request that has the group's server fetch pictures from here
  * may take: longer than that server gives itself for them.
  */
 export const PICTURES_TIMEOUT_MS = 25_000;
+
+/** The same with videos among them; only the worker waits so long. */
+const VIDEOS_TIMEOUT_MS = 5 * 60_000;
 
 const postNotFound = () =>
   new AppException(
@@ -58,7 +65,7 @@ const postNotFound = () =>
 /** What of a post or comment is sent along with its words. */
 interface Outgoing {
   as?: string;
-  media: SentPicture[];
+  media: SentMedium[];
   sticker?: { id: string } | SentPicture;
   /** What the copy kept here shows of it, so nothing is fetched back. */
   own: OwnAttachments;
@@ -98,15 +105,40 @@ export class RemoteGroupWriting {
     return this.takesAll(await this.groups.wallOf(post));
   }
 
-  /** Posts on the wall of the group `name` names; the post, kept here. */
+  /**
+   * Checks that the group `name` names is there, and that its server takes
+   * posts of people here and, with `videos`, those.
+   */
+  async takesPosts(
+    viewer: Viewer,
+    name: string,
+    { videos }: { videos: boolean },
+  ): Promise<void> {
+    const group = await this.groups.group(viewer, name);
+    await this.ready(group);
+    if (
+      videos &&
+      (await this.peers.level(new URL(group.uri).host)) < VIDEOS_LEVEL
+    )
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'VIDEOS_NOT_TAKEN',
+        'errors.media.videosNotTaken',
+      );
+  }
+
+  /** Posts on the wall of the group `name` names; the post, kept here. With `videos`, those are taken too. */
   async post(
     viewer: Viewer,
     name: string,
     input: CreatePostInput,
+    { videos = false }: { videos?: boolean } = {},
   ): Promise<Post> {
     const group = await this.groups.group(viewer, name);
     await this.ready(group);
-    const { own, ...sent } = await this.outgoing(viewer, group, input);
+    const { own, ...sent } = await this.outgoing(viewer, group, input, {
+      videos,
+    });
     const draft = await this.draft(viewer, group, input.draftId);
     const asked = await databaseNow(this.db);
     const { visibility } = input;
@@ -124,7 +156,9 @@ export class RemoteGroupWriting {
           visibility: visibility === 'followers' ? 'members' : visibility,
           pinned: input.pinned,
         },
-        PICTURES_TIMEOUT_MS,
+        sent.media.some(({ video }) => video)
+          ? VIDEOS_TIMEOUT_MS
+          : PICTURES_TIMEOUT_MS,
       ),
     );
     const kept = await this.wallPosts.keep(
@@ -318,6 +352,7 @@ export class RemoteGroupWriting {
       mediaIds,
       stickerId,
     }: Pick<CreatePostInput, 'as' | 'mediaIds' | 'stickerId'>,
+    { videos = false }: { videos?: boolean } = {},
   ): Promise<Outgoing> {
     const { actorId: ownerActorId } = viewer;
     const sent = {
@@ -347,14 +382,21 @@ export class RemoteGroupWriting {
       };
     }
     await this.db.transaction((manager) =>
-      this.media.claim(manager, viewer.actorId, mediaIds, 'post_image'),
+      this.media.claim(
+        manager,
+        viewer.actorId,
+        mediaIds,
+        videos ? POST_MEDIA_KINDS : 'post_image',
+      ),
     );
     const images = await this.media.images(mediaIds);
     return {
       ...sent,
       media: mediaIds.flatMap((id) => {
         const image = images.get(id);
-        return image ? [{ url: image.url, alt: image.altText }] : [];
+        return image
+          ? [{ url: image.url, alt: image.altText, video: image.video?.url }]
+          : [];
       }),
       own: { ownerActorId, mediaIds },
     };
