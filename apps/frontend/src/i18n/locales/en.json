@@ -1049,7 +1049,7 @@
     "videos_other": "{{count}} videos"
   },
   "composer": {
-    "addImage": "Photo or video",
+    "addImage": "Photo/video",
     "attached_one": "{{count}} file for the post",
     "attached_other": "{{count}} files for the post",
     "imageN": "Photo {{n}}",

@@ -1105,7 +1105,7 @@
     "videos_other": "{{count}} відео"
   },
   "composer": {
-    "addImage": "Фото або відео",
+    "addImage": "Медіа",
     "attached_one": "{{count}} файл до допису",
     "attached_few": "{{count}} файли до допису",
     "attached_many": "{{count}} файлів до допису",
