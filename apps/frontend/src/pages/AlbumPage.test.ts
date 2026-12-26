@@ -114,4 +114,13 @@ describe('AlbumPage: HEIC photos', () => {
     const add = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Add photos')
     expect(add?.disabled).toBe(false)
   })
+
+  it('uploads three at a time, however many are picked with one', async () => {
+    stubPictures()
+    vi.mocked(uploadAlbumPhoto).mockReset().mockReturnValue(new Promise(() => undefined))
+    vi.mocked(readHeic).mockResolvedValue(jpeg())
+    await open('en', { ...album, isOwner: true })
+    await pick(container, [heic(), ...Array.from({ length: 19 }, (_, n) => jpeg(`${n}.jpg`))])
+    expect(uploadAlbumPhoto).toHaveBeenCalledTimes(3)
+  })
 })

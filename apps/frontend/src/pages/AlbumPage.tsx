@@ -13,10 +13,10 @@ import { PhotoViewer, type PhotoViewing } from '../components/PhotoViewer'
 import {
   addPhotos,
   ALBUM_LIMITS,
+  atMost,
   type AlbumPhoto,
   type AlbumView,
   type FileProblem,
-  inTurns,
   photosPath,
   pickPhotos,
   removePhoto,
@@ -47,7 +47,7 @@ type Upload = {
   error?: string
 }
 
-/** Pictures uploaded at once. */
+/** Pictures uploaded at once, however many batches they come in. */
 const PARALLEL_UPLOADS = 3
 /** HEIC photos made JPEGs before they start to upload, so a large pick shows progress. */
 const HEIC_BATCH = 5
@@ -80,6 +80,7 @@ export function AlbumPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   // Photos go into the album in the order they were picked, a batch after the one before.
   const adding = useRef<Promise<unknown>>(Promise.resolve())
+  const [uploading] = useState(() => atMost(PARALLEL_UPLOADS))
   // Changes to the album go one at a time, so each answer is newer than the one before.
   const inOrder = useOneAtATime()
   // Uploads still waiting stop when the page goes.
@@ -138,7 +139,7 @@ export function AlbumPage() {
   async function send(batch: Upload[]) {
     const session = sessionGeneration()
     const stopped = () => !alive.current || sessionGeneration() !== session
-    const uploaded = inTurns(batch, PARALLEL_UPLOADS, async (upload) => {
+    const uploaded = Promise.all(batch.map((upload) => uploading(async () => {
       if (upload.mediaId) return upload.mediaId
       if (stopped()) return null
       try {
@@ -152,7 +153,7 @@ export function AlbumPage() {
         setNotice(error)
         return null
       }
-    })
+    })))
     // Its place in line is taken now, while the pictures go up, so a quicker
     // batch picked later still goes in after it.
     const turn = adding.current.then(async () => {

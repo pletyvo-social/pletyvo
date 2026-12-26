@@ -2,7 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '../i18n'
+import i18n from '../i18n'
 import { fetchComments, postComment } from '../lib/comments'
 import { fetchReactors, setReaction } from '../lib/reactions'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
@@ -342,6 +342,17 @@ describe('Comments: photos', () => {
     await pictures.load()
     expect(previews()).toHaveLength(10)
     expect(host.querySelector('form [role="status"]')?.textContent).toBe('A comment can have at most 10 photos.')
+  })
+
+  it('sends no sticker while a photo is still being read', async () => {
+    const pictures = stubPictures({ held: true })
+    await render()
+    const stickers = () => host.querySelector<HTMLButtonElement>(`form button[aria-label="${i18n.t('picker.title')}"]`)!
+    expect(stickers().disabled).toBe(false)
+    await pick(host, [jpeg()])
+    expect(stickers().disabled).toBe(true)
+    await pictures.load()
+    expect(stickers().disabled).toBe(false)
   })
 
   it('marks the form unsent while it has photos, for an update not to reload it', async () => {

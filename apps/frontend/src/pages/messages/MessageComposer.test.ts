@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
+import { MAX_ATTACHMENTS, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -72,6 +72,30 @@ describe('MessageComposer paste', () => {
     await act(async () => finish(made))
     act(() => send.click())
     expect(onSend).toHaveBeenCalledWith('', [shot, made])
+  })
+
+  it('keeps a picture pasted while a HEIC photo is prepared, after it', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    paste([picture('later.png')])
+    expect(chips()).toEqual([])
+    await act(async () => finish(jpeg('IMG_1.jpg')))
+    expect(chips()).toEqual(['IMG_1.jpg', 'later.png'])
+    expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false)
+  })
+
+  it('goes by the size of the JPEG, not of the HEIC photo', async () => {
+    const large = (file: File) => Object.defineProperty(file, 'size', { value: MAX_FILE_BYTES + 1 })
+    vi.mocked(readHeic).mockResolvedValueOnce(jpeg('IMG_1.jpg')).mockResolvedValueOnce(null)
+    render()
+    await act(async () => void paste([large(heic())]))
+    expect(chips()).toEqual(['IMG_1.jpg'])
+    // One that can't be read would go as it is: too large.
+    await act(async () => void paste([large(heic('IMG_2.HEIC'))]))
+    expect(chips()).toEqual(['IMG_1.jpg'])
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
   })
 
   it('sends a HEIC photo that can not be read as the file it is', async () => {

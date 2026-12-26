@@ -28,7 +28,8 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
   const { t, i18n } = useTranslation()
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
-  const [preparing, setPreparing] = useState(false)
+  const [waiting, setWaiting] = useState(0)
+  const preparing = waiting > 0
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
@@ -49,32 +50,36 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
   useEffect(() => {
     current.current = files
   }, [files])
+  // What is picked while a HEIC photo is prepared goes in after it.
+  const turn = useRef<Promise<void>>(Promise.resolve())
 
   /** Attaches files. A HEIC photo goes as a JPEG, which every recipient can open. */
-  const pick = async (picked: File[]) => {
-    if (preparing || !add(picked, !picked.some(isHeic))) return
-    if (!picked.some(isHeic)) return
-    setPreparing(true)
-    const ready: File[] = []
-    // One that can't be read still goes, as the file it is.
-    for (const file of picked) ready.push(isHeic(file) ? ((await readHeic(file)) ?? file) : file)
-    setPreparing(false)
-    add(ready, true)
+  const pick = (picked: File[]) => {
+    // How large a HEIC photo is shows once it is a JPEG.
+    if (!fits(picked.map((file) => (isHeic(file) ? { size: 0 } : file)))) return
+    setProblem(null)
+    if (!preparing && !picked.some(isHeic)) return add(picked)
+    setWaiting((n) => n + 1)
+    turn.current = turn.current.then(async () => {
+      const ready: File[] = []
+      // One that can't be read still goes, as the file it is.
+      for (const file of picked) ready.push(isHeic(file) ? ((await readHeic(file)) ?? file) : file)
+      setWaiting((n) => n - 1)
+      if (fits(ready)) add(ready)
+    })
   }
 
-  /** Attaches files, or says why they can't be; with `keep` off, only checks. Whether they can. */
-  const add = (picked: File[], keep: boolean): boolean => {
-    const next = [...current.current, ...picked]
-    const found = pickProblem(next)
-    if (found) {
-      setProblem(
-        found === 'tooMany' ? t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }) : t('messages.errors.tooLarge'),
-      )
-      return false
-    }
-    setProblem(null)
-    if (keep) setFiles(next)
-    return true
+  const add = (more: File[]) => {
+    current.current = [...current.current, ...more]
+    setFiles(current.current)
+  }
+
+  /** Whether `more` can go in too; if not, says why. */
+  const fits = (more: { size: number }[]): boolean => {
+    const found = pickProblem([...current.current, ...more])
+    if (found === 'tooMany') setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
+    if (found === 'tooLarge') setProblem(t('messages.errors.tooLarge'))
+    return !found
   }
 
   return (
@@ -132,7 +137,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
               multiple
               hidden
               onChange={(e) => {
-                void pick([...(e.target.files ?? [])])
+                pick([...(e.target.files ?? [])])
                 e.target.value = ''
               }}
             />
@@ -157,7 +162,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
             const pictures = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
             if (pictures.length === 0) return
             e.preventDefault()
-            void pick(pictures)
+            pick(pictures)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) {
