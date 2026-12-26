@@ -307,6 +307,8 @@ describe('Notices of groups between servers (e2e)', () => {
       await until(async () => !!(await actors.findRemote(id)));
       const group = (await actors.findRemote(id))!;
       const local = (await actors.findLocal(olena.account.username))!;
+      // Told of the invitation first: once they are a member, it isn't told.
+      await until(async () => (await notificationsOf(olena)).length === 1);
       await until(
         async () =>
           (
@@ -399,7 +401,6 @@ describe('Notices of groups between servers (e2e)', () => {
         expect(found).toHaveLength(count);
         return found;
       };
-      await until(async () => (await notificationsOf(olena)).length === 1);
       await db.query(
         `DELETE FROM notifications WHERE type = 'group_invite' AND group_id = $1`,
         [group.id],
