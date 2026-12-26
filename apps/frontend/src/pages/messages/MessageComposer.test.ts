@@ -1,9 +1,13 @@
-import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
+import { MAX_ATTACHMENTS, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { readHeic } from '../../lib/heic'
+import { heic, jpeg } from '../../test/pictures'
 import { MessageComposer } from './MessageComposer'
+
+vi.mock('../../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -54,6 +58,53 @@ describe('MessageComposer paste', () => {
     expect(chips()).toEqual(['shot.png'])
     act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
     expect(onSend).toHaveBeenCalledWith('', [shot])
+  })
+
+  it('sends a HEIC photo as a JPEG, once it is ready', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    const send = host.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    const [shot, made] = [picture('shot.png'), jpeg('IMG_1.jpg')]
+    paste([shot])
+    paste([heic()])
+    expect(send.disabled).toBe(true)
+    await act(async () => finish(made))
+    act(() => send.click())
+    expect(onSend).toHaveBeenCalledWith('', [shot, made])
+  })
+
+  it('keeps a picture pasted while a HEIC photo is prepared, after it', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    paste([picture('later.png')])
+    expect(chips()).toEqual([])
+    await act(async () => finish(jpeg('IMG_1.jpg')))
+    expect(chips()).toEqual(['IMG_1.jpg', 'later.png'])
+    expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false)
+  })
+
+  it('goes by the size of the JPEG, not of the HEIC photo', async () => {
+    const large = (file: File) => Object.defineProperty(file, 'size', { value: MAX_FILE_BYTES + 1 })
+    vi.mocked(readHeic).mockResolvedValueOnce(jpeg('IMG_1.jpg')).mockResolvedValueOnce(null)
+    render()
+    await act(async () => void paste([large(heic())]))
+    expect(chips()).toEqual(['IMG_1.jpg'])
+    // One that can't be read would go as it is: too large.
+    await act(async () => void paste([large(heic('IMG_2.HEIC'))]))
+    expect(chips()).toEqual(['IMG_1.jpg'])
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
+  })
+
+  it('sends a HEIC photo that can not be read as the file it is', async () => {
+    vi.mocked(readHeic).mockResolvedValue(null)
+    render()
+    const file = heic()
+    await act(async () => void paste([file]))
+    act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    expect(onSend).toHaveBeenCalledWith('', [file])
   })
 
   it('leaves pasted text, and files that are not pictures, to the field', () => {

@@ -551,7 +551,7 @@ function CommentForm({
 
   async function send(e?: FormEvent, stickerId?: string) {
     e?.preventDefault()
-    if (busy || (!stickerId && !canSend)) return
+    if (busy || pictures.reading || (!stickerId && !canSend)) return
     setBusy(true)
     setError('')
     try {
@@ -621,7 +621,7 @@ function CommentForm({
             onPaste={withPictures ? pictures.paste : undefined}
           />
           <StickerPicker
-            disabled={busy}
+            disabled={busy || pictures.reading}
             warn={!!as && as.kind !== 'me'}
             onPick={withPictures ? (s) => void send(undefined, s.id) : undefined}
             onEmoji={(emoji) => {

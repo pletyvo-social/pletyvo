@@ -26,6 +26,8 @@ import {
   type PictureFiles,
 } from '../lib/myProfile'
 import { ApiError } from '../lib/api'
+import { PICTURE_ACCEPT } from '../lib/heic'
+import { useHeicPick } from '../lib/useHeicPick'
 import { avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
@@ -36,7 +38,7 @@ import styles from './EditProfilePage.module.css'
 const ACCENT_NAME = { sand: 'sand', oak: 'oak', grey_wood: 'greyWood', beige: 'beige' } as const
 
 type Picture = 'avatar' | 'cover'
-type PictureError = 'type' | 'size'
+type PictureError = 'type' | 'size' | 'broken'
 /** Keys under profileEdit.errors, translated at render time so they follow the language. */
 type Errors = {
   displayName?: 'nameRequired'
@@ -57,6 +59,7 @@ export function EditProfilePage() {
   const [errors, setErrors] = useState<Errors>({})
   const [pictureErrors, setPictureErrors] = useState<Partial<Record<Picture, PictureError>>>({})
   const [saving, setSaving] = useState(false)
+  const heic = useHeicPick<Picture>()
   const [saveError, setSaveError] = useState<{ message: string; details: string[] }>()
   // The picked files, uploaded on save; the draft holds only their previews.
   const files = useRef<PictureFiles>({})
@@ -93,7 +96,11 @@ export function EditProfilePage() {
   function pickPicture(kind: Picture, e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = '' // choosing the same file again still fires change
-    if (!file) return
+    if (file) heic.read(kind, file, (ready) => takePicture(kind, ready))
+  }
+
+  function takePicture(kind: Picture, file: File | null) {
+    if (!file) return setPictureErrors((p) => ({ ...p, [kind]: 'broken' }))
     const error: PictureError | undefined = !IMAGE_TYPES.includes(file.type)
       ? 'type'
       : file.size > LIMITS.uploadBytes
@@ -110,6 +117,7 @@ export function EditProfilePage() {
   }
 
   function removePicture(kind: Picture) {
+    heic.cancel(kind)
     setPictureErrors((p) => ({ ...p, [kind]: undefined }))
     delete files.current[kind]
     const key = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
@@ -145,6 +153,7 @@ export function EditProfilePage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (heic.reading) return
     const next = validate(draft)
     setErrors(next)
     if (next.displayName || next.birthDate || next.links) {
@@ -191,7 +200,7 @@ export function EditProfilePage() {
       onSubmit={(e) => void onSubmit(e)}
       noValidate
       // Picked pictures and choices aren't text: a hidden tab keeps them too (lib/appUpdate.ts).
-      data-unsent={dirty || undefined}
+      data-unsent={dirty || heic.reading || undefined}
     >
       <div className={styles.heading}>
         <h1 className={styles.title}>{t('profileEdit.title')}</h1>
@@ -258,7 +267,7 @@ export function EditProfilePage() {
             <input
               ref={avatarInput}
               type="file"
-              accept={IMAGE_TYPES.join(',')}
+              accept={PICTURE_ACCEPT}
               hidden
               aria-describedby={ids.avatarHint}
               onChange={(e) => pickPicture('avatar', e)}
@@ -266,7 +275,7 @@ export function EditProfilePage() {
             <input
               ref={coverInput}
               type="file"
-              accept={IMAGE_TYPES.join(',')}
+              accept={PICTURE_ACCEPT}
               hidden
               aria-describedby={ids.coverHint}
               onChange={(e) => pickPicture('cover', e)}
@@ -536,12 +545,12 @@ export function EditProfilePage() {
 
       <div className={styles.actions}>
         <span className={styles.status} role="status">
-          {saving ? t('profileEdit.saving') : dirty ? t('profileEdit.unsaved') : ''}
+          {heic.reading ? t('composer.preparing') : saving ? t('profileEdit.saving') : dirty ? t('profileEdit.unsaved') : ''}
         </span>
         <Link to="/me" className={styles.cancel}>
           {t('profileEdit.cancel')}
         </Link>
-        <Button type="submit" disabled={!dirty || saving} className={styles.save}>
+        <Button type="submit" disabled={!dirty || saving || heic.reading} className={styles.save}>
           {t('profileEdit.save')}
         </Button>
       </div>

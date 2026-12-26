@@ -3,10 +3,15 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import type { AlbumView } from '../lib/albums'
+import { type AlbumView, uploadAlbumPhoto } from '../lib/albums'
 import { clearSession, signedIn } from '../lib/session'
+import { heic, jpeg, pick, stubPictures } from '../test/pictures'
 import { tokenFor } from '../test/session'
+import { readHeic } from '../lib/heic'
 import { AlbumPage } from './AlbumPage'
+
+vi.mock('../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
+vi.mock('../lib/albums', async (original) => ({ ...(await original<object>()), uploadAlbumPhoto: vi.fn() }))
 
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -60,12 +65,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function open(language: 'en' | 'uk') {
+async function open(language: 'en' | 'uk', shown = album) {
   await i18n.changeLanguage(language)
   signedIn({ accessToken: tokenFor('0193a1c2-7d4e-7000-8000-000000000009'), expiresIn: 900 })
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify(album), { status: 200 })),
+    vi.fn(async () => new Response(JSON.stringify(shown), { status: 200 })),
   )
   await act(async () =>
     root.render(
@@ -93,5 +98,29 @@ describe('AlbumPage: an album of a person of another server without a display na
     await open('uk')
 
     expect(container.querySelector('a')!.textContent).toBe('olena · фото')
+  })
+})
+
+describe('AlbumPage: HEIC photos', () => {
+  it('uploads them as JPEGs, in their order, and names one that can not be read', async () => {
+    stubPictures()
+    const [made, plain] = [jpeg('1.jpg'), jpeg('3.jpg')]
+    vi.mocked(readHeic).mockResolvedValueOnce(made).mockResolvedValueOnce(null)
+    vi.mocked(uploadAlbumPhoto).mockReturnValue(new Promise(() => undefined))
+    await open('en', { ...album, isOwner: true })
+    await pick(container, [heic('1.heic'), heic('2.heic'), plain])
+    expect(vi.mocked(uploadAlbumPhoto).mock.calls.map(([file]) => file)).toEqual([made, plain])
+    expect(container.textContent).toContain('“2.heic” couldn’t be opened as a picture.')
+    const add = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Add photos')
+    expect(add?.disabled).toBe(false)
+  })
+
+  it('uploads three at a time, however many are picked with one', async () => {
+    stubPictures()
+    vi.mocked(uploadAlbumPhoto).mockReset().mockReturnValue(new Promise(() => undefined))
+    vi.mocked(readHeic).mockResolvedValue(jpeg())
+    await open('en', { ...album, isOwner: true })
+    await pick(container, [heic(), ...Array.from({ length: 19 }, (_, n) => jpeg(`${n}.jpg`))])
+    expect(uploadAlbumPhoto).toHaveBeenCalledTimes(3)
   })
 })

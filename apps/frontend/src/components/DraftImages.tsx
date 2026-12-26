@@ -13,7 +13,12 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
   const altId = useId()
   const { images, altFor } = draft
   const altImage = images.find((i) => i.id === altFor)
-  if (images.length === 0) return null
+  const preparing = draft.converting && (
+    <p className={styles.preparing} role="status">
+      {t('composer.preparing')}
+    </p>
+  )
+  if (images.length === 0) return preparing || null
   return (
     <>
       <ul className={styles.previews} data-size={size} aria-label={t(draft.kind === 'post' ? 'composer.attached' : 'comments.attached', { count: images.length })}>
@@ -78,6 +83,7 @@ export function DraftImagePreviews({ draft, size = 'md' }: { draft: DraftImages;
           </li>
         ))}
       </ul>
+      {preparing}
 
       {altImage && (
         <div className={styles.altField}>

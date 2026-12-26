@@ -52,3 +52,6 @@ export async function pick(host: HTMLElement, files: File[]) {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
 }
+
+/** A HEIC file as a file input hands it over; `type` is empty on systems that know none for it. */
+export const heic = (name = 'IMG_1.HEIC', type = 'image/heic') => new File([new Uint8Array([0, 0, 0, 24])], name, { type })
