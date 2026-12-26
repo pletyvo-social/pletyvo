@@ -25,7 +25,7 @@ export type CoverPattern = (typeof COVER_PATTERNS)[number]
 export const BIRTH_DATE_VISIBILITIES = ['only_me', 'signed_in', 'everyone'] as const
 export type BirthDateVisibility = (typeof BIRTH_DATE_VISIBILITIES)[number]
 
-export const PROFILE_VISIBILITIES = ['everyone', 'signed_in'] as const
+export const PROFILE_VISIBILITIES = ['everyone', 'signed_in', 'friends'] as const
 export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number]
 
 export const WALL_POLICIES = ['owner_only', 'signed_in', 'nobody_else'] as const

@@ -30,6 +30,7 @@ import {
   actorName,
   avatarColorOf,
   serverOf,
+  type Friendship,
   type ProfileView,
 } from "../lib/views";
 import page from "./Page.module.css";
@@ -41,6 +42,13 @@ import styles from "./ProfilePage.module.css";
  * server through this one.
  */
 export function ProfilePage() {
+  // Bumped to read the whole page again: a profile for friends only opens
+  // to who has just become one.
+  const [opened, setOpened] = useState(0);
+  return <Profile key={opened} onOpened={() => setOpened((n) => n + 1)} />;
+}
+
+function Profile({ onOpened }: { onOpened: () => void }) {
   const { t, i18n } = useTranslation();
   const { username } = useParams();
   const wall = encodeURIComponent(username ?? "me");
@@ -95,6 +103,16 @@ export function ProfilePage() {
 
   const view = loaded.data;
   if (view.banned) return <BannedProfile view={view} />;
+  if (view.friendsOnly)
+    return (
+      <FriendsOnlyProfile
+        view={view}
+        onFriendship={(friendship) => {
+          if (friendship === "friends") onOpened();
+          else profile.update((p) => ({ ...p, friendship }));
+        }}
+      />
+    );
   if (view.elsewhere) return <ElsewhereProfile view={view} />;
   const isMe = view.isOwner;
   // A person of another server: nothing of theirs is changed from here.
@@ -384,6 +402,57 @@ function BannedProfile({ view }: { view: ProfileView }) {
             <div className={styles.handle}>{view.handle}</div>
             <p className={styles.bannedNotice}>{t("profile.banned")}</p>
           </div>
+        </div>
+      </Card>
+    </main>
+  );
+}
+
+/**
+ * The page of a person whose profile only friends see, for someone who
+ * isn't one: whose it is, and the button to ask to be friends. The wall and
+ * photos answer 404, so none of them is shown.
+ */
+function FriendsOnlyProfile({
+  view,
+  onFriendship,
+}: {
+  view: ProfileView;
+  onFriendship: (friendship: Friendship) => void;
+}) {
+  const { t } = useTranslation();
+  const name = actorName(view);
+  return (
+    <main className={page.stack}>
+      <Card>
+        <div className={styles.basics}>
+          <Avatar
+            initial={initialOf(name)}
+            color={avatarColorOf(view.handle)}
+            src={view.appearance.avatar?.url}
+            size={96}
+          />
+          <div className={styles.basicsInfo}>
+            <h1 className={styles.name}>
+              {name}
+              {view.verified && (
+                <VerifiedBadge server={serverOf(view.handle)} />
+              )}
+            </h1>
+            <div className={styles.handle}>{view.handle}</div>
+            <p className={styles.elsewhere}>{t("profile.friendsOnly")}</p>
+          </div>
+          {view.friendship && (
+            <div className={styles.actions}>
+              <WriteButton handle={view.handle} remote={false} />
+              <FriendButton
+                handle={view.handle}
+                name={name}
+                friendship={view.friendship}
+                onChange={onFriendship}
+              />
+            </div>
+          )}
         </div>
       </Card>
     </main>

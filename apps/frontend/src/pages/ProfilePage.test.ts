@@ -99,6 +99,35 @@ describe('ProfilePage: a banned person', () => {
   })
 })
 
+describe('ProfilePage: a profile for friends only', () => {
+  const closed = { ...banned, banned: false, friendsOnly: true, friendship: 'none' } as ProfileView
+
+  it('shows someone else whose it is, and a way to ask to be friends', async () => {
+    const fetch = await open('en', '/u/olena', { '/profiles/olena': closed })
+
+    expect(container.querySelector('h1')!.textContent).toBe('Olena')
+    expect(container.textContent).toContain('Only friends can see this profile.')
+    expect(container.textContent).toContain(i18n.t('friends.add'))
+    expect(container.querySelector('form, textarea')).toBeNull()
+    expect(fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/albums'))).toEqual([])
+  })
+
+  it('opens once they are friends', async () => {
+    const answers: Answers = {
+      '/profiles/olena': { ...closed, friendship: 'incoming' },
+      '/accept': { friendship: 'friends' },
+      '/walls/olena/posts': { items: [], nextCursor: null },
+    }
+    await open('uk', '/u/olena', answers)
+    expect(container.textContent).toContain('Цей профіль бачать лише друзі.')
+
+    answers['/profiles/olena'] = { ...banned, banned: false, friendship: 'friends', summary: 'My bio' }
+    const accept = [...container.querySelectorAll('button')].find((b) => b.textContent === i18n.t('friends.accept'))!
+    await act(async () => accept.click())
+    expect(container.textContent).toContain('My bio')
+  })
+})
+
 /** Olena, on another Pletyvo server: her page as her server shows it to the viewer, through this one. */
 const remote: ProfileView = {
   username: '@olena@b.example',

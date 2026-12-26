@@ -91,20 +91,23 @@ export class ProfilesService {
   /**
    * A local person's profile for `viewer` (null: not signed in; one without
    * an account here: a person of another server, who sees what a visitor
-   * sees). A profile the viewer may not see is a 404, like one that
-   * doesn't exist.
+   * sees, unless they are a friend). A profile the viewer may not see is a
+   * 404, like one that doesn't exist; one for friends only shows the others
+   * signed in here whose it is (`friendsOnlyView()`).
    */
   async view(username: string, viewer: Viewer | null): Promise<ProfileView> {
     const actor = await this.actors.findLocal(username);
     if (!actor || actor.type !== 'person') throw notFound();
     // A ban replaces the whole profile with a notice, for everyone who may
     // see the profile: to the others it stays a 404, ban or not.
-    const [settings, banned] = await Promise.all([
+    const [settings, met, banned] = await Promise.all([
       this.settingsIfVisible(actor.id, viewer),
+      this.mayMeet(actor.id, viewer),
       this.bannedAmong([actor.id]),
     ]);
-    if (!settings) throw notFound();
+    if (!met) throw notFound();
     if (banned.size > 0) return this.bannedView(actor);
+    if (!settings) return this.friendsOnlyView(actor, viewer);
     return this.viewOf(actor, viewer, settings);
   }
 
@@ -148,13 +151,36 @@ export class ProfilesService {
   ): Promise<ProfileSettings | null> {
     const rows = manager?.getRepository(ProfileSettings) ?? this.settingsRows;
     const settings = await rows.findOneBy({ actorId });
-    if (
-      !settings ||
-      !(await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
-    ) {
-      return null;
-    }
-    return settings;
+    if (!settings) return null;
+    if (await this.authorization.can(ProfilePolicy, 'view', viewer, settings))
+      return settings;
+    if (!viewer) return null;
+    // Asked only when it decides: most profiles are open to the viewer.
+    const friend =
+      (await this.follows.friendship(viewer.actorId, actorId, manager)) ===
+      'friends';
+    return (await this.authorization.can(
+      ProfilePolicy,
+      'view',
+      viewer,
+      settings,
+      friend,
+    ))
+      ? settings
+      : null;
+  }
+
+  /**
+   * Whether the viewer may find this local person, to ask them to be
+   * friends or write to them (`ProfilePolicy.meet`), banned or not.
+   */
+  async mayMeet(actorId: string, viewer: Viewer | null): Promise<boolean> {
+    const settings = await this.settingsRows.findOneBy({ actorId });
+    if (!settings) return false;
+    return (
+      (await this.authorization.can(ProfilePolicy, 'meet', viewer, settings)) ||
+      (await this.settingsIfVisible(actorId, viewer)) !== null
+    );
   }
 
   /** Summaries of the given actors, by id; unknown ids are left out. */
@@ -297,26 +323,30 @@ export class ProfilesService {
         { id: user.id },
         { locale, colorScheme },
       );
-      // Only a change: setting it to what it is tells other servers nothing.
-      const changed =
-        profileVisibility !== undefined &&
-        (
-          await manager.update(
-            ProfileSettings,
-            {
-              actorId: user.actorId,
-              profileVisibility: Not(profileVisibility),
-            },
-            { profileVisibility },
-          )
-        ).affected === 1;
-      if (!changed) return false;
+      if (profileVisibility === undefined) return false;
+      const { profileVisibility: before } = await manager.findOneOrFail(
+        ProfileSettings,
+        {
+          where: { actorId: user.actorId },
+          lock: { mode: 'pessimistic_write' },
+        },
+      );
+      if (before === profileVisibility) return false;
+      await manager.update(
+        ProfileSettings,
+        { actorId: user.actorId },
+        { profileVisibility },
+      );
+      // Only opening or hiding it: to other servers, a profile for
+      // signed-in people and one for friends are hidden alike.
+      if (before !== 'everyone' && profileVisibility !== 'everyone')
+        return false;
       // Hidden: their hidden document goes out this once (ActorFederation).
       await this.outbox.add(
         manager,
         actorUpdated({
           actorId: user.actorId,
-          ...(profileVisibility === 'signed_in' && { hidden: true }),
+          ...(profileVisibility !== 'everyone' && { hidden: true }),
         }),
       );
       return true;
@@ -470,8 +500,39 @@ export class ProfilesService {
     return new Set(rows.map((row) => row.actorId));
   }
 
+  /**
+   * A profile for friends only, for someone signed in here who isn't one:
+   * whose it is, and where the two stand, so they can ask to be friends.
+   */
+  private async friendsOnlyView(
+    actor: Actor,
+    viewer: Viewer | null,
+  ): Promise<ProfileView> {
+    const [appearance, friendship] = await Promise.all([
+      this.appearances.findOneBy({ actorId: actor.id }),
+      viewer ? this.follows.friendship(viewer.actorId, actor.id) : undefined,
+    ]);
+    const avatarId = appearance?.avatarMediaId ?? null;
+    const images = await this.media.images([avatarId]);
+    const view = this.nameOnlyView(actor);
+    return {
+      ...view,
+      verified: actor.verified,
+      appearance: {
+        ...view.appearance,
+        avatar: images.get(avatarId ?? '') ?? null,
+      },
+      friendsOnly: true,
+      ...(friendship && { friendship }),
+    };
+  }
+
   /** A banned person's profile: their name and handle, and nothing else. */
   private bannedView(actor: Actor): ProfileView {
+    return { ...this.nameOnlyView(actor), banned: true };
+  }
+
+  private nameOnlyView(actor: Actor): ProfileView {
     const username = actor.username ?? '';
     return {
       username,
@@ -493,7 +554,7 @@ export class ProfilesService {
       },
       counts: { posts: 0, groups: 0, friends: 0, stickerPacks: 0, photos: 0 },
       isOwner: false,
-      banned: true,
+      banned: false,
       permissions: { post: false },
       createdAt: actor.createdAt,
     };

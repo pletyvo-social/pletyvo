@@ -35,8 +35,15 @@ export const BIRTH_DATE_VISIBILITIES = [
 ] as const;
 export type BirthDateVisibility = (typeof BIRTH_DATE_VISIBILITIES)[number];
 
-/** Who sees the profile at all (`followers` and the like can come later). */
-export const PROFILE_VISIBILITIES = ['everyone', 'signed_in'] as const;
+/**
+ * Who sees the profile and wall: everyone, people signed in here, or the
+ * person's friends alone. Friends on other servers see it whichever it is.
+ */
+export const PROFILE_VISIBILITIES = [
+  'everyone',
+  'signed_in',
+  'friends',
+] as const;
 export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number];
 
 /**

@@ -170,7 +170,8 @@
     "visibleTo": "Profile visible to: <b>{{who}}</b>",
     "visibleWho": {
       "everyone": "everyone",
-      "signed_in": "people on this server, and your friends"
+      "signed_in": "people on this server, and your friends",
+      "friends": "your friends only"
     },
     "birthday": "Birthday: {{date}}",
     "wallClosed": "You have closed your wall: no new posts will appear here.",
@@ -192,6 +193,7 @@
       "music": "Music",
       "quote": "Quote"
     },
+    "friendsOnly": "Only friends can see this profile.",
     "banned": "This account is banned on this server.",
     "bannedName": "Banned User",
     "unreachable": "{{server}} isn't answering; showing what this server knows.",
@@ -242,6 +244,10 @@
       "signed_in": {
         "label": "People on this server, and your friends",
         "hint": "On other servers, only your friends see more than your name and a small picture."
+      },
+      "friends": {
+        "label": "Friends only",
+        "hint": "Your friends on other servers too. Everyone else sees only your name and picture. What other servers already have stays there."
       }
     },
     "wallPolicy": "Who can post on your wall",

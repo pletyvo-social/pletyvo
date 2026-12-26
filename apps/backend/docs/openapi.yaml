@@ -7217,7 +7217,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people or friends only, and the viewer is not one. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.
             - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
@@ -7331,7 +7331,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people or friends only, and the viewer is not one.
             - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
@@ -8363,7 +8363,7 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people only.
+            - `WALL_NOT_FOUND`: No local person or group by that name, or the person shows their wall to signed-in people or friends only, and the viewer is not one.
             - `GROUP_NOT_FOUND`: A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.
           content:
             application/json:
@@ -8544,6 +8544,7 @@ paths:
                   enum:
                     - everyone
                     - signed_in
+                    - friends
                 wallPolicy:
                   type: string
                   enum:
@@ -8667,7 +8668,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user."
+          description: "- `PROFILE_NOT_FOUND`: No local person by that name, or their profile is for signed-in people or friends only and the viewer is not signed in (signed in and no friend: `friendsOnly`). For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user."
           content:
             application/json:
               schema:
@@ -11747,7 +11748,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here or friends only, and they are no friend; or banned)."
           content:
             application/json:
               schema:
@@ -11811,7 +11812,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here or friends only, and they are no friend; or banned)."
           content:
             application/json:
               schema:
@@ -11859,7 +11860,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here or friends only, and they are no friend; or banned)."
           content:
             application/json:
               schema:
@@ -11969,7 +11970,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned)."
+          description: "- `PROFILE_NOT_FOUND`: No person here by that name, or their profile is hidden from the person who asks (for people signed in here or friends only, and they are no friend; or banned)."
           content:
             application/json:
               schema:
@@ -14828,6 +14829,9 @@ components:
         banned:
           type: boolean
           description: "Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404."
+        friendsOnly:
+          description: "Shown to friends only, and the viewer is not one: only the name, handle, avatar and `friendship` are filled in; the wall, albums and photos answer 404. Left out otherwise."
+          type: boolean
         admin:
           description: "The owner's own profile only: they are one of this server's administrators."
           type: boolean
@@ -14885,7 +14889,8 @@ components:
           enum:
             - everyone
             - signed_in
-          description: "Who sees the profile and wall: everyone, or signed-in people only."
+            - friends
+          description: "Who sees the profile and wall: everyone, signed-in people only, or friends only. The person's friends on other servers see it whichever it is."
         wallPolicy:
           type: string
           enum:

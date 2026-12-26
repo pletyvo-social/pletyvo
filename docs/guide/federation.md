@@ -61,8 +61,8 @@ sequenceDiagram
 
 - **Public posts** of people whose profile is open to everyone go to every server where someone follows the author. One delivery per server is enough (the server's *shared inbox*).
 - **Friends-only posts** leave the server only when the author wrote them on their own wall. They go only to the friends' own inboxes, one by one. Friends-only posts on someone else's wall stay on their server. If another server asks for such a post, it gets `404 Not Found` unless the request is signed by one of the author's friends.
-- **Profiles for signed-in people only.** Other servers can't find such a person by name and see only their name and a small avatar. Their friends on other servers count as signed in, though. Every post they write on their own wall, public ones too, goes to those friends as a friends-only post: to their own inboxes, addressed to the author's followers collection, so the friends' server keeps it for friends only. What anyone here says under it goes along. Their likes, comments and reactions under a friend's post go to that friend's server, which shows them to the post's readers. They can ask people on other servers to be friends, and write encrypted messages to their friends there. In groups, nothing they write leaves the server.
-- **A change of that setting** applies to what is sent from then on. Copies other servers already have stay as they are, and deletions still reach them. A post sent to friends while the profile was for signed-in people only stays theirs there after the profile opens, and their replies to it are still taken.
+- **Profiles for signed-in people or friends only.** The two differ only for people on the person's own server: there, who isn't a friend sees nothing of a friends-only profile but the name and avatar. Other servers can't find such a person by name and see only their name and a small avatar. Their friends on other servers count as signed in, though. Every post they write on their own wall, public ones too, goes to those friends as a friends-only post: to their own inboxes, addressed to the author's followers collection, so the friends' server keeps it for friends only. What anyone here says under it goes along. Their likes, comments and reactions under a friend's post go to that friend's server, which shows them to the post's readers. They can ask people on other servers to be friends, and write encrypted messages to their friends there. In groups, nothing they write leaves the server.
+- **A change of that setting** applies to what is sent from then on. Copies other servers already have stay as they are, and deletions still reach them. A post sent to friends while the profile was hidden stays theirs there after the profile opens, and their replies to it are still taken.
 
 ## Trust and delivery
 
@@ -132,9 +132,9 @@ Besides the inbox, each server answers four addresses, only to a `GET` signed by
 
 | Address | Answers | To whom |
 | --- | --- | --- |
-| `/e2ee/keys/{username}` | A person's key record: public keys and their signature | The current version: any signed actor the person has not blocked. An older one (`?version=`): the other person of a conversation that has a chat key signed under it. Of a person whose profile is for signed-in people only: their friends alone |
+| `/e2ee/keys/{username}` | A person's key record: public keys and their signature | The current version: any signed actor the person has not blocked. An older one (`?version=`): the other person of a conversation that has a chat key signed under it. Of a person whose profile is for signed-in people or friends only: their friends alone |
 | `/e2ee/chat-keys/{keyId}` | A chat key envelope | The other person of its conversation |
-| `/e2ee/outbox/{username}` | What the person sent to whoever asks, oldest first, in pages | The other person of that conversation. Of a person whose profile is for signed-in people only: their friend alone |
+| `/e2ee/outbox/{username}` | What the person sent to whoever asks, oldest first, in pages | The other person of that conversation. Of a person whose profile is for signed-in people or friends only: their friend alone |
 | `/e2ee/files/{id}` | An encrypted file of a message | The other person of that conversation |
 
 A server asks in the name of its own person, and only when that person's profile is one other servers can see, or the other person is their friend. Software that is not Pletyvo has none of these addresses. That is what keeps messages between Pletyvo servers: without a key record no chat key can be made, so nothing is ever sent.
@@ -251,14 +251,14 @@ sequenceDiagram
 ```
 
 - **Can they?** A server says in its NodeInfo that it answers for its people (`metadata.pletyvo.profiles`). B asks only such servers.
-- **What A answers.** B's requests go through the API between servers, signed with Bob's key ([URLs](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#people-of-other-servers)). Anyone from another server sees what a visitor who isn't signed in sees. A friend of Alice (both follows accepted) also reads the friends-only posts she wrote on her own wall. Posts that stay on the wall (`wall_only`) never leave A. A profile for signed-in people only, a banned person and an unknown name all answer "not found".
+- **What A answers.** B's requests go through the API between servers, signed with Bob's key ([URLs](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#people-of-other-servers)). Anyone from another server sees what a visitor who isn't signed in sees. A friend of Alice (both follows accepted) also reads the friends-only posts she wrote on her own wall. Posts that stay on the wall (`wall_only`) never leave A. A profile for signed-in people or friends only answers "not found", as do a banned person and an unknown name. A friend of its owner does see it: the page, the albums, and the owner's own posts, public ones too, each given as for friends, so B never shows them to anyone else. What others wrote on that wall stays on A.
 - **What B keeps.** B asks again for each view, so nobody on B sees what A answered someone else. B keeps the posts it was shown on Alice's wall, by their address, as it keeps the posts A sends it. Each keeps the visibility A gave it, so a friends-only post shows on B only to Alice's friends there. Her albums are kept too, and shown only while A lists them for the viewer.
 - **Pictures and videos.** B copies her avatar, cover, album photos and the pictures and videos of her posts, and serves them itself: Bob's browser never contacts A.
 - **Likes and comments.** Bob's likes and comments on her posts go to A over ActivityPub, as for any post from another server. The counts and the pages of comments come from A, except for the comments of people on B, which B counts and shows as it keeps them: Bob's comment shows on B while it is on its way to A, or if A refuses it, and he can delete it on B. A says how many of a post's comments are by people on B, so none is counted twice.
 - **Who may open it.** Only people signed in on B. Nothing is asked of a server that B blocks.
 - **When A is down.** The page shows what Alice's public actor document says: her name, bio and avatar, and her cover when the document names it. It says that A isn't answering, and shows no counts or profile fields. The wall shows the posts kept on B that Bob may read. Her albums and photos answer that A can't be reached.
 
-Not yet: writing on the wall of a person on another server, and seeing the page of a person who shows their profile to signed-in people only. For now their server answers "not found"; later their friends on other servers will see it.
+Not yet: writing on the wall of a person on another server.
 
 ### Avatars, covers and bios
 
@@ -274,7 +274,7 @@ B keeps the bio of every person and group from another server as plain text, and
 
 When Alice changes her name, bio, avatar or cover, server A sends an `Update` with her actor document (`Update(Person)`). It goes to the servers of her followers and friends, and of the groups elsewhere she is an active member of, since people there see her name and avatar. One delivery per server is enough. A group's change of name, description, avatar or cover, or of being hidden from search, goes the same way (`Update(Group)`), to the servers of its followers and members. One actor's changes go out in the order they were made.
 
-When Alice hides her profile (shown to signed-in people only), A sends one last `Update`. It holds the document anyone may still read: her name, a small avatar and her keys. The other servers then drop her bio and cover. While her profile stays hidden, nothing more goes out. Opening it again sends the whole document.
+When Alice hides her profile (shown to signed-in people or friends only), A sends one last `Update`. It holds the document anyone may still read: her name, a small avatar and her keys. The other servers then drop her bio and cover. While her profile stays hidden, nothing more goes out. Opening it again sends the whole document.
 
 Coming in, an `Update` whose object is the actor that sent it refreshes what B keeps of that person or group: name, bio, avatar and cover. B takes it only for someone it already knows. An `Update` of another actor is ignored.
 

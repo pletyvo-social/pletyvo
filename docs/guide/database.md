@@ -146,7 +146,7 @@ erDiagram
   }
   profile_settings {
     uuid actor_id PK, FK
-    text profile_visibility "everyone | signed_in"
+    text profile_visibility "everyone | signed_in | friends"
     text wall_policy "owner_only | signed_in | nobody_else"
     timestamptz updated_at
   }
@@ -477,7 +477,7 @@ Three one-to-one tables keyed by `actor_id`, split by who reads them and how oft
 | --- | --- |
 | `profiles` | `links` (up to 4, JSON array), `location`, `music` (up to 500 characters) and `quote` (up to 300), `birth_date` and its own `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
 | `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (the page's blocks in order: `about`, `links`, `groups`, `music`, `quote`, `wall`; `music` or `quote` left out is shown to its owner only). Groups have a row too, and remote people once a picture of theirs is copied: `avatar_source` and `cover_source` keep the address each copy came from, so a picture is copied again only when its address changes |
-| `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
+| `profile_settings` | `profile_visibility` (`everyone`, `signed_in`, `friends`) and `wall_policy`: who may post on the wall (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` and `post_media`
 

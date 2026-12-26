@@ -61,8 +61,7 @@ export class MessagePeople {
     const actor = await this.actors.findLocal(name);
     if (!actor || actor.type !== 'person') throw personNotFound();
     if (actor.id === user.actorId) throw self();
-    if (!(await this.profiles.settingsIfVisible(actor.id, user)))
-      throw personNotFound();
+    if (!(await this.profiles.mayMeet(actor.id, user))) throw personNotFound();
     return actor;
   }
 

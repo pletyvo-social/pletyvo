@@ -15,13 +15,37 @@ export class ProfilePolicy {
     return !!own && (username === 'me' || username.toLowerCase() === own);
   }
 
-  /** Record ability: the owner always; otherwise as the owner's settings say. */
+  /**
+   * Record ability: the owner and their friends (`friend`), here or on
+   * another server, always; otherwise as the owner's settings say.
+   */
   view(
     viewer: Viewer | null,
     profile: { actorId: string; profileVisibility: ProfileVisibility },
+    friend = false,
   ): boolean {
-    if (viewer && viewer.actorId === profile.actorId) return true;
-    // Someone of another server sees what an anonymous visitor sees.
-    return profile.profileVisibility === 'everyone' || !!viewer?.id;
+    if (viewer && (friend || viewer.actorId === profile.actorId)) return true;
+    switch (profile.profileVisibility) {
+      case 'everyone':
+        return true;
+      case 'signed_in':
+        // Someone of another server sees what an anonymous visitor sees.
+        return !!viewer?.id;
+      case 'friends':
+        return false;
+    }
+  }
+
+  /**
+   * Record ability: finding the person, to ask them to be friends or write
+   * to them. Whoever sees the profile, and anyone signed in here: they see
+   * the name of a person whose profile is for friends only.
+   */
+  meet(
+    viewer: Viewer | null,
+    profile: { actorId: string; profileVisibility: ProfileVisibility },
+    friend = false,
+  ): boolean {
+    return !!viewer?.id || this.view(viewer, profile, friend);
   }
 }

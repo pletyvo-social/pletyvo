@@ -14,7 +14,7 @@ import type { ProfileVisibility, WallPolicy } from './profile-options.js';
 @Entity('profile_settings')
 @Check(
   'profile_settings_profile_visibility_check',
-  `"profile_visibility" IN ('everyone', 'signed_in')`,
+  `"profile_visibility" IN ('everyone', 'signed_in', 'friends')`,
 )
 @Check(
   'profile_settings_wall_policy_check',

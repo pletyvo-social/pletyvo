@@ -45,10 +45,11 @@ function permissions(row: Row, viewer: Viewer | undefined) {
     profileVisibility,
     deleted,
   } = row;
-  const profileVisible = profilePolicy.view(viewer ?? null, {
-    actorId: ownerId,
-    profileVisibility,
-  });
+  const profileVisible = profilePolicy.view(
+    viewer ?? null,
+    { actorId: ownerId, profileVisibility },
+    friend,
+  );
   const available =
     !deleted &&
     (mine ||

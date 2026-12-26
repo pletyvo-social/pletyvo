@@ -120,7 +120,7 @@ export class ProfilesController {
       [HttpStatus.FORBIDDEN]: SERVER_BLOCKED,
       [HttpStatus.NOT_FOUND]: {
         PROFILE_NOT_FOUND:
-          'No local person by that name, or their profile is for signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user.',
+          'No local person by that name, or their profile is for signed-in people or friends only and the viewer is not signed in (signed in and no friend: `friendsOnly`). For an address of another server: not signed in, nobody there by that name, or their server hides their profile from the user.',
       },
       [HttpStatus.BAD_GATEWAY]: {
         SERVER_UNREACHABLE:

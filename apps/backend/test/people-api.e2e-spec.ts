@@ -171,6 +171,62 @@ describe('The API between servers for people (e2e)', () => {
     }
   });
 
+  it.each(['signed_in', 'friends'])(
+    'a friend reads a profile shown to %s: their posts as for friends, their albums and photos',
+    async (profileVisibility) => {
+      const { person, open, friends } = await someone();
+      const other = await registerUser(t);
+      const { id } = await album(person, 'Trams', 1);
+      const settings = (body: object) =>
+        http()
+          .patch('/api/v1/profiles/me/settings')
+          .set(person.auth)
+          .send(body)
+          .expect(200);
+      await settings({ wallPolicy: 'signed_in' });
+      await http()
+        .post(`/api/v1/walls/${person.account.username}/posts`)
+        .set(other.auth)
+        .send({ content: "A guest's", visibility: 'public' })
+        .expect(201);
+      await settings({ profileVisibility });
+      for (const path of [
+        card(person),
+        posts(person),
+        `${card(person)}/albums`,
+        `/people-api/albums/${id}`,
+      ])
+        await api('GET', path).expect(404);
+      await befriendRemote(t, person, b);
+
+      const shown = await api('GET', card(person)).expect(200);
+      expect(shown.body.counts).toMatchObject({ posts: 2, photos: 1 });
+      // Never public there, or their server would show them to everyone.
+      expect(items(await api('GET', posts(person)).expect(200))).toEqual([
+        { uri: friends, visibility: 'followers' },
+        { uri: open, visibility: 'followers' },
+      ]);
+      const albums = await api('GET', `${card(person)}/albums`).expect(200);
+      expect(albums.body.items).toHaveLength(1);
+      await api('GET', `/people-api/albums/${id}`).expect(200);
+
+      await http()
+        .post(`/api/v1/posts/${open.split('/').pop()!}/comments`)
+        .set(person.auth)
+        .send({ content: 'Mine' })
+        .expect(201);
+      const states = await api('POST', '/group-members-api/posts/state', {
+        uris: [open],
+      }).expect(200);
+      expect(states.body.items).toMatchObject([{ uri: open, comments: 1 }]);
+      const comments = await api(
+        'GET',
+        `/group-members-api/posts/comments?uri=${encodeURIComponent(open)}`,
+      ).expect(200);
+      expect(comments.body.items).toHaveLength(1);
+    },
+  );
+
   it('404 for a banned person', async () => {
     const { person } = await someone();
     await t.app.get(DataSource).query(

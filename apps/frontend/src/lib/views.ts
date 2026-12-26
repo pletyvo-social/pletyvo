@@ -76,6 +76,8 @@ export type ProfileView = {
   isOwner: boolean
   /** Banned on this server: a notice in place of the profile; only the name and handle are filled in. */
   banned: boolean
+  /** For friends only, and the viewer isn't one: only the name, handle, avatar and `friendship`. */
+  friendsOnly?: boolean
   /** The viewer's own profile only: they are one of this server's administrators. */
   admin?: boolean
   /** Where the viewer and this person stand; left out on the viewer's own profile. */
