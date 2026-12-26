@@ -1,8 +1,9 @@
 import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
+import { isHeic, readHeic } from '../../lib/heic'
 import { insertAtCaret } from '../../lib/insertAtCaret'
 import { pickProblem } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
@@ -27,12 +28,14 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
   const { t, i18n } = useTranslation()
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
+  const [waiting, setWaiting] = useState(0)
+  const preparing = waiting > 0
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const fieldId = useId()
   const disabled = disabledReason !== undefined
-  const canSend = !disabled && (text.trim() !== '' || files.length > 0)
+  const canSend = !disabled && !preparing && (text.trim() !== '' || files.length > 0)
 
   const send = () => {
     if (!canSend) return
@@ -42,13 +45,41 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
     setProblem(null)
   }
 
+  // The files as they are once a HEIC photo is ready: others may be removed meanwhile.
+  const current = useRef(files)
+  useEffect(() => {
+    current.current = files
+  }, [files])
+  // What is picked while a HEIC photo is prepared goes in after it.
+  const turn = useRef<Promise<void>>(Promise.resolve())
+
+  /** Attaches files. A HEIC photo goes as a JPEG, which every recipient can open. */
   const pick = (picked: File[]) => {
-    const next = [...files, ...picked]
-    const found = pickProblem(next)
-    if (found === 'tooMany') return setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
-    if (found === 'tooLarge') return setProblem(t('messages.errors.tooLarge'))
+    // How large a HEIC photo is shows once it is a JPEG.
+    if (!fits(picked.map((file) => (isHeic(file) ? { size: 0 } : file)))) return
     setProblem(null)
-    setFiles(next)
+    if (!preparing && !picked.some(isHeic)) return add(picked)
+    setWaiting((n) => n + 1)
+    turn.current = turn.current.then(async () => {
+      const ready: File[] = []
+      // One that can't be read still goes, as the file it is.
+      for (const file of picked) ready.push(isHeic(file) ? ((await readHeic(file)) ?? file) : file)
+      setWaiting((n) => n - 1)
+      if (fits(ready)) add(ready)
+    })
+  }
+
+  const add = (more: File[]) => {
+    current.current = [...current.current, ...more]
+    setFiles(current.current)
+  }
+
+  /** Whether `more` can go in too; if not, says why. */
+  const fits = (more: { size: number }[]): boolean => {
+    const found = pickProblem([...current.current, ...more])
+    if (found === 'tooMany') setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
+    if (found === 'tooLarge') setProblem(t('messages.errors.tooLarge'))
+    return !found
   }
 
   return (
@@ -63,6 +94,11 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
       {problem && (
         <p className={styles.sendError} role="alert">
           {problem}
+        </p>
+      )}
+      {preparing && (
+        <p className={styles.composerNote} role="status">
+          {t('composer.preparing')}
         </p>
       )}
       {files.length > 0 && (
@@ -90,7 +126,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
               type="button"
               className={styles.attach}
               aria-label={t('messages.composer.attach')}
-              disabled={disabled}
+              disabled={disabled || preparing}
               onClick={() => input.current?.click()}
             >
               <Icon name="plus" />

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
-import { addPhotos, type AlbumList, inTurns, photosPath, photoTotals, pickPhotos, SLOW_DOWN, uploadAlbumPhoto } from './albums'
+import { addPhotos, type AlbumList, atMost, photosPath, photoTotals, pickPhotos, SLOW_DOWN, uploadAlbumPhoto } from './albums'
 import { clearSession, signedIn } from './session'
 
 const file = (name: string, type = 'image/jpeg', size = 1000) => new File([new Uint8Array(size)], name, { type })
@@ -56,18 +56,23 @@ describe('pickPhotos', () => {
   })
 })
 
-describe('inTurns', () => {
-  it('runs a few at a time and keeps the results in order', async () => {
+describe('atMost', () => {
+  it('runs a few at a time, whenever they are given, and goes on after one fails', async () => {
     let running = 0
     let most = 0
-    const results = await inTurns([30, 10, 20, 5, 1], 2, async (ms) => {
+    const queue = atMost(2)
+    const run = (ms: number) => queue(async () => {
       running++
       most = Math.max(most, running)
       await new Promise((resolve) => setTimeout(resolve, ms))
       running--
+      if (ms === 10) throw new Error('No luck')
       return ms * 2
     })
-    expect(results).toEqual([60, 20, 40, 10, 2])
+    const first = Promise.allSettled([30, 10, 20].map(run))
+    const later = Promise.all([5, 1].map(run))
+    expect((await first).map((r) => (r.status === 'fulfilled' ? r.value : null))).toEqual([60, null, 40])
+    expect(await later).toEqual([10, 2])
     expect(most).toBe(2)
   })
 })

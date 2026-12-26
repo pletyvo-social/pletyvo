@@ -205,7 +205,7 @@
     "toProfile": "Back to profile",
     "appearance": "Appearance",
     "avatar": "Profile picture",
-    "avatarHint": "Square, 400×400 or larger. JPG, PNG, WebP or GIF.",
+    "avatarHint": "Square, 400×400 or larger. JPG, PNG, WebP, GIF or HEIC.",
     "cover": "Cover",
     "coverHint": "A wide photo, 1500×500 or larger. Without one, the cover shows a colour and pattern.",
     "upload": "Upload",
@@ -274,8 +274,9 @@
       "linkLabel": "Give the link a label.",
       "linkUrl": "Needs an address starting with https://",
       "picture": {
-        "type": "Only JPG, PNG, WebP or GIF will do.",
-        "size": "The file is too large: up to {{mb}} MB."
+        "type": "Only JPG, PNG, WebP, GIF or HEIC will do.",
+        "size": "The file is too large: up to {{mb}} MB.",
+        "broken": "The photo couldn’t be opened."
       }
     },
     "saving": "Saving…",
@@ -588,7 +589,7 @@
     "slugFixed": "The group's address can't change: other servers find the group by it.",
     "pictures": "Picture and cover",
     "avatar": "Picture",
-    "avatarHint": "A square image: JPEG, PNG, WebP or GIF.",
+    "avatarHint": "A square image: JPEG, PNG, WebP, GIF or HEIC.",
     "cover": "Cover",
     "coverHint": "A wide image above the group name. Without one, the colour and pattern show.",
     "save": "Save",
@@ -1055,6 +1056,7 @@
     "videos_other": "{{count}} videos"
   },
   "composer": {
+    "preparing": "Preparing the photo…",
     "addImage": "Photo/video",
     "attached_one": "{{count}} file for the post",
     "attached_other": "{{count}} files for the post",
@@ -1087,9 +1089,9 @@
       "tooManyVideos": "A post can have at most {{count}} videos.",
       "tooLong_one": "“{{name}}” is too long: up to {{count}} minute.",
       "tooLong_other": "“{{name}}” is too long: up to {{count}} minutes.",
-      "typeOrVideo": "“{{name}}”: only JPG, PNG, WebP or GIF photos, and MP4, MOV or WebM videos.",
+      "typeOrVideo": "“{{name}}”: only JPG, PNG, WebP, GIF or HEIC photos, and MP4, MOV or WebM videos.",
       "upload": "“{{name}}” couldn’t be uploaded. Try again.",
-      "type": "“{{name}}”: only JPG, PNG, WebP or GIF.",
+      "type": "“{{name}}”: only JPG, PNG, WebP, GIF or HEIC.",
       "size": "“{{name}}” is too big: up to {{mb}} MB.",
       "broken": "“{{name}}” couldn’t be opened as a picture."
     },
@@ -1184,7 +1186,7 @@
     "removePhoto": "Remove the photo",
     "orColor": "or a colour:",
     "color": "Colour {{n}}",
-    "avatarHint": "JPG, PNG or WebP up to 10 MB. Without a photo, the first letter of the name is shown.",
+    "avatarHint": "JPG, PNG, WebP or HEIC up to 10 MB. Without a photo, the first letter of the name is shown.",
     "name": "Profile name",
     "namePlaceholder": "For example, Torvald the dwarf cleric",
     "nameRequired": "Give the profile a name.",

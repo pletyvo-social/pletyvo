@@ -160,7 +160,7 @@ export function removePhoto(id: string, photoId: string): Promise<void> {
 }
 
 /** Why a picked file can't go in: an i18n key of `composer.errors` and its values. */
-export type FileProblem = { key: 'type' | 'size'; name: string }
+export type FileProblem = { key: 'type' | 'size' | 'broken'; name: string }
 
 /**
  * The files that may be uploaded, in order, and why the others can't:
@@ -179,16 +179,20 @@ export function pickPhotos(files: File[], room: number): { accepted: File[]; pro
   return { accepted, problems, overflow }
 }
 
-/** Runs `run` on each item, at most `limit` at a time; the results in the items' order. */
-export async function inTurns<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const n = next++
-      results[n] = await run(items[n])
+/** A queue that runs what it is given in order, at most `limit` at a time. */
+export function atMost(limit: number) {
+  const waiting: (() => void)[] = []
+  let running = 0
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    // One that ends hands its place to the next in line.
+    if (running < limit) running++
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      return await run()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else running--
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
 }

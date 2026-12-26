@@ -217,7 +217,7 @@
     "toProfile": "До профілю",
     "appearance": "Оформлення",
     "avatar": "Фото профілю",
-    "avatarHint": "Квадратне, від 400×400. JPG, PNG, WebP або GIF.",
+    "avatarHint": "Квадратне, від 400×400. JPG, PNG, WebP, GIF або HEIC.",
     "cover": "Обкладинка",
     "coverHint": "Широке фото, від 1500×500. Без нього обкладинка має колір і візерунок.",
     "upload": "Завантажити",
@@ -286,8 +286,9 @@
       "linkLabel": "Дайте посиланню назву.",
       "linkUrl": "Потрібна адреса, що починається з https://",
       "picture": {
-        "type": "Підходять лише JPG, PNG, WebP або GIF.",
-        "size": "Файл завеликий: до {{mb}} МБ."
+        "type": "Підходять лише JPG, PNG, WebP, GIF або HEIC.",
+        "size": "Файл завеликий: до {{mb}} МБ.",
+        "broken": "Не вдалося відкрити фото."
       }
     },
     "saving": "Зберігаємо…",
@@ -616,7 +617,7 @@
     "slugFixed": "Адреса групи не змінюється: за нею групу знаходять інші сервери.",
     "pictures": "Аватар і обкладинка",
     "avatar": "Аватар",
-    "avatarHint": "Квадратне зображення, JPEG, PNG, WebP або GIF.",
+    "avatarHint": "Квадратне зображення, JPEG, PNG, WebP, GIF або HEIC.",
     "cover": "Обкладинка",
     "coverHint": "Широке зображення над назвою групи. Без нього видно колір і візерунок.",
     "save": "Зберегти",
@@ -1111,6 +1112,7 @@
     "videos_other": "{{count}} відео"
   },
   "composer": {
+    "preparing": "Готуємо фото…",
     "addImage": "Медіа",
     "attached_one": "{{count}} файл до допису",
     "attached_few": "{{count}} файли до допису",
@@ -1149,9 +1151,9 @@
       "tooLong_few": "«{{name}}» задовге: до {{count}} хвилин.",
       "tooLong_many": "«{{name}}» задовге: до {{count}} хвилин.",
       "tooLong_other": "«{{name}}» задовге: до {{count}} хвилини.",
-      "typeOrVideo": "«{{name}}»: підходять лише фото JPG, PNG, WebP або GIF та відео MP4, MOV або WebM.",
+      "typeOrVideo": "«{{name}}»: підходять лише фото JPG, PNG, WebP, GIF або HEIC та відео MP4, MOV або WebM.",
       "upload": "Не вдалося завантажити «{{name}}». Спробуйте ще раз.",
-      "type": "«{{name}}»: підходять лише JPG, PNG, WebP або GIF.",
+      "type": "«{{name}}»: підходять лише JPG, PNG, WebP, GIF або HEIC.",
       "size": "«{{name}}» завеликий: до {{mb}} МБ.",
       "broken": "«{{name}}» не вдалося відкрити як зображення."
     },
@@ -1246,7 +1248,7 @@
     "removePhoto": "Прибрати фото",
     "orColor": "або колір:",
     "color": "Колір {{n}}",
-    "avatarHint": "JPG, PNG або WebP до 10 МБ. Без фото буде перша літера імені.",
+    "avatarHint": "JPG, PNG, WebP або HEIC до 10 МБ. Без фото буде перша літера імені.",
     "name": "Ім’я профілю",
     "namePlaceholder": "Наприклад, Торвальд, дварф-клірик",
     "nameRequired": "Дайте профілю ім’я.",
