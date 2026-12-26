@@ -67,7 +67,6 @@ import type {
 import { MAX_COMMENT_LENGTH } from './post-options.js';
 import {
   friendIdsSql,
-  hiddenElsewhereSql,
   whereShownElsewhere,
   whereTopLevel,
   whereVisible,
@@ -1562,25 +1561,32 @@ export class PostsService {
     ) {
       throw postNotFound();
     }
-    // For someone of another server, nothing people here wrote who show
-    // their profile to signed-in people only (`whereShownElsewhere()`),
-    // but their own comment, which they may still delete.
+    // For someone of another server, nothing hidden from them of what
+    // people here wrote (`whereShownElsewhere()`), but their own comment,
+    // which they may still delete.
     if (
       viewer?.id === null &&
       !own &&
-      (await this.hiddenElsewhere([post.authorActorId, parent.authorActorId]))
+      !(await this.shownElsewhere([post.id, parent.id], viewer))
     )
       throw postNotFound();
     return { post, wall };
   }
 
-  /** Whether any of `actorIds` is a person here who shows their profile to signed-in people only. */
-  private async hiddenElsewhere(actorIds: string[]): Promise<boolean> {
-    const rows: unknown[] = await this.db.query(
-      `SELECT 1 FROM unnest($1::uuid[]) AS a(id) WHERE ${hiddenElsewhereSql('a.id')}`,
-      [[...new Set(actorIds)]],
-    );
-    return rows.length > 0;
+  /** Whether all the posts `ids` are shown to `viewer`, of another server (`whereShownElsewhere()`). */
+  private async shownElsewhere(
+    ids: string[],
+    viewer: Viewer,
+  ): Promise<boolean> {
+    const unique = [...new Set(ids)];
+    const shown = await whereShownElsewhere(
+      this.posts
+        .createQueryBuilder('post')
+        .where('post.id IN (:...ids)', { ids: unique }),
+      'post',
+      viewer,
+    ).getCount();
+    return shown === unique.length;
   }
 
   private async page(

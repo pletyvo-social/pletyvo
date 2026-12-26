@@ -183,9 +183,11 @@ client API), by the same rules as the group API above: an HTTP Signature
 by a person of another server with an address
 (`401 SIGNATURE_REQUIRED` without one), and no answer kept by a shared
 cache. The person who asks sees what a visitor sees: a profile for people
-signed in here only, a banned person, or nobody by that name are all
-`404 PROFILE_NOT_FOUND`. A friend (both follows accepted) also reads the
-friends-only posts the person wrote on their own wall, as `followers`.
+signed in here or friends only, a banned person, or nobody by that name are
+all `404 PROFILE_NOT_FOUND`. A friend (both follows accepted) also reads the
+friends-only posts the person wrote on their own wall, as `followers`, and
+sees a profile hidden from the others: of its wall, the person's own posts,
+all as `followers`.
 Posts that stay on the wall (`wall_only`) are never answered.
 
 | What | Address |

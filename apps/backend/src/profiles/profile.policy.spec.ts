@@ -26,6 +26,28 @@ describe('ProfilePolicy', () => {
   });
 });
 
+describe('ProfilePolicy, for a profile only friends see', () => {
+  const policy = new ProfilePolicy();
+  const profile = { actorId: 'a1', profileVisibility: 'friends' as const };
+  const remote: Viewer = { id: null, actorId: 'remote' };
+
+  it('shows it to its owner and friends, on other servers too', () => {
+    expect(policy.view(olena, profile)).toBe(true);
+    expect(policy.view(ivan, profile, true)).toBe(true);
+    expect(policy.view(remote, profile, true)).toBe(true);
+    expect(policy.view(ivan, profile)).toBe(false);
+    expect(policy.view(remote, profile)).toBe(false);
+    expect(policy.view(null, profile)).toBe(false);
+  });
+
+  it('lets anyone signed in here meet the person, and nobody else', () => {
+    expect(policy.meet(ivan, profile)).toBe(true);
+    expect(policy.meet(remote, profile)).toBe(false);
+    expect(policy.meet(remote, profile, true)).toBe(true);
+    expect(policy.meet(null, profile)).toBe(false);
+  });
+});
+
 describe('ProfilePolicy, for a person of another server', () => {
   const policy = new ProfilePolicy();
   // Other servers see what an anonymous visitor sees (FederatedActors).
@@ -41,5 +63,15 @@ describe('ProfilePolicy, for a person of another server', () => {
     expect(
       policy.view(remote, { actorId: 'olena', profileVisibility: 'signed_in' }),
     ).toBe(false);
+  });
+
+  it('shows it to a friend, who counts as signed in', () => {
+    expect(
+      policy.view(
+        remote,
+        { actorId: 'olena', profileVisibility: 'signed_in' },
+        true,
+      ),
+    ).toBe(true);
   });
 });

@@ -186,6 +186,7 @@ overrides:
   '@opentelemetry/core@<2.8.0': ^2.8.0
   vitepress>vite: ^6.4.4
   workbox-build>glob: ^14.0.6
+  es-toolkit@<1.53.1: ^1.53.1
 
 importers:
 
@@ -4228,9 +4229,6 @@ packages:
     resolution: {integrity: sha512-yPDz7wqpg1/mmHLmS3tcfTfbw5f1eryXvyghYBffGdERwe+mV7ZcWzTR8LR17Kvqt3qfPurjlonmnq3MKXIOXw==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.46.1:
-    resolution: {integrity: sha512-5eNtXOs3tbfxXOj04tjjseeWkRWaoCjdEI+96DgwzZoe6c9juL49pXlzAFTI72aWC9Y8p7168g6XIKjh7k6pyQ==}
-
   es-toolkit@1.53.1:
     resolution: {integrity: sha512-VhMc6IXmexu8iYFfL2aaAww6IvJTdHlqBLruLoEUs33YD4IcP5DdZcLOybMsMmmLsiy1c8PsiLsrM0DdIuuRUA==}
 
@@ -7370,7 +7368,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       byte-encodings: 1.0.11
       devalue: 5.9.4
-      es-toolkit: 1.46.1
+      es-toolkit: 1.53.2
       json-canon: 1.0.1
       jsonld: 9.0.0
       structured-field-values: 2.0.4
@@ -7402,7 +7400,7 @@ snapshots:
     dependencies:
       '@cfworker/json-schema': 4.1.8
       byte-encodings: 1.0.11
-      es-toolkit: 1.46.1
+      es-toolkit: 1.53.2
       yaml: 2.9.1
 
   '@fedify/vocab@2.4.7':
@@ -7414,7 +7412,7 @@ snapshots:
       '@multiformats/base-x': 4.0.1
       '@opentelemetry/api': 1.9.1
       asn1js: 3.1.0
-      es-toolkit: 1.46.1
+      es-toolkit: 1.53.2
       jsonld: 9.0.0
       pkijs: 3.4.3
       temporal-polyfill: 1.0.9
@@ -7424,7 +7422,7 @@ snapshots:
       '@fedify/vocab-runtime': 2.4.7
       '@logtape/logtape': 2.4.3
       '@opentelemetry/api': 1.9.1
-      es-toolkit: 1.46.1
+      es-toolkit: 1.53.2
 
   '@fontsource-variable/inter@5.3.2': {}
 
@@ -9835,8 +9833,6 @@ snapshots:
       is-callable: 1.2.7
       is-date-object: 1.1.0
       is-symbol: 1.1.1
-
-  es-toolkit@1.46.1: {}
 
   es-toolkit@1.53.1: {}
 

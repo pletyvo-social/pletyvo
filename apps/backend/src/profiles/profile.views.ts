@@ -134,6 +134,12 @@ export const profileViewSchema = z
       .describe(
         'Banned on this server: show a notice in place of the profile. Only the name and handle are filled in; the wall, albums, photos and friends answer 404.',
       ),
+    friendsOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'Shown to friends only, and the viewer is not one: only the name, handle, avatar and `friendship` are filled in; the wall, albums and photos answer 404. Left out otherwise.',
+      ),
     admin: z
       .boolean()
       .optional()
@@ -179,7 +185,7 @@ export const profileSettingsViewSchema = z
     profileVisibility: z
       .enum(PROFILE_VISIBILITIES)
       .describe(
-        'Who sees the profile and wall: everyone, or signed-in people only.',
+        "Who sees the profile and wall: everyone, signed-in people only, or friends only. The person's friends on other servers see it whichever it is.",
       ),
     wallPolicy: z
       .enum(WALL_POLICIES)

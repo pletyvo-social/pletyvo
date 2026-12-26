@@ -89,7 +89,7 @@ export class WallsService {
 
   /**
    * Of these actors (posts' walls), those whose wall the viewer may see, as
-   * `byActorId` finds each one, in four queries however many there are: a
+   * `byActorId` finds each one, in five queries however many there are: a
    * group's here, a person's whose profile the viewer may see and who isn't
    * banned, or, for a viewer signed in, a person's or a group's on another
    * server (`remoteWall()`).
@@ -100,13 +100,16 @@ export class WallsService {
   ): Promise<Set<string>> {
     const ids = [...new Set(actorIds)];
     if (ids.length === 0) return new Set();
-    const [groups, people, banned, remoteWalls] = await Promise.all([
+    const [groups, people, banned, friends, remoteWalls] = await Promise.all([
       this.groupRows.find({
         select: { actorId: true },
         where: { actorId: In(ids) },
       }),
       this.settingsRows.findBy({ actorId: In(ids) }),
       this.profiles.bannedAmong(ids),
+      viewer
+        ? this.follows.friendsAmong(viewer.actorId, ids)
+        : new Set<string>(),
       viewer
         ? this.actorRows.find({
             select: { id: true },
@@ -126,7 +129,13 @@ export class WallsService {
       // A banned person's wall is hidden, as `byActorId` hides it.
       if (banned.has(settings.actorId)) continue;
       if (
-        await this.authorization.can(ProfilePolicy, 'view', viewer, settings)
+        await this.authorization.can(
+          ProfilePolicy,
+          'view',
+          viewer,
+          settings,
+          friends.has(settings.actorId),
+        )
       ) {
         visible.add(settings.actorId);
       }

@@ -59,8 +59,9 @@ function setUp() {
     new FollowsService({} as Repository<Follow>),
     {} as RemoteActors,
     {
-      settingsIfVisible: async () => ({}),
       settingsIfShown: async () => ({}),
+      mayMeet: async () => true,
+      bannedAmong: async () => new Set<string>(),
       summaries: async (ids: string[]) =>
         new Map(ids.map((id) => [id, { id }])),
     } as unknown as ProfilesService,

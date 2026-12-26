@@ -21,6 +21,9 @@ overrides:
   # through workbox-build 7.4.1 (the frontend's PWA), which pins glob ^11 and
   # only calls globSync. Remove once workbox-build updates it.
   "workbox-build>glob": ^14.0.6
+  # GHSA advisory for es-toolkit <1.53.1 (its compat `template`), pinned at
+  # 1.46.1 by @fedify/* 2.4.7, which don't import compat. Remove once Fedify updates it.
+  "es-toolkit@<1.53.1": ^1.53.1
 
 # Never run install scripts that report to third parties. @scarf/scarf comes
 # with swagger-ui-dist (through @nestjs/swagger) and only sends install analytics.

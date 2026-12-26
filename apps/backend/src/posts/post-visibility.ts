@@ -20,18 +20,32 @@ export function friendIdsSql(actorParam: string, as = 'friend'): string {
 
 /**
  * Limits a query on posts (`alias`) to those `viewerActorId` may read on a
- * wall they can see: not deleted, and open to the wall's readers, written
+ * wall they can see: not deleted, not on the wall of a person whose profile
+ * is for friends only unless they are one (or its owner), and open to the wall's readers, written
  * by or for the viewer, written by one of the viewer's friends on their own
  * wall (not what others wrote there for that friend alone), or on a group's
  * wall the viewer is an active member of. The one place this rule lives in
- * SQL; PostPolicy.view says the same for one post.
+ * SQL; PostPolicy.view says the same for one post, and ProfilePolicy.view
+ * for the wall. A wall for signed-in people only is left to WallsService.
  */
 export function whereVisible<T extends ObjectLiteral>(
   query: SelectQueryBuilder<T>,
   alias: string,
   viewerActorId: string | null,
 ): SelectQueryBuilder<T> {
-  return query.andWhere(`${alias}.deletedAt IS NULL`).andWhere(
+  const friendsWall = `EXISTS (SELECT 1 FROM "profile_settings" "friends_wall"
+    WHERE "friends_wall"."actor_id" = ${alias}.wallActorId
+      AND "friends_wall"."profile_visibility" = 'friends')`;
+  query.andWhere(`${alias}.deletedAt IS NULL`);
+  if (viewerActorId)
+    query.andWhere(
+      `(${alias}.wallActorId = :viewerActorId
+        OR NOT ${friendsWall}
+        OR ${alias}.wallActorId IN (${friendIdsSql('viewerActorId', 'wall_friend')}))`,
+      { viewerActorId },
+    );
+  else query.andWhere(`NOT ${friendsWall}`);
+  return query.andWhere(
     new Brackets((visible) => {
       visible.where(`${alias}.visibility IN (:...openVisibilities)`, {
         openVisibilities: OPEN_VISIBILITIES,
@@ -70,7 +84,7 @@ export function whereTopLevel<T extends ObjectLiteral>(
 
 /**
  * SQL that is true when the actor `column` names is a person here who
- * shows their profile to signed-in people only: other servers see their
+ * shows their profile to signed-in people or friends only: other servers see their
  * name and a small avatar, and nothing they wrote, but their friends there,
  * who count as signed in (FederatedActors, `whereFederable`).
  * People of other servers, groups and personas have no such profile here.
@@ -82,11 +96,13 @@ export const hiddenElsewhereSql = (column: string, as = 'hidden_elsewhere') =>
 /**
  * For a person of another server (a Viewer without an account here: the
  * APIs between servers), leaves out of a query on posts (`alias`) what
- * people here wrote who show their profile to signed-in people only, as
+ * people here wrote who don't show their profile to everyone, as
  * federation leaves out what they write (`whereFederable`), and what stays
  * on a person's wall here (`wall_only`, and the comments under it), which
  * federation never sends either. A group's `wall_only` posts stay for its
  * members of other servers, who read its wall here (the group API).
+ * On the wall of such a person, a friend of theirs reads what federation
+ * sends that friend: the owner's own posts, and all that is said under them.
  * Anyone else reads as before.
  */
 export function whereShownElsewhere<T extends ObjectLiteral>(
@@ -95,8 +111,21 @@ export function whereShownElsewhere<T extends ObjectLiteral>(
   viewer: Viewer | null,
 ): SelectQueryBuilder<T> {
   if (viewer?.id !== null) return query;
+  const hiddenWall = hiddenElsewhereSql(
+    `${alias}.wallActorId`,
+    'hidden_wall_elsewhere',
+  );
   return query
-    .andWhere(`NOT ${hiddenElsewhereSql(`${alias}.authorActorId`)}`)
+    .andWhere(
+      `((NOT ${hiddenElsewhereSql(`${alias}.authorActorId`)} AND NOT ${hiddenWall})
+        OR (${hiddenWall}
+          AND ${alias}.wallActorId IN (${friendIdsSql('shownElsewhereTo', 'elsewhere_friend')})
+          AND (${alias}.authorActorId = ${alias}.wallActorId
+            OR EXISTS (SELECT 1 FROM "posts" "shown_elsewhere_parent"
+              WHERE "shown_elsewhere_parent"."id" = ${alias}.replyToPostId
+                AND "shown_elsewhere_parent"."author_actor_id" = ${alias}.wallActorId))))`,
+      { shownElsewhereTo: viewer.actorId },
+    )
     .andWhere(
       `(${alias}.visibility <> 'wall_only'
         OR EXISTS (SELECT 1 FROM "groups" "shown_elsewhere_group"

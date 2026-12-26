@@ -209,9 +209,10 @@ export class FollowsService {
   async friendship(
     viewerActorId: string,
     otherActorId: string,
+    manager: EntityManager = this.follows.manager,
   ): Promise<Friendship> {
     if (viewerActorId === otherActorId) return 'none';
-    const rows = await this.follows.find({
+    const rows = await manager.find(Follow, {
       select: { followerActorId: true, status: true },
       where: [
         { followerActorId: viewerActorId, followedActorId: otherActorId },
@@ -222,6 +223,21 @@ export class FollowsService {
       rows.find((row) => row.followerActorId === viewerActorId) ?? null,
       rows.find((row) => row.followerActorId === otherActorId) ?? null,
     );
+  }
+
+  /** Of these actors, those who are `actorId`'s friends. */
+  async friendsAmong(
+    actorId: string,
+    ids: readonly string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.follows.manager
+      .createQueryBuilder(Actor, 'actor')
+      .select('actor.id')
+      .where('actor.id IN (:...ids)', { ids })
+      .andWhere(`actor.id IN (${friendIdsSql('actorId')})`, { actorId })
+      .getMany();
+    return new Set(rows.map((row) => row.id));
   }
 
   /** How many follow the actor (accepted follows). */

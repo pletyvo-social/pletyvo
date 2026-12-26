@@ -92,6 +92,9 @@ export class PeopleApiService {
   ): Promise<RemoteWallPostPage> {
     const viewer = viewerOf(signer);
     const person = await this.person(name, viewer);
+    // On a hidden wall, all is for their friends there, as what federation
+    // sends those (`visibilityElsewhere()`): never public on their server.
+    const hidden = !(await this.profiles.settingsIfVisible(person.id, null));
     const found = await this.posts.wall(person.username!, viewer, page);
     // A share as its Note reads, which their server may have kept already.
     const said = await this.federatedPosts.said(
@@ -105,7 +108,7 @@ export class PeopleApiService {
           : [
               {
                 ...remotePostOf(view, said.get(view.id)),
-                visibility: view.visibility,
+                visibility: hidden ? 'followers' : view.visibility,
               },
             ],
       ),

@@ -146,7 +146,7 @@ erDiagram
   }
   profile_settings {
     uuid actor_id PK, FK
-    text profile_visibility "everyone | signed_in"
+    text profile_visibility "everyone | signed_in | friends"
     text wall_policy "owner_only | signed_in | nobody_else"
     timestamptz updated_at
   }
@@ -477,7 +477,7 @@ erDiagram
 | --- | --- |
 | `profiles` | `links` (до 4, JSON-масив), `location`, `music` (до 500 символів) і `quote` (до 300), `birth_date` і окрему `birth_date_visibility` (`only_me`, `signed_in`, `everyone`) |
 | `profile_appearance` | `accent` (`sand`, `oak`, `grey_wood`, `beige`), `cover_pattern` (`weave`, `stripes`, `none`), `avatar_media_id`, `cover_media_id`, `layout` (блоки сторінки по порядку: `about`, `links`, `groups`, `music`, `quote`, `wall`; пропущені `music` чи `quote` бачить лише власник). Групи теж мають рядок, а віддалені люди — щойно скопійовано їхнє зображення: `avatar_source` і `cover_source` тримають адресу, з якої взято кожну копію, тож зображення копіюють знову, лише коли його адреса змінюється |
-| `profile_settings` | `profile_visibility` (`everyone`, `signed_in`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
+| `profile_settings` | `profile_visibility` (`everyone`, `signed_in`, `friends`) і `wall_policy` — хто може писати на стіні (`owner_only`, `signed_in`, `nobody_else`) |
 
 ### `posts` і `post_media`
 

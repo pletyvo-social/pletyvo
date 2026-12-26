@@ -47,7 +47,7 @@ const SIGNED = {
 const PROFILE_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
     PROFILE_NOT_FOUND:
-      'No person here by that name, or their profile is hidden from the person who asks (for people signed in here only, or banned).',
+      'No person here by that name, or their profile is hidden from the person who asks (for people signed in here or friends only, and they are no friend; or banned).',
   },
 };
 

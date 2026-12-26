@@ -186,10 +186,11 @@ export class FriendsService {
    */
   async lookup(user: User, address: string): Promise<FriendLookup> {
     const other = await this.person(user, address, 'resolve');
-    const [{ mine, theirs }, actors, mutual] = await Promise.all([
+    const [{ mine, theirs }, actors, mutual, shown] = await Promise.all([
       this.follows.between(this.db.manager, user.actorId, other.id),
       this.profiles.summaries([other.id]),
       this.mutual(user, [other.id]),
+      other.domain !== null || this.profiles.settingsIfShown(other.id, user),
     ]);
     const friendship = friendshipOf(mine, theirs);
     const pending =
@@ -207,7 +208,8 @@ export class FriendsService {
           : (pending?.createdAt ?? null),
       mutualFriends: mutual.get(other.id) ?? 0,
       message: pending?.message ?? null,
-      summary: other.summary,
+      // Their bio is part of the profile, which may be for friends only.
+      summary: shown ? other.summary : null,
     };
   }
 
@@ -504,10 +506,12 @@ export class FriendsService {
         'FRIEND_SELF',
         'errors.friends.self',
       );
-    const settings = ending
-      ? await this.profiles.settingsIfVisible(actor.id, user)
-      : await this.profiles.settingsIfShown(actor.id, user);
-    if (!settings) throw personNotFound();
+    // One whose profile is for friends only too: how else to become one.
+    if (
+      !(await this.profiles.mayMeet(actor.id, user)) ||
+      (!ending && (await this.profiles.bannedAmong([actor.id])).size > 0)
+    )
+      throw personNotFound();
     return actor;
   }
 

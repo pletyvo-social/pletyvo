@@ -441,6 +441,8 @@ describe('Updates of people on other servers (e2e)', () => {
       await until(async () => updates().length > before);
       // Hidden already: saying it again is no change, and sends nothing.
       await settings({ profileVisibility: 'signed_in' });
+      // For friends only: as hidden to other servers as it was.
+      await settings({ profileVisibility: 'friends' });
       await settle();
 
       const sent = updates().slice(before);

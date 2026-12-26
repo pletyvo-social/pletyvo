@@ -52,7 +52,7 @@ import {
 export const WALL_NOT_FOUND = {
   [HttpStatus.NOT_FOUND]: {
     WALL_NOT_FOUND:
-      'No local person or group by that name, or the person shows their wall to signed-in people only.',
+      'No local person or group by that name, or the person shows their wall to signed-in people or friends only, and the viewer is not one.',
     GROUP_NOT_FOUND:
       'A group of another Pletyvo server (`@slug@server`) that is no group, or whose server takes no group members.',
   },
@@ -98,7 +98,7 @@ export class WallsController {
       [HttpStatus.NOT_FOUND]: {
         ...WALL_NOT_FOUND[HttpStatus.NOT_FOUND],
         WALL_NOT_FOUND:
-          "No local person or group by that name, or the person shows their wall to signed-in people only. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.",
+          "No local person or group by that name, or the person shows their wall to signed-in people or friends only, and the viewer is not one. For an address of another server: not signed in, nobody there by that name, or their server hides the person's profile from the user.",
       },
       [HttpStatus.BAD_GATEWAY]: {
         SERVER_UNREACHABLE:
