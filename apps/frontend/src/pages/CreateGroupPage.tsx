@@ -10,6 +10,8 @@ import { Icon, type IconName } from '../components/Icon'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { ApiError } from '../lib/api'
+import { PICTURE_ACCEPT } from '../lib/heic'
+import { useHeicPick } from '../lib/useHeicPick'
 import {
   cleanSlug,
   createGroup,
@@ -48,7 +50,7 @@ const FIELDS: readonly Field[] = ['name', 'slug', 'description', 'rules', 'topic
 
 type Picture = 'avatar' | 'cover'
 /** A picture as the form holds it: the group's own, a new file, or none. */
-type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' }
+type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' | 'broken' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
 
@@ -102,6 +104,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
+  const heic = useHeicPick<Picture>()
 
   const errorOf = (field: Field) => {
     const e = errors[field]
@@ -122,7 +125,11 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   function pickPicture(kind: Picture, e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = '' // choosing the same file again still fires change
-    if (!file) return
+    if (file) heic.read(kind, file, (ready) => takePicture(kind, ready))
+  }
+
+  function takePicture(kind: Picture, file: File | null) {
+    if (!file) return setPictures((p) => ({ ...p, [kind]: { ...p[kind], error: 'broken' } }))
     const error = !IMAGE_TYPES.includes(file.type) ? 'type' : file.size > LIMITS.uploadBytes ? 'size' : undefined
     if (error) return setPictures((p) => ({ ...p, [kind]: { ...p[kind], error } }))
     dropPreview(pictures[kind].url)
@@ -132,6 +139,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   }
 
   function removePicture(kind: Picture) {
+    heic.cancel(kind)
     dropPreview(pictures[kind].url)
     setPictures((p) => ({ ...p, [kind]: { url: null } }))
   }
@@ -243,7 +251,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || heic.reading) return
     // A topic still in the box counts, as long as it is one.
     const pending = normalizeTopic(topicDraft)
     let allTopics = topics
@@ -653,13 +661,18 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
                       <input
                         ref={kind === 'avatar' ? avatarInput : coverInput}
                         type="file"
-                        accept={IMAGE_TYPES.join(',')}
+                        accept={PICTURE_ACCEPT}
                         hidden
                         onChange={(e) => pickPicture(kind, e)}
                       />
                     </div>
                   ))}
                 </div>
+                {heic.reading && (
+                  <p role="status" className={styles.hint}>
+                    {t('composer.preparing')}
+                  </p>
+                )}
               </fieldset>
             )}
           </fieldset>
@@ -674,7 +687,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
             <Link to={back} className={styles.cancel} {...leaving(busy)}>
               {t('groupCreate.cancel')}
             </Link>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || heic.reading}>
               {group
                 ? busy
                   ? t('groupSettings.saving')

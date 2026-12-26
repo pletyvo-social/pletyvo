@@ -12,6 +12,8 @@ import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import authorStyles from '../components/AuthorMarks.module.css'
 import { errorText } from '../lib/api'
+import { PICTURE_ACCEPT } from '../lib/heic'
+import { useHeicPick } from '../lib/useHeicPick'
 import { uploadImage } from '../lib/media'
 import { ACCENT_TOKEN, type Accent, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '../lib/myProfile'
 import {
@@ -61,6 +63,7 @@ export function PersonasPage() {
   const [picture, setPicture] = useState<Picture>({ file: null, url: null })
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
+  const heic = useHeicPick<'avatar'>()
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [viewAs, setViewAs] = useState<'member' | 'moderator'>('member')
@@ -116,6 +119,7 @@ export function PersonasPage() {
     setBio(persona.bio ?? '')
     setAccent(persona.accent)
     setOwnerVisibleTo(persona.ownerVisibleTo ?? 'moderators')
+    heic.cancel('avatar')
     setPicture({ file: null, url: persona.actor.avatar?.url ?? null })
     setTouched(false)
     setError('')
@@ -128,6 +132,7 @@ export function PersonasPage() {
     setBio('')
     setAccent('sand')
     setOwnerVisibleTo('moderators')
+    heic.cancel('avatar')
     setPicture({ file: null, url: null })
     setTouched(false)
     setError('')
@@ -141,7 +146,11 @@ export function PersonasPage() {
   const closed = !editing && !g.personasAllowed
 
   function pick(file: File | undefined) {
-    if (!file) return
+    if (file) heic.read('avatar', file, (ready) => take(ready, file.name))
+  }
+
+  function take(file: File | null, name: string) {
+    if (!file) return setError(t('composer.errors.broken', { name }))
     if (!IMAGE_TYPES.includes(file.type) || file.size > LIMITS.uploadBytes) {
       setError(t('persona.avatarHint'))
       return
@@ -152,7 +161,7 @@ export function PersonasPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     setTouched(true)
-    if (!trimmed || busy) return
+    if (!trimmed || busy || heic.reading) return
     setBusy(true)
     setError('')
     setSaved('')
@@ -256,7 +265,7 @@ export function PersonasPage() {
                         <input
                           ref={fileInput}
                           type="file"
-                          accept={IMAGE_TYPES.join(',')}
+                          accept={PICTURE_ACCEPT}
                           className="visually-hidden"
                           tabIndex={-1}
                           onChange={(e) => {
@@ -269,7 +278,10 @@ export function PersonasPage() {
                           {t('persona.upload')}
                         </Button>
                         {picture.url ? (
-                          <Button variant="secondary" size="sm" onClick={() => setPicture({ file: null, url: null })}>
+                          <Button variant="secondary" size="sm" onClick={() => {
+                              heic.cancel('avatar')
+                              setPicture({ file: null, url: null })
+                            }}>
                             {t('persona.removePhoto')}
                           </Button>
                         ) : (
@@ -289,7 +301,9 @@ export function PersonasPage() {
                           </>
                         )}
                       </div>
-                      <span className={styles.hint}>{t('persona.avatarHint')}</span>
+                      <span className={styles.hint} role="status">
+                        {t(heic.reading ? 'composer.preparing' : 'persona.avatarHint')}
+                      </span>
                     </div>
                   </div>
 
@@ -350,7 +364,7 @@ export function PersonasPage() {
                         {t('persona.cancel')}
                       </Button>
                     )}
-                    <Button type="submit" disabled={busy}>
+                    <Button type="submit" disabled={busy || heic.reading}>
                       {editing ? t('persona.save') : t('persona.create')}
                     </Button>
                   </div>

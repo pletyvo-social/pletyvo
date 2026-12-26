@@ -3,7 +3,11 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { readHeic } from '../../lib/heic'
+import { heic, jpeg } from '../../test/pictures'
 import { MessageComposer } from './MessageComposer'
+
+vi.mock('../../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -54,6 +58,29 @@ describe('MessageComposer paste', () => {
     expect(chips()).toEqual(['shot.png'])
     act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
     expect(onSend).toHaveBeenCalledWith('', [shot])
+  })
+
+  it('sends a HEIC photo as a JPEG, once it is ready', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    const send = host.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    const [shot, made] = [picture('shot.png'), jpeg('IMG_1.jpg')]
+    paste([shot])
+    paste([heic()])
+    expect(send.disabled).toBe(true)
+    await act(async () => finish(made))
+    act(() => send.click())
+    expect(onSend).toHaveBeenCalledWith('', [shot, made])
+  })
+
+  it('sends a HEIC photo that can not be read as the file it is', async () => {
+    vi.mocked(readHeic).mockResolvedValue(null)
+    render()
+    const file = heic()
+    await act(async () => void paste([file]))
+    act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    expect(onSend).toHaveBeenCalledWith('', [file])
   })
 
   it('leaves pasted text, and files that are not pictures, to the field', () => {

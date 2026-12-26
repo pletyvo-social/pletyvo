@@ -1,6 +1,7 @@
 import { type ClipboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from './api'
+import { isHeic, PICTURE_ACCEPT, readHeic } from './heic'
 import { loadInstance, type VideoLimits } from './instance'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
 import { POST_LIMITS } from './posts'
@@ -33,6 +34,8 @@ export type DraftImages = {
   full: boolean
   /** Pictures just picked are still being read: they aren't in `images` yet. */
   reading: boolean
+  /** Some of those being read are HEIC photos, which takes seconds. */
+  converting: boolean
   /** Uploads are running. */
   uploading: boolean
   /** Some aren't uploaded: still running, or failed. The post waits for them. */
@@ -85,6 +88,7 @@ export function useDraftImages({
   // the latter for the form. What overlapping picks refused is said
   // together, once none is being read.
   const [waiting, setWaiting] = useState(0)
+  const [converting, setConverting] = useState(0)
   const taken = useRef(0)
   const picks = useRef(0)
   const refused = useRef<string[]>([])
@@ -152,7 +156,7 @@ export function useDraftImages({
     setWaiting((n) => n + batch.length)
     const accepted: DraftImage[] = []
     let videos = pending.current.filter((i) => i.video).length
-    for (const file of batch) {
+    for (let file of batch) {
       if (kind === 'post' && VIDEO_TYPES.includes(typeOfFile(file))) {
         const { maxBytes, maxSeconds } = videoLimits.current
         if (videos >= POST_LIMITS.videos) {
@@ -183,6 +187,16 @@ export function useDraftImages({
           video: { duration: read ? formatDuration(read.seconds) : '' },
         })
         continue
+      }
+      if (isHeic(file) && mounted.current) {
+        setConverting((n) => n + 1)
+        const jpeg = await readHeic(file)
+        setConverting((n) => n - 1)
+        if (!jpeg) {
+          problems.push(t('composer.errors.broken', { name: file.name }))
+          continue
+        }
+        file = jpeg
       }
       if (!IMAGE_TYPES.includes(file.type)) {
         problems.push(t(kind === 'post' ? 'composer.errors.typeOrVideo' : 'composer.errors.type', { name: file.name }))
@@ -234,6 +248,7 @@ export function useDraftImages({
     images,
     full: images.length + waiting >= limit,
     reading: waiting > 0,
+    converting: converting > 0,
     uploading: images.some((i) => i.upload && !i.upload.path && !i.upload.error),
     unsent: images.some((i) => i.upload && !i.upload.path),
     retry(image) {
@@ -269,7 +284,7 @@ export function useDraftImages({
       <input
         ref={fileInput}
         type="file"
-        accept={[...IMAGE_TYPES, ...(kind === 'post' ? VIDEO_TYPES : [])].join(',')}
+        accept={[PICTURE_ACCEPT, ...(kind === 'post' ? VIDEO_TYPES : [])].join(',')}
         multiple
         className="visually-hidden"
         tabIndex={-1}

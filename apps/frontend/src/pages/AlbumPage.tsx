@@ -15,6 +15,7 @@ import {
   ALBUM_LIMITS,
   type AlbumPhoto,
   type AlbumView,
+  type FileProblem,
   inTurns,
   photosPath,
   pickPhotos,
@@ -24,7 +25,8 @@ import {
   uploadAlbumPhoto,
 } from '../lib/albums'
 import { api, ApiError, errorText } from '../lib/api'
-import { IMAGE_TYPES, initialOf, LIMITS } from '../lib/myProfile'
+import { isHeic, PICTURE_ACCEPT, readHeic } from '../lib/heic'
+import { initialOf, LIMITS } from '../lib/myProfile'
 import { sessionGeneration } from '../lib/session'
 import { formatDay } from '../lib/time'
 import { useResource } from '../lib/useResource'
@@ -47,6 +49,8 @@ type Upload = {
 
 /** Pictures uploaded at once. */
 const PARALLEL_UPLOADS = 3
+/** HEIC photos made JPEGs before they start to upload, so a large pick shows progress. */
+const HEIC_BATCH = 5
 /** How long a message stays over the page. */
 const NOTICE_MS = 8000
 
@@ -68,6 +72,7 @@ export function AlbumPage() {
   const album = useResource<AlbumView>(`/albums/${encodeURIComponent(id)}`)
   const [uploads, setUploads] = useState<Upload[]>([])
   const [notice, setNotice] = useState('')
+  const [preparing, setPreparing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [captioning, setCaptioning] = useState<AlbumPhoto | null>(null)
   const [removing, setRemoving] = useState<AlbumPhoto | null>(null)
@@ -196,9 +201,45 @@ export function AlbumPage() {
     }
   }
 
-  function pick(files: File[]) {
+  /** Adds the picked files in their order. HEIC photos are made JPEGs first, a few at a time. */
+  async function pick(files: File[]) {
     if (files.length === 0) return
+    if (!files.some(isHeic)) return add(files, room)
+    const session = sessionGeneration()
+    const problems: FileProblem[] = []
+    let left = room
+    let overflow = 0
+    setNotice('')
+    setPreparing(true)
+    for (let from = 0; from < files.length; from += HEIC_BATCH) {
+      if (left <= 0) {
+        overflow += files.length - from
+        break
+      }
+      const batch: File[] = []
+      for (const file of files.slice(from, from + HEIC_BATCH)) {
+        const read = isHeic(file) ? await readHeic(file) : file
+        if (!alive.current || sessionGeneration() !== session) return
+        if (read) batch.push(read)
+        else problems.push({ key: 'broken', name: file.name })
+      }
+      const picked = pickPhotos(batch, left)
+      problems.push(...picked.problems)
+      overflow += picked.overflow
+      left -= picked.accepted.length
+      start(picked.accepted)
+    }
+    setPreparing(false)
+    if (problems.length > 0 || overflow > 0) tell(problems, overflow)
+  }
+
+  function add(files: File[], room: number) {
     const { accepted, problems, overflow } = pickPhotos(files, room)
+    tell(problems, overflow)
+    start(accepted)
+  }
+
+  function tell(problems: FileProblem[], overflow: number) {
     setNotice(
       [
         ...problems.map((problem) =>
@@ -207,7 +248,10 @@ export function AlbumPage() {
         ...(overflow > 0 ? [t('albums.errors.full', { count: ALBUM_LIMITS.photos })] : []),
       ].join(' '),
     )
-    const batch: Upload[] = accepted.map((file) => ({
+  }
+
+  function start(files: File[]) {
+    const batch: Upload[] = files.map((file) => ({
       key: crypto.randomUUID(),
       file,
       url: URL.createObjectURL(file),
@@ -271,7 +315,7 @@ export function AlbumPage() {
   }
 
   return (
-    <main className={page.stack} data-unsent={uploads.length > 0 || undefined}>
+    <main className={page.stack} data-unsent={uploads.length > 0 || preparing || undefined}>
       <div className={styles.heading}>
         <Link to={photosPath(view.isOwner ? undefined : view.owner.username)} className={styles.back}>
           <Icon name="chevronLeft" size={16} />
@@ -291,19 +335,19 @@ export function AlbumPage() {
               <input
                 ref={fileInput}
                 type="file"
-                accept={IMAGE_TYPES.join(',')}
+                accept={PICTURE_ACCEPT}
                 multiple
                 className="visually-hidden"
                 tabIndex={-1}
                 aria-hidden="true"
                 onChange={(e) => {
-                  pick([...(e.target.files ?? [])])
+                  void pick([...(e.target.files ?? [])])
                   e.target.value = ''
                 }}
               />
-              <Button className={styles.create} disabled={room <= 0} onClick={() => fileInput.current?.click()}>
+              <Button className={styles.create} disabled={room <= 0 || preparing} onClick={() => fileInput.current?.click()}>
                 <Icon name="plus" size={18} />
-                {t('albums.addPhotos')}
+                {t(preparing ? 'composer.preparing' : 'albums.addPhotos')}
               </Button>
               <Button variant="secondary" onClick={() => setEditing(true)}>
                 {t('albums.edit')}

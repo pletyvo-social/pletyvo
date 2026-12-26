@@ -160,7 +160,7 @@ export function removePhoto(id: string, photoId: string): Promise<void> {
 }
 
 /** Why a picked file can't go in: an i18n key of `composer.errors` and its values. */
-export type FileProblem = { key: 'type' | 'size'; name: string }
+export type FileProblem = { key: 'type' | 'size' | 'broken'; name: string }
 
 /**
  * The files that may be uploaded, in order, and why the others can't:

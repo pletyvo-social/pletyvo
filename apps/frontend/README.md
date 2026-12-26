@@ -9,6 +9,7 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 - `src/pages/` — feed, profile with wall, photos and albums, group (posting as yourself, a group profile or the group), group profiles and their pages, groups, settings.
 - `src/components/` — shared UI: `Card`, `Button`, `Avatar`, `PostCard`, `Composer`, …
   - A person, group or persona the server sent is drawn with `ActorAvatar`, so each is drawn the same everywhere (a group square, a persona in its accent with a dashed ring, a banned person as the banned picture). Plain `Avatar` is for what isn't such an actor: the user's own profile, a draft, a page's header.
+- `src/lib/heic.ts` — HEIC photos become JPEGs on the device before they are previewed or sent: by the browser where it can (Safari), else by `heic-to` (libheif in WebAssembly), loaded from our server the first time it is needed.
 - `src/lib/e2ee/` — the device's keys for encrypted messages: the root secret in IndexedDB, setup, recovery, other people's keys.
 - `src/lib/messages/` — conversations, threads, files and live events of encrypted messages; `src/pages/messages/` their screens.
 - `src/theme/` — colour themes.

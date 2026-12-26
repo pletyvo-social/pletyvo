@@ -2,11 +2,13 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { jpeg, pick, stubPictures } from '../test/pictures'
+import { heic, jpeg, pick, stubPictures } from '../test/pictures'
 import { ApiError } from '../lib/api'
+import { readHeic } from '../lib/heic'
 import { uploadToStorage } from '../lib/uploads'
 import { Composer } from './Composer'
 
+vi.mock('../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
 vi.mock('../lib/instance', () => ({
   loadInstance: () => Promise.resolve({ video: { maxBytes: 1000, maxSeconds: 60 } }),
 }))
@@ -47,6 +49,26 @@ describe('Composer', () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ text: '', images: [expect.objectContaining({ width: 800, height: 600 })] }),
     )
+  })
+
+  it('uploads a HEIC photo as a JPEG, in its place among the others, and waits for it', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const [first, made, last] = [jpeg('1.jpg'), jpeg('2.jpg'), jpeg('3.jpg')]
+    await pick(host, [first, heic('2.heic', ''), last])
+    expect(submit().disabled).toBe(true)
+    expect(host.textContent).toContain('Preparing the photo…')
+    await act(async () => finish(made))
+    expect(host.textContent).not.toContain('Preparing the photo…')
+    expect(vi.mocked(uploadToStorage).mock.calls.map(([file]) => file)).toEqual([first, made, last])
+    expect(submit().disabled).toBe(false)
+  })
+
+  it('names a HEIC photo that can not be read', async () => {
+    vi.mocked(readHeic).mockResolvedValue(null)
+    await pick(host, [heic('IMG_7.HEIC')])
+    expect(host.textContent).toContain('“IMG_7.HEIC” couldn’t be opened as a picture.')
+    expect(uploadToStorage).not.toHaveBeenCalled()
   })
 
   it('waits for the uploads, and tries a failed one again', async () => {
