@@ -8,8 +8,16 @@
   outline: none;
 }
 
+/*
+ * Placed, not only `height: 100%`: Safari takes that from the height the aspect
+ * ratio gives, before `max-height`, and the end of a tall video is cut off.
+ */
+.box > * {
+  position: absolute;
+  inset: 0;
+}
+
 .poster {
-  position: relative;
   display: block;
   width: 100%;
   height: 100%;
