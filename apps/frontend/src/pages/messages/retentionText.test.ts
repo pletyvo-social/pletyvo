@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import i18n from '../../i18n'
-import { retentionChoice, retentionSentence } from './retentionText'
+import { retentionChoice, retentionNow, retentionSentence } from './retentionText'
 
 const en = i18n.getFixedT('en')
 const uk = i18n.getFixedT('uk')
@@ -34,5 +34,14 @@ describe('the line a change of retention shows', () => {
       'After 45 minutes',
     ])
     expect(['0', '7d', '90d'].map((value) => retentionChoice(uk, value))).toEqual(['Ніколи', 'Через тиждень', 'Через 90 днів'])
+  })
+
+  it('says how long a chat keeps its messages now, and nothing where it keeps them', () => {
+    expect(retentionNow(en, '90d')).toBe('New messages here are deleted for both of you after 90 days.')
+    expect(retentionNow(en, '7d')).toBe('New messages here are deleted for both of you after a week.')
+    expect(retentionNow(uk, '90d')).toBe('Нові повідомлення тут видаляються для вас обох через 90 днів.')
+    expect(retentionNow(uk, '2d')).toBe('Нові повідомлення тут видаляються для вас обох через 2 дні.')
+    expect(retentionNow(en, '0')).toBeNull()
+    expect(retentionNow(en, 'nonsense')).toBeNull()
   })
 })

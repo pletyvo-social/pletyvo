@@ -62,8 +62,9 @@ export function MessageBubble({
     const { outgoing } = shown
     const failed = outgoing.state === 'failed'
     return (
-      <div className={styles.line} data-mine="">
-        <div className={styles.bubble} data-mine="" data-pending="">
+      <li className={styles.line} data-mine="">
+        <div className={styles.bubble} data-mine="" data-pending={failed ? undefined : ''}>
+          <Sender mine name={otherName} />
           {outgoing.sticker && <SentSticker item={outgoing.sticker} size={140} mine />}
           {outgoing.text && <MessageText text={outgoing.text} />}
           {outgoing.files.length > 0 && (
@@ -95,7 +96,7 @@ export function MessageBubble({
               : t('messages.bubble.sending')}
           </p>
         )}
-      </div>
+      </li>
     )
   }
 
@@ -140,7 +141,7 @@ export function MessageBubble({
   }
 
   return (
-    <div className={styles.line} data-mine={mine || undefined}>
+    <li className={styles.line} data-mine={mine || undefined}>
       <div
         ref={bubble}
         className={styles.bubble}
@@ -177,6 +178,7 @@ export function MessageBubble({
             : undefined
         }
       >
+        <Sender mine={mine} name={otherName} />
         {notice ? (
           <p className={styles.notice}>
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
@@ -267,8 +269,14 @@ export function MessageBubble({
       >
         <p>{t('messages.bubble.deleteBody', { name: otherName })}</p>
       </ConfirmDialog>
-    </div>
+    </li>
   )
+}
+
+/** Who wrote a message, for those who see neither its side nor its colour. */
+function Sender({ mine, name }: { mine: boolean; name: string }) {
+  const { t } = useTranslation()
+  return <span className={`visually-hidden ${styles.sender}`}>{mine ? t('messages.bubble.mine') : t('messages.bubble.from', { name })} </span>
 }
 
 /*

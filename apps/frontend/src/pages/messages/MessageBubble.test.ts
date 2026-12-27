@@ -88,6 +88,31 @@ describe('MessageBubble menu', () => {
     expect(bubble().hasAttribute('data-tail')).toBe(false)
   })
 
+  it('says who wrote it to someone who sees neither its side nor its colour', () => {
+    const start = () => host.querySelector('[class*=bubble]')!.textContent
+    render(shownRow(false, ok('Hi')))
+    expect(start()).toMatch(/^Olena: Hi/)
+    render(shownRow(true, ok('Hi')))
+    expect(start()).toMatch(/^You: Hi/)
+    render(shownRow(false, { status: 'deleted' }))
+    expect(start()).toMatch(/^Olena: Message deleted/)
+    render({
+      kind: 'outgoing',
+      id: 'x',
+      outgoing: { clientId: 'x', text: 'Hi', files: [], sealed: null, state: 'sending', progress: null, error: null, startedAt: '2026-12-17T10:00:00.000Z' },
+    })
+    expect(start()).toMatch(/^You: Hi/)
+  })
+
+  it('fades a message on its way, and not one that was refused: that one is there to be read', () => {
+    const outgoing = { clientId: 'x', text: 'Hi', files: [], sealed: null, progress: null, error: null, startedAt: '2026-12-17T10:00:00.000Z' }
+    const faded = () => host.querySelector('[class*=bubble]')!.hasAttribute('data-pending')
+    render({ kind: 'outgoing', id: 'x', outgoing: { ...outgoing, state: 'sending' } })
+    expect(faded()).toBe(true)
+    render({ kind: 'outgoing', id: 'x', outgoing: { ...outgoing, state: 'failed' } })
+    expect(faded()).toBe(false)
+  })
+
   it('waits for acceptance before contacting the remote sticker server', () => {
     const id = '00000000-0000-4000-8000-000000000001'
     const shown = shownRow(false, {

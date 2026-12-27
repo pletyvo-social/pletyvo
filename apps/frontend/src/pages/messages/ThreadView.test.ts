@@ -105,6 +105,90 @@ describe('ThreadView: the header', () => {
   })
 })
 
+describe('ThreadView: how long messages are kept', () => {
+  const olena = person('olena', 'pletyvo.example', 'Olena')
+  const note = () => [...container.querySelectorAll('p')].find((p) => p.textContent?.includes('New messages here are deleted'))
+  const change = () => [...(note()?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Change')
+  const kept = (messageRetention: string, over: Partial<Conversation> = {}) =>
+    open(olena, { conversation: { ...conversationWith(olena), messageRetention, ...over } })
+
+  beforeEach(() => {
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+  })
+
+  it('says it at the start of the chat, with the way to change it', async () => {
+    await kept('90d')
+    expect(note()!.textContent).toContain('New messages here are deleted for both of you after 90 days.')
+    act(() => change()!.click())
+    expect(container.querySelector('dialog[open]')!.textContent).toContain('Delete messages')
+  })
+
+  it('says nothing where messages are kept', async () => {
+    await kept('0')
+    expect(note()).toBeUndefined()
+  })
+
+  it.each([
+    ['a request not answered yet', { state: 'request_received' as const }],
+    ['a person blocked', { blockedByMe: true }],
+  ])('says it without a way to change it where the chat menu has none: %s', async (_, over) => {
+    await kept('90d', over)
+    expect(note()).toBeDefined()
+    expect(change()).toBeUndefined()
+  })
+})
+
+describe('ThreadView: what a screen reader hears', () => {
+  const olena = person('olena', 'pletyvo.example', 'Olena')
+  const said = (id: string, text: string, mine = false) =>
+    ({
+      kind: 'row',
+      id,
+      row: { id, mine, createdAt: '2026-12-01T10:00:00.000Z', attachments: [] },
+      readout: { status: 'ok', payload: { v: 1, type: 'text', text, sentAt: '', attachments: [] } },
+      reactions: [],
+    }) as unknown as Shown
+  const heard = () => container.querySelector('p[role="status"].visually-hidden')!.textContent
+
+  it('gets the messages as a list', async () => {
+    await open(olena, { messages: [said('1', 'Hi'), said('2', 'Hello', true)] })
+    const items = [...container.querySelectorAll('ol[class*=messages] > li')]
+    expect(items.map((item) => item.textContent).filter((text) => /Hi|Hello/.test(text!))).toHaveLength(2)
+  })
+
+  it('hears a message that comes while the chat is open at its end', async () => {
+    await open(olena, { messages: [said('1', 'Hi')] })
+    // What was there when it opened is read, not announced.
+    expect(heard()).toBe('')
+    await open(olena, { messages: [said('1', 'Hi'), said('2', 'We leave at **nine**')] })
+    expect(heard()).toBe('New message from Olena: We leave at nine')
+  })
+
+  it('hears how many came when several did at once', async () => {
+    await open(olena, { messages: [said('1', 'Hi')] })
+    await open(olena, { messages: [said('1', 'Hi'), said('2', 'a'), said('3', 'b')] })
+    expect(heard()).toBe('2 new messages')
+  })
+
+  it("isn't told of the person's own, nor of older ones that load above", async () => {
+    await open(olena, { messages: [said('5', 'Hi')] })
+    await open(olena, { messages: [said('4', 'older'), said('5', 'Hi'), said('6', 'mine', true)] })
+    expect(heard()).toBe('')
+  })
+
+  it('hears that one came, though it cannot be read yet', async () => {
+    await open(olena, { messages: [said('1', 'Hi')] })
+    await open(olena, { messages: [said('1', 'Hi'), { ...said('2', ''), readout: { status: 'waiting' } } as Shown] })
+    expect(heard()).toBe('New message from Olena')
+  })
+})
+
 describe('ThreadView: the place in the thread', () => {
   // jsdom lays nothing out: the heights are set here.
   let content = 0
@@ -216,6 +300,40 @@ describe('ThreadView: the place in the thread', () => {
     vi.spyOn(performance, 'now').mockReturnValue(later)
     await scrolled(100)
     expect(scroller().scrollTop).toBe(100)
+  })
+
+  it('shows all of the last message when it gets taller, as one does that was not sent', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(1400)
+    content = 2020
+    resized()
+    expect(scroller().scrollTop).toBe(2020)
+  })
+
+  it('shows why a message was not sent, and the way to send it again, as soon as it is refused', async () => {
+    ;[content, visible] = [2000, 600]
+    const mine = (state: 'sending' | 'failed') =>
+      ({
+        kind: 'outgoing',
+        id: 'x',
+        outgoing: { clientId: 'x', text: 'Hi', files: [], state, progress: null, error: null, startedAt: '2026-12-01T10:00:00.000Z' },
+      }) as unknown as Shown
+    await open(olena, { messages: [said('1'), mine('sending')] })
+    await scrolled(1400)
+    content = 2035
+    await open(olena, { messages: [said('1'), mine('failed')] })
+    resized()
+    expect(scroller().scrollTop).toBe(2035)
+  })
+
+  it('leaves someone reading where they are when a message below gets taller', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(500)
+    content = 2020
+    resized()
+    expect(scroller().scrollTop).toBe(500)
   })
 
   it('keeps the last message in view for someone who scrolled up to read', async () => {

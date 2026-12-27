@@ -1353,10 +1353,14 @@
       "latestNew_other": "Jump to {{count}} new messages",
       "newMessages_one": "{{count}} new message",
       "newMessages_other": "{{count}} new messages",
+      "newFrom": "New message from {{name}}",
+      "newFromSaying": "New message from {{name}}: {{text}}",
       "empty": "No messages with {{name}} yet. Say hello.",
       "acceptFirst": "Accept {{name}}'s new keys above to write."
     },
     "bubble": {
+      "mine": "You:",
+      "from": "{{name}}:",
       "deleted": "Message deleted",
       "waiting": "Waiting for the key: it opens when it comes.",
       "unverified": "Can't be checked yet: {{name}}'s keys changed.",
@@ -1429,6 +1433,8 @@
       "close": "Close"
     },
     "retention": {
+      "now": "New messages here are deleted for both of you after {{time}}.",
+      "change": "Change",
       "menu": "Delete messages after…",
       "title": "Delete messages",
       "intro": "Messages sent from now on are deleted for good, for both of you, once this time has passed. Messages already sent keep their time. {{name}} will see the change in the chat.",
