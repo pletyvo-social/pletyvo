@@ -43,6 +43,7 @@
 }
 
 .headerEnd {
+  flex: none;
   margin-left: auto;
   display: flex;
   align-items: center;
