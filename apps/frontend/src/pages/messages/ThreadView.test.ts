@@ -222,4 +222,34 @@ describe('ThreadView: the place in the thread', () => {
     await open(olena, { messages: [said('1'), said('2'), failed] })
     expect(scroller().scrollTop).toBe(500)
   })
+
+  it('goes to a message just sent, also when older ones come in with it', async () => {
+    ;[content, visible] = [2000, 600]
+    const sent = {
+      kind: 'outgoing',
+      id: 'x',
+      outgoing: { clientId: 'x', text: 'Hi', files: [], state: 'sending', progress: null, error: null, startedAt: '2026-12-01T10:00:00.000Z' },
+    } as unknown as Shown
+    await open(olena, { messages: [said('5')] })
+    await scrolled(100)
+    content = 3100
+    await open(olena, { messages: [said('4'), said('5'), sent] })
+    expect(scroller().scrollTop).toBe(3100)
+  })
+
+  it.each([
+    ['the keyboard closes', () => (visible = 600)],
+    ['messages expire', () => (content = 250)],
+  ])('is at the end once all of the thread fits, though nothing scrolled: %s', async (_, change) => {
+    ;[content, visible] = [500, 300]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(0)
+    expect(jump()).not.toBeNull()
+    await open(olena, { messages: [said('1'), said('2')] })
+    expect(opened.markRead).not.toHaveBeenCalled()
+    change()
+    await act(async () => resized())
+    expect(jump()).toBeNull()
+    expect(opened.markRead).toHaveBeenCalled()
+  })
 })

@@ -105,6 +105,32 @@ describe('MessageComposer paste', () => {
     expect(chips()).toEqual(['IMG_1.jpg'])
   })
 
+  it('adds what is picked after coming back to the conversation after the photo still being prepared', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    render({ conversationId: 'another' })
+    render()
+    await act(async () => void paste([picture('later.png')]))
+    expect(chips()).toEqual([])
+    await act(async () => finish(jpeg('IMG_1.jpg')))
+    expect(chips()).toEqual(['IMG_1.jpg', 'later.png'])
+  })
+
+  it('says a photo did not fit in the field shown when it is ready, not the one it was picked in', async () => {
+    const large = Object.defineProperty(jpeg('IMG_1.jpg'), 'size', { value: MAX_FILE_BYTES + 1 })
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    render({ conversationId: 'another' })
+    render()
+    await act(async () => finish(large))
+    expect(chips()).toEqual([])
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
+  })
+
   it('drops a photo that is ready only after the person signed out', async () => {
     let finish: (file: File | null) => void = () => undefined
     vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))

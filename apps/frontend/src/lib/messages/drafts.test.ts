@@ -10,8 +10,8 @@ describe('drafts', () => {
     const file = new File(['x'], 'notes.pdf')
     changeDraft('a', { text: 'Hello' })
     changeDraft('b', { files: [file] })
-    expect(draftOf('a')).toEqual({ text: 'Hello', files: [], preparing: 0 })
-    expect(draftOf('b')).toEqual({ text: '', files: [file], preparing: 0 })
+    expect(draftOf('a')).toEqual({ text: 'Hello', files: [], preparing: 0, problem: null })
+    expect(draftOf('b')).toEqual({ text: '', files: [file], preparing: 0, problem: null })
     expect(draftOf('c').text).toBe('')
   })
 

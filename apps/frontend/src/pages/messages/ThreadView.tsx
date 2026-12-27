@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
@@ -27,6 +27,8 @@ const NEAR_END_PX = 120
 /** The newest message the server has, of those shown; ids go by time. */
 const newestRow = (messages: Shown[]) => messages.reduce((newest, shown) => (shown.kind === 'row' && shown.row.id > newest ? shown.row.id : newest), '')
 
+const isNearEnd = (box: HTMLElement) => box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX
+
 const isRemote = (conversation: Conversation | null, myHandle: string) =>
   !!conversation?.with.handle && serverOf(conversation.with.handle) !== serverOf(myHandle)
 
@@ -44,6 +46,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   const [retentionOpen, setRetentionOpen] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const nearEnd = useRef(true)
   // The same, for what shows by it: the way back to the end, and what counts as read.
   const [atEnd, setAtEnd] = useState(true)
@@ -83,7 +86,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
     // One that failed stays last, whatever comes: it's new only once.
     const last = state.messages.at(-1)
     const ownNew = last?.kind === 'outgoing' && last.id !== lastOne.current
-    if (olderCame) box.scrollTop = place.current.top + box.scrollHeight - place.current.height
+    if (olderCame && !ownNew) box.scrollTop = place.current.top + box.scrollHeight - place.current.height
     else if ((grew && nearEnd.current) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
     lastCount.current = state.messages.length
     lastOne.current = last?.id
@@ -100,11 +103,15 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
     let height = box.clientHeight
     const observer = new ResizeObserver(() => {
       const now = box.clientHeight
-      if (now === height) return
-      box.scrollTop = nearEnd.current ? box.scrollHeight : place.current.top + height - now
+      if (now !== height) box.scrollTop = nearEnd.current ? box.scrollHeight : Math.max(0, place.current.top + height - now)
       height = now
+      // More room, or messages that expired, can bring the end into view with nothing scrolled to tell of it.
+      if (nearEnd.current || !isNearEnd(box)) return
+      nearEnd.current = true
+      setAtEnd(true)
     })
     observer.observe(box)
+    if (list.current) observer.observe(list.current)
     return () => observer.disconnect()
   }, [shown])
 
@@ -203,7 +210,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           ref={scroller}
           onScroll={(e) => {
             const box = e.currentTarget
-            const near = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX
+            const near = isNearEnd(box)
             nearEnd.current = near
             place.current = { top: box.scrollTop, height: box.scrollHeight }
             if (near === atEnd) return
@@ -228,6 +235,7 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           )}
           {state.status === 'failed' && <LoadState failed message={messagingErrorText(state.error, { remote })} onRetry={() => void thread.open()} />}
           <Messages
+            ref={list}
             accepted={conversation.state === 'accepted'}
             canReact={conversation.state === 'accepted' && !conversation.blockedByMe}
             messages={state.messages}
@@ -294,6 +302,7 @@ function recordProblem(error: unknown, remote: boolean): { text: string; blocks:
 }
 
 function Messages({
+  ref,
   accepted,
   canReact,
   messages,
@@ -302,6 +311,7 @@ function Messages({
   remote,
   locale,
 }: {
+  ref: Ref<HTMLDivElement>
   accepted: boolean
   canReact: boolean
   messages: Shown[]
@@ -312,7 +322,7 @@ function Messages({
 }) {
   const dayOf = (shown: Shown) => new Date(shown.kind === 'row' ? shown.row.createdAt : shown.outgoing.startedAt)
   return (
-    <div className={styles.messages}>
+    <div ref={ref} className={styles.messages}>
       {messages.map((shown, i) => {
         const at = dayOf(shown)
         const newDay = i === 0 || dayOf(messages[i - 1]).toDateString() !== at.toDateString()

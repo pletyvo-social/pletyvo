@@ -1,11 +1,11 @@
 import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
 import { isHeic, readHeic } from '../../lib/heic'
 import { insertAtCaret } from '../../lib/insertAtCaret'
-import { changeDraft, draftOf, useDraft } from '../../lib/messages/drafts'
+import { changeDraft, draftOf, inTurn, useDraft } from '../../lib/messages/drafts'
 import { pickProblem } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
 import { sessionGeneration } from '../../lib/session'
@@ -30,10 +30,9 @@ type Props = {
 /** The field under a conversation: text, files, send. */
 export function MessageComposer({ conversationId, onSend, disabledReason, noFilesReason }: Props) {
   const { t, i18n } = useTranslation()
-  const { text, files, preparing: waiting } = useDraft(conversationId)
+  const { text, files, preparing: waiting, problem } = useDraft(conversationId)
   const change = (to: Parameters<typeof changeDraft>[1]) => changeDraft(conversationId, to)
   const preparing = waiting > 0
-  const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const fieldId = useId()
@@ -43,24 +42,22 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
   const send = () => {
     if (!canSend) return
     onSend(text.trim(), files)
-    change({ text: '', files: [] })
-    setProblem(null)
+    change({ text: '', files: [], problem: null })
   }
 
   // The draft as it is once a HEIC photo is ready: files may be removed meanwhile.
   const now = () => draftOf(conversationId)
-  // What is picked while a HEIC photo is prepared goes in after it.
-  const turn = useRef<Promise<void>>(Promise.resolve())
 
   /** Attaches files. A HEIC photo goes as a JPEG, which every recipient can open. */
   const pick = (picked: File[]) => {
     // How large a HEIC photo is shows once it is a JPEG.
     if (!fits(picked.map((file) => (isHeic(file) ? { size: 0 } : file)))) return
-    setProblem(null)
+    change({ problem: null })
     if (!preparing && !picked.some(isHeic)) return add(picked)
     const session = sessionGeneration()
     change({ preparing: now().preparing + 1 })
-    turn.current = turn.current.then(async () => {
+    // What is picked while a HEIC photo is prepared goes in after it.
+    inTurn(conversationId, async () => {
       const ready: File[] = []
       // One that can't be read still goes, as the file it is.
       for (const file of picked) ready.push(isHeic(file) ? ((await readHeic(file)) ?? file) : file)
@@ -76,8 +73,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
   /** Whether `more` can go in too; if not, says why. */
   const fits = (more: { size: number }[]): boolean => {
     const found = pickProblem([...now().files, ...more])
-    if (found === 'tooMany') setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
-    if (found === 'tooLarge') setProblem(t('messages.errors.tooLarge'))
+    if (found) change({ problem: found })
     return !found
   }
 
@@ -92,7 +88,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
       {disabledReason && <p className={styles.composerNote}>{disabledReason}</p>}
       {problem && (
         <p className={styles.sendError} role="alert">
-          {problem}
+          {problem === 'tooMany' ? t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }) : t('messages.errors.tooLarge')}
         </p>
       )}
       {preparing && (
