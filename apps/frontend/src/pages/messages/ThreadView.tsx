@@ -24,6 +24,11 @@ import { SafetyCodeDialog } from './SafetyCodeDialog'
 /** Close enough to the end to follow new messages down. */
 const NEAR_END_PX = 120
 
+/** How long after the thread got taller or shorter the browser may still move it by itself: the keyboard slides in or out meanwhile. */
+const SETTLE_MS = 600
+/** How long before that a person's own scrolling may have started and still go on. */
+const HAND_MS = 300
+
 /** The newest message the server has, of those shown; ids go by time. */
 const newestRow = (messages: Shown[]) => messages.reduce((newest, shown) => (shown.kind === 'row' && shown.row.id > newest ? shown.row.id : newest), '')
 
@@ -57,6 +62,9 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   const lastFirst = useRef<string | undefined>(undefined)
   // Where the thread was scrolled to last, and how tall all of it was then.
   const place = useRef({ top: 0, height: 0 })
+  // How tall the part of it in view is, since when, and when a person last scrolled with their hand.
+  const view = useRef({ height: 0, since: -Infinity })
+  const hand = useRef(-Infinity)
 
   useEffect(() => {
     setShownConversation(id)
@@ -94,23 +102,41 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
     place.current = { top: box.scrollTop, height: box.scrollHeight }
   }, [state.messages])
 
+  /** Scrolls to the end, for someone who is there, or else to where they read. */
+  const putBack = (box: HTMLElement) => {
+    if (!nearEnd.current) {
+      box.scrollTop = place.current.top
+      return
+    }
+    // In two steps: iPhones count the offset on the screen apart from the
+    // page's, and a place the page is at already is not passed on to the
+    // screen. It then shows empty space under the last message.
+    box.scrollTop = box.scrollHeight - box.clientHeight - 1
+    requestAnimationFrame(() => {
+      if (nearEnd.current) box.scrollTop = box.scrollHeight
+    })
+  }
+
   // The keyboard, or a longer answer in the field, takes height from the
   // thread: the message at its lower edge stays there.
   const shown = conversation !== null
   useEffect(() => {
     const box = scroller.current
     if (!shown || !box || typeof ResizeObserver === 'undefined') return
-    let height = box.clientHeight
+    view.current.height = box.clientHeight
     const observer = new ResizeObserver(() => {
       const now = box.clientHeight
-      if (now !== height) box.scrollTop = nearEnd.current ? box.scrollHeight : Math.max(0, place.current.top + height - now)
-      height = now
+      if (now !== view.current.height) {
+        place.current = { top: Math.max(0, place.current.top + view.current.height - now), height: box.scrollHeight }
+        view.current = { height: now, since: performance.now() }
+        putBack(box)
+      }
       // More room, or messages that expired, can bring the end into view with nothing scrolled to tell of it.
       if (nearEnd.current || !isNearEnd(box)) return
       nearEnd.current = true
       setAtEnd(true)
     })
-    observer.observe(box)
+    observer.observe(box, { box: 'border-box' })
     if (list.current) observer.observe(list.current)
     return () => observer.disconnect()
   }, [shown])
@@ -122,10 +148,14 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
       </section>
     )
 
+  const byHand = () => {
+    hand.current = performance.now()
+  }
   const unseen = atEnd ? 0 : state.messages.filter((shown) => shown.kind === 'row' && !shown.row.mine && shown.row.id > seenUpTo).length
   const toEnd = (button: HTMLButtonElement) => {
     const box = scroller.current
     if (!box) return
+    hand.current = performance.now()
     // The button goes once there. Focus it had from the keyboard goes to the thread, not to the top of the page.
     if (document.activeElement === button) {
       box.tabIndex = -1
@@ -210,13 +240,25 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           ref={scroller}
           onScroll={(e) => {
             const box = e.currentTarget
+            // Taller or shorter since: the observer above sees to the place.
+            if (box.clientHeight !== view.current.height) return
             const near = isNearEnd(box)
+            // iPhones may move the thread by themselves as the keyboard opens or closes. That is not the person scrolling.
+            const { since } = view.current
+            const settling = performance.now() < since + SETTLE_MS && hand.current < since - HAND_MS
+            const moved = nearEnd.current ? !near : box.scrollHeight === place.current.height && Math.abs(box.scrollTop - place.current.top) > 1
+            if (settling && moved) return putBack(box)
             nearEnd.current = near
             place.current = { top: box.scrollTop, height: box.scrollHeight }
             if (near === atEnd) return
             setAtEnd(near)
             if (!near) setSeenUpTo(newestRow(state.messages))
           }}
+          // Not a touch alone: a tap here closes the keyboard, and scrolls nothing.
+          onTouchMove={byHand}
+          onPointerDown={(e) => e.pointerType === 'mouse' && byHand()}
+          onWheel={byHand}
+          onKeyDown={byHand}
           // A picture that loads makes the thread taller: stay at the end if there.
           onLoadCapture={(e) => {
             if (nearEnd.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight

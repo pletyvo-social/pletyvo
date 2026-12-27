@@ -3,9 +3,14 @@ const KEYBOARD_MIN_PX = 150
 
 /**
  * Tells `box` which part of the page an open on-screen keyboard leaves in
- * view: `data-keyboard`, with `--visible-top` and `--visible-h` for its styles.
+ * view: `data-keyboard`, with `--visible-shift` (how far the box moves to be
+ * at the top of that part) and `--visible-h` for its styles.
  * The page doesn't get shorter for the keyboard (`100dvh` stays as it was):
  * the browser moves it up instead, and what is at its top goes out of view.
+ *
+ * The styles move the box with `position: relative`, which it has with the
+ * keyboard closed too. Made `fixed` as the keyboard opens, it loses the place
+ * of what scrolls in it on iPhones.
  * Returns what stops it.
  */
 export function fitAboveKeyboard(box: HTMLElement): () => void {
@@ -13,7 +18,7 @@ export function fitAboveKeyboard(box: HTMLElement): () => void {
   if (!view) return () => {}
   const release = () => {
     box.removeAttribute('data-keyboard')
-    box.style.removeProperty('--visible-top')
+    box.style.removeProperty('--visible-shift')
     box.style.removeProperty('--visible-h')
   }
   const fit = () => {
@@ -21,8 +26,12 @@ export function fitAboveKeyboard(box: HTMLElement): () => void {
     const zoomed = view.scale > 1.01
     if (zoomed || document.documentElement.clientHeight - view.height < KEYBOARD_MIN_PX) return release()
     box.setAttribute('data-keyboard', '')
-    box.style.setProperty('--visible-top', `${view.offsetTop}px`)
     box.style.setProperty('--visible-h', `${view.height}px`)
+    // Where it is without the shift it may have already. Measured at its new
+    // height: a page that was scrolled may have nothing left to scroll.
+    const shifted = parseFloat(getComputedStyle(box).top) || 0
+    const top = box.getBoundingClientRect().top - shifted
+    box.style.setProperty('--visible-shift', `${view.offsetTop - top}px`)
   }
   fit()
   view.addEventListener('resize', fit)

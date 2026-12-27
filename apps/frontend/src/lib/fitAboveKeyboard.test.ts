@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fitAboveKeyboard } from './fitAboveKeyboard'
 
 /** The part of the page in view, as phones report it: the keyboard shrinks it and may move it down the page. */
@@ -16,18 +16,27 @@ describe('fitAboveKeyboard', () => {
   let view: View
   let box: HTMLElement
   let stop: () => void
+  /** Where the box is in the page when nothing moves it. */
+  let at: number
   const fitted = () =>
-    box.hasAttribute('data-keyboard') ? [box.style.getPropertyValue('--visible-top'), box.style.getPropertyValue('--visible-h')] : null
+    box.hasAttribute('data-keyboard') ? [box.style.getPropertyValue('--visible-shift'), box.style.getPropertyValue('--visible-h')] : null
+
+  const shift = () => parseFloat(box.style.getPropertyValue('--visible-shift')) || 0
 
   beforeEach(() => {
     view = new View()
     Object.defineProperty(window, 'visualViewport', { value: view, configurable: true })
     Object.defineProperty(document.documentElement, 'clientHeight', { value: 800, configurable: true })
+    at = 0
     box = document.createElement('div')
+    // Moved as its styles move it (Messages.module.css).
+    vi.spyOn(box, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, at + shift()))
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ top: shift() ? `${shift()}px` : 'auto' }) as CSSStyleDeclaration)
     stop = fitAboveKeyboard(box)
   })
   afterEach(() => {
     stop()
+    vi.restoreAllMocks()
     Reflect.deleteProperty(window, 'visualViewport')
     Reflect.deleteProperty(document.documentElement, 'clientHeight')
   })
@@ -45,6 +54,16 @@ describe('fitAboveKeyboard', () => {
     view.change({ height: 464, offsetTop: 280 })
     view.change({ offsetTop: 0 }, 'scroll')
     expect(fitted()).toEqual(['0px', '464px'])
+  })
+
+  it('moves a box that starts lower in the page by the difference, however often it is told', () => {
+    at = 68
+    view.change({ height: 464, offsetTop: 280 })
+    expect(fitted()).toEqual(['212px', '464px'])
+    view.change({}, 'scroll')
+    expect(fitted()).toEqual(['212px', '464px'])
+    view.change({ offsetTop: 0 }, 'scroll')
+    expect(fitted()).toEqual(['-68px', '464px'])
   })
 
   it("takes neither the browser's own bars nor zooming in for a keyboard", () => {

@@ -822,6 +822,8 @@
 
 .send {
   flex: none;
+  display: grid;
+  place-items: center;
   min-height: 44px;
   padding: 0 var(--space-4);
   border: 0;
@@ -1095,8 +1097,7 @@
   }
 
   .sendIcon {
-    display: inline-grid;
-    place-items: center;
+    display: grid;
   }
 
   .fileName {
@@ -1111,22 +1112,30 @@
 
 /* The on-screen keyboard is open: the conversation takes what it leaves in view (lib/fitAboveKeyboard.ts). */
 @media (max-width: 899px) {
+  /* With the keyboard closed too: a change of position here loses the thread's place on iPhones. */
+  .messenger[data-open] {
+    position: relative;
+  }
+
   .messenger[data-keyboard] {
-    position: fixed;
-    top: var(--visible-top);
-    left: 0;
-    right: 0;
+    top: var(--visible-shift);
     /* Above the app's header and bottom nav. */
     z-index: 11;
     height: var(--visible-h);
     min-height: 0;
-    margin: 0;
     border-radius: 0;
   }
 
   /* The emoji and sticker panel, with its search in use. */
   .messenger[data-keyboard] :global(.sticker-dock) > * {
     max-height: calc(var(--visible-h) * 0.45);
+  }
+}
+
+/* Wider than a phone, the page has a margin beside the conversation: over that as well. */
+@media (min-width: 600px) and (max-width: 899px) {
+  .messenger[data-keyboard] {
+    margin-inline: calc(-1 * var(--space-3));
   }
 }
 

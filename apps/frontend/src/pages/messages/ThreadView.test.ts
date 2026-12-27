@@ -144,13 +144,78 @@ describe('ThreadView: the place in the thread', () => {
     scroller().dispatchEvent(new Event('scroll'))
   }
 
+  const olena = person('olena', 'pletyvo.example', 'Olena')
+  const jump = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Jump"]')
+  const scrolled = (top: number) => act(async () => scrollTo(top))
+  const frame = () => act(async () => void (await new Promise((resolve) => requestAnimationFrame(resolve))))
+
   it('stays at the newest message when the keyboard takes part of the height', async () => {
     ;[content, visible] = [2000, 600]
     await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('1')] })
     scrollTo(1400)
     visible = 300
     resized()
+    await frame()
     expect(scroller().scrollTop).toBe(2000)
+  })
+
+  // On an iPhone the page can be at the end by its own count while the screen shows another place.
+  it('tells the browser the end in two steps, as a place it already has is not passed on', async () => {
+    ;[content, visible] = [2000, 300]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(1700)
+    visible = 600
+    resized()
+    expect(scroller().scrollTop).toBe(1399)
+    await frame()
+    expect(scroller().scrollTop).toBe(2000)
+  })
+
+  it.each([
+    ['before the new height is seen to', true],
+    ['after it', false],
+  ])('goes back to the end when the browser moves the thread as the keyboard opens: %s', async (_, before) => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(1400)
+    visible = 300
+    if (before) await scrolled(0)
+    resized()
+    await frame()
+    if (!before) await scrolled(0)
+    await frame()
+    expect(scroller().scrollTop).toBe(2000)
+    expect(jump()).toBeNull()
+  })
+
+  it('goes back to the place of someone reading, too', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(500)
+    visible = 300
+    resized()
+    await scrolled(0)
+    expect(scroller().scrollTop).toBe(800)
+  })
+
+  it('leaves the thread to the person who scrolls it while the keyboard opens, and to anyone later', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(1400)
+    visible = 300
+    resized()
+    await frame()
+    scroller().dispatchEvent(new Event('touchmove', { bubbles: true }))
+    await scrolled(700)
+    expect(scroller().scrollTop).toBe(700)
+    expect(jump()).not.toBeNull()
+
+    visible = 600
+    resized()
+    const later = performance.now() + 1000
+    vi.spyOn(performance, 'now').mockReturnValue(later)
+    await scrolled(100)
+    expect(scroller().scrollTop).toBe(100)
   })
 
   it('keeps the last message in view for someone who scrolled up to read', async () => {
@@ -174,10 +239,6 @@ describe('ThreadView: the place in the thread', () => {
     await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('4'), said('5')] })
     expect(scroller().scrollTop).toBe(1100)
   })
-
-  const olena = person('olena', 'pletyvo.example', 'Olena')
-  const jump = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Jump"]')
-  const scrolled = (top: number) => act(async () => scrollTo(top))
 
   it('reads new messages only once the person is back at the end', async () => {
     ;[content, visible] = [2000, 600]
