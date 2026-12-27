@@ -1,6 +1,7 @@
 import type { AccountRecord } from '@pletyvo/e2ee'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
+import { reloadAfterNavigation, startAppUpdates } from '../appUpdate'
 import { type Device, KeysChangedError, type Readout } from '../e2ee/device'
 import {
   conversationById,
@@ -652,5 +653,79 @@ describe('Thread: reactions', () => {
     emitMessageEvent({ event: 'resync' } as never)
     await thread.open()
     await vi.waitFor(() => expect(reactionsOf(thread)['01']).toEqual(['😂']))
+  })
+})
+
+describe('a message of the person\'s own that only this page has', () => {
+  /** Whether closing or reloading the page now asks first. */
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+  async function opened(id: string) {
+    const device = fakeDevice(calls)
+    const thread = threadOf(id, device as unknown as Device)
+    await thread.open()
+    return { device, thread }
+  }
+
+  afterEach(() => clearSession())
+
+  it('asks before the page goes while it is on its way, and no longer once the server has it', async () => {
+    const { device, thread } = await opened('leaving-sent')
+    expect(asks()).toBe(false)
+    let taken: (value: unknown) => void = () => undefined
+    device.send.mockReturnValue(new Promise((resolve) => (taken = resolve)))
+
+    thread.send('hello', [])
+    expect(asks()).toBe(true)
+
+    taken({ row: { ...row('03', true) }, payload: { v: 1, type: 'text', text: 'hello', sentAt: '', attachments: [] } })
+    await vi.waitFor(() => expect(asks()).toBe(false))
+  })
+
+  it('asks while one was refused, until the person discards it', async () => {
+    const { device, thread } = await opened('leaving-failed')
+    device.send.mockRejectedValue(new Error('offline'))
+    thread.send('hello', [])
+    await vi.waitFor(() => expect(texts(thread.snapshot())).toContain('outgoing:failed'))
+    expect(asks()).toBe(true)
+
+    const failed = thread.snapshot().messages.at(-1)!
+    if (failed.kind === 'outgoing') thread.discard(failed.outgoing.clientId)
+    expect(asks()).toBe(false)
+  })
+
+  it('does not ask after a sign-out: nothing of that account is left', async () => {
+    const { device, thread } = await opened('leaving-signed-out')
+    device.send.mockRejectedValue(new Error('offline'))
+    thread.send('hello', [])
+    expect(asks()).toBe(true)
+    clearSession('signedOut')
+    expect(asks()).toBe(false)
+  })
+
+  it('holds off the app\'s own reload for a new version', async () => {
+    const reload = vi.fn<() => void>()
+    sessionStorage.clear()
+    const worker = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) })
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker })
+    const stop = startAppUpdates({ register: true, reload })
+    try {
+      const { device, thread } = await opened('leaving-update')
+      device.send.mockRejectedValue(new Error('offline'))
+      thread.send('hello', [])
+      await vi.waitFor(() => expect(texts(thread.snapshot())).toContain('outgoing:failed'))
+      worker.dispatchEvent(new Event('controllerchange'))
+
+      reloadAfterNavigation()
+      expect(reload).not.toHaveBeenCalled()
+
+      const failed = thread.snapshot().messages.at(-1)!
+      if (failed.kind === 'outgoing') thread.discard(failed.outgoing.clientId)
+      reloadAfterNavigation()
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+      Reflect.deleteProperty(navigator, 'serviceWorker')
+    }
   })
 })

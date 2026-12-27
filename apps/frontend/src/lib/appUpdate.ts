@@ -30,6 +30,13 @@ export const VISIBLE_CHECK_MS = 5 * 60 * 1000
  */
 export const RELOAD_GUARD_MS = 60 * 1000
 
+/**
+ * Still here this long after a reload started, the page stays: the browser
+ * asked first, for something unsent (lib/messages/thread.ts), and the person
+ * said no. Another reload may start then.
+ */
+export const STAYED_MS = 10 * 1000
+
 /** The sessionStorage key that keeps when this tab last reloaded by itself. */
 export const RELOADED_AT_KEY = 'pletyvo.reloadedAt'
 
@@ -120,6 +127,9 @@ function reloadOnce(asked: boolean): boolean {
   } catch {
     // Storage is off (a private window): only the in-page guard holds.
   }
+  setTimeout(() => {
+    reloading = false
+  }, STAYED_MS)
   reloadPage()
   return true
 }

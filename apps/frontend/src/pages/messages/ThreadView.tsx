@@ -1,4 +1,5 @@
 import { Fragment, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
@@ -17,8 +18,10 @@ import { isNotFederated, messagingErrorText, noFilesText } from './errors'
 import { MessageBubble } from './MessageBubble'
 import { MessageComposer } from './MessageComposer'
 import styles from './Messages.module.css'
+import { payloadLine } from './payloadLine'
 import { RetentionDialog } from './RetentionDialog'
 import { RetentionLine } from './RetentionLine'
+import { retentionNow, retentionSentence } from './retentionText'
 import { SafetyCodeDialog } from './SafetyCodeDialog'
 
 /** Close enough to the end to follow new messages down. */
@@ -33,6 +36,19 @@ const HAND_MS = 300
 const newestRow = (messages: Shown[]) => messages.reduce((newest, shown) => (shown.kind === 'row' && shown.row.id > newest ? shown.row.id : newest), '')
 
 const isNearEnd = (box: HTMLElement) => box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX
+
+/** What a screen reader is told of the messages that came after `upTo`: what one says, or how many. */
+function arrivalText(t: TFunction, messages: Shown[], upTo: string, name: string): string {
+  const came = messages.filter((shown) => shown.kind === 'row' && !shown.row.mine && shown.row.id > upTo)
+  const [one] = came
+  if (came.length > 1) return t('messages.thread.newMessages', { count: came.length })
+  if (one?.kind !== 'row') return ''
+  const { readout } = one
+  if (readout.status !== 'ok') return t('messages.thread.newFrom', { name })
+  const { payload } = readout
+  if (payload.type === 'retention') return retentionSentence(t, { value: payload.value, mine: false, name })
+  return t('messages.thread.newFromSaying', { name, text: payloadLine(t, payload) })
+}
 
 const isRemote = (conversation: Conversation | null, myHandle: string) =>
   !!conversation?.with.handle && serverOf(conversation.with.handle) !== serverOf(myHandle)
@@ -51,12 +67,18 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   const [retentionOpen, setRetentionOpen] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const list = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLOListElement>(null)
   const nearEnd = useRef(true)
   // The same, for what shows by it: the way back to the end, and what counts as read.
   const [atEnd, setAtEnd] = useState(true)
   // The newest message when the person scrolled up: they haven't seen what came after it.
   const [seenUpTo, setSeenUpTo] = useState('')
+  // The newest message a screen reader knows of, and what it is told of it: one
+  // that comes with the thread at its end is in view, and nothing else says so.
+  const [told, setTold] = useState<{ upTo: string; text: string } | null>(null)
+  const newest = newestRow(state.messages)
+  if (state.status === 'ready' && conversation && (told === null || newest > told.upTo))
+    setTold({ upTo: newest, text: told && atEnd ? arrivalText(t, state.messages, told.upTo, actorName(conversation.with)) : '' })
   const lastCount = useRef(0)
   const lastOne = useRef<string | undefined>(undefined)
   const lastFirst = useRef<string | undefined>(undefined)
@@ -91,11 +113,13 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
     const first = lastFirst.current
     const olderCame = first !== undefined && state.messages[0]?.id !== first && state.messages.some((shown) => shown.id === first)
     const grew = state.messages.length > lastCount.current
+    // As many as before, and one of them says more: why it wasn't sent, or a reaction to it.
+    const taller = box.scrollHeight > place.current.height
     // One that failed stays last, whatever comes: it's new only once.
     const last = state.messages.at(-1)
     const ownNew = last?.kind === 'outgoing' && last.id !== lastOne.current
     if (olderCame && !ownNew) box.scrollTop = place.current.top + box.scrollHeight - place.current.height
-    else if ((grew && nearEnd.current) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
+    else if ((nearEnd.current && (grew || taller)) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
     lastCount.current = state.messages.length
     lastOne.current = last?.id
     lastFirst.current = state.messages[0]?.id
@@ -130,6 +154,10 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         place.current = { top: Math.max(0, place.current.top + view.current.height - now), height: box.scrollHeight }
         view.current = { height: now, since: performance.now() }
         putBack(box)
+      } else if (nearEnd.current && box.scrollHeight > place.current.height) {
+        // A message got taller by itself (it couldn't be copied, and says so): the end stays in view.
+        box.scrollTop = box.scrollHeight
+        place.current = { top: box.scrollTop, height: box.scrollHeight }
       }
       // More room, or messages that expired, can bring the end into view with nothing scrolled to tell of it.
       if (nearEnd.current || !isNearEnd(box)) return
@@ -176,10 +204,13 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
     work().catch(setActionError)
   }
 
+  // A request is the other person's to answer first, in what it keeps too.
+  const canSetRetention = conversation.state === 'accepted' && !conversation.blockedByMe
+  const keeps = retentionNow(t, conversation.messageRetention)
+
   const menu: MenuItem[] = [
     { id: 'safety', label: t('messages.thread.safetyCode'), icon: 'shield', onSelect: () => setSafetyOpen(true) },
-    // A request is the other person's to answer first, in what it keeps too.
-    ...(conversation.state === 'accepted' && !conversation.blockedByMe
+    ...(canSetRetention
       ? [{ id: 'retention', label: t('messages.retention.menu'), icon: 'clock' as const, onSelect: () => setRetentionOpen(true) }]
       : []),
     conversation.blockedByMe
@@ -267,6 +298,16 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           <p className={styles.e2eeNote}>
             <Icon name="lock" size={14} /> {t('messages.thread.e2ee')}
           </p>
+          {keeps && (
+            <p className={styles.e2eeNote}>
+              <Icon name="clock" size={14} /> {keeps}{' '}
+              {canSetRetention && (
+                <button type="button" className={`${styles.linkButton} ${styles.noteButton}`} onClick={() => setRetentionOpen(true)}>
+                  {t('messages.retention.change')}
+                </button>
+              )}
+            </p>
+          )}
           {state.hasOlder && (
             <Button variant="secondary" size="sm" className={styles.older} disabled={state.olderStatus === 'loading'} onClick={() => void thread.loadOlder()}>
               {state.olderStatus === 'failed' ? t('app.retry') : t('messages.thread.older')}
@@ -307,7 +348,8 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         )}
         {/* Stays in the page, empty, so screen readers hear it when it fills. */}
         <p role="status" className="visually-hidden">
-          {unseen > 0 ? t('messages.thread.newMessages', { count: unseen }) : ''}
+          {/* An element of its own per message: the same words twice are still news. */}
+          {unseen > 0 ? t('messages.thread.newMessages', { count: unseen }) : <span key={told?.upTo}>{told?.text}</span>}
         </p>
       </div>
 
@@ -353,7 +395,7 @@ function Messages({
   remote,
   locale,
 }: {
-  ref: Ref<HTMLDivElement>
+  ref: Ref<HTMLOListElement>
   accepted: boolean
   canReact: boolean
   messages: Shown[]
@@ -364,13 +406,14 @@ function Messages({
 }) {
   const dayOf = (shown: Shown) => new Date(shown.kind === 'row' ? shown.row.createdAt : shown.outgoing.startedAt)
   return (
-    <div ref={ref} className={styles.messages}>
+    // Safari takes a list with no bullets for no list, unless told.
+    <ol ref={ref} role="list" className={styles.messages}>
       {messages.map((shown, i) => {
         const at = dayOf(shown)
         const newDay = i === 0 || dayOf(messages[i - 1]).toDateString() !== at.toDateString()
         return (
           <Fragment key={shown.id}>
-            {newDay && <p className={styles.day}>{formatDaySeparator(at.toISOString(), locale)}</p>}
+            {newDay && <li className={styles.day}>{formatDaySeparator(at.toISOString(), locale)}</li>}
             {shown.kind === 'row' && shown.readout.status === 'ok' && shown.readout.payload.type === 'retention' ? (
               <RetentionLine value={shown.readout.payload.value} mine={shown.row.mine} name={name} />
             ) : (
@@ -379,7 +422,7 @@ function Messages({
           </Fragment>
         )
       })}
-    </div>
+    </ol>
   )
 }
 

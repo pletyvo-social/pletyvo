@@ -17,6 +17,12 @@ export function retentionChoice(t: TFunction, value: string): string {
   return time === null ? t('messages.retention.never') : t('messages.retention.after', { time })
 }
 
+/** How long the chat keeps what is sent now, as its start says it; null where it keeps messages. */
+export function retentionNow(t: TFunction, value: string): string | null {
+  const time = retentionTime(t, value)
+  return time === null ? null : t('messages.retention.now', { time })
+}
+
 /** What a change of retention says in the chat, and in the list. */
 export function retentionSentence(t: TFunction, { value, mine, name }: { value: string; mine: boolean; name: string }): string {
   const time = retentionTime(t, value)

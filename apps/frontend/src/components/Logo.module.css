@@ -1,6 +1,8 @@
+/* Where the header is too narrow for all of it, the wordmark gets smaller. */
 .logo {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   min-height: 44px;
   color: var(--color-text);
 }
@@ -12,6 +14,7 @@
 
 .mark {
   display: block;
+  max-width: 100%;
   background: currentColor;
   mask-repeat: no-repeat;
   mask-size: contain;

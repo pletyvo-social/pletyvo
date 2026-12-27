@@ -9,14 +9,13 @@ import { LoadState } from '../../components/LoadState'
 import type { Device } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
 import { useConversations } from '../../lib/messages/conversations'
-import { previewOf } from '../../lib/messages/files'
-import { messagePlainText } from '../../lib/messages/markdown'
 import { type Preview, usePreviews, wantPreview } from '../../lib/messages/previews'
 import { useUnreadMessages } from '../../lib/messages/unread'
 import { formatListTime } from '../../lib/time'
 import { actorName } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { NewConversationDialog } from './NewConversationDialog'
+import { payloadLine } from './payloadLine'
 import { retentionSentence } from './retentionText'
 import styles from './Messages.module.css'
 
@@ -123,13 +122,12 @@ function previewText(preview: Preview | undefined, conversation: Conversation, t
   // Its time is up: the server deletes it within a minute.
   if (!preview || (preview.expiresAt !== null && Date.parse(preview.expiresAt) <= Date.now())) return conversation.with.handle ?? ''
   const { readout } = preview
-  if (readout.status === 'ok' && readout.payload.type === 'retention')
-    return retentionSentence(t, { value: readout.payload.value, mine: preview.mine, name: actorName(conversation.with) })
   let text: string
-  if (readout.status === 'ok' && readout.payload.type === 'text') {
-    const files = readout.payload.attachments.filter((file) => previewOf(file) === null).length
-    text = messagePlainText(readout.payload.text) || t('messages.list.files', { count: files })
-  } else if (readout.status === 'ok' && readout.payload.type === 'sticker') text = t('stickers.one')
+  if (readout.status === 'ok') {
+    const { payload } = readout
+    if (payload.type === 'retention') return retentionSentence(t, { value: payload.value, mine: preview.mine, name: actorName(conversation.with) })
+    text = payloadLine(t, payload)
+  }
   else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
   else if (readout.status === 'waiting') text = t('messages.list.encrypted')
   else text = t('messages.list.unreadable')

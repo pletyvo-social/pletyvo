@@ -3,6 +3,7 @@ import {
   CHECK_EVERY_MS,
   RELOAD_GUARD_MS,
   RELOADED_AT_KEY,
+  STAYED_MS,
   VISIBLE_CHECK_MS,
   checkDue,
   hasUnsentText,
@@ -150,6 +151,17 @@ describe('startAppUpdates', () => {
     reloadForUpdate()
     worker.takeOver()
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads when asked again by a person who chose to stay the first time, with something unsent', async () => {
+    await open()
+    worker.takeOver()
+    // The browser asked before it left the page (lib/messages/thread.ts), and the answer was no.
+    reloadForUpdate()
+    expect(reload).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(STAYED_MS)
+    reloadForUpdate()
+    expect(reload).toHaveBeenCalledTimes(2)
   })
 
   it("doesn't reload by itself again within a minute of the last time, but the button still does", async () => {

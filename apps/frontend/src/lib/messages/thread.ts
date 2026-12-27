@@ -2,6 +2,7 @@ import type { StickerRef } from '../stickers'
 import type { AccountRecord } from '@pletyvo/e2ee'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError } from '../api'
+import { holdUpdates } from '../appUpdate'
 import { ownKeysReplaced } from '../e2ee/account'
 import {
   type ChatKeys,
@@ -207,6 +208,7 @@ export class Thread {
     for (const outgoing of [...this.outgoing.values()].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)))
       messages.push({ kind: 'outgoing', id: `outgoing:${outgoing.clientId}`, outgoing })
     this.set({ ...change, messages })
+    askWhileUndelivered()
     const newest = rows.at(-1)
     if (newest) {
       const readout = this.readouts.get(newest.id)
@@ -221,6 +223,11 @@ export class Thread {
     if (!pick) return shown
     const others = shown.filter((reaction) => !reaction.mine)
     return pick.emoji ? [...others, { emoji: pick.emoji, mine: true }] : others
+  }
+
+  /** Whether a message of the person's own is on its way, or was refused. */
+  hasUndelivered(): boolean {
+    return this.outgoing.size > 0
   }
 
   private get conversation(): Conversation {
@@ -699,7 +706,29 @@ let threads = new Map<string, Thread>()
 onSignedOut(() => {
   for (const thread of threads.values()) thread.dispose()
   threads = new Map()
+  askWhileUndelivered()
 })
+
+/*
+ * A message not delivered yet is in this page's memory only, never stored
+ * (a copy on the disk wouldn't be encrypted). So closing or reloading the
+ * page asks first while there is one, and the app doesn't reload by itself
+ * for a new version. The browser shows the question, in its own words.
+ */
+const undelivered = () => [...threads.values()].some((thread) => thread.hasUndelivered())
+const askFirst = (event: BeforeUnloadEvent) => event.preventDefault()
+let asking = false
+
+/** Listens only while there is something to lose: browsers keep a page with such a listener out of their back cache. */
+function askWhileUndelivered(): void {
+  const ask = undelivered()
+  if (ask === asking) return
+  asking = ask
+  if (ask) window.addEventListener('beforeunload', askFirst)
+  else window.removeEventListener('beforeunload', askFirst)
+}
+
+holdUpdates(undelivered)
 
 /** The thread of conversation `id` on `device`: the same one while the device is. */
 export function threadOf(id: string, device: Device): Thread {
@@ -708,6 +737,7 @@ export function threadOf(id: string, device: Device): Thread {
   known?.dispose()
   const thread = new Thread(id, device)
   threads.set(id, thread)
+  askWhileUndelivered()
   return thread
 }
 
