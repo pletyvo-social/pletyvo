@@ -15,6 +15,13 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 - `src/theme/` — colour themes.
 - `src/i18n/` — translations (`uk`, `en`).
 
+## Styles
+
+CSS Modules beside the component: `Name.module.scss` or `Name.module.css`. Vite
+compiles SCSS with `sass-embedded`, kept at 1.x: Vite 8 doesn't accept Sass 2.
+Anything a theme changes stays a CSS custom property (below): Sass variables
+are gone after the build, so they can't follow the chosen scheme.
+
 ## Themes
 
 All colours are CSS custom properties (`--color-*`, see `src/theme/tokens.css`).

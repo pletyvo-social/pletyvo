@@ -79,6 +79,15 @@ describe('MessageBubble menu', () => {
     )
   }
 
+  it('ends a text with its time, and gives files a line for it', () => {
+    const bubble = () => host.querySelector<HTMLElement>('[data-mine]')!.firstElementChild as HTMLElement
+    render(shownRow(true, ok('Hi')))
+    expect(bubble().hasAttribute('data-tail')).toBe(true)
+    expect(bubble().style.getPropertyValue('--time-ch')).toBe(String(bubble().querySelector('time')!.textContent!.length))
+    render(shownRow(true, ok('Hi', [{ id: 'f1', name: 'notes.pdf', size: 3, type: 'application/pdf' } as FileRef])))
+    expect(bubble().hasAttribute('data-tail')).toBe(false)
+  })
+
   it('waits for acceptance before contacting the remote sticker server', () => {
     const id = '00000000-0000-4000-8000-000000000001'
     const shown = shownRow(false, {

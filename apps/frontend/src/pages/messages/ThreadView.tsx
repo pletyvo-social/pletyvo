@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
@@ -24,6 +24,11 @@ import { SafetyCodeDialog } from './SafetyCodeDialog'
 /** Close enough to the end to follow new messages down. */
 const NEAR_END_PX = 120
 
+/** The newest message the server has, of those shown; ids go by time. */
+const newestRow = (messages: Shown[]) => messages.reduce((newest, shown) => (shown.kind === 'row' && shown.row.id > newest ? shown.row.id : newest), '')
+
+const isNearEnd = (box: HTMLElement) => box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX
+
 const isRemote = (conversation: Conversation | null, myHandle: string) =>
   !!conversation?.with.handle && serverOf(conversation.with.handle) !== serverOf(myHandle)
 
@@ -41,34 +46,74 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   const [retentionOpen, setRetentionOpen] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const nearEnd = useRef(true)
+  // The same, for what shows by it: the way back to the end, and what counts as read.
+  const [atEnd, setAtEnd] = useState(true)
+  // The newest message when the person scrolled up: they haven't seen what came after it.
+  const [seenUpTo, setSeenUpTo] = useState('')
   const lastCount = useRef(0)
+  const lastOne = useRef<string | undefined>(undefined)
+  const lastFirst = useRef<string | undefined>(undefined)
+  // Where the thread was scrolled to last, and how tall all of it was then.
+  const place = useRef({ top: 0, height: 0 })
 
   useEffect(() => {
     setShownConversation(id)
     return () => setShownConversation(null)
   }, [id])
 
-  // Read once it's in view, and again as messages come while it is.
+  // Read once it's in view, and again as messages come while it is. Scrolled
+  // up, the person doesn't see the new ones: those wait until they're back at the end.
   useEffect(() => {
-    if (state.status !== 'ready') return
+    if (state.status !== 'ready' || !atEnd) return
     const read = () => {
       if (document.visibilityState === 'visible') void thread.markRead()
     }
     read()
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
-  }, [thread, state.status, state.messages])
+  }, [thread, state.status, state.messages, atEnd])
 
-  // Follow new messages down, unless the person scrolled up to read.
+  // Follow new messages down, unless the person scrolled up to read. Older
+  // ones come in above: what was in view stays there (Safari doesn't see to it).
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box) return
+    const first = lastFirst.current
+    const olderCame = first !== undefined && state.messages[0]?.id !== first && state.messages.some((shown) => shown.id === first)
     const grew = state.messages.length > lastCount.current
-    const ownNew = state.messages.at(-1)?.kind === 'outgoing'
-    if ((grew && nearEnd.current) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
+    // One that failed stays last, whatever comes: it's new only once.
+    const last = state.messages.at(-1)
+    const ownNew = last?.kind === 'outgoing' && last.id !== lastOne.current
+    if (olderCame && !ownNew) box.scrollTop = place.current.top + box.scrollHeight - place.current.height
+    else if ((grew && nearEnd.current) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
     lastCount.current = state.messages.length
+    lastOne.current = last?.id
+    lastFirst.current = state.messages[0]?.id
+    place.current = { top: box.scrollTop, height: box.scrollHeight }
   }, [state.messages])
+
+  // The keyboard, or a longer answer in the field, takes height from the
+  // thread: the message at its lower edge stays there.
+  const shown = conversation !== null
+  useEffect(() => {
+    const box = scroller.current
+    if (!shown || !box || typeof ResizeObserver === 'undefined') return
+    let height = box.clientHeight
+    const observer = new ResizeObserver(() => {
+      const now = box.clientHeight
+      if (now !== height) box.scrollTop = nearEnd.current ? box.scrollHeight : Math.max(0, place.current.top + height - now)
+      height = now
+      // More room, or messages that expired, can bring the end into view with nothing scrolled to tell of it.
+      if (nearEnd.current || !isNearEnd(box)) return
+      nearEnd.current = true
+      setAtEnd(true)
+    })
+    observer.observe(box)
+    if (list.current) observer.observe(list.current)
+    return () => observer.disconnect()
+  }, [shown])
 
   if (!conversation)
     return (
@@ -76,6 +121,20 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
         <LoadState failed={state.status === 'failed'} message={messagingErrorText(state.error)} onRetry={() => void thread.open()} />
       </section>
     )
+
+  const unseen = atEnd ? 0 : state.messages.filter((shown) => shown.kind === 'row' && !shown.row.mine && shown.row.id > seenUpTo).length
+  const toEnd = (button: HTMLButtonElement) => {
+    const box = scroller.current
+    if (!box) return
+    // The button goes once there. Focus it had from the keyboard goes to the thread, not to the top of the page.
+    if (document.activeElement === button) {
+      box.tabIndex = -1
+      box.addEventListener('blur', () => box.removeAttribute('tabindex'), { once: true })
+      box.focus({ preventScroll: true })
+    }
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    box.scrollTo({ top: box.scrollHeight, behavior: still ? 'auto' : 'smooth' })
+  }
 
   const other = conversation.with
   const name = actorName(other)
@@ -145,43 +204,73 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
           </p>
         )}
       </div>
-      <div
-        className={styles.scroller}
-        ref={scroller}
-        onScroll={(e) => {
-          const box = e.currentTarget
-          nearEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_END_PX
-        }}
-        // A picture that loads makes the thread taller: stay at the end if there.
-        onLoadCapture={(e) => {
-          if (nearEnd.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight
-        }}
-      >
-        <p className={styles.e2eeNote}>
-          <Icon name="lock" size={14} /> {t('messages.thread.e2ee')}
+      <div className={styles.scrollArea}>
+        <div
+          className={styles.scroller}
+          ref={scroller}
+          onScroll={(e) => {
+            const box = e.currentTarget
+            const near = isNearEnd(box)
+            nearEnd.current = near
+            place.current = { top: box.scrollTop, height: box.scrollHeight }
+            if (near === atEnd) return
+            setAtEnd(near)
+            if (!near) setSeenUpTo(newestRow(state.messages))
+          }}
+          // A picture that loads makes the thread taller: stay at the end if there.
+          onLoadCapture={(e) => {
+            if (nearEnd.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight
+          }}
+        >
+          <p className={styles.e2eeNote}>
+            <Icon name="lock" size={14} /> {t('messages.thread.e2ee')}
+          </p>
+          {state.hasOlder && (
+            <Button variant="secondary" size="sm" className={styles.older} disabled={state.olderStatus === 'loading'} onClick={() => void thread.loadOlder()}>
+              {state.olderStatus === 'failed' ? t('app.retry') : t('messages.thread.older')}
+            </Button>
+          )}
+          {state.status === 'ready' && state.messages.length === 0 && conversation.state !== 'request_received' && (
+            <p className={styles.threadEmpty}>{t('messages.thread.empty', { name })}</p>
+          )}
+          {state.status === 'failed' && <LoadState failed message={messagingErrorText(state.error, { remote })} onRetry={() => void thread.open()} />}
+          <Messages
+            ref={list}
+            accepted={conversation.state === 'accepted'}
+            canReact={conversation.state === 'accepted' && !conversation.blockedByMe}
+            messages={state.messages}
+            thread={thread}
+            name={name}
+            remote={remote}
+            locale={locale}
+          />
+          {state.refreshing && state.messages.length === 0 && <LoadState failed={false} onRetry={() => void thread.open()} />}
+        </div>
+        {!atEnd && (
+          <button
+            type="button"
+            className={styles.latest}
+            aria-label={unseen > 0 ? t('messages.thread.latestNew', { count: unseen }) : t('messages.thread.latest')}
+            // As with Send: the field keeps focus, and a phone its keyboard.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => toEnd(e.currentTarget)}
+          >
+            <Icon name="chevronDown" size={20} />
+            {unseen > 0 && (
+              <span className={styles.latestCount} aria-hidden="true">
+                {unseen > 99 ? '99+' : unseen}
+              </span>
+            )}
+          </button>
+        )}
+        {/* Stays in the page, empty, so screen readers hear it when it fills. */}
+        <p role="status" className="visually-hidden">
+          {unseen > 0 ? t('messages.thread.newMessages', { count: unseen }) : ''}
         </p>
-        {state.hasOlder && (
-          <Button variant="secondary" size="sm" className={styles.older} disabled={state.olderStatus === 'loading'} onClick={() => void thread.loadOlder()}>
-            {state.olderStatus === 'failed' ? t('app.retry') : t('messages.thread.older')}
-          </Button>
-        )}
-        {state.status === 'ready' && state.messages.length === 0 && conversation.state !== 'request_received' && (
-          <p className={styles.threadEmpty}>{t('messages.thread.empty', { name })}</p>
-        )}
-        {state.status === 'failed' && <LoadState failed message={messagingErrorText(state.error, { remote })} onRetry={() => void thread.open()} />}
-        <Messages
-          accepted={conversation.state === 'accepted'}
-          canReact={conversation.state === 'accepted' && !conversation.blockedByMe}
-          messages={state.messages}
-          thread={thread}
-          name={name}
-          remote={remote}
-          locale={locale}
-        />
-        {state.refreshing && state.messages.length === 0 && <LoadState failed={false} onRetry={() => void thread.open()} />}
       </div>
 
       <MessageComposer
+        conversationId={id}
         onSend={(text, files, sticker) => thread.send(text, files, sticker)}
         disabledReason={disabledReason}
         noFilesReason={noFilesText(conversation.state)}
@@ -213,6 +302,7 @@ function recordProblem(error: unknown, remote: boolean): { text: string; blocks:
 }
 
 function Messages({
+  ref,
   accepted,
   canReact,
   messages,
@@ -221,6 +311,7 @@ function Messages({
   remote,
   locale,
 }: {
+  ref: Ref<HTMLDivElement>
   accepted: boolean
   canReact: boolean
   messages: Shown[]
@@ -231,7 +322,7 @@ function Messages({
 }) {
   const dayOf = (shown: Shown) => new Date(shown.kind === 'row' ? shown.row.createdAt : shown.outgoing.startedAt)
   return (
-    <div className={styles.messages}>
+    <div ref={ref} className={styles.messages}>
       {messages.map((shown, i) => {
         const at = dayOf(shown)
         const newDay = i === 0 || dayOf(messages[i - 1]).toDateString() !== at.toDateString()

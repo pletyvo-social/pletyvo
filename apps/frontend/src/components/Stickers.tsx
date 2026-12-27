@@ -92,11 +92,14 @@ export function StickerPicker({
   onPick,
   onEmoji,
   warn = false,
+  className,
 }: {
   disabled?: boolean
   onPick?: (s: Sticker) => void
   onEmoji?: (emoji: string) => void
   warn?: boolean
+  /** On the button, with its own. */
+  className?: string
 }) {
   const { t } = useTranslation()
   const [panel, setPanel] = useState<{ anchor: DOMRect; dock: Element | null }>()
@@ -170,7 +173,7 @@ export function StickerPicker({
     <>
       <button
         type="button"
-        className={styles.trigger}
+        className={className ? `${styles.trigger} ${className}` : styles.trigger}
         ref={trigger}
         aria-expanded={!!anchor}
         disabled={disabled}

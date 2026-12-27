@@ -34,3 +34,6 @@ allowBuilds:
   # An optional native speed-up of msgpackr (through bullmq, the backend's
   # push queue), built on install; msgpackr works without it.
   msgpackr-extract: false
+  # The file watcher of the pure JavaScript sass, which sass-embedded (the
+  # frontend's SCSS) brings only as a fallback; Vite does its own watching.
+  "@parcel/watcher": false

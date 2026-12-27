@@ -4,7 +4,7 @@ import { createI18n } from '@videojs/react/i18n'
 import { Video, VideoPlayer as Player, VideoSkin } from '@videojs/react/video'
 import { useTranslation } from 'react-i18next'
 import type { Image } from '../lib/views'
-import styles from './VideoTile.module.css'
+import styles from './VideoTile.module.scss'
 
 /*
  * Video.js 10, in a chunk of its own: loaded once a page shows a video

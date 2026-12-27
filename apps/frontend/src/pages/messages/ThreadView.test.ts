@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { Device } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
-import { type Thread, threadOf, type ThreadState, useThread } from '../../lib/messages/thread'
+import { type Shown, type Thread, threadOf, type ThreadState, useThread } from '../../lib/messages/thread'
 import { MyProfileContext, type MyProfileStore } from '../../lib/myProfile'
 import type { ActorSummary } from '../../lib/views'
 import { ThreadView } from './ThreadView'
@@ -48,6 +48,7 @@ const conversationWith = (other: ActorSummary): Conversation => ({
 
 let container: HTMLDivElement
 let root: Root
+let opened: { markRead: ReturnType<typeof vi.fn> }
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -61,7 +62,7 @@ afterEach(() => {
   container.remove()
 })
 
-async function open(other: ActorSummary) {
+async function open(other: ActorSummary, over: Partial<ThreadState> = {}) {
   const state: ThreadState = {
     conversation: conversationWith(other),
     status: 'ready',
@@ -72,11 +73,13 @@ async function open(other: ActorSummary) {
     refreshing: false,
     changed: null,
     recordError: null,
+    ...over,
   }
   const thread = { snapshot: () => state, markRead: vi.fn(async () => {}), open: vi.fn(async () => {}) }
   vi.mocked(threadOf).mockReturnValue(thread as unknown as Thread)
   vi.mocked(useThread).mockReturnValue(state)
   const device = { acceptedRecordOf: () => null } as unknown as Device
+  opened = thread
   await act(async () =>
     root.render(
       createElement(
@@ -99,5 +102,154 @@ describe('ThreadView: the header', () => {
   it('opens the page of a person of another server in the app too, by their address', async () => {
     await open(person('bob', 'b.example', 'Bob'))
     expect(nameLink('Bob')?.getAttribute('href')).toBe('/u/@bob@b.example')
+  })
+})
+
+describe('ThreadView: the place in the thread', () => {
+  // jsdom lays nothing out: the heights are set here.
+  let content = 0
+  let visible = 0
+  let resized: () => void
+  const scroller = () => container.querySelector<HTMLElement>('[class*=scroller]')!
+  const said = (id: string, mine = false) =>
+    ({
+      kind: 'row',
+      id,
+      row: { id, mine, createdAt: '2026-12-01T10:00:00.000Z', attachments: [] },
+      readout: { status: 'waiting' },
+      reactions: [],
+    }) as unknown as Shown
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => content)
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => visible)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const scrollTo = (top: number) => {
+    scroller().scrollTop = top
+    scroller().dispatchEvent(new Event('scroll'))
+  }
+
+  it('stays at the newest message when the keyboard takes part of the height', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('1')] })
+    scrollTo(1400)
+    visible = 300
+    resized()
+    expect(scroller().scrollTop).toBe(2000)
+  })
+
+  it('keeps the last message in view for someone who scrolled up to read', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('1')] })
+    scrollTo(500)
+    visible = 300
+    resized()
+    expect(scroller().scrollTop).toBe(800)
+    scrollTo(800)
+    visible = 600
+    resized()
+    expect(scroller().scrollTop).toBe(500)
+  })
+
+  it('keeps the place when older messages come in above', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('5')] })
+    scrollTo(100)
+    content = 3000
+    await open(person('olena', 'pletyvo.example', 'Olena'), { messages: [said('4'), said('5')] })
+    expect(scroller().scrollTop).toBe(1100)
+  })
+
+  const olena = person('olena', 'pletyvo.example', 'Olena')
+  const jump = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Jump"]')
+  const scrolled = (top: number) => act(async () => scrollTo(top))
+
+  it('reads new messages only once the person is back at the end', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    expect(opened.markRead).toHaveBeenCalled()
+    await scrolled(500)
+    content = 2100
+    await open(olena, { messages: [said('1'), said('2')] })
+    expect(scroller().scrollTop).toBe(500)
+    expect(opened.markRead).not.toHaveBeenCalled()
+    await scrolled(1500)
+    expect(opened.markRead).toHaveBeenCalled()
+  })
+
+  it('offers the way back to the end, with how many of theirs came meanwhile', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('5')] })
+    expect(jump()).toBeNull()
+    await scrolled(500)
+    expect(jump()!.getAttribute('aria-label')).toBe('Jump to the latest message')
+    // Older ones that load above, and the person's own from another device, are not new.
+    await open(olena, { messages: [said('4'), said('5'), said('6'), said('7', true), said('8')] })
+    expect(jump()!.getAttribute('aria-label')).toBe('Jump to 2 new messages')
+    expect(container.querySelector('[role="status"]')!.textContent).toBe('2 new messages')
+    const scrollTo = vi.fn()
+    scroller().scrollTo = scrollTo
+    await act(async () => jump()!.click())
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 2000 }))
+    await scrolled(1400)
+    expect(jump()).toBeNull()
+  })
+
+  it('leaves someone reading where they are when a message comes while one of their own is not sent', async () => {
+    ;[content, visible] = [2000, 600]
+    const failed = {
+      kind: 'outgoing',
+      id: 'x',
+      outgoing: { clientId: 'x', text: 'Hi', files: [], state: 'failed', progress: null, error: null, startedAt: '2026-12-01T10:00:00.000Z' },
+    } as unknown as Shown
+    await open(olena, { messages: [said('1'), failed] })
+    await scrolled(500)
+    await open(olena, { messages: [said('1'), said('2'), failed] })
+    expect(scroller().scrollTop).toBe(500)
+  })
+
+  it('goes to a message just sent, also when older ones come in with it', async () => {
+    ;[content, visible] = [2000, 600]
+    const sent = {
+      kind: 'outgoing',
+      id: 'x',
+      outgoing: { clientId: 'x', text: 'Hi', files: [], state: 'sending', progress: null, error: null, startedAt: '2026-12-01T10:00:00.000Z' },
+    } as unknown as Shown
+    await open(olena, { messages: [said('5')] })
+    await scrolled(100)
+    content = 3100
+    await open(olena, { messages: [said('4'), said('5'), sent] })
+    expect(scroller().scrollTop).toBe(3100)
+  })
+
+  it.each([
+    ['the keyboard closes', () => (visible = 600)],
+    ['messages expire', () => (content = 250)],
+  ])('is at the end once all of the thread fits, though nothing scrolled: %s', async (_, change) => {
+    ;[content, visible] = [500, 300]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(0)
+    expect(jump()).not.toBeNull()
+    await open(olena, { messages: [said('1'), said('2')] })
+    expect(opened.markRead).not.toHaveBeenCalled()
+    change()
+    await act(async () => resized())
+    expect(jump()).toBeNull()
+    expect(opened.markRead).toHaveBeenCalled()
   })
 })
