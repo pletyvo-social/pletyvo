@@ -6,15 +6,22 @@
   border-radius: var(--radius-sm);
   background: #000;
   outline: none;
-}
 
-/*
- * Placed, not only `height: 100%`: Safari takes that from the height the aspect
- * ratio gives, before `max-height`, and the end of a tall video is cut off.
- */
-.box > * {
-  position: absolute;
-  inset: 0;
+  /*
+   * Placed, not only `height: 100%`: Safari takes that from the height the aspect
+   * ratio gives, before `max-height`, and the end of a tall video is cut off.
+   */
+  > * {
+    position: absolute;
+    inset: 0;
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
 }
 
 .poster {
@@ -25,13 +32,11 @@
   border: 0;
   background: none;
   cursor: pointer;
-}
 
-.box img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
+  &:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: -3px;
+  }
 }
 
 .play {
@@ -46,19 +51,14 @@
   background: var(--color-primary);
   color: var(--color-on-primary);
   box-shadow: 0 2px 12px rgb(0 0 0 / 35%);
-}
 
-.play svg {
-  fill: currentColor;
-}
+  svg {
+    fill: currentColor;
+  }
 
-.poster:hover .play {
-  background: var(--color-primary-hover);
-}
-
-.poster:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+  .poster:hover & {
+    background: var(--color-primary-hover);
+  }
 }
 
 /* On the picture itself, whatever the theme. */

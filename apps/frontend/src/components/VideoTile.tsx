@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { formatDuration } from '../lib/time'
 import type { Image } from '../lib/views'
 import { Icon } from './Icon'
-import styles from './VideoTile.module.css'
+import styles from './VideoTile.module.scss'
 
 const load = () => import('./VideoPlayer')
 const VideoPlayer = lazy(load)
