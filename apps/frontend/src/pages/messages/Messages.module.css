@@ -208,8 +208,10 @@
 
 .back {
   display: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  /* A finger's width, in a header no taller for it. */
+  margin: -2px;
   place-items: center;
   color: var(--color-text);
 }
@@ -267,10 +269,59 @@
   display: none;
 }
 
+.scrollArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Back to the newest message, for someone who scrolled up. */
+.latest {
+  position: absolute;
+  right: 14px;
+  bottom: var(--space-3);
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-shadow) 22%, transparent);
+  cursor: pointer;
+}
+
+.latest:hover {
+  background: var(--color-surface-muted);
+}
+
+.latestCount {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-link);
+  color: var(--color-surface);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
 .scroller {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* At its end the thread stops: the page behind doesn't scroll on. */
+  overscroll-behavior: contain;
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -523,6 +574,35 @@
   font-size: 11px;
 }
 
+/* On the colour of one's own bubble the muted text falls under 4.5:1 (3.6 light, 3.4 dark). */
+.bubble[data-mine] :is(.meta, .bubbleMenu, .fileSize) {
+  color: color-mix(in srgb, var(--color-text) 90%, var(--color-badge));
+}
+
+/*
+ * A text that ends in a paragraph has its time and ⋯ on its last line. An
+ * empty box at the end of the paragraph keeps their place, so they go on a
+ * line of their own when that one is full: `--time-ch` is how many characters
+ * the time has, 32px the ⋯ and the gaps. After a list, a quote or a code
+ * block they stay under the text.
+ */
+.bubble[data-tail]:has(> .text > p:last-child) {
+  position: relative;
+}
+
+.bubble[data-tail] > .text > p:last-child::after {
+  content: '';
+  display: inline-block;
+  width: calc(var(--time-ch) * 1ch + 32px);
+  font-size: 11px;
+}
+
+.bubble[data-tail]:has(> .text > p:last-child) > .meta {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 5px;
+}
+
 .bubbleMenu {
   width: 24px;
   height: 24px;
@@ -708,6 +788,14 @@
   background: var(--color-surface-muted);
   color: var(--color-text);
   cursor: pointer;
+}
+
+/* As large as the buttons beside it; its icon has room enough around it, so the gaps go. */
+.composerRow .stickers {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-inline: calc(-1 * var(--space-1));
 }
 
 .field {
@@ -940,6 +1028,11 @@
   .bubble {
     max-width: 78%;
   }
+
+  /* A few messages sit by the field, not at the far end of the screen. */
+  .messages {
+    margin-top: auto;
+  }
 }
 
 @media (max-width: 599px) {
@@ -1013,6 +1106,38 @@
   .code {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     font-size: 16px;
+  }
+}
+
+/* The on-screen keyboard is open: the conversation takes what it leaves in view (lib/fitAboveKeyboard.ts). */
+@media (max-width: 899px) {
+  .messenger[data-keyboard] {
+    position: fixed;
+    top: var(--visible-top);
+    left: 0;
+    right: 0;
+    /* Above the app's header and bottom nav. */
+    z-index: 11;
+    height: var(--visible-h);
+    min-height: 0;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  /* The emoji and sticker panel, with its search in use. */
+  .messenger[data-keyboard] :global(.sticker-dock) > * {
+    max-height: calc(var(--visible-h) * 0.45);
+  }
+}
+
+/* A phone on its side: the keyboard leaves room for the field and a message, not for the header too. */
+@media (max-width: 899px) and (max-height: 450px) {
+  .messenger[data-keyboard] .threadHead {
+    display: none;
+  }
+
+  .messenger[data-keyboard] .scroller {
+    padding-block: var(--space-2);
   }
 }
 

@@ -1,12 +1,14 @@
 import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
 import { isHeic, readHeic } from '../../lib/heic'
 import { insertAtCaret } from '../../lib/insertAtCaret'
+import { changeDraft, draftOf, useDraft } from '../../lib/messages/drafts'
 import { pickProblem } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
+import { sessionGeneration } from '../../lib/session'
 import styles from './Messages.module.css'
 
 /** Longest text a message takes here: well within what one ciphertext holds. */
@@ -16,6 +18,8 @@ export const MESSAGE_MAX = 8000
 const enterSends = () => typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches
 
 type Props = {
+  /** Whose draft it is: what isn't sent stays for when the conversation is opened again. */
+  conversationId: string
   onSend: (text: string, files: File[], sticker?: import('../../lib/stickers').StickerRef) => void
   /** Why nothing can be sent now; the field stays, disabled. */
   disabledReason?: string
@@ -24,11 +28,10 @@ type Props = {
 }
 
 /** The field under a conversation: text, files, send. */
-export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props) {
+export function MessageComposer({ conversationId, onSend, disabledReason, noFilesReason }: Props) {
   const { t, i18n } = useTranslation()
-  const [text, setText] = useState('')
-  const [files, setFiles] = useState<File[]>([])
-  const [waiting, setWaiting] = useState(0)
+  const { text, files, preparing: waiting } = useDraft(conversationId)
+  const change = (to: Parameters<typeof changeDraft>[1]) => changeDraft(conversationId, to)
   const preparing = waiting > 0
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -40,16 +43,12 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
   const send = () => {
     if (!canSend) return
     onSend(text.trim(), files)
-    setText('')
-    setFiles([])
+    change({ text: '', files: [] })
     setProblem(null)
   }
 
-  // The files as they are once a HEIC photo is ready: others may be removed meanwhile.
-  const current = useRef(files)
-  useEffect(() => {
-    current.current = files
-  }, [files])
+  // The draft as it is once a HEIC photo is ready: files may be removed meanwhile.
+  const now = () => draftOf(conversationId)
   // What is picked while a HEIC photo is prepared goes in after it.
   const turn = useRef<Promise<void>>(Promise.resolve())
 
@@ -59,24 +58,24 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
     if (!fits(picked.map((file) => (isHeic(file) ? { size: 0 } : file)))) return
     setProblem(null)
     if (!preparing && !picked.some(isHeic)) return add(picked)
-    setWaiting((n) => n + 1)
+    const session = sessionGeneration()
+    change({ preparing: now().preparing + 1 })
     turn.current = turn.current.then(async () => {
       const ready: File[] = []
       // One that can't be read still goes, as the file it is.
       for (const file of picked) ready.push(isHeic(file) ? ((await readHeic(file)) ?? file) : file)
-      setWaiting((n) => n - 1)
+      // Signed out meanwhile: the draft went with that.
+      if (sessionGeneration() !== session) return
+      change({ preparing: now().preparing - 1 })
       if (fits(ready)) add(ready)
     })
   }
 
-  const add = (more: File[]) => {
-    current.current = [...current.current, ...more]
-    setFiles(current.current)
-  }
+  const add = (more: File[]) => change({ files: [...now().files, ...more] })
 
   /** Whether `more` can go in too; if not, says why. */
   const fits = (more: { size: number }[]): boolean => {
-    const found = pickProblem([...current.current, ...more])
+    const found = pickProblem([...now().files, ...more])
     if (found === 'tooMany') setProblem(t('messages.composer.tooMany', { count: MAX_ATTACHMENTS }))
     if (found === 'tooLarge') setProblem(t('messages.errors.tooLarge'))
     return !found
@@ -111,7 +110,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
                 type="button"
                 className={styles.iconButton}
                 aria-label={t('messages.composer.remove', { name: file.name })}
-                onClick={() => setFiles((now) => now.filter((_, j) => j !== i))}
+                onClick={() => change({ files: files.filter((_, j) => j !== i) })}
               >
                 <Icon name="close" size={16} />
               </button>
@@ -155,7 +154,7 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
           maxLength={MESSAGE_MAX}
           disabled={disabled}
           placeholder={t('messages.composer.placeholder')}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => change({ text: e.target.value })}
           // A pasted picture (a screenshot, say) is attached, as in the post composer; text pastes as text.
           onPaste={(e) => {
             if (noFilesReason !== undefined) return
@@ -172,14 +171,22 @@ export function MessageComposer({ onSend, disabledReason, noFilesReason }: Props
           }}
         />
         <StickerPicker
+          className={styles.stickers}
           disabled={disabled}
           onPick={(s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })}
           onEmoji={(emoji) => {
             const value = field.current && insertAtCaret(field.current, emoji, MESSAGE_MAX)
-            if (value != null) setText(value)
+            if (value != null) change({ text: value })
           }}
         />
-        <button type="submit" className={styles.send} disabled={!canSend} aria-label={t('messages.composer.send')}>
+        <button
+          type="submit"
+          className={styles.send}
+          disabled={!canSend}
+          aria-label={t('messages.composer.send')}
+          // The field keeps focus, and a phone its keyboard open, for the next message.
+          onMouseDown={(e) => e.preventDefault()}
+        >
           <span className={styles.sendText}>{t('messages.composer.send')}</span>
           <span className={styles.sendIcon}>
             <Icon name="send" size={20} />

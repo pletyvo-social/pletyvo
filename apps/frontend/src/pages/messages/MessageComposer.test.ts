@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { readHeic } from '../../lib/heic'
+import { clearSession } from '../../lib/session'
 import { heic, jpeg } from '../../test/pictures'
 import { MessageComposer } from './MessageComposer'
 
@@ -20,8 +21,12 @@ describe('MessageComposer paste', () => {
   let host: HTMLDivElement
   let root: Root
   let onSend: ReturnType<typeof vi.fn<(text: string, files: File[]) => void>>
+  // A conversation of its own for each test: drafts outlive the field.
+  let chat = 0
+  const conversationId = () => `c${chat}`
 
   beforeEach(() => {
+    chat++
     onSend = vi.fn<(text: string, files: File[]) => void>()
     host = document.createElement('div')
     document.body.append(host)
@@ -33,8 +38,9 @@ describe('MessageComposer paste', () => {
     host.remove()
   })
 
-  function render(props: { noFilesReason?: string; disabledReason?: string } = {}) {
-    act(() => root.render(createElement(MessageComposer, { onSend, ...props })))
+  function render(props: { noFilesReason?: string; disabledReason?: string; conversationId?: string } = {}) {
+    const id = props.conversationId ?? conversationId()
+    act(() => root.render(createElement(MessageComposer, { key: id, onSend, ...props, conversationId: id })))
   }
 
   const field = () => host.querySelector('textarea')!
@@ -50,6 +56,64 @@ describe('MessageComposer paste', () => {
     })
     return notPrevented
   }
+
+  it('leaves focus in the field when the send button is pressed, so a phone keeps its keyboard', () => {
+    render()
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    paste([picture()])
+    act(() => void host.querySelector('button[type="submit"]')!.dispatchEvent(press))
+    expect(press.defaultPrevented).toBe(true)
+  })
+
+  function type(text: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), text)
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('keeps what is not sent for when the conversation is opened again, and only there', () => {
+    render()
+    type('Half a thought')
+    paste([picture('shot.png')])
+    render({ conversationId: 'another' })
+    expect(field().value).toBe('')
+    expect(chips()).toEqual([])
+    render()
+    expect(field().value).toBe('Half a thought')
+    expect(chips()).toEqual(['shot.png'])
+  })
+
+  it('keeps nothing of what was sent', () => {
+    render()
+    type('Hello')
+    act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    render({ conversationId: 'another' })
+    render()
+    expect(field().value).toBe('')
+  })
+
+  it('adds a HEIC photo to the draft when the conversation was left while it was prepared', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    render({ conversationId: 'another' })
+    await act(async () => finish(jpeg('IMG_1.jpg')))
+    expect(chips()).toEqual([])
+    render()
+    expect(chips()).toEqual(['IMG_1.jpg'])
+  })
+
+  it('drops a photo that is ready only after the person signed out', async () => {
+    let finish: (file: File | null) => void = () => undefined
+    vi.mocked(readHeic).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render()
+    paste([heic()])
+    act(() => clearSession())
+    await act(async () => finish(jpeg('IMG_1.jpg')))
+    expect(chips()).toEqual([])
+  })
 
   it('attaches a pasted picture, and sends it', () => {
     render()

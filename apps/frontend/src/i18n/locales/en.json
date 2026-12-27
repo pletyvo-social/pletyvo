@@ -1348,6 +1348,11 @@
       "unblock": "Unblock",
       "e2ee": "End-to-end encrypted: only you and the person you write with can read these messages. Servers see who writes to whom and when, not what.",
       "older": "Show earlier messages",
+      "latest": "Jump to the latest message",
+      "latestNew_one": "Jump to {{count}} new message",
+      "latestNew_other": "Jump to {{count}} new messages",
+      "newMessages_one": "{{count}} new message",
+      "newMessages_other": "{{count}} new messages",
       "empty": "No messages with {{name}} yet. Say hello.",
       "acceptFirst": "Accept {{name}}'s new keys above to write."
     },

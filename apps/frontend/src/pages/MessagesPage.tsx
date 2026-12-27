@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { LoadState } from '../components/LoadState'
 import { loadE2ee, useE2ee } from '../lib/e2ee/account'
 import type { Device } from '../lib/e2ee/device'
+import { fitAboveKeyboard } from '../lib/fitAboveKeyboard'
 import { ConversationList } from './messages/ConversationList'
 import { messagingErrorText } from './messages/errors'
 import styles from './messages/Messages.module.css'
@@ -39,8 +40,13 @@ export function MessagesPage() {
 
 function Messenger({ device, conversationId }: { device: Device; conversationId?: string }) {
   const { t } = useTranslation()
+  const box = useRef<HTMLElement>(null)
+  const open = conversationId !== undefined
+  useEffect(() => {
+    if (open && box.current) return fitAboveKeyboard(box.current)
+  }, [open])
   return (
-    <main className={styles.messenger} data-open={conversationId ? '' : undefined}>
+    <main ref={box} className={styles.messenger} data-open={conversationId ? '' : undefined}>
       <ConversationList device={device} selected={conversationId} />
       {conversationId ? (
         <ThreadView key={conversationId} device={device} id={conversationId} />

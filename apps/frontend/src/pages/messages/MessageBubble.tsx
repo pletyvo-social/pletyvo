@@ -1,7 +1,7 @@
 import { QuickReactions, ReactionChips } from '../../components/Reactions'
 import { EmojiGrid } from '../../components/EmojiGrid'
 import { Sheet, SentSticker } from '../../components/Stickers'
-import { useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
@@ -146,6 +146,9 @@ export function MessageBubble({
         className={styles.bubble}
         data-mine={mine || undefined}
         data-notice={notice ? '' : undefined}
+        // A text alone ends with its time, on its last line (Messages.module.css).
+        data-tail={said && said.attachments.length === 0 ? '' : undefined}
+        style={{ '--time-ch': time.length } as CSSProperties}
         onPointerDown={hasMenu ? (e) => (press.current = { pointer: e.pointerType, menuWasOpen: menuOpen }) : undefined}
         onContextMenu={
           hasMenu
