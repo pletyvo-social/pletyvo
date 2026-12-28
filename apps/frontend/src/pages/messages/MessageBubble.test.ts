@@ -113,6 +113,18 @@ describe('MessageBubble menu', () => {
     expect(faded()).toBe(false)
   })
 
+  it("keeps a phone's keyboard open when a message that wasn't sent is tried again", () => {
+    const outgoing = { clientId: 'x', text: 'Hi', files: [], sealed: null, progress: null, error: null, startedAt: '2026-12-17T10:00:00.000Z' }
+    render({ kind: 'outgoing', id: 'x', outgoing: { ...outgoing, state: 'failed' } })
+    for (const button of host.querySelectorAll('[role="alert"] button')) {
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      button.dispatchEvent(press)
+      // Otherwise the press takes the focus from the field.
+      expect(press.defaultPrevented).toBe(true)
+    }
+    expect.assertions(2)
+  })
+
   it('waits for acceptance before contacting the remote sticker server', () => {
     const id = '00000000-0000-4000-8000-000000000001'
     const shown = shownRow(false, {

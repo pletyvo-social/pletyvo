@@ -163,10 +163,13 @@ export function StickerPicker({
     const dismiss = (event: Event) => {
       if (!dock.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) setPanel(undefined)
     }
-    document.addEventListener('pointerdown', dismiss)
+    // Once the tap is over: closed as it starts, the field and Send would move
+    // from under the finger, and the tap would miss them. Captured, before what
+    // was tapped in the panel may be gone from it.
+    document.addEventListener('click', dismiss, true)
     return () => {
       observer?.disconnect()
-      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('click', dismiss, true)
     }
   }, [dock])
   return (
@@ -202,6 +205,11 @@ export function StickerPicker({
               role="dialog"
               aria-label={title}
               className={styles.dock}
+              // The search keeps focus when something found is tapped: without it the
+              // tabs come back (Messages.module.css) and the tap would miss.
+              onMouseDown={(e) => {
+                if (!(e.target instanceof HTMLInputElement)) e.preventDefault()
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') close()
                 if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault()

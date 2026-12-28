@@ -357,9 +357,12 @@ export function e2eeNow(): E2eeState {
   return state
 }
 
+/** Where messages stand as far as it's known: unlike `useE2ee`, doesn't have it read. */
+export const useE2eeNow = (): E2eeState => useSyncExternalStore(subscribe, e2eeNow, e2eeNow)
+
 /** Where messages stand on this device; read once, the first time it's asked. */
 export function useE2ee(): E2eeState {
-  const current = useSyncExternalStore(subscribe, e2eeNow, e2eeNow)
+  const current = useE2eeNow()
   useEffect(() => {
     if (!started) void loadE2ee()
   }, [])

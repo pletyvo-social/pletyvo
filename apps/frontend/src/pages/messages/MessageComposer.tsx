@@ -1,6 +1,6 @@
 import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
-import { useId, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
 import { isHeic, readHeic } from '../../lib/heic'
@@ -36,6 +36,13 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const fieldId = useId()
+
+  // A field that opens with a draft has its caret before it: an emoji picked first would go there.
+  useEffect(() => {
+    const end = field.current?.value.length ?? 0
+    field.current?.setSelectionRange(end, end)
+  }, [conversationId])
+
   const disabled = disabledReason !== undefined
   const canSend = !disabled && !preparing && (text.trim() !== '' || files.length > 0)
 

@@ -370,6 +370,11 @@
     bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + var(--space-2));
   }
 
+  /* No bottom menu while a keyboard is open (AppShell). */
+  :global([data-typing]) .actions {
+    bottom: var(--space-2);
+  }
+
   .select {
     height: 46px;
     font-size: 16px;

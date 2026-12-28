@@ -151,6 +151,9 @@ function ConversationRow({
   const other = conversation.with
   const name = actorName(other)
   const unread = conversation.unreadCount
+  // From someone who isn't a friend: who they are, and on which server, comes before what they say.
+  const address = conversation.state === 'request_received' ? other.handle : null
+  const line = conversation.state === 'request_sent' && !preview ? t('messages.list.waitingAnswer') : previewText(preview, conversation, t)
   return (
     <Link
       to={`/messages/${conversation.id}${search}`}
@@ -164,10 +167,10 @@ function ConversationRow({
           <b className={styles.rowName}>{name}</b>
           {conversation.lastMessageAt && <span className={styles.rowTime}>{formatListTime(conversation.lastMessageAt, locale)}</span>}
         </span>
+        {address && <span className={styles.rowAddress}>{address}</span>}
         <span className={styles.rowBottom}>
-          <span className={styles.rowPreview}>
-            {conversation.state === 'request_sent' && !preview ? t('messages.list.waitingAnswer') : previewText(preview, conversation, t)}
-          </span>
+          {/* Not read yet, the line is the address: said above already, it keeps its place empty. */}
+          <span className={styles.rowPreview}>{line === address ? '\u00a0' : line}</span>
           {unread > 0 && (
             <span className={styles.unread}>
               <span aria-hidden="true">{unread > 99 ? '99+' : unread}</span>

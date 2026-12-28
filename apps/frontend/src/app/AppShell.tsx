@@ -12,6 +12,8 @@ import { NotificationPrompt } from '../components/NotificationPrompt'
 import { errorText, signOut } from '../lib/api'
 import { useFriendSummary } from '../lib/friends'
 import { showAppBadge } from '../lib/appBadge'
+import { useE2eeNow } from '../lib/e2ee/account'
+import { useKeyboardOpen } from '../lib/fitAboveKeyboard'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { isAppPath } from '../lib/appPath'
 import { useLiveNotifications } from '../lib/liveNotifications'
@@ -42,9 +44,13 @@ export function AppShell() {
   useLiveNotifications()
   useAccountColorScheme()
   const { count: unreadNotifications } = useNotifications()
-  const unreadMessages = useUnreadMessages()?.messages ?? 0
+  const { messages: unreadMessages, requests: messageRequests } = useUnreadMessages() ?? { messages: 0, requests: 0 }
+  const typing = useKeyboardOpen()
   // On phones a conversation's own header stands in for the app's.
   const inChat = /^\/messages\/[^/]+/.test(pathname)
+  // Turning messages on, or unlocking them, isn't interrupted by the app's own offers: they come after.
+  const messagesReady = useE2eeNow().status === 'ready'
+  const settingUpMessages = /^\/messages(\/|$)/.test(pathname) && !messagesReady
 
   // A browser subscribed to push belongs to this sign-in (renewed meanwhile, or signed in again).
   useEffect(() => {
@@ -91,7 +97,15 @@ export function AppShell() {
 
   // What a number on a menu item stands for, read out instead of the number.
   const friendBadge = { badge: requests, badgeLabel: t('nav.friendRequests', { count: requests }) }
-  const messageBadge = { badge: unreadMessages, badgeLabel: t('nav.unread', { count: unreadMessages }) }
+  const messageBadge = {
+    badge: unreadMessages + messageRequests,
+    badgeLabel: [
+      unreadMessages > 0 && t('nav.unread', { count: unreadMessages }),
+      messageRequests > 0 && t('messages.list.waiting', { count: messageRequests }),
+    ]
+      .filter(Boolean)
+      .join(', '),
+  }
 
   const side: { to: string; label: string; badge?: number; badgeLabel?: string }[] = [
     { to: '/me', label: t('nav.myPage') },
@@ -111,7 +125,7 @@ export function AppShell() {
   ]
 
   return (
-    <div className={styles.shell} data-chat={inChat || undefined}>
+    <div className={styles.shell} data-chat={inChat || undefined} data-typing={typing || undefined}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Logo />
@@ -224,8 +238,12 @@ export function AppShell() {
         ))}
       </nav>
 
-      <InstallPrompt />
-      <NotificationPrompt />
+      {!settingUpMessages && (
+        <>
+          <InstallPrompt />
+          <NotificationPrompt />
+        </>
+      )}
     </div>
   )
 }

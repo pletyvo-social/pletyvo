@@ -108,7 +108,7 @@
     "ios": {
       "title": "Add Pletyvo to your Home Screen",
       "text": "It will open like any app, full screen, without the browser around it.",
-      "step1": "Tap <share></share> <b>Share</b>. In Safari on iOS 26 it's under <more></more>.",
+      "step1": "Tap <share></share> <b>Share</b>. If you don't see it in Safari, first open the menu by the address: <page></page> or <more></more>.",
       "step2": "Choose <b>Add to Home Screen</b>. If you don't see it, scroll down the list.",
       "step3": "Tap <b>Add</b>."
     },
@@ -1471,6 +1471,7 @@
       "notAvailableRemote": "This person hasn't turned messages on yet, or their server doesn't support them.",
       "nobody": "There's nobody here by that name.",
       "unreachable": "Their server didn't answer. Try again later.",
+      "unreachableTyped": "{{server}} didn't answer. Check the address, or try again later.",
       "notFederated": "Your profile is hidden from other servers, so of the people there you can write only to your friends.",
       "privacyLink": "Change who sees your profile",
       "requestLimit": "Wait for an answer: up to 5 messages before they accept.",

@@ -59,7 +59,7 @@ function Offer({ kind, titleId, bodyId }: { kind: InstallKind; titleId: string; 
         {kind === 'ios' && (
           <ol className={styles.steps}>
             <li>
-              <Trans i18nKey="install.ios.step1" components={{ b: <b />, share: <ShareGlyph />, more: <MoreGlyph /> }} />
+              <Trans i18nKey="install.ios.step1" components={{ b: <b />, share: <ShareGlyph />, page: <PageMenuGlyph />, more: <MoreGlyph /> }} />
             </li>
             <li>
               <Trans i18nKey="install.ios.step2" components={{ b: <b /> }} />
@@ -98,6 +98,15 @@ function ShareGlyph() {
   return (
     <svg className={styles.glyph} viewBox="0 0 24 24" width={18} height={18} aria-hidden="true" focusable="false">
       <path d="M12 3v12M8 7l4-4 4 4M7 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" />
+    </svg>
+  )
+}
+
+/** Safari's page menu in iOS 27, in the address bar: lines of text. */
+function PageMenuGlyph() {
+  return (
+    <svg className={styles.glyph} viewBox="0 0 24 24" width={18} height={18} aria-hidden="true" focusable="false">
+      <path d="M4 7h16M4 12h16M4 17h10" />
     </svg>
   )
 }

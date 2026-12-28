@@ -34,7 +34,7 @@ export function PostStream({ stream, empty, filter, onDeleted, ...list }: Props)
   const posts = filter ? stream.posts.filter(filter) : stream.posts
   return (
     <>
-      {posts.length === 0 && stream.more === 'done' && <p className={page.mutedText}>{empty}</p>}
+      {posts.length === 0 && stream.more === 'done' && <p className={`${page.mutedText} ${styles.empty}`}>{empty}</p>}
       <PostList
         posts={posts}
         onDelete={async (post) => {
