@@ -147,7 +147,9 @@ export function ThreadView({ device, id }: { device: Device; id: string }) {
   useEffect(() => {
     const box = scroller.current
     if (!shown || !box || typeof ResizeObserver === 'undefined') return
-    view.current.height = box.clientHeight
+    // Not anew when this runs again, as React's StrictMode has it: the keyboard
+    // may have taken height since, and the observer still has to see to that.
+    view.current.height ||= box.clientHeight
     const observer = new ResizeObserver(() => {
       const now = box.clientHeight
       if (now !== view.current.height) {

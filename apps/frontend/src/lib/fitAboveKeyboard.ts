@@ -30,8 +30,11 @@ export function fitAboveKeyboard(box: HTMLElement): () => void {
     // Where it is without the shift it may have already. Measured at its new
     // height: a page that was scrolled may have nothing left to scroll.
     const shifted = parseFloat(getComputedStyle(box).top) || 0
-    const top = box.getBoundingClientRect().top - shifted
-    box.style.setProperty('--visible-shift', `${view.offsetTop - top}px`)
+    // Both counted from the top of the page. Safari on iOS 27 tells the move
+    // for the keyboard as scrolling of the page and in `offsetTop` as well:
+    // `offsetTop` with a place on the screen would count it twice.
+    const top = box.getBoundingClientRect().top + window.scrollY - shifted
+    box.style.setProperty('--visible-shift', `${view.pageTop - top}px`)
   }
   fit()
   view.addEventListener('resize', fit)
