@@ -29,7 +29,7 @@ Environment variables, from `.env` in development (copy `.env.example`). `src/co
 | `LOG_LEVEL` | `log` | The least important log lines kept, with every level above it: `verbose`, `debug`, `log`, `warn`, `error` or `fatal`. At `log` the log says what the app does, with a line for each piece of background work done: a sign-up mail or a push sent or dropped, an outbox message handled, an activity delivered to another server or received from one and processed. `warn` keeps only problems. Lines carry ids and activity types, never addresses or names. |
 | `DB_HOST` | required | Postgres host. |
 | `DB_PORT` | `5432` | Postgres port. |
-| `DB_USER` | required | Postgres user. |
+| `DB_USER` | required | Postgres user, the database's owner: a migration creates the `pg_trgm` extension, which comes with Postgres. |
 | `DB_PASSWORD` | required | Postgres password. |
 | `DB_NAME` | required | Postgres database. |
 | `DB_SSL` | `false` | TLS to Postgres: set `true` when the database is reached over a network you don't control. |
