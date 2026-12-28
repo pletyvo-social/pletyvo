@@ -13,9 +13,20 @@ function onViewResize(listener: () => void) {
   return () => view?.removeEventListener('resize', listener)
 }
 
-/** Whether an on-screen keyboard covers a part of the page. */
-export const useKeyboardOpen = () =>
-  useSyncExternalStore(onViewResize, () => !!window.visualViewport && isKeyboardOpen(window.visualViewport))
+/** Whether an on-screen keyboard covers a part of the page now. */
+export const keyboardIsOpen = () => !!window.visualViewport && isKeyboardOpen(window.visualViewport)
+
+/** The same, for what shows by it. */
+export const useKeyboardOpen = () => useSyncExternalStore(onViewResize, keyboardIsOpen)
+
+/** The part of the window an open on-screen keyboard leaves in view, counted as `getBoundingClientRect` and `clientY` are. Null with none open. */
+export function partAboveKeyboard(): { top: number; bottom: number } | null {
+  const view = window.visualViewport
+  if (!view || !isKeyboardOpen(view)) return null
+  // Not `offsetTop`: Safari on iOS 27 has that move in `scrollY` too (see below).
+  const top = view.pageTop - window.scrollY
+  return { top, bottom: top + view.height }
+}
 
 /**
  * Tells `box` which part of the page an open on-screen keyboard leaves in
