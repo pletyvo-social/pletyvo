@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { keyboardIsOpen, partAboveKeyboard } from '../lib/fitAboveKeyboard'
 import { Icon, type IconName } from './Icon'
 import styles from './Menu.module.css'
 
@@ -41,9 +42,15 @@ function fit(height: number, below: number, above: number): Pick<Place, 'up' | '
   return above > below ? { up: true, maxHeight: Math.max(above, 0) } : { up: false, maxHeight: Math.max(below, 0) }
 }
 
+/** The window, less what an on-screen keyboard covers. */
+function windowInView() {
+  const { clientWidth, clientHeight } = document.documentElement
+  return { top: 0, left: 0, right: clientWidth, bottom: clientHeight, ...partAboveKeyboard() }
+}
+
 /** What a list must stay within: the visible part of the nearest box that clips it, else the window. */
 function limitsOf(element: HTMLElement) {
-  const viewport = { top: 0, left: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight }
+  const viewport = windowInView()
   for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(parent)
     if (![overflowX, overflowY].some((value) => /auto|scroll|hidden|clip/.test(value))) continue
@@ -56,6 +63,15 @@ function limitsOf(element: HTMLElement) {
     }
   }
   return viewport
+}
+
+/**
+ * Whether an on-screen keyboard is open for a field outside `menu`. Without the
+ * focus the field loses the keyboard, and all of the page moves as it closes.
+ */
+function isWritingOutside(menu: HTMLElement | null): boolean {
+  const active = document.activeElement
+  return keyboardIsOpen() && !!active && active !== document.body && !menu?.contains(active)
 }
 
 /** What the arrow keys go through: the top's buttons, then the items. */
@@ -82,15 +98,18 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
     const { left, right, top, width, height } = list.current.getBoundingClientRect()
     if (at) {
       // Fixed in the window: clipped by nothing but the window.
-      const { clientWidth, clientHeight } = document.documentElement
-      const room = fit(height, clientHeight - EDGE - at.y, at.y - EDGE)
+      const view = windowInView()
+      const room = fit(height, view.bottom - EDGE - at.y, at.y - EDGE - view.top)
       const shown = room.maxHeight ?? height
+      // With the keyboard open, Safari on iOS 27 counts a fixed place from
+      // above the part in view, and a tap's from that part: told by where the list is now.
+      const off = keyboardIsOpen() ? top - parseFloat(list.current.style.top) : 0
       setPlace({
         shift: 0,
         up: false,
         maxHeight: room.maxHeight,
-        left: Math.max(EDGE, Math.min(at.x, clientWidth - EDGE - width)),
-        top: room.up ? at.y - shown : at.y,
+        left: Math.max(EDGE, Math.min(at.x, view.right - EDGE - width)),
+        top: (room.up ? at.y - shown : at.y) - off,
       })
     } else if (button.current) {
       const limits = limitsOf(root.current ?? list.current)
@@ -107,7 +126,7 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
   useEffect(() => {
     if (!open) return
     // Not scrolled to: a list opened at a point is already where it is seen.
-    root.current?.querySelector<HTMLElement>(STOPS)?.focus({ preventScroll: true })
+    if (!isWritingOutside(root.current)) root.current?.querySelector<HTMLElement>(STOPS)?.focus({ preventScroll: true })
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) closeFromOutside()
     }
@@ -125,10 +144,10 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
     return () => document.removeEventListener('scroll', scrolled, { capture: true })
   }, [open, at])
 
-  /** Closes the list and gives the focus back to the button (without scrolling to it, if it is out of view). */
+  /** Closes the list and gives the focus back to the button (without scrolling to it, if it is out of view), unless a field kept it. */
   function close() {
     setOpen(false)
-    button.current?.focus({ preventScroll: true })
+    if (!isWritingOutside(root.current)) button.current?.focus({ preventScroll: true })
   }
 
   function keys(e: KeyboardEvent) {
@@ -148,7 +167,15 @@ export function Menu({ items, label, trigger, buttonClassName, open: openFromOut
   }
 
   return (
-    <div ref={root} className={styles.root} onKeyDown={open ? keys : undefined}>
+    <div
+      ref={root}
+      className={styles.root}
+      onKeyDown={open ? keys : undefined}
+      onMouseDown={(e) => {
+        // The press would take the focus from the field being written in (`isWritingOutside`).
+        if (isWritingOutside(root.current) && !(e.target as Element).closest('input, textarea')) e.preventDefault()
+      }}
+    >
       <button
         ref={button}
         type="button"

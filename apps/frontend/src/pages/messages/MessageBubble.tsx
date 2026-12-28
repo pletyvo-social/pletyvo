@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
 import { Menu, type MenuItem } from '../../components/Menu'
+import { keyboardIsOpen } from '../../lib/fitAboveKeyboard'
 import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
@@ -161,6 +162,15 @@ export function MessageBubble({
         data-tail={said && said.attachments.length === 0 ? '' : undefined}
         style={{ '--time-ch': time.length } as CSSProperties}
         onPointerDown={hasMenu ? (e) => (press.current = { pointer: e.pointerType, menuWasOpen: menuOpen }) : undefined}
+        onMouseDown={
+          hasMenu
+            ? (e) => {
+                // A tap for the menu leaves the field its focus, and a phone its
+                // keyboard: as that closes the thread moves, and the menu goes.
+                if (keyboardIsOpen() && !(e.target as Element).closest(OWN_TAP)) e.preventDefault()
+              }
+            : undefined
+        }
         onContextMenu={
           hasMenu
             ? (e) => {

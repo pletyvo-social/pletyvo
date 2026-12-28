@@ -190,6 +190,76 @@ describe('Menu', () => {
       })
     })
 
+    describe('with an on-screen keyboard open', () => {
+      let field: HTMLTextAreaElement
+
+      /** What Safari on iOS 27 tells with its keyboard open: `clientY` counts from the part in view, `position: fixed` from 330 above it. */
+      beforeEach(() => {
+        const view = Object.assign(new EventTarget(), { height: 384, offsetTop: 330, pageTop: 330, scale: 1 })
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: view })
+        window.scrollY = 330
+        field = document.createElement('textarea')
+        document.body.append(field)
+        field.focus()
+        boxes = { wrapper: {}, button: {}, list: { top: 0, bottom: 112, left: 0, right: 200 } }
+        vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+          if (this === wrapper) return rect(boxes.wrapper)
+          if (this.getAttribute('aria-haspopup') === 'menu') return rect(boxes.button)
+          if (this.getAttribute('role') !== 'menu') return rect({})
+          const fixed = parseFloat((this as HTMLElement).style.top) - 330
+          return (this as HTMLElement).style.position === 'fixed' ? rect({ top: fixed, bottom: fixed + 112, right: 200 }) : rect(boxes.list)
+        })
+      })
+
+      afterEach(() => {
+        field.remove()
+        window.scrollY = 0
+        Reflect.deleteProperty(window, 'visualViewport')
+      })
+
+      const openAt = (at: { x: number; y: number }) =>
+        act(() => root.render(createElement(Menu, { label: 'Actions', items, open: true, onOpenChange: vi.fn(), at })))
+      const shownAt = () => list()!.getBoundingClientRect().top
+
+      it('leaves the focus to the field, so the keyboard stays open', () => {
+        openAt({ x: 100, y: 200 })
+        expect(document.activeElement).toBe(field)
+        act(() => host.querySelector<HTMLElement>('[role="menuitem"]')!.click())
+        expect(onSelect).toHaveBeenCalledOnce()
+        expect(document.activeElement).toBe(field)
+      })
+
+      it('takes no focus from the field by a press on its button or in its list', () => {
+        openAt({ x: 100, y: 200 })
+        for (const pressed of host.querySelectorAll('button')) {
+          const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+          act(() => void pressed.dispatchEvent(press))
+          expect(press.defaultPrevented).toBe(true)
+        }
+        expect.assertions(3)
+      })
+
+      it('opens where it was asked, wherever the browser counts a fixed place from', () => {
+        openAt({ x: 100, y: 200 })
+        expect(shownAt()).toBe(200)
+      })
+
+      it('opens upward from a point near the keyboard', () => {
+        openAt({ x: 100, y: 285 })
+        expect(shownAt()).toBe(285 - 112)
+      })
+
+      it('opens upward from a button near the keyboard', () => {
+        boxes = {
+          wrapper: { top: 0, bottom: 800, left: 0, right: 800 },
+          button: { top: 274, bottom: 298, left: 700, right: 724 },
+          list: { top: 302, bottom: 414, left: 524, right: 724 },
+        }
+        open()
+        expect(list()!.hasAttribute('data-up')).toBe(true)
+      })
+    })
+
     it('shifts to stay inside its scrolling ancestor', () => {
       boxes = {
         wrapper: { top: 0, bottom: 600, left: 300, right: 800 },

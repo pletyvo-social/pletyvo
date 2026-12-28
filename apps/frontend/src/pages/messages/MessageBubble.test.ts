@@ -268,6 +268,21 @@ describe('MessageBubble menu', () => {
     expect(menu()).not.toBeNull()
   })
 
+  it("keeps a phone's keyboard open on a tap for the menu, and leaves other presses to the browser", () => {
+    render(shownRow(false, ok(`hi ${location.origin}/u/olena`)))
+    // No keyboard: a press may start a selection.
+    expect(fire(text(), 'mousedown')).toBe(true)
+    const view = Object.assign(new EventTarget(), { height: document.documentElement.clientHeight - 330, offsetTop: 0, pageTop: 0, scale: 1 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: view })
+    try {
+      // Else the press takes the focus from the field: the keyboard closes, the thread moves, and the menu goes.
+      expect(fire(text(), 'mousedown')).toBe(false)
+      expect(fire(host.querySelector('a')!, 'mousedown')).toBe(true)
+    } finally {
+      Reflect.deleteProperty(window, 'visualViewport')
+    }
+  })
+
   it('does not open the menu on a tap on a link', () => {
     render(shownRow(false, ok(`${location.origin}/u/olena`)))
     tap(host.querySelector('a')!)
