@@ -11,6 +11,9 @@ export default defineConfig({
   devtools: {
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
+    // Out of the page until Shift+Alt+D: in a browser it doesn't know yet, its
+    // "Unauthorized" button lies over the app.
+    embeddedVisibility: 'passive',
   },
   // In development the backend runs beside Vite: /api goes to it, so the app
   // and the API share an origin (the refresh cookie, the Origin check), as

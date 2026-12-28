@@ -27,8 +27,8 @@ const CODES: Record<string, string> = {
   E2EE_KEY_VERSION_CONFLICT: 'messages.errors.ownKeysReplaced',
 }
 
-/** `remote`: the other person is on another server. */
-export function messagingErrorText(error: unknown, { remote = false }: { remote?: boolean } = {}): string {
+/** `remote`: the other person is on another server. `typedServer`: that server, when its address was typed just now and may be wrong. */
+export function messagingErrorText(error: unknown, { remote = false, typedServer }: { remote?: boolean; typedServer?: string } = {}): string {
   const t = i18n.t.bind(i18n) as (key: string) => string
   if (error instanceof KeysChangedError) return t('messages.errors.keysChanged')
   if (error instanceof ForgedRecordError) return t('messages.errors.forged')
@@ -36,6 +36,7 @@ export function messagingErrorText(error: unknown, { remote = false }: { remote?
   if (error instanceof E2eeError) return t(error.code === 'file_too_large' ? 'messages.errors.tooLarge' : 'messages.errors.encryption')
   if (error instanceof ApiError) {
     if (error.code === 'E2EE_NOT_AVAILABLE') return t(remote ? 'messages.errors.notAvailableRemote' : 'messages.errors.notAvailable')
+    if (error.code === 'SERVER_UNREACHABLE' && typedServer) return i18n.t('messages.errors.unreachableTyped', { server: typedServer })
     if (error.status === 429) return t('messages.errors.slowDown')
     const key = CODES[error.code]
     if (key) return t(key)

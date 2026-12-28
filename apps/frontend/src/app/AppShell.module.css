@@ -205,6 +205,11 @@
     font-size: 11px;
   }
 
+  /* An on-screen keyboard is open: iPhones put the menu above it, over what is being filled in. */
+  .shell[data-typing] .bottomNav {
+    display: none;
+  }
+
   .bottomLink {
     display: flex;
     flex-direction: column;

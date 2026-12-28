@@ -111,7 +111,7 @@
 }
 
 /* Muted text is too faint on the selected row's colour. */
-.row[aria-current='page'] :is(.rowTime, .rowPreview) {
+.row[aria-current='page'] :is(.rowTime, .rowPreview, .rowAddress) {
   color: var(--color-text);
 }
 
@@ -135,6 +135,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Whole, in as many lines as it takes: the end of it says which server. */
+.rowAddress {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .rowTime {
@@ -978,6 +985,8 @@
   color: var(--color-like);
   font-size: 13px;
   line-height: 1.45;
+  /* May name a server. */
+  overflow-wrap: anywhere;
 }
 
 .people {
@@ -1163,9 +1172,24 @@
     border-radius: 0;
   }
 
+  /* While writing, the thread needs the room: what was there to read first gives it up, not a warning, nor the buttons. */
+  .messenger[data-keyboard] .banner:not([data-warning]) > b + span,
+  .messenger[data-keyboard] .composerHint {
+    display: none;
+  }
+
   /* The emoji and sticker panel, with its search in use. */
   .messenger[data-keyboard] :global(.sticker-dock) > * {
     max-height: calc(var(--visible-h) * 0.45);
+  }
+
+  /* The search looks in every group: what it finds takes the place of the tabs. */
+  .messenger[data-keyboard] :global(.sticker-dock):has(input:focus) [role='tablist'] {
+    display: none;
+  }
+
+  .messenger[data-keyboard] :global(.sticker-dock):has(input:focus) [role='tabpanel'] [role='tabpanel'] {
+    height: max(84px, calc(var(--visible-h) * 0.45 - 72px));
   }
 }
 

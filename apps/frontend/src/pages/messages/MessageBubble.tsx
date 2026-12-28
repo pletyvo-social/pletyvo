@@ -1,7 +1,7 @@
 import { QuickReactions, ReactionChips } from '../../components/Reactions'
 import { EmojiGrid } from '../../components/EmojiGrid'
 import { Sheet, SentSticker } from '../../components/Stickers'
-import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
@@ -82,10 +82,20 @@ export function MessageBubble({
         {failed ? (
           <p className={styles.sendError} role="alert">
             {t('messages.bubble.notSent')} {messagingErrorText(outgoing.error, { remote })}{' '}
-            <button type="button" className={styles.linkButton} onClick={() => thread.retry(outgoing.clientId)}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              onMouseDown={keepKeyboard}
+              onClick={() => thread.retry(outgoing.clientId)}
+            >
               {t('app.retry')}
             </button>{' '}
-            <button type="button" className={styles.linkButton} onClick={() => thread.discard(outgoing.clientId)}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              onMouseDown={keepKeyboard}
+              onClick={() => thread.discard(outgoing.clientId)}
+            >
               {t('messages.bubble.discard')}
             </button>
           </p>
@@ -278,6 +288,9 @@ function Sender({ mine, name }: { mine: boolean; name: string }) {
   const { t } = useTranslation()
   return <span className={`visually-hidden ${styles.sender}`}>{mine ? t('messages.bubble.mine') : t('messages.bubble.from', { name })} </span>
 }
+
+/** As with Send: the field keeps focus, and a phone its keyboard open. */
+const keepKeyboard = (e: ReactMouseEvent) => e.preventDefault()
 
 /*
  * What keeps its own right click (the browser's menu): links, pictures, and

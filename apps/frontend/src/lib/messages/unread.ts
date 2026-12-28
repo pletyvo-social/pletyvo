@@ -4,9 +4,10 @@ import { type UnreadMessages, unreadMessages } from './api'
 import { onMessageEvent } from './events'
 
 /*
- * The two badges of messages: unread messages in chats (the menu's badge),
- * and requests that wait for an answer (the Requests tab's). Asked for on
- * start, after each live event about messages, and when the tab comes back.
+ * The two badges of messages: unread messages in chats, and requests that
+ * wait for an answer. Each has its tab; the menu's badge is both together.
+ * Asked for on start, after each live event about messages, and when the
+ * tab comes back.
  */
 
 let counts: UnreadMessages | null = null

@@ -285,6 +285,10 @@
   font: inherit;
   min-width: 0;
 }
+/* Inside its edge: the panel, which scrolls, would cut it. */
+.dock input:focus-visible {
+  outline-offset: -2px;
+}
 .dock .choices {
   height: min(190px, 24dvh);
 }

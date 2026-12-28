@@ -84,6 +84,48 @@ describe('MessageComposer paste', () => {
     expect(chips()).toEqual(['shot.png'])
   })
 
+  it('keeps the emoji panel of a phone open until a tap outside it is over, so the tap reaches what it was meant for', () => {
+    vi.stubGlobal('innerWidth', 402)
+    render()
+    type('Hello')
+    const panel = () => host.querySelector('[data-sticker-dock] [role="dialog"]')
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click())
+    expect(panel()).not.toBeNull()
+    const send = host.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    // Closed here already, the field and its buttons would move from under the finger.
+    act(() => void send.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(panel()).not.toBeNull()
+    act(() => send.click())
+    expect(onSend).toHaveBeenCalledWith('Hello', [])
+    expect(panel()).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the focus in the search of the emoji panel of a phone when something in the panel is pressed', () => {
+    vi.stubGlobal('innerWidth', 402)
+    render()
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click())
+    const press = (element: Element) => {
+      const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      act(() => void element.dispatchEvent(event))
+      return event
+    }
+    const panel = host.querySelector('[data-sticker-dock] [role="dialog"]')!
+    // Without the focus the tabs come back, and what was pressed moves from under the finger.
+    expect(press(panel.querySelector('button')!).defaultPrevented).toBe(true)
+    expect(press(panel.querySelector('input')!).defaultPrevented).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('has the caret after the draft when the conversation is opened again, so an emoji goes after it', () => {
+    render()
+    type('Hello')
+    act(() => root.render(null))
+    render()
+    expect(field().value).toBe('Hello')
+    expect([field().selectionStart, field().selectionEnd]).toEqual([5, 5])
+  })
+
   it('keeps nothing of what was sent', () => {
     render()
     type('Hello')

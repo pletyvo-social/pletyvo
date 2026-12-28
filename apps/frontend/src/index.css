@@ -9,6 +9,8 @@
 html {
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
+  /* No grey-blue box over what is tapped, as phone browsers draw it: see `:active` below. */
+  -webkit-tap-highlight-color: transparent;
   /* The scrollbar's room stays when a dialog hides it, so the page doesn't shift. */
   scrollbar-gutter: stable;
 }
@@ -49,6 +51,13 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+/* On a touch screen, what is pressed dims while the finger is on it, as in the phone's own apps. */
+@media (hover: none) {
+  :where(a, button:not(:disabled), summary):active {
+    opacity: 0.6;
+  }
 }
 
 /*

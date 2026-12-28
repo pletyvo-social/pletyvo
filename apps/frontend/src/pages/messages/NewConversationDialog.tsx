@@ -25,7 +25,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
   const [typed, setTyped] = useState('')
   const [friends, setFriends] = useState<FriendView[]>([])
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<{ error: unknown; remote: boolean } | null>(null)
+  const [error, setError] = useState<{ error: unknown; remote: boolean; typedServer?: string } | null>(null)
 
   useEffect(() => {
     const dialog = ref.current
@@ -56,7 +56,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
     }
   }, [typed, open])
 
-  const write = (handle: string) => {
+  const write = (handle: string, typedByHand = false) => {
     setBusy(handle)
     setError(null)
     openConversation(handle)
@@ -64,7 +64,13 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
         onClose()
         void navigate(`/messages/${conversation.id}`)
       })
-      .catch((cause: unknown) => setError({ error: cause, remote: handle.includes('@') && serverOf(handle) !== serverOf(profile.handle) }))
+      .catch((cause: unknown) =>
+        setError({
+          error: cause,
+          remote: handle.includes('@') && serverOf(handle) !== serverOf(profile.handle),
+          typedServer: typedByHand ? serverOf(handle) : undefined,
+        }),
+      )
       .finally(() => setBusy(null))
   }
 
@@ -80,14 +86,15 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
         onClose()
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        // With an address typed, a tap beside may only be meant to close the keyboard.
+        if (e.target === e.currentTarget && !typed.trim()) onClose()
       }}
     >
       <form
         className={styles.dialogBox}
         onSubmit={(e) => {
           e.preventDefault()
-          if (address) write(address)
+          if (address) write(address, true)
         }}
       >
         <h2 id={titleId} className={styles.dialogTitle}>
@@ -97,7 +104,11 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
           label={t('messages.new.to')}
           hint={t('messages.new.toHint')}
           value={typed}
+          // A phone's keyboard would put real words in place of parts of an address.
+          inputMode="email"
           autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
           maxLength={200}
           onChange={(e) => setTyped(e.target.value)}
@@ -122,7 +133,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
         )}
         {error && (
           <p role="alert" className={styles.error}>
-            {messagingErrorText(error.error, { remote: error.remote })}{' '}
+            {messagingErrorText(error.error, error)}{' '}
             {isNotFederated(error.error) && <Link to="/me/edit">{t('messages.errors.privacyLink')}</Link>}
           </p>
         )}

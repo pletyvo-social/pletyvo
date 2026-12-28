@@ -7,6 +7,13 @@
   font-size: 13px;
 }
 
+/* On phones the page has no edges of its own: the cards around the text do. */
+@media (max-width: 599px) {
+  .empty {
+    padding: 0 var(--space-4);
+  }
+}
+
 .older {
   display: flex;
   justify-content: center;

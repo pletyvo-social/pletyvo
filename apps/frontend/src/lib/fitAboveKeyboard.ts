@@ -1,5 +1,21 @@
+import { useSyncExternalStore } from 'react'
+
 /** Less than any on-screen keyboard takes, more than a browser's own bars do. */
 const KEYBOARD_MIN_PX = 150
+
+/** Zoomed in, a part of the page is in view with no keyboard too: that isn't told as one. */
+const isKeyboardOpen = (view: VisualViewport) =>
+  view.scale <= 1.01 && document.documentElement.clientHeight - view.height >= KEYBOARD_MIN_PX
+
+function onViewResize(listener: () => void) {
+  const view = window.visualViewport
+  view?.addEventListener('resize', listener)
+  return () => view?.removeEventListener('resize', listener)
+}
+
+/** Whether an on-screen keyboard covers a part of the page. */
+export const useKeyboardOpen = () =>
+  useSyncExternalStore(onViewResize, () => !!window.visualViewport && isKeyboardOpen(window.visualViewport))
 
 /**
  * Tells `box` which part of the page an open on-screen keyboard leaves in
@@ -22,16 +38,17 @@ export function fitAboveKeyboard(box: HTMLElement): () => void {
     box.style.removeProperty('--visible-h')
   }
   const fit = () => {
-    // Zoomed in, a part of the page is in view with no keyboard too: left alone.
-    const zoomed = view.scale > 1.01
-    if (zoomed || document.documentElement.clientHeight - view.height < KEYBOARD_MIN_PX) return release()
+    if (!isKeyboardOpen(view)) return release()
     box.setAttribute('data-keyboard', '')
     box.style.setProperty('--visible-h', `${view.height}px`)
     // Where it is without the shift it may have already. Measured at its new
     // height: a page that was scrolled may have nothing left to scroll.
     const shifted = parseFloat(getComputedStyle(box).top) || 0
-    const top = box.getBoundingClientRect().top - shifted
-    box.style.setProperty('--visible-shift', `${view.offsetTop - top}px`)
+    // Both counted from the top of the page. Safari on iOS 27 tells the move
+    // for the keyboard as scrolling of the page and in `offsetTop` as well:
+    // `offsetTop` with a place on the screen would count it twice.
+    const top = box.getBoundingClientRect().top + window.scrollY - shifted
+    box.style.setProperty('--visible-shift', `${view.pageTop - top}px`)
   }
   fit()
   view.addEventListener('resize', fit)

@@ -1,4 +1,4 @@
-import { act, createElement } from 'react'
+import { act, createElement, type ReactNode, StrictMode, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,7 +62,7 @@ afterEach(() => {
   container.remove()
 })
 
-async function open(other: ActorSummary, over: Partial<ThreadState> = {}) {
+async function open(other: ActorSummary, over: Partial<ThreadState> = {}, within = (view: ReactNode) => view) {
   const state: ThreadState = {
     conversation: conversationWith(other),
     status: 'ready',
@@ -82,10 +82,12 @@ async function open(other: ActorSummary, over: Partial<ThreadState> = {}) {
   opened = thread
   await act(async () =>
     root.render(
-      createElement(
-        MyProfileContext,
-        { value: store },
-        createElement(MemoryRouter, { initialEntries: ['/messages/c1'] }, createElement(ThreadView, { device, id: 'c1' })),
+      within(
+        createElement(
+          MyProfileContext,
+          { value: store },
+          createElement(MemoryRouter, { initialEntries: ['/messages/c1'] }, createElement(ThreadView, { device, id: 'c1' })),
+        ),
       ),
     ),
   )
@@ -267,6 +269,24 @@ describe('ThreadView: the place in the thread', () => {
     resized()
     await frame()
     if (!before) await scrolled(0)
+    await frame()
+    expect(scroller().scrollTop).toBe(2000)
+    expect(jump()).toBeNull()
+  })
+
+  // From the "New conversation" dialog: its keyboard is still open as the thread comes up.
+  it('opens at the end when the keyboard takes its part right away, and effects run twice', async () => {
+    ;[content, visible] = [2000, 600]
+    function Keyboard({ children }: { children: ReactNode }) {
+      useEffect(() => {
+        visible = 300
+        scroller().scrollTop = 0
+      }, [])
+      return children
+    }
+    await open(olena, { messages: [said('1')] }, (view) => createElement(StrictMode, null, createElement(Keyboard, null, view)))
+    await scrolled(0)
+    resized()
     await frame()
     expect(scroller().scrollTop).toBe(2000)
     expect(jump()).toBeNull()

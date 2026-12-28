@@ -208,6 +208,7 @@ export function RecoveryKeyCard({ state }: { state: Extract<E2eeState, { status:
                   value={typed[i]}
                   autoComplete="off"
                   autoCapitalize="characters"
+                  autoCorrect="off"
                   spellCheck={false}
                   maxLength={6}
                   onChange={(e) => setTyped((now) => now.map((v, j) => (j === i ? e.target.value : v)))}
@@ -295,6 +296,8 @@ export function RecoveryEntry({ state }: { state: Extract<E2eeState, { status: '
           rows={3}
           value={text}
           autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
           spellCheck={false}
           className={styles.keyField}
           onChange={(e) => setText(e.target.value)}
