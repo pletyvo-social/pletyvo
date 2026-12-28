@@ -26,7 +26,10 @@ import type { PostVisibility } from './post-options.js';
   'posts_visibility_check',
   `"visibility" IN ('public', 'followers', 'wall_only')`,
 )
-@Index('posts_wall_actor_id_id_idx', { synchronize: false })
+// Without comments: walls, their counts, the feed.
+@Index('posts_wall_actor_id_id_top_level_idx', { synchronize: false })
+// Trigrams, for search.
+@Index('posts_content_source_trgm_idx', { synchronize: false })
 @Index('posts_author_actor_id_idx', ['authorActorId'])
 @Index('posts_reply_to_post_id_id_idx', { synchronize: false })
 @Check(

@@ -67,6 +67,19 @@ services:
       POSTGRES_USER: pletyvo
       POSTGRES_DB: pletyvo
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    # jit=off: compiling a query costs more than the short ones here take.
+    # random_page_cost: for SSDs; the default is for spinning disks. The
+    # sizes go with the server's memory (docs/self-hosting/operations.md).
+    command:
+      - postgres
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:

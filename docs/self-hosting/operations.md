@@ -175,6 +175,17 @@ docker compose logs backend | grep SignupCodeProcessor
 
 `GET /api/v1/health` answers `200` while the backend can reach its database, and `503` when it can't or while it shuts down. The image's own health check uses it, so `docker compose ps` shows `healthy`.
 
+## Postgres and the server's memory
+
+Postgres starts with settings for a small server with an SSD. Two of them go with the server's memory; set them in `.env`, then run `docker compose up -d`, which restarts Postgres:
+
+| Variable | What it is | 2 GB (default) | 4 GB | 8 GB |
+| --- | --- | --- | --- | --- |
+| `POSTGRES_SHARED_BUFFERS` | Postgres' own cache, about a quarter of the memory | `512MB` | `1GB` | `2GB` |
+| `POSTGRES_EFFECTIVE_CACHE_SIZE` | How much Postgres may expect to be cached in all, its own cache and the system's, about a half. It reserves nothing | `1GB` | `2GB` | `4GB` |
+
+With Podman Quadlets, change them on the `Exec=` line of `pletyvo-postgres.container`, then run `systemctl --user daemon-reload` and `systemctl --user restart pletyvo-postgres`.
+
 ## Stopping and restarting
 
 `docker compose stop` sends the backend `SIGTERM`. It stops accepting requests, finishes what is in progress (deliveries included), closes its connections and exits. It has 30 seconds to do so before Docker kills it. A worker does the same with its deliveries; what it hadn't started waits for the next one.

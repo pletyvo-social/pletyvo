@@ -8,6 +8,11 @@ Network=pletyvo.network
 Environment=POSTGRES_USER=pletyvo POSTGRES_DB=pletyvo
 Secret=pletyvo-db-password,type=env,target=POSTGRES_PASSWORD
 Volume=pletyvo-postgres-data:/var/lib/postgresql
+# jit=off: compiling a query costs more than the short ones here take.
+# random_page_cost: for SSDs; the default is for spinning disks.
+# shared_buffers (about a quarter of the server's memory) and
+# effective_cache_size (about a half) are for 2 GB: with 4 GB, 1GB and 2GB.
+Exec=postgres -c jit=off -c random_page_cost=1.1 -c shared_buffers=512MB -c effective_cache_size=1GB
 # Over TCP, as migrate connects: on a first start the image's setup server
 # answers on the socket only, before the real one listens.
 HealthCmd=pg_isready -h 127.0.0.1 -U pletyvo -d pletyvo
