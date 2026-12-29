@@ -4,11 +4,14 @@ import { type UnreadMessages, unreadMessages } from './api'
 import { onMessageEvent } from './events'
 
 /*
- * The two badges of messages: unread messages in chats, and requests that
- * wait for an answer. Each has its tab; the menu's badge is both together.
+ * The badges of messages: unread messages in chats and in groups, and
+ * requests and invitations that wait for an answer. Each has its tab; the
+ * menu's badge is all of them together.
  * Asked for on start, after each live event about messages, and when the
  * tab comes back.
  */
+
+const COUNTED = ['messages', 'requests', 'groups', 'invitations'] as const
 
 let counts: UnreadMessages | null = null
 let asked = 0
@@ -29,8 +32,7 @@ export async function refreshUnreadMessages(): Promise<void> {
   const mine = ++asked
   try {
     const next = await unreadMessages()
-    if (mine === asked && (next.messages !== counts?.messages || next.requests !== counts.requests || next.groups !== counts.groups))
-      publish(next)
+    if (mine === asked && !(counts && COUNTED.every((name) => next[name] === counts![name]))) publish(next)
   } catch {
     // Offline, signed out, or no messages here: the next event tries again.
   }
@@ -48,9 +50,9 @@ function subscribe(listener: () => void) {
   }
 }
 
-const now = () => counts
+export const unreadNow = () => counts
 
 /** The counts, null until the first answer. */
 export function useUnreadMessages(): UnreadMessages | null {
-  return useSyncExternalStore(subscribe, now, now)
+  return useSyncExternalStore(subscribe, unreadNow, unreadNow)
 }

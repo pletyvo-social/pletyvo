@@ -1,12 +1,25 @@
 import type { AccountRecord, GroupProfile } from '@pletyvo/e2ee'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
-import { KeysChangedError, OwnKeysReplacedError, type Readout } from '../e2ee/device'
+import { KeysChangedError, OwnKeysReplacedError, type Readout, type ShownReaction } from '../e2ee/device'
 import { ForgedRosterError, type GroupDevice, type GroupKeys } from '../e2ee/groupDevice'
 import type { ActorSummary } from '../views'
-import type { MessageReactionList } from './api'
 import { type ChatState, ChatThread, type Outgoing, type Shown, threadFor } from './chatThread'
-import { deleteGroupChat, type GroupChat, type GroupMember, type GroupMessageRow, groupMessagesOf, markGroupRead, setGroupMuted } from './groupApi'
+import type { SealedFile } from './files'
+import {
+  deleteGroupChat,
+  deleteGroupMessage,
+  type GroupChat,
+  type GroupMember,
+  groupMessageReactions,
+  type GroupMessageRow,
+  groupMessagesOf,
+  groupPath,
+  type GroupReactionList,
+  markGroupRead,
+  setGroupMuted,
+  unreactToGroupMessage,
+} from './groupApi'
 import type { Preview } from './previews'
 import { refreshUnreadMessages } from './unread'
 
@@ -19,7 +32,7 @@ import { refreshUnreadMessages } from './unread'
 type Group = {
   /** Everyone in it or invited, the owner first. */
   members: GroupMember[]
-  /** Whom its messages name, by actor URI, also those who left. */
+  /** Whom its messages and reactions name, by actor URI, also those who left. */
   people: ReadonlyMap<string, ActorSummary>
   /** Null until it is read, or while this device can't tell. */
   profile: GroupProfile | null
@@ -46,6 +59,10 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
 
   private met(actors: ActorSummary[]): ReadonlyMap<string, ActorSummary> {
     return new Map([...this.state.people, ...actors.map((actor) => [actor.url, actor] as const)])
+  }
+
+  protected get path(): string {
+    return groupPath(this.id)
   }
 
   protected async readChat(): Promise<boolean> {
@@ -87,32 +104,54 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
     return this.device.read(this.conversation, row, keys)
   }
 
-  protected async readReactions() {
-    return []
+  protected readReactions(row: GroupMessageRow, keys: GroupKeys) {
+    return this.device.readReactions(this.conversation, row, keys)
   }
 
-  protected post({ text, clientId }: Outgoing) {
-    return this.device.send(this.conversation, { text, clientId })
+  protected override reactionsComplete(row: GroupMessageRow, keys: GroupKeys): boolean {
+    // Those of someone whose keys changed show once the person accepts them.
+    return super.reactionsComplete(row, keys) && !row.reactions.some(({ actorUri }) => keys.changed.some((record) => record.actor === actorUri))
   }
 
-  protected putReaction(): Promise<MessageReactionList> {
-    return Promise.reject(new Error('Not in groups yet'))
+  protected override ownReaction(emoji: string): ShownReaction {
+    return { emoji, mine: true, actorUri: this.device.device.actor }
   }
 
-  protected dropReaction(): Promise<MessageReactionList> {
-    return Promise.reject(new Error('Not in groups yet'))
+  protected post({ sticker, text, clientId }: Outgoing, sealed: SealedFile[] | null) {
+    return this.device.send(this.conversation, {
+      ...(sticker && { sticker }),
+      text,
+      files: sealed?.map((file) => file.ref) ?? [],
+      attachmentIds: sealed?.map((file) => file.id) ?? [],
+      clientId,
+    })
   }
 
-  protected reactionsOf(): Promise<MessageReactionList> {
-    return Promise.resolve({ items: [] })
+  protected putReaction(row: GroupMessageRow, emoji: string) {
+    return this.reactionsNow(this.device.react(this.conversation, row, emoji))
+  }
+
+  protected dropReaction(messageId: string) {
+    return this.reactionsNow(unreactToGroupMessage(this.id, messageId))
+  }
+
+  protected reactionsOf(messageId: string) {
+    return this.reactionsNow(groupMessageReactions(this.id, messageId))
+  }
+
+  /** A message's reactions, once whom they name is known here. */
+  private async reactionsNow(asked: Promise<GroupReactionList>): Promise<GroupReactionList> {
+    const list = await asked
+    this.set({ people: this.met(list.people) })
+    return list
   }
 
   protected postRead(upTo: string) {
     return markGroupRead(this.id, upTo)
   }
 
-  protected deleteRow(): Promise<void> {
-    return Promise.reject(new Error('Not in groups yet'))
+  protected deleteRow(messageId: string) {
+    return deleteGroupMessage(this.id, messageId)
   }
 
   protected override previewOf(row: GroupMessageRow): Partial<Preview> {

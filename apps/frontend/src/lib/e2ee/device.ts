@@ -57,7 +57,7 @@ export type DeviceServer = Pick<
 >
 
 /** A reaction as this device read it. */
-export type ShownReaction = { emoji: string; mine: boolean }
+export type ShownReaction = { emoji: string; mine: boolean; /** Who gave it, in a group. */ actorUri?: string }
 
 /*
  * One device of a person's: what the web app does with encrypted messages,

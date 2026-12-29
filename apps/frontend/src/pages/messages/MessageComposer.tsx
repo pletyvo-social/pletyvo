@@ -23,12 +23,10 @@ type Props = {
   disabledReason?: string
   /** Files can't be sent yet (a request that waits): why. */
   noFilesReason?: string
-  /** Neither files nor stickers. */
-  textOnly?: boolean
 }
 
 /** The field under a conversation: text, files, send. */
-export function MessageComposer({ conversationId, onSend, disabledReason, noFilesReason, textOnly = false }: Props) {
+export function MessageComposer({ conversationId, onSend, disabledReason, noFilesReason }: Props) {
   const { t, i18n } = useTranslation()
   const { text, files, preparing: waiting, problem } = useDraft(conversationId)
   const change = (to: Parameters<typeof changeDraft>[1]) => changeDraft(conversationId, to)
@@ -44,7 +42,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
   }, [conversationId])
 
   const disabled = disabledReason !== undefined
-  const takesFiles = !textOnly && noFilesReason === undefined
+  const takesFiles = noFilesReason === undefined
   const canSend = !disabled && !preparing && (text.trim() !== '' || files.length > 0)
 
   const send = () => {
@@ -177,7 +175,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
         <StickerPicker
           className={styles.stickers}
           disabled={disabled}
-          onPick={textOnly ? undefined : (s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })}
+          onPick={(s) => onSend('', [], { id: s.id, caption: s.caption ?? '' })}
           onEmoji={(emoji) => {
             const value = field.current && insertAtCaret(field.current, emoji, MESSAGE_MAX)
             if (value != null) change({ text: value })

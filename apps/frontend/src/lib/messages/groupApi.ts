@@ -7,7 +7,7 @@ import type {
 } from '@pletyvo/e2ee'
 import { api } from '../api'
 import type { ActorSummary } from '../views'
-import type { KeyRecordView, MessageRow, TrustMarkJson } from './api'
+import type { KeyRecordView, MessageReactionList, MessageRow, TrustMarkJson } from './api'
 
 /*
  * Group chats: `/api/v1/group-chats/*` (apps/backend/src/group-chats). As
@@ -71,10 +71,15 @@ export type GroupMessageRow = Omit<MessageRow, 'clientId' | 'keyId'> & {
 
 export type GroupMessagePage = { items: GroupMessageRow[]; hasMore: boolean; people: ActorSummary[] }
 
+/** `GroupReactionList`: `people` are who reacted, also those who have left. */
+export type GroupReactionList = MessageReactionList & { people: ActorSummary[] }
+
 /** Someone's keys, by the version a message, a chat key or the list names. */
 export type KeyVersionOf = { actor: string; keyVersion: number }
 
-const at = (id: string, rest = '') => `/group-chats/${id}${rest}`
+/** Where the API has a group chat: its files are under it. */
+export const groupPath = (id: string) => `/group-chats/${id}`
+const at = (id: string, rest = '') => groupPath(id) + rest
 
 export const listGroupChats = () => api<{ items: GroupChat[] }>('/group-chats')
 
@@ -127,7 +132,19 @@ export function groupMessagesOf(id: string, query: { before?: string; after?: st
   return api<GroupMessagePage>(at(id, `/messages${search ? `?${search}` : ''}`))
 }
 
-export const postGroupMessage = (id: string, body: { clientId: string; keyId: string; ciphertext: string }) =>
+export const postGroupMessage = (id: string, body: { clientId: string; keyId: string; ciphertext: string; attachmentIds: string[] }) =>
   api<GroupMessageRow>(at(id, '/messages'), { method: 'POST', body })
+
+/** The sender deletes a message, for everyone. */
+export const deleteGroupMessage = (id: string, messageId: string) => api<void>(at(id, `/messages/${messageId}`), { method: 'DELETE' })
+
+/** Reacts to a message with an emoji signed and sealed on the device: its reactions now. */
+export const reactToGroupMessage = (id: string, messageId: string, body: { keyId: string; ciphertext: string }) =>
+  api<GroupReactionList>(at(id, `/messages/${messageId}/reaction`), { method: 'PUT', body })
+
+export const unreactToGroupMessage = (id: string, messageId: string) =>
+  api<GroupReactionList>(at(id, `/messages/${messageId}/reaction`), { method: 'DELETE' })
+
+export const groupMessageReactions = (id: string, messageId: string) => api<GroupReactionList>(at(id, `/messages/${messageId}/reactions`))
 
 export const markGroupRead = (id: string, upTo: string) => api<void>(at(id, '/read'), { method: 'POST', body: { upTo } })

@@ -35,7 +35,17 @@ async function add(world: GroupWorld, owner: GroupDevice, other: GroupDevice) {
 }
 
 const send = (world: GroupWorld, device: GroupDevice, text: string, clientId: string = crypto.randomUUID()) =>
-  device.send(chatOf(world, device), { text, clientId })
+  device.send(chatOf(world, device), { text, files: [], attachmentIds: [], clientId })
+
+/** Who reacted to the newest message with what, as `device` reads it. */
+async function reactionsRead(world: GroupWorld, device: GroupDevice): Promise<string[]> {
+  const rows = world.rowsFor(device.device.actor)
+  const row = rows.filter((one) => one.clientId).at(-1)!
+  const keys = await device.keysFor(chatOf(world, device), rows)
+  const shown = await device.readReactions(chatOf(world, device), row, keys)
+  return shown.map((one) => `${one.actorUri?.split('/').at(-1)} ${one.emoji}${one.mine ? ' (mine)' : ''}`)
+}
+const newest = (world: GroupWorld, device: GroupDevice) => world.rowsFor(device.device.actor).filter((one) => one.clientId).at(-1)!
 
 /** What each row says to `device`: a text, or why it says none; `(kind)` for a line. */
 async function read(world: GroupWorld, device: GroupDevice): Promise<string[]> {
@@ -65,6 +75,79 @@ describe('GroupDevice', () => {
     // One key for both messages: nobody came or went between them.
     expect(new Set(world.rows.flatMap((row) => row.keyId ?? [])).size).toBe(1)
     expect(world.marks.get(`${uriOf('iryna')}|${uriOf('taras')}`)).toHaveLength(1)
+  })
+
+  it('sends files and stickers', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [olena, taras] = devices
+    const file = { id: 'a0000000-0000-7000-8000-000000000001', key: toBase64Url(new Uint8Array(32)), name: 'кіт.jpg', type: 'image/jpeg', size: 3 }
+    const chat = chatOf(world, olena)
+    await olena.send(chat, { text: '', files: [file], attachmentIds: [file.id], clientId: crypto.randomUUID() })
+    const sticker = { id: 'b0000000-0000-7000-8000-000000000001', caption: 'Кіт' }
+    await olena.send(chat, { sticker, text: '', files: [], attachmentIds: [], clientId: crypto.randomUUID() })
+    const rows = world.rowsFor(uriOf('taras')).filter((row) => row.clientId)
+    const keys = await taras.keysFor(chatOf(world, taras), rows)
+    const read = await Promise.all(rows.map((row) => taras.read(chatOf(world, taras), row, keys)))
+    expect(rows[0].attachments).toEqual([{ id: file.id, ref: file.id, size: 100 }])
+    expect(read).toMatchObject([
+      { status: 'ok', payload: { type: 'text', attachments: [file] } },
+      { status: 'ok', payload: { type: 'sticker', sticker } },
+    ])
+  })
+
+  it('reacts, one emoji each, also under a newer key than the message has', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [olena, taras] = devices
+    await send(world, olena, 'Зустріч о 19:00?')
+    await taras.react(chatOf(world, taras), newest(world, taras), '🤔')
+    await add(world, olena, await world.join('iryna'))
+    await taras.react(chatOf(world, taras), newest(world, taras), '👍')
+    await olena.react(chatOf(world, olena), newest(world, olena), '🎉')
+    expect(await reactionsRead(world, olena)).toEqual(['taras 👍', 'olena 🎉 (mine)'])
+    expect(newest(world, olena).reactions[0].keyId).not.toBe(newest(world, olena).keyId)
+  })
+
+  it('makes another key for a reaction when the members changed meanwhile', async () => {
+    const { world, devices } = await groupOf('olena', 'taras', 'iryna')
+    const [olena, taras] = devices
+    await send(world, olena, 'Привіт')
+    let gone = false
+    world.beforeMessage = () => {
+      if (!gone) world.drop(uriOf('iryna'))
+      gone = true
+    }
+    await taras.react(chatOf(world, taras), newest(world, taras), '👍')
+    expect(await reactionsRead(world, olena)).toEqual(['taras 👍'])
+  })
+
+  it('shows no reaction that who it names did not give to this very message', async () => {
+    const { world, devices } = await groupOf('olena', 'taras', 'iryna')
+    const [olena, taras] = devices
+    await send(world, olena, 'Перше')
+    await taras.react(chatOf(world, taras), newest(world, taras), '👍')
+    const [given] = world.rows.at(-1)!.reactions
+    // The server gives it to someone else, then puts it under another message.
+    world.rows.at(-1)!.reactions = [{ ...given, actorUri: uriOf('iryna') }]
+    expect(await reactionsRead(world, olena)).toEqual([])
+    await send(world, olena, 'Друге')
+    world.rows.at(-1)!.reactions = [given]
+    expect(await reactionsRead(world, olena)).toEqual([])
+  })
+
+  it('shows a reaction under changed keys only once the person accepts them', async () => {
+    const { world, devices } = await groupOf('olena', 'taras', 'iryna')
+    const [olena, , iryna] = devices
+    await iryna.roster(world.chatId)
+    const taras = await world.join('taras')
+    await olena.accept(chatOf(world, olena), [taras.device.record])
+    await add(world, olena, taras)
+    await send(world, olena, 'З поверненням')
+    await taras.react(chatOf(world, taras), newest(world, taras), '👍')
+    expect(await reactionsRead(world, iryna)).toEqual([])
+    const { changed } = await iryna.keysFor(chatOf(world, iryna), world.rowsFor(uriOf('iryna')))
+    expect(changed.map((record) => record.actor)).toEqual([uriOf('taras')])
+    await iryna.accept(chatOf(world, iryna), changed)
+    expect(await reactionsRead(world, iryna)).toEqual(['taras 👍'])
   })
 
   it('makes a new key once someone joins and once someone leaves', async () => {

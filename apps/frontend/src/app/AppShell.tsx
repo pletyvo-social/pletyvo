@@ -44,7 +44,7 @@ export function AppShell() {
   useLiveNotifications()
   useAccountColorScheme()
   const { count: unreadNotifications } = useNotifications()
-  const { messages: unreadMessages, requests: messageRequests } = useUnreadMessages() ?? { messages: 0, requests: 0 }
+  const { messages: unreadMessages = 0, requests: messageRequests = 0, invitations: groupInvitations = 0 } = useUnreadMessages() ?? {}
   const typing = useKeyboardOpen()
   // On phones a conversation's own header stands in for the app's.
   const inChat = /^\/messages\/[^/]+/.test(pathname)
@@ -98,10 +98,11 @@ export function AppShell() {
   // What a number on a menu item stands for, read out instead of the number.
   const friendBadge = { badge: requests, badgeLabel: t('nav.friendRequests', { count: requests }) }
   const messageBadge = {
-    badge: unreadMessages + messageRequests,
+    badge: unreadMessages + messageRequests + groupInvitations,
     badgeLabel: [
       unreadMessages > 0 && t('nav.unread', { count: unreadMessages }),
       messageRequests > 0 && t('messages.list.waiting', { count: messageRequests }),
+      groupInvitations > 0 && t('groupChats.invitation.waiting', { count: groupInvitations }),
     ]
       .filter(Boolean)
       .join(', '),

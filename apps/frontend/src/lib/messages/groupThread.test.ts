@@ -4,11 +4,21 @@ import type { GroupDevice } from '../e2ee/groupDevice'
 import { GroupWorld, summaryOf, uriOf } from '../e2ee/groupWorld'
 import { setShownConversation } from './chatThread'
 import { emitMessageEvent } from './events'
+import { sealAndUpload } from './files'
 import * as http from './groupApi'
 import { type GroupThread, groupThreadOf } from './groupThread'
 import { previewsNow } from './previews'
 
-vi.mock('./groupApi', () => ({ groupMessagesOf: vi.fn(), markGroupRead: vi.fn(async () => undefined), setGroupMuted: vi.fn(async () => undefined) }))
+vi.mock('./groupApi', async (original) => ({
+  groupPath: (await original<typeof import('./groupApi')>()).groupPath,
+  groupMessagesOf: vi.fn(),
+  markGroupRead: vi.fn(async () => undefined),
+  setGroupMuted: vi.fn(async () => undefined),
+  unreactToGroupMessage: vi.fn(),
+  groupMessageReactions: vi.fn(),
+  deleteGroupMessage: vi.fn(),
+}))
+vi.mock('./files', async (original) => ({ ...(await original<typeof import('./files')>()), sealAndUpload: vi.fn(), makePreview: vi.fn(async () => null) }))
 vi.mock('./api', () => ({ unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
 vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
 
@@ -19,7 +29,7 @@ let taras: GroupDevice
 let thread: GroupThread
 
 const chatOf = (device: GroupDevice) => world.chatFor(device.device.actor)
-const say = (device: GroupDevice, text: string) => device.send(chatOf(device), { text, clientId: crypto.randomUUID() })
+const say = (device: GroupDevice, text: string) => device.send(chatOf(device), { text, files: [], attachmentIds: [], clientId: crypto.randomUUID() })
 const changed = () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId })
 const came = () => emitMessageEvent({ event: 'message', conversationId: world.chatId, messageId: world.rows.at(-1)!.id })
 
@@ -44,6 +54,9 @@ beforeEach(async () => {
   await taras.join(chatOf(taras))
   vi.mocked(http.groupMessagesOf).mockImplementation(async (_id, query) => world.page(uriOf('taras'), query))
   vi.mocked(http.markGroupRead).mockClear()
+  vi.mocked(http.unreactToGroupMessage).mockImplementation(async (_id, messageId) => world.unreact(uriOf('taras'), messageId))
+  vi.mocked(http.groupMessageReactions).mockImplementation(async (_id, messageId) => world.reactionsTo(uriOf('taras'), messageId))
+  vi.mocked(http.deleteGroupMessage).mockImplementation(async (_id, messageId) => world.deleteMessage(uriOf('taras'), messageId))
   thread = groupThreadOf(world.chatId, taras)
   setShownConversation(world.chatId)
 })
@@ -88,6 +101,81 @@ describe('GroupThread', () => {
     const last = thread.snapshot().messages.at(-1)
     thread.retry(last?.kind === 'outgoing' ? last.outgoing.clientId : '')
     await vi.waitFor(() => expect(shown()).toEqual(['(joined)', 'Привіт']))
+  })
+
+  /** The reactions to the newest message, as shown. */
+  const reactions = () => {
+    const last = thread.snapshot().messages.at(-1)
+    return last?.kind === 'row' ? last.reactions.map((one) => `${one.actorUri?.split('/').at(-1)} ${one.emoji}`) : []
+  }
+
+  it('reacts, shows who else does, and takes it back', async () => {
+    await say(olena, 'Зустріч о 19:00?')
+    await thread.open()
+    const { id } = world.rows.at(-1)!
+    const giving = thread.react(id, '👍')
+    // Shown at once, before the server has it.
+    expect(reactions()).toEqual(['taras 👍'])
+    await giving
+    await olena.react(chatOf(olena), world.rowsFor(uriOf('olena')).at(-1)!, '🎉')
+    emitMessageEvent({ event: 'message_reaction', conversationId: world.chatId, messageId: id })
+    await vi.waitFor(() => expect(reactions()).toEqual(['taras 👍', 'olena 🎉']))
+    await thread.react(id, '👍')
+    expect(reactions()).toEqual(['olena 🎉'])
+  })
+
+  it('shows a reaction that waited for changed keys to be accepted', async () => {
+    const before = await world.join('iryna')
+    await invite(before)
+    await before.join(chatOf(before))
+    await thread.open()
+    const iryna = await world.join('iryna')
+    await olena.accept(chatOf(olena), [iryna.device.record])
+    await invite(iryna)
+    await iryna.join(chatOf(iryna))
+    await say(olena, 'З поверненням')
+    await iryna.react(chatOf(iryna), world.rowsFor(uriOf('iryna')).at(-1)!, '👋')
+    await thread.open()
+    expect(reactions()).toEqual([])
+    await thread.acceptChangedKeys(thread.snapshot().changed)
+    expect(reactions()).toEqual(['iryna 👋'])
+  })
+
+  it('knows who reacted after they left', async () => {
+    const iryna = await world.join('iryna')
+    await invite(iryna)
+    await iryna.join(chatOf(iryna))
+    await say(olena, 'Бувай')
+    await iryna.react(chatOf(iryna), world.rowsFor(uriOf('iryna')).at(-1)!, '👋')
+    await iryna.leave(chatOf(iryna))
+    await thread.open()
+    expect(thread.snapshot().people.get(uriOf('iryna'))?.username).toBe('iryna')
+  })
+
+  it('deletes a message of its own, and follows when others do', async () => {
+    await say(olena, 'Чуже')
+    await thread.open()
+    thread.send('Зайве', [])
+    await vi.waitFor(() => expect(shown()).toEqual(['(joined)', 'Чуже', 'Зайве']))
+    await thread.remove(world.rows.at(-1)!.id)
+    expect(shown()).toEqual(['(joined)', 'Чуже', 'deleted'])
+    const theirs = world.rows.at(-2)!.id
+    world.deleteMessage(uriOf('olena'), theirs)
+    emitMessageEvent({ event: 'message_deleted', conversationId: world.chatId, messageId: theirs })
+    expect(shown()).toEqual(['(joined)', 'deleted', 'deleted'])
+  })
+
+  it('uploads files to the group, and names them in the message', async () => {
+    const id = 'a0000000-0000-7000-8000-000000000001'
+    const ref = { id, key: 'A'.repeat(43), name: 'кіт.jpg', type: 'image/jpeg', size: 3 }
+    vi.mocked(sealAndUpload).mockResolvedValue({ id, ref })
+    await thread.open()
+    thread.send('Ось', [new File(['abc'], 'кіт.jpg', { type: 'image/jpeg' })])
+    await vi.waitFor(() => expect(shown()).toEqual(['(joined)', 'Ось']))
+    expect(vi.mocked(sealAndUpload).mock.calls[0][0]).toBe(`/group-chats/${world.chatId}`)
+    expect(world.rows.at(-1)!.attachments).toHaveLength(1)
+    const last = thread.snapshot().messages.at(-1)
+    expect(last).toMatchObject({ readout: { payload: { attachments: [ref] } } })
   })
 
   it('follows what others write and who comes', async () => {

@@ -1249,6 +1249,8 @@
     "members_other": "{{count}} members",
     "invitation": {
       "line": "{{name}} invites you",
+      "waiting_one": "{{count}} invitation waits for an answer",
+      "waiting_other": "{{count}} invitations wait for an answer",
       "from": "{{name}} invites you to this group.",
       "about": "You'll see what is written from the moment you join. The people in the group will see that you're in it.",
       "join": "Join",
@@ -1273,6 +1275,7 @@
       "leaveBody": "Its messages will be gone from all your devices. To come back, you'll need a new invitation, and you'll see only what is written after you join again.",
       "deleteTitle": "Delete {{name}}?",
       "deleteBody": "The group and all its messages will be deleted for everyone in it. This can't be undone.",
+      "deleteMessageBody": "It will be deleted for everyone in the group.",
       "forgedTitle": "The list of members doesn't check out",
       "forgedBody": "The server shows people the group's owner didn't sign in: {{names}}. Until that changes, nothing is sent from this device.",
       "forged": "Nothing can be sent while the list of members doesn't check out."

@@ -1213,6 +1213,11 @@
   text-overflow: ellipsis;
 }
 
+.reactorEmoji {
+  flex: none;
+  font-size: 22px;
+}
+
 .groupPersonState {
   flex: none;
   display: inline-flex;

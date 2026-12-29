@@ -134,7 +134,15 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
     const sender = shown.kind === 'row' ? shown.row.senderUri : device.device.actor
     const goesOn = previous?.kind === 'row' && !previous.row.event && previous.row.senderUri === sender
     return (
-      <MessageBubble accepted shown={shown} thread={thread} otherName={nameOf(sender)} remote={false} group={{ sender: people.get(sender) ?? null, first: !goesOn }} />
+      <MessageBubble
+        accepted
+        canReact={state.forged.length === 0 && state.changed.length === 0}
+        shown={shown}
+        thread={thread}
+        otherName={nameOf(sender)}
+        remote={false}
+        group={{ sender: people.get(sender) ?? null, first: !goesOn, people }}
+      />
     )
   }
 
@@ -208,7 +216,6 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
       <MessageComposer
         conversationId={id}
         onSend={(text, files, sticker) => thread.send(text, files, sticker)}
-        textOnly
         disabledReason={
           state.forged.length > 0
             ? t('groupChats.thread.forged')

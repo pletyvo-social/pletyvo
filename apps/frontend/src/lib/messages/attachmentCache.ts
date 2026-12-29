@@ -24,15 +24,15 @@ onSignedOut(() => {
   held = 0
 })
 
-export function attachmentBlob(conversationId: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
-  const key = `${conversationId}:${attachment.id}`
+export function attachmentBlob(chatPath: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
+  const key = `${chatPath}:${attachment.id}`
   const known = cache.get(key)
   if (known) {
     cache.delete(key)
     cache.set(key, known)
     return known.blob
   }
-  const entry: Entry = { blob: downloadAttachment(conversationId, attachment, ref), bytes: 0 }
+  const entry: Entry = { blob: downloadAttachment(chatPath, attachment, ref), bytes: 0 }
   const mine = cache
   cache.set(key, entry)
   entry.blob.then(

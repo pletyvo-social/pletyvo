@@ -14,6 +14,7 @@ import {
   block,
   type Conversation,
   conversationById,
+  conversationPath,
   declineConversation,
   deleteMessage,
   markRead,
@@ -51,6 +52,10 @@ export class Thread extends ChatThread<Conversation, MessageRow, ChatKeys, Keys>
   constructor(id: string, device: Device) {
     super(id, { changed: null, recordError: null })
     this.device = device
+  }
+
+  protected get path(): string {
+    return conversationPath(this.id)
   }
 
   protected async readChat(): Promise<boolean> {

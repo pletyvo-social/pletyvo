@@ -6,8 +6,10 @@ import i18n from '../../i18n'
 import * as client from '../../lib/api'
 import type { GroupDevice } from '../../lib/e2ee/groupDevice'
 import { GroupWorld, summaryOf, uriOf } from '../../lib/e2ee/groupWorld'
+import { unreadMessages } from '../../lib/messages/api'
 import { emitMessageEvent } from '../../lib/messages/events'
 import * as http from '../../lib/messages/groupApi'
+import { refreshUnreadMessages } from '../../lib/messages/unread'
 import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
 import { GroupChats } from './GroupChats'
 
@@ -16,8 +18,12 @@ import { GroupChats } from './GroupChats'
 // The screens with real devices and keys, over a server made for the test (lib/e2ee/groupWorld.ts).
 const { shownDevice } = vi.hoisted(() => ({ shownDevice: { now: null as unknown } }))
 vi.mock('../../lib/e2ee/groupDevice', async (original) => ({ ...(await original<object>()), groupDeviceOf: () => shownDevice.now }))
-vi.mock('../../lib/messages/groupApi', () => ({
+vi.mock('../../lib/messages/groupApi', async (original) => ({
+  groupPath: (await original<typeof http>()).groupPath,
   listGroupChats: vi.fn(),
+  unreactToGroupMessage: vi.fn(),
+  groupMessageReactions: vi.fn(),
+  deleteGroupMessage: vi.fn(),
   groupMessagesOf: vi.fn(),
   markGroupRead: vi.fn(async () => undefined),
   setGroupMuted: vi.fn(async () => undefined),
@@ -35,7 +41,7 @@ let root: Root
 let path: string
 
 const chatOf = (device: GroupDevice) => world.chatFor(device.device.actor)
-const say = (device: GroupDevice, text: string) => device.send(chatOf(device), { text, clientId: crypto.randomUUID() })
+const say = (device: GroupDevice, text: string) => device.send(chatOf(device), { text, files: [], attachmentIds: [], clientId: crypto.randomUUID() })
 const thread = () => `/messages/${world.chatId}?list=groups`
 
 function Screen({ device }: { device: GroupDevice }) {
@@ -53,6 +59,7 @@ async function show(device: GroupDevice, at: string) {
   const { username, handle } = summaryOf(actor)
   vi.mocked(http.listGroupChats).mockImplementation(async () => ({ items: world.person(actor) ? [world.chatFor(actor)] : [] }))
   vi.mocked(http.groupMessagesOf).mockImplementation(async (_id, query) => world.page(actor, query))
+  vi.mocked(http.deleteGroupMessage).mockImplementation(async (_id, messageId) => world.deleteMessage(actor, messageId))
   const store = { profile: { username, handle } as MyProfile, save: vi.fn() } as MyProfileStore
   await act(async () =>
     root.render(
@@ -140,6 +147,15 @@ describe('the list of groups', () => {
     await show(taras, '/messages?list=groups')
     await until(() => expect(text()).toContain('Knitters'))
     expect(text()).toContain('olena invites you')
+  })
+
+  it('counts invitations with what is unread, each in words', async () => {
+    vi.mocked(unreadMessages).mockResolvedValueOnce({ messages: 2, requests: 0, groups: 2, invitations: 1 })
+    await refreshUnreadMessages()
+    await show(taras, '/messages?list=groups')
+    const tab = () => [...host.querySelectorAll('[role="tab"]')].find((one) => one.textContent!.startsWith('Groups'))!
+    await until(() => expect(tab().querySelector('[aria-hidden]')?.textContent).toBe('3'))
+    expect(tab().textContent).toContain('2 unread, 1 invitation waits for an answer')
   })
 
   it('says what to do while there are none', async () => {
@@ -250,15 +266,50 @@ describe('a group chat', () => {
     expect(host.querySelector('header')!.textContent).toContain('2 members')
   })
 
-  it('sends what the person writes, and nothing but text for now', async () => {
+  it('sends what the person writes, and takes files and stickers too', async () => {
     await show(taras, thread())
     await until(() => expect(field()).not.toBeNull())
-    expect(button('Attach files')).toBeUndefined()
+    expect(button('Attach files')).toBeDefined()
     await type(field(), 'Hi there')
     await press('Send')
     await until(() => expect(world.rows.at(-1)!.ciphertext).not.toBeNull())
     await until(() => expect(lines().at(-1)).toContain('Hi there'))
     expect(field().value).toBe('')
+  })
+
+  const menuItems = (within: ParentNode) => [...within.querySelectorAll('[role="menuitem"]')].map((one) => one.getAttribute('aria-label') ?? one.textContent)
+  /** The last message's bubble. */
+  const last = () => [...host.querySelectorAll('ol > li')].at(-1)!
+
+  it('deletes the person’s own message for everyone, and offers it for nobody else’s', async () => {
+    await say(olena, 'Theirs')
+    await say(taras, 'Mine')
+    await show(taras, thread())
+    await until(() => expect(lines().at(-1)).toContain('Mine'))
+    const theirs = [...host.querySelectorAll('ol > li')].at(-2)!
+    await press('Message actions', theirs)
+    expect(menuItems(theirs)).toEqual(['More emoji', 'Copy'])
+    await press('Message actions', last())
+    expect(menuItems(last())).toEqual(['More emoji', 'Copy', 'Delete'])
+    await press('Delete', last().querySelector('[role="menu"]')!)
+    expect(dialog().textContent).toContain('It will be deleted for everyone in the group.')
+    await press('Delete', dialog())
+    await until(() => expect(lines().at(-1)).toContain('Message deleted'))
+    expect(world.rows.at(-1)!.ciphertext).toBeNull()
+  })
+
+  it('reacts from a message’s menu, and shows who did', async () => {
+    await say(olena, 'At seven?')
+    await olena.react(chatOf(olena), world.rowsFor(uriOf('olena')).at(-1)!, '👍')
+    await show(taras, thread())
+    await until(() => expect(button('👍, 1 person', last())).toBeDefined())
+    await press('👍, 1 person', last())
+    await until(() => expect(button('👍, 2 people', last())).toBeDefined())
+    await until(() => expect(world.rows.at(-1)!.reactions).toHaveLength(2))
+    await press('Message actions', last())
+    await press('Who reacted')
+    const people = [...dialog().querySelectorAll('li')].map((li) => `${li.querySelector('b')!.textContent} ${li.lastElementChild!.textContent}`)
+    expect(people).toEqual(['olena 👍', 'taras (You) 👍'])
   })
 
   it('tells who came, went and was removed, and only by their own word', async () => {

@@ -21,6 +21,7 @@ import { clearSession } from '../session'
 import { setShownConversation, threadOf } from './thread'
 
 vi.mock('./api', () => ({
+  conversationPath: (id: string) => `/conversations/${id}`,
   conversationById: vi.fn(),
   messagesOf: vi.fn(),
   markRead: vi.fn(async () => undefined),

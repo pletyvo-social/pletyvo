@@ -1,7 +1,7 @@
 import type { AccountRecordJson, GroupInviteJson } from '@pletyvo/e2ee'
 import { ApiError } from '../api'
-import type { TrustMarkJson } from '../messages/api'
-import type { GroupChat, GroupEvent, GroupKeyBody, GroupMessagePage, GroupMessageRow } from '../messages/groupApi'
+import type { MessageReactionView, TrustMarkJson } from '../messages/api'
+import type { GroupChat, GroupEvent, GroupKeyBody, GroupMessagePage, GroupMessageRow, GroupReactionList } from '../messages/groupApi'
 import type { ActorSummary } from '../views'
 import { Device, type DeviceServer, newAccount } from './device'
 import { GroupDevice, type GroupServer } from './groupDevice'
@@ -50,7 +50,7 @@ export class GroupWorld {
   friends = true
   /** Every call a device made, by name. */
   calls: string[] = []
-  /** Runs before each message is taken: what happens meanwhile. */
+  /** Runs before each message or reaction is taken: what happens meanwhile. */
   beforeMessage: () => void = () => undefined
 
   current(actor: string) {
@@ -231,12 +231,20 @@ export class GroupWorld {
       putGroupTrust: async (_id, items) => {
         for (const { actor: subject, keyVersion, mark } of items) this.mark(actor, subject, { keyVersion, mark })
       },
-      postGroupMessage: async (_id, { clientId, keyId, ciphertext }) => {
+      reactToGroupMessage: async (_id, messageId, { keyId, ciphertext }) => {
+        this.beforeMessage()
+        const row = this.message(actor, messageId)
+        if (!this.keys.some((key) => key.envelope.keyId === keyId && key.roster === this.roster)) throw stale()
+        this.setReactions(row, actor, { actorUri: actor, mine: false, keyId, ciphertext, publishedAt: new Date().toISOString() })
+        return this.reactionsTo(actor, messageId)
+      },
+      postGroupMessage: async (_id, { clientId, keyId, ciphertext, attachmentIds }) => {
         this.beforeMessage()
         const repeated = this.rows.find((row) => row.senderUri === actor && row.clientId === clientId)
         if (repeated) return { ...repeated, mine: true }
         if (!this.keys.some((key) => key.envelope.keyId === keyId && key.roster === this.roster)) throw stale()
-        const row = { ...this.row(actor), clientId, keyId, ciphertext }
+        const attachments = attachmentIds.map((id) => ({ id, ref: id, size: 100 }))
+        const row = { ...this.row(actor), clientId, keyId, ciphertext, attachments }
         this.rows.push(row)
         return { ...row, mine: true }
       },
@@ -252,7 +260,40 @@ export class GroupWorld {
   }
 
   rowsFor(actor: string): GroupMessageRow[] {
-    return this.rows.slice(this.person(actor)?.from ?? 0).map((row) => ({ ...row, mine: row.senderUri === actor }))
+    return this.rows.slice(this.person(actor)?.from ?? 0).map((row) => ({
+      ...row,
+      mine: row.senderUri === actor,
+      reactions: row.reactions.map((one) => ({ ...one, mine: one.actorUri === actor })),
+    }))
+  }
+
+  /** A message `actor` sees, as the server holds it. */
+  private message(actor: string, messageId: string) {
+    const row = this.rows.find((one) => one.id === messageId && this.rowsFor(actor).some((seen) => seen.id === one.id))
+    if (!row || row.event || row.deletedAt) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'none')
+    return row
+  }
+
+  private setReactions(row: { reactions: MessageReactionView[] }, actor: string, given: MessageReactionView | null) {
+    row.reactions = [...row.reactions.filter((one) => one.actorUri !== actor), ...(given ? [given] : [])]
+  }
+
+  /** `GET /group-chats/{id}/messages/{messageId}/reactions`. */
+  reactionsTo(actor: string, messageId: string): GroupReactionList {
+    this.message(actor, messageId)
+    const { reactions } = this.rowsFor(actor).find((row) => row.id === messageId)!
+    return { items: reactions, people: reactions.map((one) => summaryOf(one.actorUri)) }
+  }
+
+  unreact(actor: string, messageId: string): GroupReactionList {
+    this.setReactions(this.message(actor, messageId), actor, null)
+    return this.reactionsTo(actor, messageId)
+  }
+
+  deleteMessage(actor: string, messageId: string) {
+    const row = this.message(actor, messageId)
+    if (row.senderUri !== actor) throw new ApiError(404, 'MESSAGE_NOT_FOUND', 'none')
+    Object.assign(row, { ciphertext: null, attachments: [], reactions: [], deletedAt: new Date().toISOString() })
   }
 
   /** `GET /group-chats/{id}/messages`. */
@@ -260,7 +301,7 @@ export class GroupWorld {
     if (this.person(actor)?.state !== 'member') throw new ApiError(404, 'GROUP_CHAT_UNAVAILABLE', 'none')
     const rows = this.rowsFor(actor).filter((row) => (!before || row.id < before) && (!after || row.id > after))
     const items = after ? rows.slice(0, limit) : rows.toReversed().slice(0, limit)
-    const uris = new Set(items.flatMap((row) => [row.senderUri, row.event?.subjectUri ?? row.senderUri]))
+    const uris = new Set(items.flatMap((row) => [row.senderUri, row.event?.subjectUri ?? row.senderUri, ...row.reactions.map((one) => one.actorUri)]))
     return { items, hasMore: rows.length > limit, people: [...uris].map(summaryOf) }
   }
 

@@ -1,10 +1,13 @@
 import {
   type AccountRecord,
   accountRecordFromJson,
+  type AttachmentRef,
   createGroupKey,
   decryptGroupMessage,
+  decryptGroupReaction,
   E2eeError,
   encryptGroupMessage,
+  encryptGroupReaction,
   fromBase64Url,
   groupDepartureFromJson,
   groupDepartureToJson,
@@ -31,6 +34,7 @@ import {
   signGroupDeparture,
   signGroupInvite,
   signGroupProfile,
+  type StickerPayload,
   type TextPayload,
   toBase64Url,
   type TrustMark,
@@ -41,9 +45,9 @@ import {
 import { ApiError } from '../api'
 import type { KeyRecordView, TrustMarkJson } from '../messages/api'
 import * as http from '../messages/groupApi'
-import type { GroupChat, GroupChatDetails, GroupKeyItem, GroupMember, GroupMessageRow, KeyVersionOf } from '../messages/groupApi'
+import type { GroupChat, GroupChatDetails, GroupKeyItem, GroupMember, GroupMessageRow, GroupReactionList, KeyVersionOf } from '../messages/groupApi'
 import type { ActorSummary } from '../views'
-import { type Device, KeysChangedError, OwnKeysReplacedError, type Readout } from './device'
+import { type Device, KeysChangedError, OwnKeysReplacedError, type Readout, type ShownReaction } from './device'
 
 /*
  * A person's device in group chats. As in ./device.ts, the server is the
@@ -69,6 +73,7 @@ export type GroupServer = Pick<
   | 'groupRecordsOf'
   | 'putGroupTrust'
   | 'postGroupMessage'
+  | 'reactToGroupMessage'
 >
 
 /** Who is in the group is not as its owner signed it. */
@@ -337,30 +342,34 @@ export class GroupDevice {
 
   // Chat keys
 
-  /** The chat keys of `rows`, with the records of who wrote them. Asked for once each. */
+  /** The chat keys of `rows` and their reactions, with the records of who wrote and reacted. Asked for once each. */
   async keysFor(chat: GroupChat, rows: readonly GroupMessageRow[]): Promise<GroupKeys> {
     const opened = this.openedOf(chat.id)
-    const ids = [...new Set(rows.flatMap((row) => row.keyId ?? []))].filter((id) => !opened.has(id))
+    const ids = [...new Set(rows.flatMap((row) => [row.keyId ?? [], ...row.reactions.map((one) => one.keyId)].flat()))].filter((id) => !opened.has(id))
     const items: GroupKeyItem[] = []
     for (const batch of chunks(ids, KEYS_AT_ONCE)) items.push(...(await this.server.groupKeysOf(chat.id, batch)).items)
     const { unverifiedKeyIds, changed } = await this.open(chat, items)
 
-    const senders = rows.flatMap((row) => this.senderOf(chat.id, row) ?? [])
-    await this.load(chat.id, senders)
-    if (senders.some((sender) => this.standing(sender) === 'new')) {
+    const authors = rows.flatMap((row) => [this.senderOf(chat.id, row) ?? [], ...row.reactions.map((one) => this.authorOf(chat.id, one.keyId, one.actorUri) ?? [])].flat())
+    await this.load(chat.id, authors)
+    if (authors.some((author) => this.standing(author) === 'new')) {
       if (!this.rosters.has(chat.id)) await this.roster(chat.id)
       const vouched = this.vouchedIn(chat.id)
-      await this.meet(chat.id, senders.filter((sender) => vouched.has(nameOf(sender))))
+      await this.meet(chat.id, authors.filter((author) => vouched.has(nameOf(author))))
     }
-    for (const sender of senders) if (this.standing(sender) === 'changed') changed.set(nameOf(sender), this.recordOf(sender)!)
+    for (const author of authors) if (this.standing(author) === 'changed') changed.set(nameOf(author), this.recordOf(author)!)
     return { keys: opened, unverifiedKeyIds, changed: [...changed.values()] }
   }
 
   /** Who wrote `row`, with the version of their keys that its chat key names. */
   private senderOf(chatId: string, row: GroupMessageRow): KeyVersionOf | null {
-    const envelope = row.keyId ? this.openedOf(chatId).get(row.keyId)?.envelope : undefined
-    const sender = envelope?.members.find((one) => one.member === row.senderUri)
-    return sender ? { actor: sender.member, keyVersion: sender.keyVersion } : null
+    return row.keyId === null ? null : this.authorOf(chatId, row.keyId, row.senderUri)
+  }
+
+  private authorOf(chatId: string, keyId: string, actor: string): KeyVersionOf | null {
+    const envelope = this.openedOf(chatId).get(keyId)?.envelope
+    const author = envelope?.members.find((one) => one.member === actor)
+    return author ? { actor, keyVersion: author.keyVersion } : null
   }
 
   /** Opens keys made by people this device goes by: who has its owner's word, or that of a key it opened before. */
@@ -670,13 +679,64 @@ export class GroupDevice {
    * `KeysChangedError` for the person to accept someone's keys first,
    * `ForgedRosterError` when the list of members isn't the owner's.
    */
-  async send(chat: GroupChat, { text, clientId }: { text: string; clientId: string }): Promise<{ row: GroupMessageRow; payload: TextPayload }> {
+  async send(
+    chat: GroupChat,
+    {
+      sticker,
+      text,
+      files,
+      attachmentIds,
+      clientId,
+    }: { sticker?: StickerPayload['sticker']; text: string; files: AttachmentRef[]; attachmentIds: string[]; clientId: string },
+  ): Promise<{ row: GroupMessageRow; payload: TextPayload | StickerPayload }> {
     return this.withKey(chat, async ({ envelope: { keyId }, chatKey }) => {
-      const payload: TextPayload = { v: 1, type: 'text', text, sentAt: new Date().toISOString(), attachments: [] }
+      const sentAt = new Date().toISOString()
+      const payload: TextPayload | StickerPayload = sticker
+        ? { v: 1, type: 'sticker', sticker, sentAt }
+        : { v: 1, type: 'text', text, sentAt, attachments: files }
       const sealed = await encryptGroupMessage({ groupId: chat.groupId, chatKey, keyId, clientId, sender: this.device.holder, payload })
-      const row = await this.server.postGroupMessage(chat.id, { clientId, keyId, ciphertext: toBase64Url(sealed) })
+      const row = await this.server.postGroupMessage(chat.id, { clientId, keyId, ciphertext: toBase64Url(sealed), attachmentIds })
       return { row, payload }
     })
+  }
+
+  /** Reacts to a message with `emoji`, in place of what this person gave before: its reactions now. */
+  react(chat: GroupChat, row: GroupMessageRow, emoji: string): Promise<GroupReactionList> {
+    return this.withKey(chat, async ({ envelope: { keyId }, chatKey }) => {
+      const sealed = await encryptGroupReaction({
+        ...this.reactionPlace(chat, row, { keyId, chatKey }),
+        reactor: this.device.holder,
+        emoji,
+        sentAt: new Date().toISOString(),
+      })
+      return this.server.reactToGroupMessage(chat.id, row.id, { keyId, ciphertext: toBase64Url(sealed) })
+    })
+  }
+
+  private reactionPlace(chat: GroupChat, row: GroupMessageRow, key: { keyId: string; chatKey: Uint8Array }) {
+    if (row.clientId === null) throw new E2eeError('invalid_input', 'Only messages take reactions')
+    return { groupId: chat.groupId, ...key, messageSender: row.senderUri, messageClientId: row.clientId }
+  }
+
+  /** The reactions to `row` that this device can read, and that who they name did give. */
+  async readReactions(chat: GroupChat, row: GroupMessageRow, keys: GroupKeys): Promise<ShownReaction[]> {
+    const shown: ShownReaction[] = []
+    for (const { actorUri, keyId, ciphertext } of row.reactions) {
+      const key = keys.keys.get(keyId)
+      const reactor = this.authorOf(chat.id, keyId, actorUri)
+      if (!key || !reactor || this.standing(reactor) !== 'trusted') continue
+      try {
+        const { emoji } = await decryptGroupReaction({
+          ...this.reactionPlace(chat, row, { keyId, chatKey: key.chatKey }),
+          reactorRecord: this.recordOf(reactor)!,
+          ciphertext: fromBase64Url(ciphertext),
+        })
+        shown.push({ emoji, mine: actorUri === this.actor, actorUri })
+      } catch (error) {
+        if (!(error instanceof E2eeError)) throw error
+      }
+    }
+    return shown
   }
 
   // What others did

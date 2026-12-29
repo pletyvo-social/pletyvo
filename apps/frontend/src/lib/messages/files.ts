@@ -122,9 +122,9 @@ export async function makePreview(file: Blob): Promise<Blob | null> {
 /** An uploaded file: its id here (for `attachmentIds`) and its ref (for the payload). */
 export type SealedFile = { id: string; ref: FileRef }
 
-/** Encrypts and uploads one file for `conversationId`, telling how far the upload got. */
+/** Encrypts and uploads one file for the chat at `chatPath`, telling how far the upload got. */
 export async function sealAndUpload(
-  conversationId: string,
+  chatPath: string,
   file: Blob,
   meta: { name: string; type: string },
   { onProgress, signal }: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
@@ -132,7 +132,7 @@ export async function sealAndUpload(
   const { key, sealed } = await encryptBlob(file)
   const form = new FormData()
   form.append('file', sealed, 'file')
-  const stored = await upload<MessageAttachment>(`/conversations/${conversationId}/attachments`, form, {
+  const stored = await upload<MessageAttachment>(`${chatPath}/attachments`, form, {
     signal,
     onProgress: (sent, total) => onProgress?.(Math.min(1, sent / (total ?? sealed.size))),
   })
@@ -145,8 +145,8 @@ export async function sealAndUpload(
  * message carries. The link may be on another origin (the media address):
  * it needs no sign-in, and only the key opens what it serves.
  */
-export async function downloadAttachment(conversationId: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
-  const link = await attachmentLink(conversationId, attachment.id)
+export async function downloadAttachment(chatPath: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
+  const link = await attachmentLink(chatPath, attachment.id)
   const res = await fetch(link.url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
   if (!res.ok || !res.body) throw new E2eeError('file_corrupt', `The file answered ${res.status}`)
   const key = fromBase64Url(ref.key)

@@ -80,8 +80,8 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   protected readonly readouts = new Map<string, Readout>()
   protected readonly outgoing = new Map<string, Outgoing>()
   /**
-   * What each row's reactions said when last read: `complete` once every
-   * one's key was here (one under a key still to come is read again).
+   * What each row's reactions said when last read: `complete` once nothing
+   * they wait for is still to come, such as a key (else they are read again).
    */
   private readonly reactionReads = new Map<string, { signature: string; shown: ShownReaction[]; complete: boolean }>()
   /** The person's own pick, shown until the server answers; `turn` tells the latest. */
@@ -126,6 +126,9 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
 
   // What each kind of chat does its own way
 
+  /** Where the API has the chat. */
+  protected abstract get path(): string
+
   /** Reads the chat and who is in it, and shows it (`set`). False: there are no messages to read in it. */
   protected abstract readChat(): Promise<boolean>
   protected abstract readPage(query: PageQuery): Promise<{ items: R[]; hasMore: boolean }>
@@ -133,6 +136,14 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   protected abstract readKeys(rows: R[]): Promise<K>
   protected abstract readRow(row: R, keys: K): Promise<Readout>
   protected abstract readReactions(row: R, keys: K): Promise<ShownReaction[]>
+  /** Whether nothing is still to come that would show more of the row's reactions. */
+  protected reactionsComplete(row: R, keys: K): boolean {
+    return row.reactions.every((reaction) => keys.keys.has(reaction.keyId))
+  }
+  /** The person's own reaction, shown before the server has it. */
+  protected ownReaction(emoji: string): ShownReaction {
+    return { emoji, mine: true }
+  }
   /** Seals a message and posts it. */
   protected abstract post(outgoing: Outgoing, sealed: SealedFile[] | null): Promise<Sent<R>>
   protected abstract putReaction(row: R, emoji: string): Promise<MessageReactionList>
@@ -238,7 +249,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     const pick = this.picks.get(messageId)
     if (!pick) return shown
     const others = shown.filter((reaction) => !reaction.mine)
-    return pick.emoji ? [...others, { emoji: pick.emoji, mine: true }] : others
+    return pick.emoji ? [...others, this.ownReaction(pick.emoji)] : others
   }
 
   /** Whether a message of the person's own is on its way, or was refused. */
@@ -361,7 +372,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       // Read again only when they changed, or keys came that some waited for.
       if (known && known.signature === signature && (known.complete || !refetch)) continue
       const shown = row.reactions.length ? await this.readReactions(row, keys) : []
-      const complete = row.reactions.every((reaction) => keys.keys.has(reaction.keyId))
+      const complete = this.reactionsComplete(row, keys)
       if (this.rows.get(row.id) === row) this.reactionReads.set(row.id, { signature, shown, complete })
     }
   }
@@ -572,7 +583,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     const sealed: SealedFile[] = []
     for (const [i, file] of files.entries()) {
       const main = await sealAndUpload(
-        this.id,
+        this.path,
         file,
         { name: file.name, type: file.type || 'application/octet-stream' },
         { onProgress: (fraction) => this.update(clientId, { progress: (done + fraction * file.size) / total }) },
@@ -581,7 +592,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       done += file.size
       if (withPreview[i]) {
         const preview = await makePreview(file)
-        if (preview) sealed.push(await sealAndUpload(this.id, preview, { name: file.name, type: previewType(main.ref.id) }))
+        if (preview) sealed.push(await sealAndUpload(this.path, preview, { name: file.name, type: previewType(main.ref.id) }))
       }
       this.update(clientId, { progress: done / total })
     }
