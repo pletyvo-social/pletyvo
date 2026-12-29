@@ -70,7 +70,12 @@ export class GroupDepartures {
   @OnOutboxMessage(GROUP_CHAT_TOPICS.left, consumer('GroupDepartures'))
   async left(left: LeftElsewhere): Promise<void> {
     const owner = await this.actors.findById(left.ownerId);
-    if (owner) await this.settled(() => this.ask(owner, left));
+    if (!owner) return;
+    // They were in it and are invited again: what they signed is of before,
+    // and would take them out once more.
+    if (left.proof && (await this.remote.row(left.actorId, left.chatId)))
+      return;
+    await this.settled(() => this.ask(owner, left));
   }
 
   /** New keys take them out of every group: nothing there is for these. */

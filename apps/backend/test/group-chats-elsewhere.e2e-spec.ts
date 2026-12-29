@@ -542,6 +542,38 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     expect(await bob.chats()).toMatchObject([{ id: other.chatId }]);
   });
 
+  it('says no more that someone left once they are invited again', async () => {
+    const { bob, home, path } = await joined();
+    const proof = {
+      v: 1,
+      groupId: home.groupId,
+      by: bob.uri,
+      byKeyVersion: 1,
+      member: bob.uri,
+      memberKeyVersion: 1,
+      createdAt: new Date().toISOString(),
+      signature: randomBytes(3373).toString('base64url'),
+    };
+    const waiting = async () =>
+      (
+        await db().query<unknown[]>(
+          `SELECT 1 FROM nest_outbox.messages
+            WHERE topic = 'group_chat.left' AND payload::text LIKE $1`,
+          [`%${home.chatId}%`],
+        )
+      ).length;
+    home.answer('POST', '/departures', () => refusal(503, 'DOWN'));
+    await bob.post(`${path}/departures`, { memberId: null, proof }).expect(204);
+    expect(await waiting()).toBe(1);
+    // The owner saw them still in it, took them out and invited them anew.
+    await home.invite(bob.uri);
+    await until(async () => (await bob.chats()).length === 1);
+    await until(async () => (await waiting()) === 0);
+    expect(await bob.chats()).toMatchObject([
+      { id: home.chatId, state: 'invited' },
+    ]);
+  });
+
   it('is out of every group with new keys, and says so to their servers', async () => {
     const { bob, home } = await joined();
     home.server.answer('PUT', '/group-chats-api/record', () => ({
