@@ -30,4 +30,22 @@ describe('attachmentBlob', () => {
 
     expect(downloads('b')).toBe(2)
   })
+
+  it('tells how much came to all who wait for a file, and holds on to nobody once it is there', async () => {
+    let tell: ((fraction: number) => void) | undefined
+    let come: (blob: Blob) => void = () => {}
+    vi.mocked(downloadAttachment).mockImplementationOnce((_c, _f, _r, onProgress) => {
+      tell = onProgress
+      return new Promise((resolve) => (come = resolve))
+    })
+    const told = [vi.fn(), vi.fn(), vi.fn()]
+    const ask = (who: number) => attachmentBlob('c2', file('e', 1), {} as AttachmentRef, told[who])
+    const waiting = [ask(0), ask(1)]
+    tell!(0.5)
+    come({ size: MiB } as Blob)
+    await Promise.all(waiting)
+    await ask(2)
+    tell!(1)
+    expect(told.map(({ mock }) => mock.calls)).toEqual([[[0.5]], [[0.5]], []])
+  })
 })

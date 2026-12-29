@@ -92,6 +92,24 @@ const paths = {
     </>
   ),
   play: <path d="M8 5.5v13l11-6.5z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
+  video: (
+    <>
+      <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+      <path d="M15.5 11l5.5-3.5v9L15.5 13" />
+    </>
+  ),
+  /* The same camera, in the round frame of what it records. */
+  roundVideo: (
+    <>
+      <circle cx="12" cy="12" r="9.2" />
+      <rect x="6.6" y="9" width="6.6" height="6" rx="1.6" />
+      <path d="M13.2 11.4l3.8-2.2v5.6l-3.8-2.2" />
+    </>
+  ),
+  soundOff: <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" />,
+  switchCamera: <path d="M4.5 10.5A8 8 0 0 1 19 8.5M19.5 4.5v4h-4M19.5 13.5A8 8 0 0 1 5 15.5M4.5 19.5v-4h4" />,
+  again: <path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v4h4" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   more: (
     <>

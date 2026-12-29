@@ -1,7 +1,7 @@
 import { QuickReactions, ReactionChips } from '../../components/Reactions'
 import { EmojiGrid } from '../../components/EmojiGrid'
 import { Sheet, SentSticker } from '../../components/Stickers'
-import { type CSSProperties, type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { ActorLink } from '../../components/ActorLink'
@@ -11,22 +11,27 @@ import { Menu, type MenuItem } from '../../components/Menu'
 import { keyboardIsOpen } from '../../lib/fitAboveKeyboard'
 import { conversationPath, type MessageAttachment } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
-import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
+import { type FileRef, isInlineImage, isRound, previewOf, videoInfo } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
 import { groupPath } from '../../lib/messages/groupApi'
 import { countReactions } from '../../lib/reactions'
-import type { ChatRow, Shown } from '../../lib/messages/chatThread'
+import type { ChatRow, Outgoing, Shown } from '../../lib/messages/chatThread'
+import { isVideo } from '../../lib/messages/video'
 import { formatClock } from '../../lib/time'
 import { type ActorSummary, actorName, serverOf } from '../../lib/views'
+import { saveFile, useObjectUrl } from './attachments'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
+import { RoundPreview, RoundVideo } from './RoundVideo'
+import { VideoMessage, VideoPreview } from './VideoMessage'
 import { type Reactor, WhoReactedDialog } from './WhoReactedDialog'
 
 /** What a message's menu and its "not sent" line do. */
 type Actions = {
   retry: (clientId: string) => void
   discard: (clientId: string) => void
+  cancel: (clientId: string) => void
   react: (messageId: string, emoji: string | null) => Promise<void>
   remove: (messageId: string) => Promise<void>
 }
@@ -80,19 +85,19 @@ export function MessageBubble({
   if (shown.kind === 'outgoing') {
     const { outgoing } = shown
     const failed = outgoing.state === 'failed'
+    const onTheWay = !failed && outgoing.progress !== null && outgoing.progress < 1
+    const percent = Math.round((outgoing.progress ?? 0) * 100)
     return (
       <li className={styles.line} data-mine="">
-        <div className={styles.bubble} data-mine="" data-pending={failed ? undefined : ''}>
+        <div className={styles.bubble} data-mine="" data-bare={isRoundAlone(outgoing.text, outgoing.files) ? '' : undefined} data-pending={failed ? undefined : ''}>
           <Sender mine name={otherName} />
           {outgoing.sticker && <SentSticker item={outgoing.sticker} size={140} mine />}
           {outgoing.text && <MessageText text={outgoing.text} />}
           {outgoing.files.length > 0 && (
             <ul className={styles.files}>
               {outgoing.files.map((file, i) => (
-                <li key={i} className={styles.fileTile}>
-                  <Icon name="image" size={18} />
-                  <span className={styles.fileName}>{file.name}</span>
-                  <span className={styles.fileSize}>{formatSize(file.size, locale)}</span>
+                <li key={i}>
+                  <OutgoingFile file={file} outgoing={outgoing} />
                 </li>
               ))}
             </ul>
@@ -121,10 +126,23 @@ export function MessageBubble({
             </span>
           </p>
         ) : (
-          <p className={styles.sending} role="status">
-            {outgoing.progress !== null && outgoing.progress < 1
-              ? t('messages.bubble.uploading', { percent: Math.round(outgoing.progress * 100) })
-              : t('messages.bubble.sending')}
+          <p className={styles.sending}>
+            {/* Told once: the percent changes all the time. */}
+            <span className="visually-hidden" role="status">
+              {t('messages.bubble.sending')}
+            </span>
+            {onTheWay ? (
+              <span role="progressbar" aria-label={t('messages.bubble.sending')} aria-valuenow={percent}>
+                {t('messages.bubble.progress', { percent })}
+              </span>
+            ) : (
+              <span aria-hidden="true">{t('messages.bubble.sending')}</span>
+            )}{' '}
+            {onTheWay && (
+              <button type="button" className={`${styles.linkButton} ${styles.noteButton}`} onMouseDown={keepKeyboard} onClick={() => thread.cancel(outgoing.clientId)}>
+                {t('common.cancel')}
+              </button>
+            )}
           </p>
         )}
       </li>
@@ -148,8 +166,26 @@ export function MessageBubble({
   const sticker = readout.status === 'ok' && readout.payload.type === 'sticker' ? readout.payload.sticker : null
   const said = readout.status === 'ok' && readout.payload.type === 'text' ? readout.payload : null
   const text = said?.text ?? ''
+  const chatPath = group ? groupPath(row.conversationId) : conversationPath(row.conversationId)
+  const own = said ? (said.attachments as FileRef[]).filter((ref) => previewOf(ref) === null) : []
+  const roundAlone = isRoundAlone(text, own)
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
+  // A round video has no other way to be saved, whatever is said with it.
+  const rounds = own.flatMap((ref) => {
+    const file = videoInfo(ref)?.round && row.attachments.find((attachment) => attachment.ref === ref.id)
+    return file ? [{ ref, file }] : []
+  })
+  if (rounds.length > 0)
+    items.push({
+      id: 'save',
+      label: t('messages.file.save'),
+      icon: 'download',
+      onSelect: () => {
+        setError(null)
+        for (const { ref, file } of rounds) attachmentBlob(chatPath, file, ref).then((blob) => saveFile(blob, ref.name), setError)
+      },
+    })
   const reactors: Reactor[] = group ? shown.reactions.map(({ emoji, actorUri = '', mine }) => ({ actor: group.people.get(actorUri) ?? null, emoji, mine })) : []
   if (reactors.length > 0) items.push({ id: 'who', label: t('reactions.who'), icon: 'smile', onSelect: () => setShowingWho(true) })
   if ((said || sticker) && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
@@ -182,6 +218,7 @@ export function MessageBubble({
         className={styles.bubble}
         data-mine={mine || undefined}
         data-notice={notice ? '' : undefined}
+        data-bare={roundAlone ? '' : undefined}
         // A text alone ends with its time, on its last line (Messages.module.css).
         data-tail={said && said.attachments.length === 0 ? '' : undefined}
         style={{ '--time-ch': time.length } as CSSProperties}
@@ -240,7 +277,7 @@ export function MessageBubble({
         ) : said ? (
           <>
             {said.text && <MessageText text={said.text} />}
-            {said.attachments.length > 0 && <Attachments chatPath={group ? groupPath(row.conversationId) : conversationPath(row.conversationId)} row={row} refs={said.attachments as FileRef[]} remote={remote} />}
+            {said.attachments.length > 0 && <Attachments chatPath={chatPath} row={row} refs={said.attachments as FileRef[]} remote={remote} name={mine ? t('messages.round.you') : otherName} />}
           </>
         ) : null}
         <span className={styles.meta}>
@@ -353,8 +390,26 @@ function selectedWithin(element: HTMLElement): boolean {
   return false
 }
 
-/** The files a message names: pictures by their previews, the others as tiles. */
-function Attachments({ chatPath, row, refs, remote }: { chatPath: string; row: ChatRow; refs: FileRef[]; remote: boolean }) {
+/** Whether a message is one round video and nothing else: it stands with no bubble around it. */
+const isRoundAlone = (text: string, files: { type: string }[]) => text === '' && files.length === 1 && isRound(files[0].type)
+
+/** A file of the person's own, still on its way: `outgoing` says how far it got. */
+function OutgoingFile({ file, outgoing }: { file: File; outgoing: Outgoing }) {
+  const { i18n } = useTranslation()
+  const part = outgoing.state === 'failed' ? null : outgoing.progress
+  const tile: ReactNode = (
+    <div className={styles.fileTile}>
+      <Icon name={isVideo(file) ? 'video' : 'image'} size={18} />
+      <span className={styles.fileName}>{file.name}</span>
+      <span className={styles.fileSize}>{formatSize(file.size, i18n.resolvedLanguage ?? 'en')}</span>
+    </div>
+  )
+  if (isRound(file.type)) return <RoundPreview file={file} part={part} />
+  return isVideo(file) ? <VideoPreview file={file} part={part} otherwise={tile} /> : tile
+}
+
+/** The files a message of `name` names: pictures by their previews, videos to play, the others as tiles. */
+function Attachments({ chatPath, row, refs, remote, name }: { chatPath: string; row: ChatRow; refs: FileRef[]; remote: boolean; name: string }) {
   const previews = new Map(refs.flatMap((ref) => (previewOf(ref) ? [[previewOf(ref), ref] as const] : [])))
   const stored = (ref: FileRef) => row.attachments.find((attachment) => attachment.ref === ref.id)
   return (
@@ -365,9 +420,17 @@ function Attachments({ chatPath, row, refs, remote }: { chatPath: string; row: C
           const file = stored(ref)
           const preview = previews.get(ref.id)
           const previewFile = preview && stored(preview)
+          const video = videoInfo(ref)
+          const shown = file && video && { chatPath, file, fileRef: ref, poster: previewFile, posterRef: preview, info: video, remote }
           return (
             <li key={ref.id}>
-              {file && preview && previewFile && isInlineImage(ref) ? (
+              {shown ? (
+                video.round ? (
+                  <RoundVideo {...shown} messageId={row.id} mine={row.mine} name={name} />
+                ) : (
+                  <VideoMessage {...shown} />
+                )
+              ) : file && preview && previewFile && isInlineImage(ref) ? (
                 <Picture chatPath={chatPath} file={file} fileRef={ref} preview={previewFile} previewRef={preview} remote={remote} />
               ) : (
                 <FileTile chatPath={chatPath} file={file} fileRef={ref} remote={remote} />
@@ -377,16 +440,6 @@ function Attachments({ chatPath, row, refs, remote }: { chatPath: string; row: C
         })}
     </ul>
   )
-}
-
-/** Saves `blob` as `name` on the device. */
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function FileTile({ chatPath, file, fileRef, remote }: { chatPath: string; file?: MessageAttachment; fileRef: FileRef; remote: boolean }) {
@@ -406,7 +459,7 @@ function FileTile({ chatPath, file, fileRef, remote }: { chatPath: string; file?
             setState('loading')
             attachmentBlob(chatPath, file, fileRef)
               .then((blob) => {
-                save(blob, fileRef.name)
+                saveFile(blob, fileRef.name)
                 setState('idle')
               })
               .catch((error: unknown) => setState({ error }))
@@ -424,19 +477,6 @@ function FileTile({ chatPath, file, fileRef, remote }: { chatPath: string; file?
       )}
     </div>
   )
-}
-
-/** An object URL of `blob` while the component shows it. */
-function useObjectUrl(blob: Blob | null): string | null {
-  const [made, setMade] = useState<{ blob: Blob; url: string } | null>(null)
-  useEffect(() => {
-    if (!blob) return
-    const url = URL.createObjectURL(blob)
-    // Set once the URL exists: it's made outside React, then given to it.
-    queueMicrotask(() => setMade({ blob, url }))
-    return () => URL.revokeObjectURL(url)
-  }, [blob])
-  return made && made.blob === blob ? made.url : null
 }
 
 function Picture({
@@ -554,7 +594,7 @@ function PictureDialog({
             {fileRef.name}
           </h2>
           {blob && (
-            <button type="button" className={styles.linkButton} onClick={() => save(blob, fileRef.name)}>
+            <button type="button" className={styles.linkButton} onClick={() => saveFile(blob, fileRef.name)}>
               {t('messages.file.save')}
             </button>
           )}

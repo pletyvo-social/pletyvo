@@ -540,9 +540,29 @@
   opacity: 0.7;
 }
 
+/* A video on its way says so itself, on its picture. */
+.bubble[data-pending]:has([data-progress]) {
+  opacity: 1;
+}
+
 .bubble[data-notice] {
   background: transparent;
   border: 1px dashed var(--color-border);
+}
+
+/* A round video: it is its own shape, and as wide as it needs once it is watched. */
+.bubble[data-bare] {
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  border-color: transparent;
+}
+
+/* Beside the video's own line, how long it is. */
+.bubble[data-bare] .meta {
+  align-self: flex-end;
+  height: 20px;
+  margin-top: -26px;
 }
 
 .text {
@@ -668,7 +688,7 @@
 }
 
 /* On the colour of one's own bubble the muted text falls under 4.5:1 (3.6 light, 3.4 dark). */
-.bubble[data-mine] :is(.meta, .bubbleMenu, .fileSize) {
+.bubble[data-mine]:not([data-bare]) :is(.meta, .bubbleMenu, .fileSize) {
   color: color-mix(in srgb, var(--color-text) 90%, var(--color-badge));
 }
 
@@ -844,6 +864,11 @@
   gap: var(--space-3);
 }
 
+.pictureHead :is(.linkButton, .iconButton) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .pictureHead h2 {
   flex: 1;
   max-width: none;
@@ -926,6 +951,29 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
   background: var(--color-surface);
+}
+
+.record {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  margin-inline: calc(-1 * var(--space-1));
+  /* It is held to record: no scrolling, selection or callout from it. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.record:hover {
+  background: var(--color-surface-muted);
 }
 
 .send {
@@ -1390,6 +1438,16 @@
   .send {
     width: 44px;
     padding: 0;
+  }
+
+  /* One place for both: what can be done now has it. */
+  .record {
+    margin-inline: 0;
+  }
+
+  .record:not([data-idle]),
+  .record[data-idle] + .send {
+    display: none;
   }
 
   .sendText {

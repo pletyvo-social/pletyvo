@@ -340,7 +340,7 @@ describe('a group chat', () => {
   it('sends what the person writes, and takes files and stickers too', async () => {
     await show(taras, thread())
     await until(() => expect(field()).not.toBeNull())
-    expect(button('Attach files')).toBeDefined()
+    expect(button('Attach photos, videos or files')).toBeDefined()
     await type(field(), 'Hi there')
     await press('Send')
     await until(() => expect(world.rows.at(-1)!.ciphertext).not.toBeNull())

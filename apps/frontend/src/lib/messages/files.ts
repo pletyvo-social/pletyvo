@@ -48,14 +48,58 @@ export const INLINE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/web
 /** Whether the file of `ref` is a picture this app shows in the page. */
 export const isInlineImage = (ref: AttachmentRef) => INLINE_IMAGE_TYPES.has(baseType(ref.type))
 
+/** Videos this app plays in the page, each only with what `videoType` tells of it. */
+const INLINE_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
+
+/*
+ * A video names its size and length in parameters of its media type, as a
+ * preview names its picture: the place for it is there before it's
+ * downloaded. A round one, recorded in the app, says so too. An app that
+ * doesn't know them shows a file to download.
+ */
+const VIDEO_SIZE = /;\s*pletyvo-size=(\d{1,4})x(\d{1,4})\s*(?:;|$)/
+const VIDEO_SECONDS = /;\s*pletyvo-seconds=(\d{1,5})\s*(?:;|$)/
+const ROUND = /;\s*pletyvo-round=1\s*(?:;|$)/
+
+export type VideoInfo = { width: number; height: number; seconds: number; round: boolean }
+
+/** What a video recorded in the app is marked with, until it is made ready to send. */
+export const roundType = (base: string) => `${base}; pletyvo-round=1`
+
+/** Whether `type` marks a round video. */
+export const isRound = (type: string) => ROUND.test(type)
+
+/** The media type a video is sent with. */
+export function videoType(base: string, { width, height, seconds, round }: VideoInfo): string {
+  const type = `${base}; pletyvo-size=${width}x${height}; pletyvo-seconds=${Math.max(1, Math.round(seconds))}`
+  return round ? roundType(type) : type
+}
+
+/** What the media type of `ref` tells of a video this app plays in the page; null for any other file. */
+export function videoInfo(ref: { type: string }): VideoInfo | null {
+  if (!INLINE_VIDEO_TYPES.has(baseType(ref.type))) return null
+  const size = VIDEO_SIZE.exec(ref.type)
+  const seconds = VIDEO_SECONDS.exec(ref.type)
+  // From whoever sent it: a side of nothing would leave no place for it.
+  if (!size || !seconds || Number(size[1]) === 0 || Number(size[2]) === 0) return null
+  return { width: Number(size[1]), height: Number(size[2]), seconds: Number(seconds[1]), round: isRound(ref.type) }
+}
+
+/**
+ * What a downloaded file is given to the page as: a picture or a video as
+ * itself, any other as bytes to save, never as a type the browser would run
+ * (HTML, SVG) from this app's origin.
+ */
+export const shownType = (ref: AttachmentRef) => (isInlineImage(ref) || videoInfo(ref) ? baseType(ref.type) : 'application/octet-stream')
+
 /** Above this, a file is encrypted in a worker, a chunk at a time. */
 const WORKER_FROM_BYTES = 16 * FILE_CHUNK_BYTES
 
 /** The longer side of a preview, in pixels. */
-const PREVIEW_PX = 480
+export const PREVIEW_PX = 480
 
 /** Why a pick can't be sent as it is. */
-export type PickProblem = 'tooLarge' | 'tooMany'
+export type PickProblem = 'tooLarge' | 'tooMany' | 'videoTooLong' | 'videoTooLarge'
 
 /** What's wrong with sending `files` in one message, if anything. Checked before encrypting. */
 export function pickProblem(files: { size: number }[]): PickProblem | null {
@@ -65,13 +109,13 @@ export function pickProblem(files: { size: number }[]): PickProblem | null {
 }
 
 /**
- * Which of `files` get a preview: pictures, while the message stays within
- * its files (a preview counts as one).
+ * Which of `files` get a preview: pictures and videos, while the message
+ * stays within its files (a preview counts as one).
  */
 export function previewed(files: { type: string }[]): boolean[] {
   let room = MAX_ATTACHMENTS - files.length
   return files.map((file) => {
-    if (room <= 0 || !INLINE_IMAGE_TYPES.has(file.type)) return false
+    if (room <= 0 || !(INLINE_IMAGE_TYPES.has(file.type) || videoInfo(file))) return false
     room--
     return true
   })
@@ -145,19 +189,34 @@ export async function sealAndUpload(
  * message carries. The link may be on another origin (the media address):
  * it needs no sign-in, and only the key opens what it serves.
  */
-export async function downloadAttachment(chatPath: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
+export async function downloadAttachment(
+  chatPath: string,
+  attachment: MessageAttachment,
+  ref: AttachmentRef,
+  onProgress?: (fraction: number) => void,
+): Promise<Blob> {
   const link = await attachmentLink(chatPath, attachment.id)
   const res = await fetch(link.url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
   if (!res.ok || !res.body) throw new E2eeError('file_corrupt', `The file answered ${res.status}`)
   const key = fromBase64Url(ref.key)
-  // What a picture is shown as, else bytes to save: never a type the
-  // browser would run (HTML, SVG) from this app's origin.
-  const type = isInlineImage(ref) ? baseType(ref.type) : 'application/octet-stream'
+  const type = shownType(ref)
   if (link.size <= WORKER_FROM_BYTES) {
     const plain = await decryptFile(key, new Uint8Array(await res.arrayBuffer()))
     return new Blob([plain as BlobPart], { type })
   }
   // Whole only once the stream ends: a file cut short rejects here.
-  const plain = await new Response(res.body.pipeThrough(decryptFileStream(key))).blob()
+  const plain = await new Response(res.body.pipeThrough(counted(link.size, onProgress)).pipeThrough(decryptFileStream(key))).blob()
   return new Blob([plain], { type })
+}
+
+/** Passes bytes on, telling how much of `total` went through. */
+function counted(total: number, onProgress?: (fraction: number) => void): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> {
+  let done = 0
+  return new TransformStream({
+    transform(piece, controller) {
+      done += piece.length
+      onProgress?.(Math.min(1, done / total))
+      controller.enqueue(piece)
+    },
+  })
 }

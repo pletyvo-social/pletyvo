@@ -19,6 +19,7 @@ import { type SealedFile, sealAndUpload } from './files'
 import { previewsNow } from './previews'
 import { clearSession } from '../session'
 import { setShownConversation, threadOf } from './thread'
+import { prepareVideo } from './video'
 
 vi.mock('./api', () => ({
   conversationPath: (id: string) => `/conversations/${id}`,
@@ -35,6 +36,7 @@ vi.mock('./api', () => ({
   messageReactions: vi.fn(),
 }))
 vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
+vi.mock('./video', async (importOriginal) => ({ ...(await importOriginal<typeof import('./video')>()), prepareVideo: vi.fn() }))
 vi.mock('./files', async (importOriginal) => ({ ...(await importOriginal<typeof import('./files')>()), sealAndUpload: vi.fn() }))
 
 const TARAS = 'https://b.example/users/taras'
@@ -470,7 +472,7 @@ describe('Thread', () => {
     let uploads = 0
     vi.mocked(sealAndUpload).mockImplementation(async () => {
       uploads += 1
-      return { id: `upload-${uploads}`, ref: { id: `ref-${uploads}` } } as SealedFile
+      return { id: `upload-${uploads}`, ref: { id: `ref-${uploads}`, name: 'notes.txt', type: 'text/plain' } } as SealedFile
     })
     device.send
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -490,6 +492,61 @@ describe('Thread', () => {
     await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('photo'))
     const sent = device.send.mock.calls.map((call) => (call[1] as { attachmentIds: string[] }).attachmentIds)
     expect(sent).toEqual([['upload-1'], ['upload-1'], ['upload-2']])
+  })
+
+  const recorded = () => new File(['raw'], 'trip.mov', { type: 'video/quicktime' })
+
+  it('sends a video as it was made ready, with its poster as the preview', async () => {
+    const device = fakeDevice(calls)
+    device.send.mockImplementation(async (_c: unknown, body: { clientId: string }) => ({
+      row: { ...row('03', true), clientId: body.clientId },
+      payload: { v: 1, type: 'text', text: 'the trip', sentAt: '', attachments: [] },
+    }))
+    const thread = threadOf('v1', device as unknown as Device)
+    await thread.open()
+    const type = 'video/mp4; pletyvo-size=1280x720; pletyvo-seconds=8'
+    const poster = new Blob(['poster'])
+    const file = new Blob(['smaller'])
+    vi.mocked(prepareVideo).mockResolvedValue({ file, type, info: { width: 1280, height: 720, seconds: 8, round: false }, poster })
+    const uploads: { file: Blob; name: string; type: string }[] = []
+    vi.mocked(sealAndUpload).mockImplementation(async (_path, blob, meta) => {
+      uploads.push({ file: blob, ...meta })
+      return { id: `u${uploads.length}`, ref: { id: `r${uploads.length}`, key: 'k', size: 1, ...meta } } as SealedFile
+    })
+    thread.send('', [recorded()])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('the trip'))
+    expect(uploads).toHaveLength(2)
+    expect(uploads[0]).toEqual({ file, name: 'trip.mp4', type })
+    expect(uploads[1]).toEqual({ file: poster, name: 'trip.mp4', type: 'image/jpeg; pletyvo-preview-of=r1' })
+  })
+
+  it('takes back a video that is still being made ready: nothing of it is sent', async () => {
+    const device = fakeDevice(calls)
+    const thread = threadOf('v2', device as unknown as Device)
+    await thread.open()
+    vi.mocked(sealAndUpload).mockClear()
+    let stopped = false
+    vi.mocked(prepareVideo).mockImplementation(
+      (_file, { signal } = {}) =>
+        new Promise((_, reject) =>
+          signal!.addEventListener('abort', () => {
+            stopped = true
+            reject(signal!.reason)
+          }),
+        ),
+    )
+    thread.send('', [recorded()])
+    await vi.waitFor(() => expect(texts(thread.snapshot()).at(-1)).toBe('outgoing:sending'))
+    const sending = thread.snapshot().messages.at(-1)
+    if (sending?.kind !== 'outgoing') throw new Error('nothing on its way')
+
+    thread.cancel(sending.outgoing.clientId)
+
+    expect(stopped).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(thread.snapshot().messages.some(({ kind }) => kind === 'outgoing')).toBe(false)
+    expect(sealAndUpload).not.toHaveBeenCalled()
+    expect(device.send).not.toHaveBeenCalled()
   })
 })
 

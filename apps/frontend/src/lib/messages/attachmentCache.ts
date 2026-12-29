@@ -1,7 +1,7 @@
 import type { AttachmentRef } from '@pletyvo/e2ee'
 import { onSignedOut } from '../session'
 import type { MessageAttachment } from './api'
-import { downloadAttachment } from './files'
+import { downloadAttachment, shownType } from './files'
 
 /*
  * Files of messages already downloaded and decrypted, in memory while the
@@ -13,7 +13,8 @@ import { downloadAttachment } from './files'
 
 const MAX_BYTES = 100 * 1024 * 1024
 
-type Entry = { blob: Promise<Blob>; bytes: number }
+/** `watchers`: null once all of it came. */
+type Entry = { blob: Promise<Blob>; bytes: number; watchers: Set<(fraction: number) => void> | null }
 
 /** The most recently shown last. */
 let cache = new Map<string, Entry>()
@@ -24,23 +25,45 @@ onSignedOut(() => {
   held = 0
 })
 
-export function attachmentBlob(chatPath: string, attachment: MessageAttachment, ref: AttachmentRef): Promise<Blob> {
-  const key = `${chatPath}:${attachment.id}`
+const keyOf = (chatPath: string, attachmentId: string) => `${chatPath}:${attachmentId}`
+
+/** `onProgress` is told how much of it came, 0 to 1, also when someone else asked for it first. */
+export function attachmentBlob(
+  chatPath: string,
+  attachment: MessageAttachment,
+  ref: AttachmentRef,
+  onProgress?: (fraction: number) => void,
+): Promise<Blob> {
+  const key = keyOf(chatPath, attachment.id)
   const known = cache.get(key)
   if (known) {
     cache.delete(key)
     cache.set(key, known)
+    if (onProgress) known.watchers?.add(onProgress)
     return known.blob
   }
-  const entry: Entry = { blob: downloadAttachment(chatPath, attachment, ref), bytes: 0 }
+  const watchers = new Set(onProgress ? [onProgress] : [])
+  const tell = (fraction: number) => watchers.forEach((watcher) => watcher(fraction))
+  return hold(key, downloadAttachment(chatPath, attachment, ref, tell), watchers)
+}
+
+/** Keeps what the person sent from here: their own message shows it without downloading it again. */
+export function keepAttachment(chatPath: string, attachmentId: string, file: Blob, ref: AttachmentRef): void {
+  void hold(keyOf(chatPath, attachmentId), Promise.resolve(file.slice(0, file.size, shownType(ref))), null)
+}
+
+function hold(key: string, blob: Promise<Blob>, watchers: Entry['watchers']): Promise<Blob> {
+  const entry: Entry = { blob, bytes: 0, watchers }
   const mine = cache
   cache.set(key, entry)
-  entry.blob.then(
-    (blob) => {
+  blob.then(
+    ({ size }) => {
+      watchers?.clear()
+      entry.watchers = null
       // Let go of meanwhile, or of a sign-in that ended.
       if (cache !== mine || cache.get(key) !== entry) return
-      entry.bytes = blob.size
-      held += blob.size
+      entry.bytes = size
+      held += size
       for (const [oldKey, old] of cache) {
         if (held <= MAX_BYTES || oldKey === key) break
         cache.delete(oldKey)
@@ -52,5 +75,5 @@ export function attachmentBlob(chatPath: string, attachment: MessageAttachment, 
       if (cache.get(key) === entry) cache.delete(key)
     },
   )
-  return entry.blob
+  return blob
 }

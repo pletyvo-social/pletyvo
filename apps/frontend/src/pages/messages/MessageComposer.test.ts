@@ -4,10 +4,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { readHeic } from '../../lib/heic'
+import { readVideo, type VideoFacts } from '../../lib/messages/video'
 import { clearSession } from '../../lib/session'
 import { heic, jpeg } from '../../test/pictures'
 import { MessageComposer } from './MessageComposer'
 
+vi.mock('../../lib/messages/video', async (original) => ({ ...(await original<object>()), readVideo: vi.fn() }))
 vi.mock('../../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
 
 declare global {
@@ -257,5 +259,79 @@ describe('MessageComposer paste', () => {
     paste(Array.from({ length: MAX_ATTACHMENTS + 1 }, (_, i) => picture(`${i}.png`)))
     expect(chips()).toEqual([])
     expect(host.querySelector('[role="alert"]')).not.toBeNull()
+  })
+
+  describe('videos', () => {
+    const facts: VideoFacts = { bytes: 60_000_000, width: 1920, height: 1080, seconds: 20, fps: 30, playsEverywhere: false, encodes: true, audioBits: 0, recordedAt: null, poster: null }
+    const video = (size = 60_000_000) => Object.defineProperty(new File(['x'], 'trip.mov', { type: 'video/quicktime' }), 'size', { value: size })
+
+    async function choose(file: File) {
+      const input = host.querySelector<HTMLInputElement>('input[type="file"]')!
+      // The picker opens.
+      input.click = () => undefined
+      act(() => host.querySelector<HTMLButtonElement>('button[aria-label^="Attach"]')!.click())
+      Object.defineProperty(input, 'files', { value: [file], configurable: true })
+      await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
+    }
+    const send = () => act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+
+    it('takes one larger than a file may be, since it is made smaller as it is sent', async () => {
+      vi.mocked(readVideo).mockResolvedValue(facts)
+      render()
+      const file = video()
+      await choose(file)
+      send()
+      expect(onSend).toHaveBeenCalledWith('', [file])
+    })
+
+    it('refuses one too long to fit, and says why', async () => {
+      vi.mocked(readVideo).mockResolvedValue({ ...facts, seconds: 7200 })
+      render()
+      await choose(video())
+      expect(chips()).toEqual([])
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('too long')
+    })
+
+    it('holds one it can not read to the size of a file', async () => {
+      vi.mocked(readVideo).mockResolvedValue(null)
+      render()
+      await choose(video())
+      expect(chips()).toEqual([])
+      await choose(video(1000))
+      expect(chips()).toEqual(['trip.mov'])
+    })
+
+    it('takes a photo after a large video, too', async () => {
+      vi.mocked(readVideo).mockResolvedValue(facts)
+      render()
+      await choose(video())
+      await choose(new File(['x'], 'beach.jpg', { type: 'image/jpeg' }))
+      expect(chips()).toEqual(['trip.mov', 'beach.jpg'])
+    })
+
+    it('waits with Send until a recorded one is in the draft, which a sign-out ends', async () => {
+      const recorded = { ...facts, recordedAt: Date.now() }
+      let second = () => {}
+      // Read again as the round one it became: that takes its time.
+      vi.mocked(readVideo).mockReset().mockResolvedValueOnce(recorded).mockReturnValue(new Promise((resolve) => (second = () => resolve(recorded))))
+      render()
+      type('Look')
+      await choose(video())
+      const shown = chips()
+      expect(shown.length === 1 || host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+      act(() => clearSession())
+      await act(async () => second())
+      expect(chips()).toEqual([])
+    })
+
+    it('makes one recorded in the picker round, and leaves one from the gallery as it is', async () => {
+      render()
+      vi.mocked(readVideo).mockImplementation(async () => ({ ...facts, recordedAt: Date.now() }))
+      await choose(video())
+      vi.mocked(readVideo).mockResolvedValue({ ...facts, recordedAt: Date.now() - 3_600_000 })
+      await choose(video())
+      send()
+      expect(onSend.mock.calls[0][1].map(({ type }) => type)).toEqual(['video/quicktime; pletyvo-round=1', 'video/quicktime'])
+    })
   })
 })

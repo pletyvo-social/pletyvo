@@ -8,7 +8,7 @@ import { Gallery } from './Gallery'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('./VideoPlayer', () => ({
-  default: ({ media }: { media: Image }) => createElement('video', { src: media.video!.url }),
+  default: ({ src }: { src: string }) => createElement('video', { src }),
 }))
 
 const image = (id: string, over: Partial<Image> = {}): Image => ({

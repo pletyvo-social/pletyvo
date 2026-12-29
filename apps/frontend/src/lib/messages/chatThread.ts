@@ -8,9 +8,11 @@ import { onSignedOut, sessionGeneration } from '../session'
 import type { StickerRef } from '../stickers'
 import type { MessageReactionList, MessageReactionView, MessageRow } from './api'
 import { onMessageEvent } from './events'
+import { keepAttachment } from './attachmentCache'
 import { makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
 import { dropPreview, type Preview, setPreview } from './previews'
 import { refreshUnreadMessages } from './unread'
+import { isVideo, prepareVideo } from './video'
 
 /*
  * One chat as this device shows it, with one person (./thread.ts) or a
@@ -34,7 +36,7 @@ export type Outgoing = {
   /** Uploaded already: a retry doesn't upload them again. */
   sealed: SealedFile[] | null
   state: 'sending' | 'failed'
-  /** How far the files' upload got, 0 to 1. */
+  /** How far the files got, 0 to 1: videos made ready, then all of them uploaded. */
   progress: number | null
   error: unknown
   startedAt: string
@@ -79,6 +81,8 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   protected readonly rows = new Map<string, R>()
   protected readonly readouts = new Map<string, Readout>()
   protected readonly outgoing = new Map<string, Outgoing>()
+  /** Of those whose files are still on their way: what stops them. */
+  private readonly stops = new Map<string, AbortController>()
   /**
    * What each row's reactions said when last read: `complete` once nothing
    * they wait for is still to come, such as a key (else they are read again).
@@ -215,6 +219,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   /** Lets the thread go (a sign-out, its device replaced): its timer would keep it in memory for days. */
   dispose() {
     this.disposed = true
+    this.stopAll()
     if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
     this.expiryTimer = null
   }
@@ -578,6 +583,21 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     this.publish()
   }
 
+  /** Takes back a message whose files are still on their way. */
+  cancel(clientId: string): void {
+    const stop = this.stops.get(clientId)
+    if (!stop) return
+    this.stops.delete(clientId)
+    stop.abort()
+    this.outgoing.delete(clientId)
+    this.publish()
+  }
+
+  private stopAll(): void {
+    for (const stop of this.stops.values()) stop.abort()
+    this.stops.clear()
+  }
+
   /**
    * The person is out of the chat: none of its messages are theirs to see
    * here any more, also once they are in it again, and what was not
@@ -587,6 +607,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     this.rows.clear()
     this.readouts.clear()
     this.reactionReads.clear()
+    this.stopAll()
     this.outgoing.clear()
     this.pagedUpTo = null
     this.pagedFrom = null
@@ -616,27 +637,46 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     this.publish()
   }
 
-  private async uploadAll(clientId: string, files: File[]): Promise<SealedFile[]> {
-    const withPreview = previewed(files)
+  private async uploadAll(clientId: string, files: File[], signal: AbortSignal): Promise<SealedFile[]> {
+    const videos = files.filter(isVideo)
+    const ready: { file: Blob; name: string; type: string; poster?: Blob | null }[] = []
+    // Making videos ready is the first half of what is shown, if there are any.
+    const start = videos.length > 0 ? 0.5 : 0
+    let made = 0
+    for (const file of files) {
+      const { name } = file
+      if (!videos.includes(file)) {
+        ready.push({ file, name, type: file.type || 'application/octet-stream' })
+        continue
+      }
+      const onProgress = (fraction: number) => this.update(clientId, { progress: (start * (made + fraction)) / videos.length })
+      onProgress(0)
+      const video = await prepareVideo(file, { onProgress, signal })
+      ready.push({ ...video, name: video.type.startsWith('video/mp4') ? name.replace(/\.(mov|webm|mkv|m4v|3gp)$/i, '.mp4') : name })
+      made++
+    }
+    this.update(clientId, { progress: start })
+    const withPreview = previewed(ready)
     // Each file counts twice as much as its preview in the progress shown.
-    const weights = files.map((file, i) => file.size + (withPreview[i] ? 1 : 0))
+    const weights = ready.map(({ file }, i) => file.size + (withPreview[i] ? 1 : 0))
     const total = weights.reduce((a, b) => a + b, 0) || 1
     let done = 0
+    const uploaded = (bytes: number) => this.update(clientId, { progress: start + ((1 - start) * bytes) / total })
     const sealed: SealedFile[] = []
-    for (const [i, file] of files.entries()) {
-      const main = await sealAndUpload(
-        this.path,
-        file,
-        { name: file.name, type: file.type || 'application/octet-stream' },
-        { onProgress: (fraction) => this.update(clientId, { progress: (done + fraction * file.size) / total }) },
-      )
-      sealed.push(main)
+    const send = async (file: Blob, meta: { name: string; type: string }, onProgress?: (fraction: number) => void) => {
+      const sent = await sealAndUpload(this.path, file, meta, { onProgress, signal })
+      keepAttachment(this.path, sent.id, file, sent.ref)
+      sealed.push(sent)
+      return sent
+    }
+    for (const [i, { file, name, type, poster }] of ready.entries()) {
+      const main = await send(file, { name, type }, (fraction) => uploaded(done + fraction * file.size))
       done += file.size
       if (withPreview[i]) {
-        const preview = await makePreview(file)
-        if (preview) sealed.push(await sealAndUpload(this.path, preview, { name: file.name, type: previewType(main.ref.id) }))
+        const preview = poster === undefined ? await makePreview(file) : poster
+        if (preview) await send(preview, { name, type: previewType(main.ref.id) })
       }
-      this.update(clientId, { progress: done / total })
+      uploaded(done)
     }
     return sealed
   }
@@ -644,10 +684,15 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   private async deliver(clientId: string): Promise<void> {
     const outgoing = this.outgoing.get(clientId)
     if (!outgoing) return
+    const stop = new AbortController()
     const attempt = async (uploaded: SealedFile[] | null) => {
       let sealed = uploaded
       if (!sealed && outgoing.files.length > 0) {
-        sealed = await this.uploadAll(clientId, outgoing.files)
+        this.stops.set(clientId, stop)
+        sealed = await this.uploadAll(clientId, outgoing.files, stop.signal)
+        stop.signal.throwIfAborted()
+        // From here it goes to the server as a whole: too late to stop.
+        this.stops.delete(clientId)
         this.update(clientId, { sealed, progress: 1 })
       }
       return this.post(outgoing, sealed)
@@ -673,6 +718,8 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       this.publish()
       this.delivered()
     } catch (error) {
+      if (stop.signal.aborted) return
+      this.stops.delete(clientId)
       this.refused(error)
       this.update(clientId, { state: 'failed', error })
     }

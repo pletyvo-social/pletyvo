@@ -38,7 +38,7 @@ export function VideoTile({ media, n, count }: { media: Image; n: number; count:
     <div ref={box} tabIndex={-1} className={styles.box} style={{ aspectRatio: `${media.width} / ${media.height}` }}>
       {playing ? (
         <Suspense fallback={poster}>
-          <VideoPlayer media={{ ...media, video }} />
+          <VideoPlayer src={video.url} poster={media.url} label={media.altText ?? undefined} />
         </Suspense>
       ) : (
         <button type="button" className={styles.poster} onClick={() => setPlaying(true)}>
