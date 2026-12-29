@@ -36,7 +36,7 @@ import {
   type GroupStanding,
 } from './group-chat-notice.js';
 import type {
-  DepartFromGroupInput,
+  GroupDeparture,
   GroupKeyInput,
   GroupNotificationsInput,
   GroupRecordsInput,
@@ -180,7 +180,7 @@ export class GroupChatsElsewhere {
   async depart(
     user: Viewer,
     chat: Elsewhere,
-    { memberId, proof }: DepartFromGroupInput,
+    { memberId, proof }: GroupDeparture,
   ): Promise<void> {
     // The owner is on that server: nobody here removes anyone else.
     if (memberId !== user.actorId) throw groupForbidden();

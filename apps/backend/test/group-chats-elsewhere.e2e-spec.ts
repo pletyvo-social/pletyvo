@@ -507,7 +507,6 @@ describe('Group chats of other servers, for people here (e2e)', () => {
 
   it('leaves at once, and tells a silent server later', async () => {
     const { bob, home, path } = await joined();
-    const memberId = await actorId(bob.uri);
     const proof = {
       v: 1,
       groupId: home.groupId,
@@ -528,7 +527,7 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     home.answer('POST', '/departures', () =>
       home.asked.length < 2 ? refusal(503, 'DOWN') : { status: 204 },
     );
-    await bob.post(`${path}/departures`, { memberId, proof }).expect(204);
+    await bob.post(`${path}/departures`, { memberId: null, proof }).expect(204);
     expect(await bob.chats()).toHaveLength(0);
     await until(async () => home.asked.length === 2);
     expect(home.asked[1]).toMatchObject({

@@ -40,7 +40,7 @@ import {
 import { GroupChatKeys } from './group-chat-keys.service.js';
 import type {
   CreateGroupChatInput,
-  DepartFromGroupInput,
+  GroupDeparture,
   GroupInviteInput,
   GroupNotificationsInput,
   InviteToGroupInput,
@@ -383,7 +383,7 @@ export class GroupChatsService {
   async depart(
     user: Viewer,
     chatId: string,
-    { memberId, proof }: DepartFromGroupInput,
+    { memberId, proof }: GroupDeparture,
   ): Promise<void> {
     await this.roster.settle(chatId);
     const { event, actorIds } = await this.db.transaction(

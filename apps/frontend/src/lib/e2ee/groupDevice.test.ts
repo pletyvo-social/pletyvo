@@ -166,6 +166,23 @@ describe('GroupDevice', () => {
     expect((await read(world, olena)).filter((text) => !text.startsWith('('))).toEqual(['двоє', 'троє', 'знову двоє'])
   })
 
+  it('leaves without asking who is in the group: its server may be silent', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [, taras] = devices
+    world.calls = []
+    await taras.leave(chatOf(world, taras))
+    expect(world.calls).toEqual(['departFromGroup'])
+    expect(world.person(uriOf('taras'))).toBeUndefined()
+  })
+
+  it('leaves as a member also when another device has accepted the invitation since', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [, taras] = devices
+    await taras.leave({ ...chatOf(world, taras), state: 'invited' })
+    expect(world.person(uriOf('taras'))).toBeUndefined()
+    expect(world.rows.at(-1)?.event?.kind).toBe('left')
+  })
+
   it('makes a new key for someone who left and joined again', async () => {
     const { world, devices } = await groupOf('olena', 'taras')
     const [olena, taras] = devices

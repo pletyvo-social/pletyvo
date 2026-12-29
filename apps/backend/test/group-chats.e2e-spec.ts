@@ -283,7 +283,10 @@ describe('Group chats (e2e)', () => {
         proof: null,
       });
       expect(code(unsigned)).toBe('GROUP_CHAT_STALE');
-      await bob.post(`/${chat.id}/departures`, word).expect(204);
+      // Without the list of members, which their id is in: "me" will do.
+      await bob
+        .post(`/${chat.id}/departures`, { ...word, memberId: null })
+        .expect(204);
 
       expect(await bob.list()).toEqual([]);
       await bob.get(`/${chat.id}/messages`).expect(404);

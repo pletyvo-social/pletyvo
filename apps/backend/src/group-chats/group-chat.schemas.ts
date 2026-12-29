@@ -155,12 +155,16 @@ export type GroupDepartureInput = z.infer<typeof groupDepartureSchema>;
 
 /** `POST /group-chats/{id}/departures`. */
 export const departFromGroupSchema = strictObject({
-  memberId: uuidSchema.describe('Who goes: `GroupMember.actor.id`.'),
+  memberId: uuidSchema
+    .nullable()
+    .describe('Who goes: `GroupMember.actor.id`. Null: the user themselves.'),
   proof: groupDepartureSchema
     .nullable()
     .describe('Null only for someone who is invited and has not joined.'),
 });
 export type DepartFromGroupInput = z.infer<typeof departFromGroupSchema>;
+/** The same, once it is known who goes. */
+export type GroupDeparture = DepartFromGroupInput & { memberId: string };
 
 /** `POST /group-chats-api/chats/{id}/departures`: who signed goes. */
 export const leaveGroupSchema = departFromGroupSchema.pick({ proof: true });

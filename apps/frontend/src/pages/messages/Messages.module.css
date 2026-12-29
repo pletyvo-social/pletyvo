@@ -399,6 +399,32 @@
   border-color: var(--color-like);
 }
 
+/* Under what couldn't be loaded: the way out of a group whose server is gone. */
+.stuck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--space-4);
+  text-align: center;
+}
+
+.stuck .linkButton {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+}
+
+/* One line about the group's server, with its button beside it. */
+.silentServer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.silentServer span {
+  flex: 1 1 200px;
+}
+
 .bannerButtons {
   display: flex;
   flex-wrap: wrap;

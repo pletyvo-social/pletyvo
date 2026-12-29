@@ -123,9 +123,10 @@ function People({ device, members, onInvite, onClose }: Props) {
 
   return (
     <>
-      <p className={styles.dialogText}>{t('groupChats.invite.hint')}</p>
+      <p className={styles.dialogText}>{t('groupChats.invite.about')}</p>
       <TextField
         label={t('groupChats.invite.search')}
+        hint={t('groupChats.invite.hint')}
         type="search"
         data-focus-first=""
         value={typed}
@@ -185,9 +186,7 @@ function People({ device, members, onInvite, onClose }: Props) {
         )
       )}
       {alreadyIn && <p className={styles.dialogText}>{t('groupChats.errors.memberExists')}</p>}
-      {!elsewhere && failed === null && people?.length === 0 && (
-        <p className={styles.dialogText}>{t(query ? 'groupChats.invite.noneFound' : 'groupChats.invite.none')}</p>
-      )}
+      {query && !elsewhere && failed === null && people?.length === 0 && <p className={styles.dialogText}>{t('groupChats.invite.noneFound')}</p>}
       {people && people.length > 0 && (
         <ul className={styles.groupPeople} aria-label={t(query ? 'groupChats.invite.found' : 'messages.new.friends')}>
           {people.map((who) => {

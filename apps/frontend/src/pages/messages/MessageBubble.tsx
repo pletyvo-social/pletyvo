@@ -17,7 +17,7 @@ import { groupPath } from '../../lib/messages/groupApi'
 import { countReactions } from '../../lib/reactions'
 import type { ChatRow, Shown } from '../../lib/messages/chatThread'
 import { formatClock } from '../../lib/time'
-import { type ActorSummary, actorName } from '../../lib/views'
+import { type ActorSummary, actorName, serverOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
@@ -223,7 +223,7 @@ export function MessageBubble({
         {named ? (
           <ActorLink actor={named} className={styles.senderName}>
             {otherName}
-            {remote && <small> {named.handle}</small>}
+            {remote && <small> {serverOf(named.handle)}</small>}
           </ActorLink>
         ) : (
           <Sender mine={mine} name={otherName} />

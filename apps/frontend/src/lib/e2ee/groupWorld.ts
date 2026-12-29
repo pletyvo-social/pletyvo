@@ -193,11 +193,12 @@ export class GroupWorld {
         return this.chatFor(actor)
       },
       departFromGroup: async (_id, { memberId, proof }) => {
-        const target = this.people.find((one) => summaryOf(one.actor).id === memberId)!
+        const target = this.people.find((one) => (memberId === null ? one.actor === actor : summaryOf(one.actor).id === memberId))!
         if (target.state === 'invited') {
           this.people = this.people.filter((one) => one !== target)
           return
         }
+        if (proof?.memberKeyVersion !== target.keyVersion) throw stale()
         this.drop(target.actor)
         if (target.actor === actor) this.line('left', actor, { proof })
         else this.line('removed', actor, { subjectUri: target.actor, proof })

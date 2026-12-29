@@ -263,10 +263,11 @@ export class GroupChatsController {
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: departFromGroupSchema }) input: DepartFromGroupInput,
   ): Promise<void> {
+    const memberId = input.memberId ?? user.actorId;
     const chat = await this.elsewhere.find(user, id);
     return chat
-      ? this.elsewhere.depart(user, chat, input)
-      : this.chats.depart(user, id, input);
+      ? this.elsewhere.depart(user, chat, { ...input, memberId })
+      : this.chats.depart(user, id, { ...input, memberId });
   }
 
   @ApiRoute({

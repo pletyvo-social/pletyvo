@@ -12203,9 +12203,10 @@ paths:
               type: object
               properties:
                 memberId:
+                  nullable: true
+                  description: "Who goes: `GroupMember.actor.id`. Null: the user themselves."
                   type: string
                   format: uuid
-                  description: "Who goes: `GroupMember.actor.id`."
                 proof:
                   nullable: true
                   description: Null only for someone who is invited and has not joined.

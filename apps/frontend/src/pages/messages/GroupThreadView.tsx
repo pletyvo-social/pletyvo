@@ -57,6 +57,10 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
   }, [id, inIt])
 
   const toList = () => void navigate(GROUPS_PATH, { replace: true })
+  const act = (work: () => Promise<void>) => {
+    setActionError(null)
+    work().catch(setActionError)
+  }
   const back = (
     <Link to={GROUPS_PATH} className={styles.back} aria-label={t('groupChats.back')}>
       <Icon name="chevronLeft" />
@@ -66,6 +70,9 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
   if (!chat) {
     const gone = state.error instanceof ApiError && state.error.code === 'GROUP_CHAT_UNAVAILABLE'
     const name = known?.name ?? t('groupChats.unnamed')
+    // Its server may never answer again: going doesn't wait for it.
+    const stuck = !gone && state.status === 'failed' && inList && otherServerOf(inList.owner.url, me) ? inList : null
+    const go = (from: GroupChat) => act(() => device.leave(from).then(toList))
     return (
       <section className={styles.thread} aria-label={t('groupChats.label', { name })}>
         {!gone && (
@@ -82,6 +89,35 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
           </div>
         ) : (
           <LoadState failed={state.status === 'failed'} message={messagingErrorText(state.error)} onRetry={() => void thread.open()} />
+        )}
+        {stuck && (
+          <div className={styles.stuck}>
+            {actionError !== null && (
+              <p className={styles.sendError} role="alert">
+                {messagingErrorText(actionError)}
+              </p>
+            )}
+            {stuck.state === 'invited' ? (
+              <button type="button" className={styles.linkButton} onClick={() => go(stuck)}>
+                {t('groupChats.invitation.decline')}
+              </button>
+            ) : (
+              <>
+                <button type="button" className={styles.linkButton} aria-haspopup="dialog" onClick={() => setDialog('leave')}>
+                  {t('groupChats.thread.leave')}
+                </button>
+                <LeaveDialog
+                  open={dialog === 'leave'}
+                  name={name}
+                  onCancel={() => setDialog(null)}
+                  onConfirm={() => {
+                    setDialog(null)
+                    go(stuck)
+                  }}
+                />
+              </>
+            )}
+          </div>
         )}
       </section>
     )
@@ -102,10 +138,6 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
   const owner = chat.owner.url === me
   const acrossServers = state.members.some(({ actor }) => otherServerOf(actor.url, chat.owner.url))
   const silent = state.status === 'ready' && state.error instanceof ApiError && state.error.code === 'REMOTE_SERVER_UNREACHABLE'
-  const act = (work: () => Promise<void>) => {
-    setActionError(null)
-    work().catch(setActionError)
-  }
   const keeps = retentionTime(t, chat.messageRetention)
 
   const menu: MenuEntry[] = [
@@ -187,7 +219,7 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
       <div className={styles.notices}>
         <Warnings thread={thread} state={state} device={device} listed={listed} nameOf={nameOf} onAct={act} />
         {silent && (
-          <div className={styles.banner} role="alert">
+          <div className={`${styles.banner} ${styles.silentServer}`} role="alert">
             <span>{messagingErrorText(state.error)}</span>
             <Button variant="secondary" size="sm" onClick={() => void thread.open()}>
               {t('app.retry')}
@@ -262,19 +294,31 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
       />
       <GroupInviteDialog open={dialog === 'invite'} device={device.device} members={state.members} onInvite={(who) => thread.invite(who)} onClose={() => setDialog(null)} />
       <GroupFormDialog open={dialog === 'edit'} id={id} current={profile} onSave={(next) => thread.rename(next)} onClose={() => setDialog(null)} />
-      <ConfirmDialog
+      <LeaveDialog
         open={dialog === 'leave' || dialog === 'delete'}
-        title={t(owner ? 'groupChats.thread.deleteTitle' : 'groupChats.thread.leaveTitle', { name })}
-        confirmLabel={t(owner ? 'groupChats.thread.delete' : 'groupChats.thread.leave')}
+        name={name}
+        owner={owner}
         onCancel={() => setDialog(null)}
         onConfirm={() => {
           setDialog(null)
           act(() => (owner ? thread.deleteAll() : thread.leave()).then(toList))
         }}
-      >
-        <p>{t(owner ? 'groupChats.thread.deleteBody' : 'groupChats.thread.leaveBody')}</p>
-      </ConfirmDialog>
+      />
     </section>
+  )
+}
+
+/** Before a member leaves the group, or its `owner` deletes it. */
+function LeaveDialog({ name, owner, ...rest }: { open: boolean; name: string; owner?: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <ConfirmDialog
+      {...rest}
+      title={t(owner ? 'groupChats.thread.deleteTitle' : 'groupChats.thread.leaveTitle', { name })}
+      confirmLabel={t(owner ? 'groupChats.thread.delete' : 'groupChats.thread.leave')}
+    >
+      <p>{t(owner ? 'groupChats.thread.deleteBody' : 'groupChats.thread.leaveBody')}</p>
+    </ConfirmDialog>
   )
 }
 

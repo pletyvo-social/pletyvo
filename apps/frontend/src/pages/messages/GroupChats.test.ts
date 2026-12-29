@@ -426,6 +426,13 @@ describe('a group chat', () => {
       expect(document.activeElement).toBe(dialog().querySelector('input'))
     })
 
+    it('says who can be invited, and how to write an address, at the search field', async () => {
+      vi.mocked(client.api).mockResolvedValue({ items: [], nextCursor: null })
+      await fromMenu('Invite people')
+      const hint = document.getElementById(dialog().querySelector('input')!.getAttribute('aria-describedby') ?? '')
+      expect(hint?.textContent).toContain('@name@server')
+    })
+
     describe('by an address on another server', () => {
       const bob = { actor: summaryOf(uriOf('bob@b.example')), friendship: 'none', local: false, self: false }
       const answers = (address: () => Promise<unknown>) =>
@@ -551,7 +558,7 @@ describe('a group chat', () => {
 })
 
 describe('a group of another server', () => {
-  const silent = () => new client.ApiError(502, 'REMOTE_SERVER_UNREACHABLE', "a.example isn't answering, and this group is kept there. Try again later.")
+  const silent = () => new client.ApiError(502, 'REMOTE_SERVER_UNREACHABLE', "a.example isn't answering, and this group is kept there.")
   let bob: GroupDevice
 
   beforeEach(async () => {
@@ -578,8 +585,10 @@ describe('a group of another server', () => {
     await show(bob, thread())
     const path = `/api/v1/stickers/${sticker.id}/image`
     await until(() => expect([...host.querySelectorAll('img[alt="Hi"]')].map((img) => img.getAttribute('src'))).toEqual([`https://a.example${path}`, path]))
-    // Who writes from another server is named with their address.
-    expect(lines().find((line) => line.includes('@taras'))).toContain('@taras@a.example')
+    // Who writes from another server is named with that server.
+    const theirs = lines().find((line) => line.includes('taras') && line.includes('a.example'))
+    expect(theirs).toBeDefined()
+    expect(theirs).not.toContain('@taras')
   })
 
   it('keeps what was read when its server falls silent, and says so above it', async () => {
@@ -606,6 +615,32 @@ describe('a group of another server', () => {
     details.mockRestore()
     await press('Try again', section)
     await until(() => expect(field()).not.toBeNull())
+  })
+
+  describe('whose server never answers', () => {
+    const section = () => host.querySelector('section[aria-label="Group Knitters"]')!
+    const isIn = () => world.person(uriOf('bob@b.example')) !== undefined
+
+    it('can be left, once confirmed', async () => {
+      await bob.join(chatOf(bob))
+      vi.spyOn(bob, 'details').mockRejectedValue(silent())
+      await show(bob, thread())
+      await until(() => expect(button('Leave group', section())).toBeDefined())
+      await press('Leave group', section())
+      expect(isIn()).toBe(true)
+      await press('Leave group', dialog())
+      await until(() => expect(path).toBe('/messages?list=groups'))
+      expect(isIn()).toBe(false)
+    })
+
+    it('can have its invitation declined', async () => {
+      vi.spyOn(bob, 'details').mockRejectedValue(silent())
+      await show(bob, thread())
+      await until(() => expect(button('Decline', section())).toBeDefined())
+      expect(button('Leave group', section())).toBeUndefined()
+      await press('Decline', section())
+      await until(() => expect(isIn()).toBe(false))
+    })
   })
 
   it('shows the addresses of its people, the role of the owner beside', async () => {

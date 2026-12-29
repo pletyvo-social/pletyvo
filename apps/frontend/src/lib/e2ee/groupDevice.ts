@@ -642,13 +642,26 @@ export class GroupDevice {
   }
 
   /** Leaves the group, or declines its invitation. */
-  leave(chat: GroupChat): Promise<void> {
-    return this.depart(chat, this.actor)
+  async leave(chat: GroupChat): Promise<void> {
+    try {
+      // From what this device knows: a group's server that is silent can't
+      // be asked who is in it, and leaving doesn't wait for it.
+      const proof = chat.state === 'invited' ? null : this.departure(chat, this.actor, this.device.keyVersion)
+      await this.server.departFromGroup(chat.id, { memberId: null, proof })
+      this.rosters.delete(chat.id)
+    } catch (error) {
+      if (!isStale(error)) throw error
+      await this.depart(chat, this.actor)
+    }
   }
 
   /** The owner takes someone out, or takes their invitation back. */
   remove(chat: GroupChat, actor: string): Promise<void> {
     return this.depart(chat, actor)
+  }
+
+  private departure(chat: GroupChat, member: string, memberKeyVersion: number) {
+    return groupDepartureToJson(signGroupDeparture({ groupId: chat.groupId, by: this.device.holder, member, memberKeyVersion }))
   }
 
   private async depart(chat: GroupChat, actor: string): Promise<void> {
@@ -657,12 +670,7 @@ export class GroupDevice {
       const member = members.find((one) => one.actor.url === actor)
       // Gone already.
       if (!member) return
-      const proof =
-        member.state === 'invited'
-          ? null
-          : groupDepartureToJson(
-              signGroupDeparture({ groupId: chat.groupId, by: this.device.holder, member: actor, memberKeyVersion: member.keyVersion }),
-            )
+      const proof = member.state === 'invited' ? null : this.departure(chat, actor, member.keyVersion)
       try {
         await this.server.departFromGroup(chat.id, { memberId: member.actor.id, proof })
         this.rosters.delete(chat.id)
