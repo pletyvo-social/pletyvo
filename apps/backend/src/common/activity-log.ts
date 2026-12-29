@@ -5,6 +5,20 @@ import { Global, Injectable, Logger, Module } from '@nestjs/common';
  * every new action (`post.created`, `post.liked`, ...).
  */
 export type ActivityEvent =
+  | 'group_chat.created'
+  | 'group_chat.deleted'
+  | 'group_chat.renamed'
+  | 'group_chat.invited'
+  | 'group_chat.invites_renewed'
+  | 'group_chat.invitation_declined'
+  | 'group_chat.invitation_cancelled'
+  | 'group_chat.joined'
+  | 'group_chat.left'
+  | 'group_chat.member_removed'
+  | 'group_chat.key_added'
+  | 'group_chat.message_sent'
+  | 'group_chat.muted'
+  | 'group_chat.unmuted'
   | 'sticker_pack.created'
   | 'sticker_pack.updated'
   | 'sticker_pack.deleted'

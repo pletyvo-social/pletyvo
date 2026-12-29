@@ -6,7 +6,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Application } from 'express';
+import { json, type Application } from 'express';
 import type { Env } from './config/env.schema.js';
 import { blockedSignersMiddleware } from './federation-blocks/blocked-signers.middleware.js';
 import { FederationBlocks } from './federation-blocks/federation-blocks.service.js';
@@ -81,6 +81,13 @@ export function configureApp<T extends INestApplication>(app: T): T {
   // Before Nest's body parsers and middleware: ActivityPub, WebFinger and
   // NodeInfo answered by Fedify, with open CORS (FederationService).
   app.use(app.get(FederationService).middleware());
+  // A chat key sealed for 100 people is about 180 KB, more than the JSON
+  // parser takes everywhere else. Nest looks for parsers by the function's
+  // name, so this one stays wrapped.
+  const parseGroup = json({ limit: '512kb' });
+  express.use('/' + API_PREFIX + '/group-chats', (req, res, next) =>
+    parseGroup(req, res, next),
+  );
   // The web app, with cookies (the refresh token).
   app.enableCors({
     origin: config.get('FRONTEND_ORIGIN', { infer: true }),

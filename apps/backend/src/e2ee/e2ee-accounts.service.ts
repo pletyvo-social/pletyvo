@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
@@ -17,9 +18,16 @@ import type {
 } from './e2ee.schemas.js';
 import type {
   AccountRecordView,
+  KeyRecordView,
   OwnAccountView,
   TrustMarkView,
 } from './e2ee.views.js';
+
+/** Emitted once a person of this server has replaced their keys. */
+export const E2EE_KEYS_REPLACED = 'e2ee.keys_replaced';
+export interface KeysReplacedEvent {
+  actorId: string;
+}
 
 const notSetUp = () =>
   new AppException(
@@ -55,6 +63,7 @@ export class E2eeAccounts {
     private readonly actors: ActorsService,
     private readonly activity: ActivityLog,
     private readonly clock: Clock,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** The user's actor URI, and their current record with its sealed root. */
@@ -120,6 +129,10 @@ export class E2eeAccounts {
       userId: user.id,
       actorId: actor.id,
     });
+    if (replacesKeyVersion)
+      this.events.emit(E2EE_KEYS_REPLACED, {
+        actorId: actor.id,
+      } satisfies KeysReplacedEvent);
     return this.ownView(actor, row);
   }
 
@@ -232,6 +245,63 @@ export class E2eeAccounts {
     }));
   }
 
+  /**
+   * These key versions of these people, those there are, each with every
+   * mark `ownerActorId` has about the person; in the order asked for.
+   */
+  async records(
+    ownerActorId: string,
+    wanted: readonly { actor: Actor; keyVersion: number }[],
+  ): Promise<KeyRecordView[]> {
+    if (wanted.length === 0) return [];
+    const [rows, marks] = await Promise.all([
+      this.db.getRepository(E2eeAccount).find({
+        where: wanted.map(({ actor, keyVersion }) => ({
+          actorId: actor.id,
+          keyVersion,
+        })),
+      }),
+      this.db.getRepository(E2eeTrustMark).find({
+        where: {
+          ownerActorId,
+          subjectActorId: In(wanted.map(({ actor }) => actor.id)),
+        },
+        order: { keyVersion: 'ASC' },
+      }),
+    ]);
+    return wanted.flatMap(({ actor, keyVersion }) => {
+      const row = rows.find(
+        (one) => one.actorId === actor.id && one.keyVersion === keyVersion,
+      );
+      if (!row) return [];
+      return {
+        record: this.recordView(row, actor.uri),
+        marks: marks
+          .filter((one) => one.subjectActorId === actor.id)
+          .map((one) => ({ keyVersion: one.keyVersion, mark: text(one.mark) })),
+      };
+    });
+  }
+
+  /** Keeps marks about several people, as `putMark` does for one. */
+  async putMarks(
+    ownerActorId: string,
+    marks: readonly {
+      subjectActorId: string;
+      keyVersion: number;
+      mark: Buffer;
+    }[],
+  ): Promise<void> {
+    if (marks.length === 0) return;
+    await this.db
+      .createQueryBuilder()
+      .insert()
+      .into(E2eeTrustMark)
+      .values(marks.map((mark) => ({ ownerActorId, ...mark })))
+      .orUpdate(['mark'], ['owner_actor_id', 'subject_actor_id', 'key_version'])
+      .execute();
+  }
+
   /** Keeps a mark, in place of the one for the same person and key version. */
   async putMark(
     ownerActorId: string,
@@ -239,13 +309,7 @@ export class E2eeAccounts {
     keyVersion: number,
     mark: Buffer,
   ): Promise<void> {
-    await this.db
-      .createQueryBuilder()
-      .insert()
-      .into(E2eeTrustMark)
-      .values({ ownerActorId, subjectActorId, keyVersion, mark })
-      .orUpdate(['mark'], ['owner_actor_id', 'subject_actor_id', 'key_version'])
-      .execute();
+    await this.putMarks(ownerActorId, [{ subjectActorId, keyVersion, mark }]);
   }
 
   /** A stored record as devices read it. `actorUri` is its person's. */

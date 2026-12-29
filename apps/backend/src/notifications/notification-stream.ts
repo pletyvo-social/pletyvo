@@ -53,6 +53,8 @@ const streamEventSchema = z.discriminatedUnion('event', [
     conversationId: z.uuid(),
     keyId: z.uuid(),
   }),
+  // A group chat's members or name changed, or their own settings in it.
+  z.object({ event: z.literal('group_chat'), conversationId: z.uuid() }),
   // Someone who needs their consent wrote to them for the first time.
   z.object({ event: z.literal('chat_request'), conversationId: z.uuid() }),
   // A request, theirs or to them, is a chat now.

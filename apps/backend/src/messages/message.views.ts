@@ -228,7 +228,14 @@ export const unreadMessagesSchema = z
     messages: z
       .number()
       .int()
-      .describe('Unread messages, over accepted conversations.'),
+      .describe('Unread messages: of accepted conversations, and of group chats the user has not muted.'),
+    groups: z
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'How many of them are in group chats. Left out when none.',
+      ),
     requests: z
       .number()
       .int()

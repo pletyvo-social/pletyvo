@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   type ChatKeyAddedEvent,
   type ConversationAcceptedEvent,
@@ -12,6 +12,10 @@ import {
   type MessageDeletedEvent,
   type MessageReactedEvent,
 } from '../conversations/conversation.events.js';
+import {
+  GROUP_CHAT_TOLD,
+  type GroupChatNotice,
+} from '../group-chats/group-chat.events.js';
 import { User } from '../users/user.entity.js';
 import { NotificationStream, type StreamEvent } from './notification-stream.js';
 import {
@@ -34,6 +38,36 @@ export class MessageListeners {
     private readonly live: NotificationStream,
     private readonly push: PushSubscriptionsService,
   ) {}
+
+  /** A group chat: everyone it concerns at once, with one push for all. */
+  @OnEvent(GROUP_CHAT_TOLD)
+  async groupTold(notice: GroupChatNotice): Promise<void> {
+    try {
+      const users = await this.users.find({
+        select: { id: true, actorId: true },
+        where: { actorId: In(notice.actorIds) },
+      });
+      const event = groupEvent(notice);
+      await Promise.all(
+        users.map((user) => this.live.publish(user.id, event)),
+      );
+      if (notice.what !== 'message') return;
+      const { chatId, messageId, senderActorId } = notice;
+      const ids = new Map(users.map((user) => [user.actorId, user.id]));
+      await this.push.enqueueGroup(
+        { chatId, messageId, senderActorId },
+        notice.push.flatMap(({ actorId, preferenceId }) => {
+          const userId = ids.get(actorId);
+          return userId ? { userId, preferenceId } : [];
+        }),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Telling of a change in a group chat failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
 
   @OnEvent(MESSAGE_EVENTS.created)
   async created(event: MessageCreatedEvent): Promise<void> {
@@ -133,5 +167,20 @@ export class MessageListeners {
         error instanceof Error ? error.stack : String(error),
       );
     }
+  }
+}
+
+/** What the open tabs hear: a group chat's id stands where a conversation's does. */
+function groupEvent(notice: GroupChatNotice): StreamEvent {
+  const conversationId = notice.chatId;
+  switch (notice.what) {
+    case 'changed':
+      return { event: 'group_chat', conversationId };
+    case 'message':
+      return { event: 'message', conversationId, messageId: notice.messageId };
+    case 'key':
+      return { event: 'chat_key', conversationId, keyId: notice.keyId };
+    case 'read':
+      return { event: 'messages_read', conversationId, upTo: notice.upTo };
   }
 }

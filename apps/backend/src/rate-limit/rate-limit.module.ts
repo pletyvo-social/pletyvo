@@ -192,6 +192,15 @@ export const CONVERSATION_OPEN_THROTTLE = {
 };
 
 /**
+ * Inviting to a group chat, also people who are not friends. Enough to
+ * fill a group of 100 at once. `@Throttle(GROUP_INVITE_THROTTLE)`, 120 an
+ * hour per user.
+ */
+export const GROUP_INVITE_THROTTLE = {
+  default: { ttl: 3_600_000, limit: 120 },
+};
+
+/**
  * Sending a message, or adding a chat key:
  * `@Throttle(MESSAGE_SEND_THROTTLE)`, 120 a minute per user.
  */

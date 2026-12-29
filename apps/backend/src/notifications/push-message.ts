@@ -89,12 +89,15 @@ export function messageBodyKey(request: boolean): 'chatRequest' | 'message' {
  */
 export function messagePush({
   conversationId,
+  group = false,
   sender,
   body,
   unread,
   bannedName,
 }: {
   conversationId: string;
+  /** A group chat, whose name the server can't read. */
+  group?: boolean;
   sender: ActorSummary | undefined;
   body: string;
   unread: number;
@@ -110,7 +113,7 @@ export function messagePush({
         sender?.username ||
         '?',
     body,
-    url: `/messages/${conversationId}`,
+    url: `/messages/${conversationId}${group ? '?list=groups' : ''}`,
     tag: `message:${conversationId}`,
     unread,
   };

@@ -28,6 +28,7 @@ import {
   messageSent,
 } from '../federation/federation-outbox.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { UNREAD_IN_GROUP } from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
 import { Block } from './block.entity.js';
@@ -1591,9 +1592,9 @@ export class ConversationsService {
    */
   async unread(
     viewerActorId: string,
-  ): Promise<{ messages: number; requests: number }> {
+  ): Promise<{ messages: number; requests: number; groups?: number }> {
     const [counts] = await this.db.query<
-      { messages: string; requests: string }[]
+      { messages: string; requests: string; groups: number }[]
     >(
       `SELECT
          (SELECT count(*) FROM conversation_participants p
@@ -1606,11 +1607,15 @@ export class ConversationsService {
          (SELECT count(*) FROM conversation_participants p
             JOIN conversations c ON c.id = p.conversation_id
           WHERE p.actor_id = $1 AND p.last_message_id IS NOT NULL
-            AND ${LISTS.requests}) AS requests`,
-      [viewerActorId],
+            AND ${LISTS.requests}) AS requests,
+         (SELECT count(*)::int FROM group_chat_members m
+            JOIN group_chat_messages g ON ${UNREAD_IN_GROUP}
+          WHERE m.actor_id = $1 AND NOT m.muted) AS groups`,
+      [viewerActorId, new Date(this.clock.now())],
     );
     return {
-      messages: Number(counts.messages),
+      messages: Number(counts.messages) + counts.groups,
+      ...(counts.groups ? { groups: counts.groups } : {}),
       requests: Number(counts.requests),
     };
   }

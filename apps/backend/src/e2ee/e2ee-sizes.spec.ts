@@ -31,6 +31,11 @@ describe('the sizes the server checks', () => {
         'MAX_ATTACHMENTS',
         'REQUEST_MESSAGE_LIMIT',
         'MESSAGE_MEDIA_TYPE',
+        'MAX_GROUP_MEMBERS',
+        'GROUP_SIGNED_OVERHEAD_BYTES',
+        'GROUP_REACTION_CIPHERTEXT_BYTES',
+        'GROUP_PROFILE_BYTES',
+        'GROUP_INVITE_PROFILE_BYTES',
       ].sort(),
     );
   });

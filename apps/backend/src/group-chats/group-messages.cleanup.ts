@@ -1,0 +1,57 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { Clock } from '../common/clock.js';
+
+/** Messages deleted per statement. */
+const BATCH = 500;
+/** A key nobody has written under yet may be about to be used. */
+const KEY_GRACE_MS = 86_400_000;
+
+/**
+ * Every minute, deletes for good the messages and lines of group chats
+ * whose time is up (`expires_at`), and the chat keys nothing is encrypted
+ * with any more. The keys for the members there are now stay, and the one
+ * the latest name is kept under. Rows another instance is deleting are
+ * skipped.
+ */
+@Injectable()
+export class GroupMessagesCleanup {
+  private readonly logger = new Logger(GroupMessagesCleanup.name);
+
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly clock: Clock,
+  ) {}
+
+  @Cron('* * * * *', { name: 'group-messages-cleanup' })
+  async run(): Promise<number> {
+    let deleted = 0;
+    const chats = new Set<string>();
+    for (;;) {
+      const [rows] = await this.db.query<[{ chat_id: string }[], number]>(
+        `DELETE FROM group_chat_messages WHERE id IN (
+           SELECT id FROM group_chat_messages WHERE expires_at <= $1
+            ORDER BY expires_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)
+         RETURNING chat_id`,
+        [new Date(this.clock.now())],
+      );
+      deleted += rows.length;
+      for (const row of rows) chats.add(row.chat_id);
+      if (rows.length < BATCH) break;
+    }
+    if (deleted === 0) return 0;
+    await this.db.query(
+      `DELETE FROM group_chat_keys k USING group_chats c
+        WHERE c.id = k.chat_id AND c.id = ANY($1::uuid[]) AND k.roster < c.roster AND k.created_at < $2
+          AND NOT EXISTS (SELECT 1 FROM group_chat_messages g WHERE g.key_id = k.id)
+          AND k.id IS DISTINCT FROM (
+            SELECT n.id FROM group_chat_keys n JOIN group_chat_profiles p ON p.key_id = n.id
+             WHERE n.chat_id = c.id ORDER BY p.number DESC, n.created_at DESC, n.id DESC LIMIT 1)`,
+      [[...chats], new Date(this.clock.now() - KEY_GRACE_MS)],
+    );
+    this.logger.log({ message: 'Expired group messages deleted', deleted });
+    return deleted;
+  }
+}

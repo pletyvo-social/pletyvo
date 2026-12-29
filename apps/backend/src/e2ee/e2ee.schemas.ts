@@ -6,7 +6,6 @@ import {
   ENCRYPTION_KEY_BYTES,
   KEM_CIPHERTEXT_BYTES,
   MAX_ENVELOPE_JSON_BYTES,
-  MAX_MESSAGE_CIPHERTEXT_BYTES,
   MESSAGE_OVERHEAD_BYTES,
   PADDING_BUCKETS,
   REACTION_CIPHERTEXT_BYTES,
@@ -49,14 +48,29 @@ export function bytesSchema(length: number) {
   );
 }
 
-const keyVersionSchema = z
+/** Base64url text of one of these many bytes: what is padded on the device. */
+export function bytesTextOfSchema(
+  sizes: readonly number[],
+  error = i18nIssueMessage('validation.e2ee.ciphertext'),
+) {
+  const lengths = sizes.map(charsFor);
+  return z
+    .string()
+    .max(Math.max(...lengths), { error, abort: true })
+    .regex(BASE64URL, { error, abort: true })
+    .refine((text) => lengths.includes(text.length) && canonical(text), {
+      error,
+    });
+}
+
+export const keyVersionSchema = z
   .int()
   .min(1)
   .max(2147483647)
   .describe('1 at first; one more each time the person starts over.');
 
 /** An actor URI: a person's address between servers. */
-const actorUriSchema = z.url({ protocol: /^https?$/ }).max(2048);
+export const actorUriSchema = z.url({ protocol: /^https?$/ }).max(2048);
 
 /** A person's public key record, as their device signed it. */
 export const accountRecordSchema = strictObject({
@@ -75,6 +89,11 @@ export const accountRecordSchema = strictObject({
 });
 export type AccountRecordInput = z.infer<typeof accountRecordSchema>;
 
+/** A time as devices write and sign it: with milliseconds and `Z`. */
+export const signedTimeSchema = z.iso
+  .datetime()
+  .refine((text) => new Date(text).toISOString() === text);
+
 const wrapSchema = strictObject({
   member: actorUriSchema,
   keyVersion: keyVersionSchema,
@@ -91,10 +110,7 @@ export const envelopeSchema = strictObject({
   keyId: z.uuid().toLowerCase(),
   creator: actorUriSchema,
   creatorKeyVersion: keyVersionSchema,
-  createdAt: z.iso
-    .datetime()
-    // With milliseconds and `Z`, as devices write and sign it.
-    .refine((text) => new Date(text).toISOString() === text),
+  createdAt: signedTimeSchema,
   wraps: z
     .tuple([wrapSchema, wrapSchema])
     // Ordered by member, so the signed bytes have one form.
@@ -106,24 +122,10 @@ export const envelopeSchema = strictObject({
 );
 export type EnvelopeInput = z.infer<typeof envelopeSchema>;
 
-const CIPHERTEXT_CHARS: readonly number[] = PADDING_BUCKETS.map((bucket) =>
-  charsFor(bucket + MESSAGE_OVERHEAD_BYTES),
-);
-
 /** A message's ciphertext, one of the padded sizes, kept as base64url text. */
-export const messageCiphertextTextSchema = z
-  .string()
-  .max(charsFor(MAX_MESSAGE_CIPHERTEXT_BYTES), {
-    error: i18nIssueMessage('validation.e2ee.ciphertext'),
-    abort: true,
-  })
-  .regex(BASE64URL, {
-    error: i18nIssueMessage('validation.e2ee.ciphertext'),
-    abort: true,
-  })
-  .refine((text) => CIPHERTEXT_CHARS.includes(text.length) && canonical(text), {
-    error: i18nIssueMessage('validation.e2ee.ciphertext'),
-  });
+export const messageCiphertextTextSchema = bytesTextOfSchema(
+  PADDING_BUCKETS.map((bucket) => bucket + MESSAGE_OVERHEAD_BYTES),
+);
 
 /** A reaction to a message, encrypted on the device: always 284 bytes, kept as base64url text. */
 export const reactionCiphertextTextSchema = bytesTextSchema(

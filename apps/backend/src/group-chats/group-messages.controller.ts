@@ -1,0 +1,248 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import { Throttle } from '@nestjs/throttler';
+import {
+  type MarkReadInput,
+  markReadSchema,
+  type MessagePageQuery,
+  messagePageQuerySchema,
+} from '../messages/message.schemas.js';
+import { ApiRoute } from '../openapi/api-route.js';
+import { MESSAGE_SEND_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import type { User } from '../users/user.entity.js';
+import {
+  chatIdParamSchema,
+  type GroupKeyInput,
+  groupKeySchema,
+  type GroupKeysQuery,
+  groupKeysQuerySchema,
+  type GroupRecordsInput,
+  groupRecordsSchema,
+  type GroupTrustInput,
+  groupTrustSchema,
+  type PutGroupProfileInput,
+  putGroupProfileSchema,
+  type SendGroupMessageInput,
+  sendGroupMessageSchema,
+} from './group-chat.schemas.js';
+import {
+  type GroupKeyList,
+  groupKeyListSchema,
+  type GroupMessagePage,
+  groupMessagePageSchema,
+  type GroupMessageView,
+  groupMessageViewSchema,
+  type GroupProfileView,
+  groupProfileViewSchema,
+  type GroupRecordList,
+  groupRecordListSchema,
+} from './group-chat.views.js';
+import { GroupChatKeys } from './group-chat-keys.service.js';
+import {
+  GROUP_KEY_INVALID,
+  GROUP_STALE,
+  NOT_IN_GROUP,
+} from './group-chats.controller.js';
+import { GroupMessagesService } from './group-messages.service.js';
+
+/** What is encrypted in a group chat: its keys, its name and its messages. */
+@Controller('group-chats/:id')
+export class GroupMessagesController {
+  constructor(
+    private readonly chatKeys: GroupChatKeys,
+    private readonly messages: GroupMessagesService,
+  ) {}
+
+  @ApiRoute({
+    summary: 'Chat keys of a group chat',
+    description:
+      'Each as its creator signed it, with the user’s own wrap alone. The device opens it, checks who made it and that it names exactly the members it knows of.',
+    response: {
+      description: 'Those the user has a wrap of.',
+      schema: groupKeyListSchema,
+    },
+    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+  })
+  @Can.Anyone()
+  @Get('keys')
+  keys(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Query({ schema: groupKeysQuerySchema }) { ids }: GroupKeysQuery,
+  ): Promise<GroupKeyList> {
+    return this.chatKeys.list(user, id, ids);
+  }
+
+  @ApiRoute({
+    summary: 'Add a chat key',
+    description:
+      'For exactly the members there are now, made by whoever writes first after a change of members. The same key again changes nothing.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Stored.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.CONFLICT]: GROUP_STALE,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: GROUP_KEY_INVALID,
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Post('keys')
+  addKey(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: groupKeySchema }) input: GroupKeyInput,
+  ): Promise<void> {
+    return this.chatKeys.add(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'The name and picture of a group chat',
+    description:
+      'The latest the user has a chat key for, with that key and the key records that check both.',
+    response: { description: 'Encrypted.', schema: groupProfileViewSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        GROUP_CHAT_UNAVAILABLE:
+          'Not the user’s chat, or no key of theirs has a name yet (`GroupChat.profile` is null).',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get('profile')
+  profile(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+  ): Promise<GroupProfileView> {
+    return this.chatKeys.profile(user, id);
+  }
+
+  @ApiRoute({
+    summary: 'Rename a group chat, or carry its name over to a new key',
+    description:
+      'The next number is a new name, from the owner. The current number is the same one, as the owner signed it, under another key: any member adds it to a key that lacks it.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Stored.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.FORBIDDEN]: { FORBIDDEN: 'Only the owner renames.' },
+      [HttpStatus.CONFLICT]: GROUP_STALE,
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Put('profile')
+  putProfile(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: putGroupProfileSchema }) input: PutGroupProfileInput,
+  ): Promise<void> {
+    return this.chatKeys.putProfile(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Key records of people of a group chat',
+    description:
+      'The versions that chat keys, messages and invitations name, with the user’s marks about each person. The device compares each record with its marks before it goes by it.',
+    response: { description: 'The records.', schema: groupRecordListSchema },
+    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+  })
+  @Can.Anyone()
+  @Post('records')
+  records(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: groupRecordsSchema }) input: GroupRecordsInput,
+  ): Promise<GroupRecordList> {
+    return this.chatKeys.records(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Accept key versions of people of a group chat',
+    description:
+      'As `PUT /e2ee/trust/{handle}` does for one person: all of them or none.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Stored.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...NOT_IN_GROUP,
+        E2EE_NOT_AVAILABLE:
+          'Someone is not of this chat, or has no such key version.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Put('trust')
+  trust(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: groupTrustSchema }) input: GroupTrustInput,
+  ): Promise<void> {
+    return this.chatKeys.trust(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Messages of a group chat',
+    description:
+      'What the user sees from when they joined, and lines about the group among them.',
+    response: { description: 'A page.', schema: groupMessagePageSchema },
+    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+  })
+  @Can.Anyone()
+  @Get('messages')
+  page(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Query({ schema: messagePageQuerySchema }) query: MessagePageQuery,
+  ): Promise<GroupMessagePage> {
+    return this.messages.page(user, id, query);
+  }
+
+  @ApiRoute({
+    summary: 'Write to a group chat',
+    description:
+      'Under a chat key of the members there are now. Repeated with the same `clientId`, it answers the message made the first time.',
+    response: { description: 'The message.', schema: groupMessageViewSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.CONFLICT]: GROUP_STALE,
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Post('messages')
+  send(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: sendGroupMessageSchema }) input: SendGroupMessageInput,
+  ): Promise<GroupMessageView> {
+    return this.messages.send(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Mark a group chat read up to a message',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Saved.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...NOT_IN_GROUP,
+        MESSAGE_NOT_FOUND: 'No such message the user sees in it.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Post('read')
+  read(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Body({ schema: markReadSchema }) input: MarkReadInput,
+  ): Promise<void> {
+    return this.messages.markRead(user, id, input);
+  }
+}

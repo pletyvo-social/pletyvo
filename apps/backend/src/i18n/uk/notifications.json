@@ -1,5 +1,6 @@
 {
   "push": {
+    "groupMessage": "Нове повідомлення в групі",
     "others": {
       "one": "{name} та ще {count} людина",
       "few": "{name} та ще {count} людини",
