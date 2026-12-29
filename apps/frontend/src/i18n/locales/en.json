@@ -1445,6 +1445,7 @@
       "files_other": "{{count}} files",
       "encrypted": "Encrypted message",
       "unreadable": "Can't be read on this device",
+      "unverified": "Can't be checked yet: new keys",
       "waitingAnswer": "Waiting for an answer",
       "blocked": "Blocked"
     },

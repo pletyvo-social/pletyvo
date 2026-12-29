@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import type { GroupChat, GroupEvent } from '../../lib/messages/groupApi'
 import type { Preview } from '../../lib/messages/previews'
 import { type ActorSummary, actorName } from '../../lib/views'
-import { payloadLine } from './payloadLine'
+import { payloadLine, unreadLine } from './payloadLine'
 
 const nameOf = (actor: ActorSummary | null) => (actor ? actorName(actor) : '?')
 
@@ -60,6 +60,6 @@ export function groupPreviewLine(t: TFunction, preview: Preview | undefined, own
   let text: string
   if (readout.status === 'ok') text = readout.payload.type === 'retention' ? '' : payloadLine(t, readout.payload)
   else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
-  else text = t(readout.status === 'waiting' ? 'messages.list.encrypted' : 'messages.list.unreadable')
+  else text = unreadLine(t, readout.status)
   return mine ? t('messages.list.mine', { text }) : `${nameOf(sender)}: ${text}`
 }

@@ -143,6 +143,19 @@ describe('the list of groups', () => {
     expect(text()).toContain('Choose a group')
   })
 
+  it('says of a message under changed keys that it is not checked yet, as the chat does', async () => {
+    await taras.join(chatOf(taras))
+    await world.join('iryna')
+    await taras.device.lookup('@iryna@a.example')
+    // She started over before the owner, who never met her, invited her.
+    const again = await world.join('iryna')
+    await olena.invite(chatOf(olena), summaryOf(uriOf('iryna')))
+    await again.join(chatOf(again))
+    await say(again, 'New phone')
+    await show(taras, '/messages?list=groups')
+    await until(() => expect(text()).toContain("iryna: Can't be checked yet"))
+  })
+
   it('shows an invitation with its name and who invites', async () => {
     await show(taras, '/messages?list=groups')
     await until(() => expect(text()).toContain('Knitters'))
