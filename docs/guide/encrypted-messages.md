@@ -1,6 +1,6 @@
 # Encrypted messages
 
-Private messages between two people are end-to-end encrypted. A message is encrypted on the sender's device and decrypted on the reader's. The server stores and passes on bytes it cannot read.
+Private messages are end-to-end encrypted, between two people and in [group chats](#group-chats). A message is encrypted on the sender's device and decrypted on the reader's. The server stores and passes on bytes it cannot read.
 
 This page says in plain words what that protects, what it does not, and what a recovery key is. It is for people who use Pletyvo and for people who run a server.
 
@@ -12,11 +12,27 @@ Messages are turned on from the Messages page, which then shows the recovery key
 
 - **Your keys.** When you turn messages on, your device makes a *root secret*: 32 random bytes. Your signing key and your encryption key are derived from it. Their public halves go to your server as your *key record*. The root secret never leaves a device unencrypted.
 - **Post-quantum and classical together.** Keys are agreed with ML-KEM-768 and X25519, and signed with Ed25519 and ML-DSA-65. Each pair is a hybrid: it holds as long as either half does. So messages someone records today stay closed to them when they get a quantum computer later.
-- **One key per chat.** Each conversation has a random 256-bit *chat key*. Whoever starts the chat makes it, wraps it to both people's encryption keys and signs it. Each message is one AES-256-GCM ciphertext under that key, padded so its length says little about the text.
+- **One key per chat.** Each conversation has a random 256-bit *chat key*. Whoever starts the chat makes it, wraps it to both people's encryption keys and signs it (in a group, [everyone's](#group-chats)). Each message is one AES-256-GCM ciphertext under that key, padded so its length says little about the text.
 - **Files** are encrypted on the device, each under a random key of its own. That key travels inside the encrypted message. The server stores the ciphertext under a random path, with no name and no type.
 - **Other servers.** You can write to people on other Pletyvo servers. Their server holds the same ciphertext yours does. Other fediverse software (Mastodon and the like) cannot take part: nothing is ever sent to it, encrypted or not.
 - **Messages are deleted after a while.** Each chat deletes its messages for good, with their files, a set time after they were stored: 90 days unless the server says otherwise. Each server counts from when it stored its copy, so the other person's copy goes a little later, by however long it took to arrive. Either of you can change it, from 10 minutes to 10 years, or turn it off. The change shows in the chat as a line for both of you, and applies to the messages after it. Chats from before this existed keep their messages until one of you changes it. If the other person has blocked you, your change reaches nobody and changes nothing: your line shows, but the chat keeps its value.
 - **Who can write to you.** A chat between friends opens at once. Anyone else's first message is a *request*: at most 5 messages and no files until you accept. You can decline a request or block the person. They are not told.
+
+## Group chats
+
+A group chat is encrypted like a chat between two, with one chat key for everyone in it. It holds at most 100 people, counting those invited.
+
+- **Who is in it.** Whoever makes the group owns it. Only the owner invites and removes people and changes the name and the picture, and their device signs each invitation. Anyone who has turned messages on can be invited, a friend or not, on this server or on another Pletyvo server. Nobody is in a group until they join. If the person has blocked the owner, they are shown nothing, and the owner isn't told.
+- **A new key whenever the people in it change.** The chat key is wrapped to each person's encryption key, and signed together with the list of who is in the group. After someone joins, leaves or is removed, the next message goes under a new key that only the people now in the group get, and the server takes no more messages under the old one. So people who left can't read what is written later. People who join see what is written after they joined.
+- **Who wrote what.** Everyone in the group has the same chat key, so each message and each reaction is also signed by its author, inside the encryption. Neither a server nor someone else in the group can write in your name.
+- **The name and the picture** are encrypted too, and signed by the owner. An invitation carries them for the invited person. The picture of a group someone who isn't your friend invites you to is shown once you join.
+- **When someone's keys change,** your devices warn you and send nothing to the group until you accept the new keys. A server that adds a person the owner didn't invite is noticed the same way: devices name the person and send nothing.
+- **The recovery key** opens your groups on a new device too, with what was written since you joined. Starting over with new keys takes you out of the groups you are in, and their owners can invite you again. A group you own goes on, and its people are asked to accept your new keys.
+- **Notifications** can be turned off for one group. It then sends no pushes and isn't counted on Messages.
+- **Messages are deleted** after the time the group's server keeps them in new chats, 90 days unless it says otherwise. It can't be changed for one group yet.
+- **People on other servers.** A group is kept on its owner's server. While that server isn't answering, nothing can be written or read there. Leaving works all the same: your server tells the other one later.
+
+What is said below under "What is not protected" holds for groups. Two things come on top. A server can hide from a device that someone was removed, until that device sees a newer key. And whoever leaves or is removed keeps what their devices have already received.
 
 ## What is protected
 
@@ -32,7 +48,7 @@ Nine things, said plainly.
 2. **The server delivers the app.** The web app's code comes from the server. An operator who changes that code can steal keys. The encryption protects you from an operator who reads data, not from one who alters the app.
 3. **First contact is trusted.** The first time your devices see someone's signing key they have nothing to compare it with, so a server could hand over a fake one. The *safety code* lets the two of you compare keys over another channel. A later change of key is noticed and you are warned.
 4. **A server that hides what you accepted.** A new device learns which keys your earlier devices accepted from *trust marks* stored on your server. The server cannot forge a mark, but it can hide them. Then every person you know looks like a first contact on that device, and the server could hand over fake keys. Old chat keys signed by the real person would then fail to verify, so the attack shows, but nothing stops it outright. Comparing safety codes on the new device does.
-5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, who reacted to which message and when (not with what), and who blocked whom. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
+5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, who reacted to which message and when (not with what), and who blocked whom. The servers of the people in a group chat see who is in it, but not its name or picture. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
 6. **Nothing can be scanned.** The server cannot check a message or a file for spam, malware or illegal content. Requests from strangers are held back by limits, not by reading them. Reporting a message to moderators is not built yet.
 7. **Withholding.** A server can drop, delay or reorder messages.
 8. **The libraries.** The post-quantum code (`@noble/post-quantum`) has had no independent audit. Because both the key agreement and the signatures are hybrids, a flaw in the post-quantum half leaves the classical half standing.
@@ -56,6 +72,7 @@ Your device encrypts the root secret under the recovery key and stores the resul
 - **What you cannot do.** Read, search or scan messages and files, or restore someone's history after they lose their recovery key. Tell your people so before they need it.
 - **Backups** hold ciphertext only. A backup is still worth protecting: it shows who talked to whom.
 - **Storage.** A file is at most 25 MiB, a message carries at most 10. Uploads that no message used are deleted after a day. A job deletes messages whose time is up every minute, row and files. A file the storage fails to delete is logged and left behind; backups keep their copy until they go themselves. A file from a person on another server is copied to your storage the first time one of your people opens it.
+- **Group chats** are kept whole on the server of the person who made them, also what people on other servers wrote and sent there. Of a group kept elsewhere, your server has one row for each of your people in it, and a copy of each file they open, for a day.
 - **A public media address** (`MEDIA_PUBLIC_URL`) also serves the encrypted files. It must allow cross-origin `GET` from your app's address: see [Media storage](/self-hosting/media-storage#encrypted-files-of-messages).
 - **One setting.** `DEFAULT_MESSAGE_RETENTION` is how long a new chat keeps its messages: `90d` unless you set it, `0` to keep them. People change it per chat; changing the setting changes no chat that exists. Push notifications for messages use the same VAPID keys as the others and say who wrote, never what.
 
@@ -74,4 +91,5 @@ Either of you can react to a message with one emoji: tap the message, then pick 
 - **What it can do with one.** Delete it, or hand back an earlier reaction of the same person to the same message. It cannot read one, forge one, or move one to another message or another person: devices refuse it.
 - **Quiet.** A reaction counts as nothing unread and is pushed to nobody. An open chat shows it at once.
 - **Other servers.** A reaction to someone on another Pletyvo server goes to their server as it is stored (see [How two servers talk](./federation#reactions)). One lost on the way is not sent again later.
+- **In a group chat** everyone in it sees who reacted with what. The ciphertext is always 3657 bytes there, because it also holds the signature of who reacted.
 

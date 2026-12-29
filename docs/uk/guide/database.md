@@ -437,6 +437,121 @@ erDiagram
   }
 ```
 
+### Групові чати
+
+[Зашифровані групові чати](./encrypted-messages#групові-чати) зберігаються на сервері свого власника, у таблицях `group_chat*`. Дві таблиці `remote_group_*` — для людей звідси в групах, які зберігаються на інших серверах.
+
+```mermaid
+erDiagram
+  actors ||--o{ group_chats : "owner_id"
+  actors ||--o{ group_chat_members : "actor_id"
+  actors ||--o{ group_chat_keys : "creator_id"
+  actors ||--o{ group_chat_key_wraps : "actor_id"
+  actors ||--o{ group_chat_messages : "sender_id, subject_id"
+  actors ||--o{ group_chat_reactions : "actor_id"
+  actors |o--o{ group_chat_attachments : "uploader_id"
+  actors ||--o{ remote_group_chats : "actor_id, owner_id"
+  group_chats ||--o{ group_chat_members : "chat_id"
+  group_chats ||--o{ group_chat_keys : "chat_id"
+  group_chats ||--o{ group_chat_messages : "chat_id"
+  group_chats |o--o{ group_chat_attachments : "chat_id"
+  group_chat_keys ||--o{ group_chat_key_wraps : "key_id"
+  group_chat_keys ||--o| group_chat_profiles : "key_id"
+  group_chat_messages ||--o{ group_chat_reactions : "message_id"
+  group_chat_messages |o--o{ group_chat_attachments : "message_id"
+  group_chats {
+    uuid id PK
+    uuid group_id UK
+    uuid owner_id FK
+    integer roster
+    integer profile_number
+    integer profile_key_version
+    timestamptz created_at
+  }
+  group_chat_members {
+    uuid chat_id PK, FK
+    uuid actor_id PK, FK
+    text state "invited, member"
+    integer key_version
+    jsonb invite
+    bytea invite_profile
+    timestamptz created_at
+    uuid joined_after
+    uuid last_read_message_id
+    boolean muted
+    uuid preference_id
+  }
+  group_chat_keys {
+    uuid id PK
+    uuid chat_id FK
+    uuid creator_id FK
+    integer roster
+    jsonb envelope
+    timestamptz created_at
+  }
+  group_chat_key_wraps {
+    uuid key_id PK, FK
+    uuid actor_id PK, FK
+    integer key_version
+    bytea wrap "1180 bytes"
+  }
+  group_chat_profiles {
+    uuid key_id PK, FK
+    integer number
+    bytea ciphertext
+  }
+  group_chat_messages {
+    uuid id PK
+    uuid chat_id FK
+    uuid sender_id FK
+    text kind
+    uuid client_id
+    uuid key_id
+    bytea ciphertext "NULL once deleted"
+    uuid subject_id FK
+    jsonb proof
+    timestamptz created_at
+    timestamptz deleted_at
+    timestamptz expires_at
+  }
+  group_chat_reactions {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    uuid key_id
+    bytea ciphertext "3657 bytes"
+    timestamptz reacted_at
+  }
+  group_chat_attachments {
+    uuid id PK
+    uuid chat_id FK
+    uuid uploader_id FK
+    uuid message_id FK
+    text storage_key UK
+    integer byte_size
+    timestamptz created_at
+  }
+  remote_group_chats {
+    uuid actor_id PK, FK
+    uuid chat_id PK
+    uuid owner_id FK
+    uuid group_id
+    jsonb standing
+    jsonb invite
+    jsonb profile
+    uuid preference_id
+    timestamptz said_at
+    timestamptz asked_at
+  }
+  remote_group_files {
+    uuid owner_id PK
+    uuid id PK
+    uuid uploader_id
+    text storage_key UK
+    integer byte_size
+    timestamptz used_at
+  }
+```
+
 ## Таблиці
 
 ### `actors` і `actor_keys`
@@ -559,6 +674,28 @@ erDiagram
 
 `message_attachments` має один рядок на зашифрований файл: завантажений тут або оголошений повідомленням з іншого сервера. `message_id` порожній, доки завантаження не візьме якесь повідомлення, а завантаження, яких ніхто не взяв за добу, видаляються щогодини. `storage_key` — де цей сервер тримає шифротекст (`e2ee/` і 64 випадкові шістнадцяткові символи); він порожній для файлу, який поки що є лише на сервері відправника і який забирають, коли хтось уперше його відкриває (`remote_id` — його ідентифікатор там). `byte_size` — зашифрований розмір.
 
+### `group_chats` і `group_chat_members`
+
+`group_chats` має один рядок на кожен зашифрований груповий чат когось звідси (`owner_id`). `group_id` — ідентифікатор, який дав групі пристрій власника і який називає все підписане в ній. `roster` — номер списку людей, який росте з кожною його зміною. `profile_number` лічить зміни назви й аватара, а `profile_key_version` — версія ключів власника, під якою їх підписано. Самої назви в таблиці немає.
+
+`group_chat_members` має один рядок на людину: `invited` або `member`. `key_version` — версія ключів, з якою вона в групі. `invite` — підписане власником запрошення, а `invite_profile` — назва й аватар, запечатані для цієї людини, доки вона не приєднається. `joined_after` — найновіше повідомлення на мить її останнього вступу: їй віддають лише пізніші. Група без сповіщень (`muted`) не надсилає пушів. `preference_id` називає рядок у пуші, що чекає: він новий щоразу, коли змінюється `muted`, тож давніший пуш відкидається.
+
+### `group_chat_keys`, `group_chat_key_wraps` і `group_chat_profiles`
+
+`group_chat_keys` зберігає підписані конверти ключів розмови: `envelope` називає кожну людину й версію її ключів, а `roster` — номер списку, для якого зроблено ключ. Сам ключ, запечатаний для кожної людини, лежить у `group_chat_key_wraps`, по рядку на людину, тож пристрій завантажує лише свій. `group_chat_profiles` містить назву й аватар під ключем розмови, доповнені до сталих розмірів: хто робить новий ключ, той перешифровує їх під нього такими, як підписав власник. Ключі давнішого списку, яких не використовує жодне повідомлення, реакція чи назва, видаляються за добу.
+
+### `group_chat_messages`, `group_chat_reactions` і `group_chat_attachments`
+
+`group_chat_messages` містить повідомлення й рядки між ними, які розрізняє `kind`: `message` або `created`, `joined`, `left`, `removed`, `renamed` і `new_keys`. Такий рядок не має шифротексту. `subject_id` — про кого він, а `proof` — підпис, що це доводить, коли він є. Решта — як у `messages`: видалене повідомлення зберігає рядок без шифротексту, а прострочені рядки видаляються щохвилини. `expires_at` береться з `DEFAULT_MESSAGE_RETENTION`.
+
+`group_chat_reactions` має один рядок на людину й повідомлення, а `group_chat_attachments` — один на зашифрований файл. Його посилання на групу, повідомлення й того, хто завантажив, порожніють, коли тих не стає, і тоді завдання видаляє файл і рядок. Тож у сховищі не лишається файлу, якого не називає жоден рядок, навіть коли видалено людину чи групу.
+
+### `remote_group_chats` і `remote_group_files`
+
+`remote_group_chats` має один рядок на людину звідси й груповий чат деінде: що сервер групи востаннє сказав про її місце в ній (`standing`: запрошена чи в групі, сповіщення, непрочитане, найновіше повідомлення), коли він це сказав за власним годинником (`said_at`; усе давніше пропускається) і коли його востаннє питали (`asked_at`). `invite` і `profile` — запрошення й запечатана назва, для списку. Жодного повідомлення чи ключа такої групи тут немає.
+
+`remote_group_files` називає зашифровані файли тих груп, які цей сервер має тимчасово: той, що хтось звідси надсилає, доки його не забере сервер групи, або копію того, що хтось звідси відкрив. Вони видаляються за добу після останнього звернення.
+
 ### `blocks`
 
 Хто кого заблокував і коли. У цій версії блокування зупиняє лише повідомлення.
@@ -590,6 +727,9 @@ erDiagram
 | `CommentReplies` | `reply_to_comment_id` у `posts` |
 | `OriginRole` | `origin_role` у `group_members` |
 | `ForgottenWords` | `forgotten_source` у `posts` |
+| `GroupChats` | `group_chats`, `group_chat_members`, `group_chat_keys`, `group_chat_key_wraps`, `group_chat_profiles`, `group_chat_messages` |
+| `GroupChatExtras` | `group_chat_reactions`, `group_chat_attachments` |
+| `RemoteGroupChats` | `remote_group_chats`, `remote_group_files` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

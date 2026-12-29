@@ -9,7 +9,7 @@
 | | API для клієнта | Федерація |
 | --- | --- | --- |
 | Хто звертається | Вебзастосунок Плетива | Інші сервери (Плетиво, Mastodon, ...) |
-| Де | `/api/v1/...` (версіонування в URI) | Корінь: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*`, `/people-api/*` |
+| Де | `/api/v1/...` (версіонування в URI) | Корінь: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*`, `/people-api/*`, `/group-chats-api/*` |
 | Хто обробляє | Контролери Nest | [Fedify](https://fedify.dev), підключений як middleware перед body parser'ами Nest |
 | Автентифікація | Bearer access-токен, refresh-токен у HttpOnly cookie | HTTP Signatures та Object Integrity Proofs, перевіряє Fedify |
 | Формат | JSON, описаний у `docs/openapi.yaml` | ActivityStreams JSON-LD |
@@ -42,6 +42,7 @@ flowchart TD
   Media --> Instance
   Messages[MessagesModule] --> Federation
   Messages --> Conversations[ConversationsModule]
+  GroupChats[GroupChatsModule] --> Messages
   Federation --> Conversations
   Conversations --> E2ee[E2eeModule]
   Conversations --> Follows
@@ -52,7 +53,7 @@ flowchart TD
   Blocks --> Instance
 ```
 
-Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: жоден модуль не імпортує того, хто імпортує його, ніхто не імпортує `MessagesModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
+Діаграма показує доменні модулі; стрілки ведуть від модуля до модулів, які він імпортує (непрямі залежності опущено: `PostsModule`, наприклад, імпортує й `ActorsModule`, `MediaModule` та `InstanceModule`). Інфраструктурні модулі глобальні й описані в таблиці нижче. Залежності йдуть в один бік: жоден модуль не імпортує того, хто імпортує його, `MessagesModule` імпортує лише `GroupChatsModule`, а `ActorsModule`, `UsersModule`, `FollowsModule` і `InstanceModule` не імпортують жодного іншого доменного модуля.
 
 ### Інфраструктура
 
@@ -89,6 +90,7 @@ flowchart TD
 | `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: записи ключів людей для зашифрованих повідомлень і те, що пристрої людини пам'ятають про чужі ключі | `/e2ee/account*` |
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: шифротекст, запити на розмову й блокування, прибирання невикористаних завантажень | немає |
 | `MessagesModule` | `src/messages` | Нічим власним: API зашифрованих повідомлень для клієнта | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
+| `GroupChatsModule` | `src/group-chats` | `group_chats` та інші таблиці `group_chat_*`, `remote_group_chats`, `remote_group_files`: зашифровані групові чати, люди в них, ключі, повідомлення й файли — тут і для людей з інших серверів | `/group-chats/*` і `/group-chats-api/*` у корені |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (журнал) і колонки модерації в `users`: адміністратори цього сервера блокують людей на час (з причиною, яку людина читає під час входу) або без терміну, розблоковують їх, верифікують. Усі маршрути — в одному контролері за `AdminGuard`, який пропускає лише облікові записи з `role = 'admin'`; тест падає, якщо маршрут під `/admin` обійшовся без нього | `/admin/*` |
 | `FederationBlocksModule` | `src/federation-blocks` | `blocked_domains`: сервери, з якими цей не спілкується, за доменом (`ru` охоплює всі `*.ru`) або IP-адресою; їх задають адміністратори на вкладці «Федерації» сторінки модерації. `FederationBlocks.isBlocked(host)` відповідає з Redis (`domain:<host>`, 15 хвилин, кожна відповідь із версією правил, за якої її прочитано: зміна правила одразу робить недійсними всі відповіді; власний хост цього сервера ніколи не заблоковано). Перевірка в обидва боки: Express-middleware перед Fedify і Nest відхиляє (403) запит, ключ підпису якого — на заблокованому хості, ще до того, як ключ завантажено; обробники вхідних скриньок пропускають активність, актор якої там; передача в доставку викидає заблокованих отримувачів; перехоплювач на глобальному диспетчері undici й обгортка глобального `fetch` для запитів із власним диспетчером (публічний fetch Fedify прив'язує адреси власним undici `Agent`) зривають кожен вихідний `fetch` до заблокованого хоста, перенаправлення теж; пошук `@name@host` відповідає `FEDERATION_DOMAIN_BLOCKED`. Те, що вже збережено з такого сервера, лишається | `/admin/federation/blocks*` |
 
@@ -214,6 +216,18 @@ sequenceDiagram
 Те, що стається в розмові, надсилається як події після коміту, по одній на кожну місцеву людину. `MessageListeners` у `src/notifications` перетворює їх на події в потоці, який вебзастосунок уже тримає (`message`, `message_deleted`, `chat_key`, `chat_request`, `chat_accepted`, `messages_read`), і на push, який каже, хто написав, але ніколи — що саме.
 
 Зашифровані файли зберігає `OpaqueFiles` (`src/media`) у `e2ee/`, під випадковою назвою без типу, і їх ніколи не обробляють. Як спілкуються два сервери — у розділі [Як спілкуються два сервери](./federation#приватні-повідомлення), адреси — у [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md), таблиці — у [Схемі бази даних](./database#зашифровані-повідомлення).
+
+### Групові чати
+
+`GroupChatsModule` містить зашифровані групові чати повністю, від правил до маршрутів. Записи ключів він бере з `E2eeModule`, до інших серверів звертається через `FederationModule`, а людей шукає через `MessagesModule`.
+
+- **Хто в групі.** `GroupRoster` робить кожну зміну списку людей під блокуванням рядка групи, і кожна зміна збільшує номер списку (`group_chats.roster`). Повідомлення, реакцію чи нову назву приймають лише під ключем розмови, зробленим для поточного номера, інакше відповідь — `409 GROUP_CHAT_STALE`: тоді застосунок робить новий ключ і надсилає ще раз.
+- **Підписи.** Пристрої підписують запрошення, виходи, ключі, назви й повідомлення. Бекенд зберігає їх і перевіряє форму, розміри, права й номер, але ніколи не підпис.
+- **На сервері групи.** `GroupChatsController` і `GroupMessagesController` відповідають людям звідси, а `GroupChatsApiController` — іншим серверам від імені їхніх людей. Обидва боки викликають ті самі сервіси, з `Viewer`, у якого `id` порожній для людини з іншого сервера. `GroupChatNotices` каже іншим серверам, що сталося.
+- **На сервері людини, чия група деінде.** `GroupChatsElsewhere` передає те, що вона робить, і відповідає на її список із `remote_group_chats`, який ведуть `RemoteGroupChats` і `RemoteGroupChatNotices` (`src/federation`). `GroupFilesElsewhere` передає файли, а `GroupDepartures` повідомляє, що хтось вийшов або має нові ключі, повторюючи спроби близько двох годин.
+- **Прибирання.** Щохвилини завдання видаляє прострочені повідомлення разом із файлами та старими ключами розмови, які вже нічому не потрібні.
+
+Що ходить між серверами — у розділі [Як спілкуються два сервери](./federation#групові-чати).
 
 ## Куди додавати нове
 
