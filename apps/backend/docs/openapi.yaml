@@ -11862,7 +11862,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 320
-                  description: Someone on this server with messages on, a friend of the owner or not.
+                  description: "Someone with messages on, a friend of the owner or not: a name on this server, or an address on another Pletyvo server (`@name@host`) whose keys the owner’s device has read."
                 invite:
                   type: object
                   properties:
@@ -13504,6 +13504,1671 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/record:
+    put:
+      summary: A person’s new keys, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on. Theirs took over since they joined group chats here: that takes them out of those, as anyone."
+      operationId: groupChatsApiRecord
+      tags:
+        - GroupChatsApi
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                v:
+                  type: number
+                  enum:
+                    - 1
+                actor:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The actor URI of the person it is of.
+                keyVersion:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: 1 at first; one more each time the person starts over.
+                signingKey:
+                  description: "1984 bytes as base64url: Ed25519, then ML-DSA-65."
+                  type: string
+                  minLength: 2646
+                  maxLength: 2646
+                  pattern: ^[A-Za-z0-9_-]*$
+                encryptionKey:
+                  description: "1216 bytes as base64url: ML-KEM-768 with X25519."
+                  type: string
+                  minLength: 1622
+                  maxLength: 1622
+                  pattern: ^[A-Za-z0-9_-]*$
+                signature:
+                  description: "3373 bytes as base64url: the record signed with its own signing key."
+                  type: string
+                  minLength: 4498
+                  maxLength: 4498
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - v
+                - actor
+                - keyVersion
+                - signingKey
+                - encryptionKey
+                - signature
+              additionalProperties: false
+      responses:
+        "204":
+          description: Kept.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `E2EE_RECORD_INVALID`: It names someone else than who signed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: The person is in no group chat here."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats:
+    get:
+      summary: A person’s group chats here, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiList
+      tags:
+        - GroupChatsApi
+      security: []
+      responses:
+        "200":
+          description: All of them, the latest active first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupChatList"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}:
+    get:
+      summary: A group chat and its people, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiDetails
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The chat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupChatDetails"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/join:
+    post:
+      summary: Join a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiJoin
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The chat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupChat"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/departures:
+    post:
+      summary: Leave a group chat or decline an invitation, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiDepart
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                proof:
+                  nullable: true
+                  description: Null only for someone who is invited and has not joined.
+                  type: object
+                  properties:
+                    v:
+                      type: number
+                      enum:
+                        - 1
+                    groupId:
+                      type: string
+                      format: uuid
+                    by:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    byKeyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    member:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    memberKeyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    createdAt:
+                      type: string
+                      format: date-time
+                    signature:
+                      type: string
+                      minLength: 4498
+                      maxLength: 4498
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - v
+                    - groupId
+                    - by
+                    - byKeyVersion
+                    - member
+                    - memberKeyVersion
+                    - createdAt
+                    - signature
+                  additionalProperties: false
+              required:
+                - proof
+              additionalProperties: false
+      responses:
+        "204":
+          description: Gone.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/notifications:
+    put:
+      summary: Mute or unmute a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiNotifications
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                muted:
+                  type: boolean
+                  description: No push, and nothing added to the unread total.
+              required:
+                - muted
+              additionalProperties: false
+      responses:
+        "200":
+          description: Where the person stands now.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  at:
+                    type: string
+                    format: date-time
+                    description: "By this server’s clock: what it told before is older."
+                  now:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum:
+                          - invited
+                          - member
+                      muted:
+                        type: boolean
+                      unreadCount:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      roster:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      memberCount:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      messageRetention:
+                        type: string
+                      lastMessageId:
+                        nullable: true
+                        type: string
+                        format: uuid
+                      lastMessageAt:
+                        type: string
+                        format: date-time
+                      profileNumber:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      profile:
+                        nullable: true
+                        type: object
+                        properties:
+                          keyId:
+                            type: string
+                            format: uuid
+                          number:
+                            type: integer
+                            minimum: 0
+                            maximum: 2147483647
+                        required:
+                          - keyId
+                          - number
+                        additionalProperties: false
+                    required:
+                      - state
+                      - muted
+                      - unreadCount
+                      - roster
+                      - memberCount
+                      - messageRetention
+                      - lastMessageId
+                      - lastMessageAt
+                      - profileNumber
+                      - profile
+                    additionalProperties: false
+                required:
+                  - at
+                  - now
+                additionalProperties: false
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/read:
+    post:
+      summary: Mark a group chat read, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiRead
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upTo:
+                  type: string
+                  format: uuid
+                  description: The last message read, on any of the user’s devices.
+              required:
+                - upTo
+              additionalProperties: false
+      responses:
+        "200":
+          description: Where the person stands now.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  at:
+                    type: string
+                    format: date-time
+                    description: "By this server’s clock: what it told before is older."
+                  now:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum:
+                          - invited
+                          - member
+                      muted:
+                        type: boolean
+                      unreadCount:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      roster:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      memberCount:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      messageRetention:
+                        type: string
+                      lastMessageId:
+                        nullable: true
+                        type: string
+                        format: uuid
+                      lastMessageAt:
+                        type: string
+                        format: date-time
+                      profileNumber:
+                        type: integer
+                        minimum: 0
+                        maximum: 2147483647
+                      profile:
+                        nullable: true
+                        type: object
+                        properties:
+                          keyId:
+                            type: string
+                            format: uuid
+                          number:
+                            type: integer
+                            minimum: 0
+                            maximum: 2147483647
+                        required:
+                          - keyId
+                          - number
+                        additionalProperties: false
+                    required:
+                      - state
+                      - muted
+                      - unreadCount
+                      - roster
+                      - memberCount
+                      - messageRetention
+                      - lastMessageId
+                      - lastMessageAt
+                      - profileNumber
+                      - profile
+                    additionalProperties: false
+                required:
+                  - at
+                  - now
+                additionalProperties: false
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the person sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/keys:
+    get:
+      summary: Chat keys of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiKeys
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: ids
+          required: false
+          in: query
+          description: "Key ids, separated by commas, 50 at most: those that messages name. Without it, the keys for the members there are now."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupChatKeyList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Add a chat key to a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiAddKey
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                envelope:
+                  type: object
+                  properties:
+                    v:
+                      type: number
+                      enum:
+                        - 1
+                    groupId:
+                      type: string
+                      format: uuid
+                    keyId:
+                      type: string
+                      format: uuid
+                    creator:
+                      type: string
+                      maxLength: 2048
+                      format: uri
+                    creatorKeyVersion:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: 1 at first; one more each time the person starts over.
+                    createdAt:
+                      type: string
+                      format: date-time
+                    roster:
+                      type: integer
+                      minimum: 1
+                      maximum: 2147483647
+                      description: The number of the list of members it is for (`GroupChat.roster`).
+                    members:
+                      minItems: 1
+                      maxItems: 100
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          member:
+                            type: string
+                            maxLength: 2048
+                            format: uri
+                          keyVersion:
+                            type: integer
+                            minimum: 1
+                            maximum: 2147483647
+                            description: 1 at first; one more each time the person starts over.
+                          wrap:
+                            type: string
+                            minLength: 43
+                            maxLength: 43
+                            pattern: ^[A-Za-z0-9_-]*$
+                            description: The SHA-256 of the member’s wrap.
+                        required:
+                          - member
+                          - keyVersion
+                          - wrap
+                        additionalProperties: false
+                    signature:
+                      type: string
+                      minLength: 4498
+                      maxLength: 4498
+                      pattern: ^[A-Za-z0-9_-]*$
+                  required:
+                    - v
+                    - groupId
+                    - keyId
+                    - creator
+                    - creatorKeyVersion
+                    - createdAt
+                    - roster
+                    - members
+                    - signature
+                  additionalProperties: false
+                wraps:
+                  minItems: 1
+                  maxItems: 100
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      kem:
+                        type: string
+                        minLength: 1494
+                        maxLength: 1494
+                        pattern: ^[A-Za-z0-9_-]*$
+                      wrapped:
+                        type: string
+                        minLength: 80
+                        maxLength: 80
+                        pattern: ^[A-Za-z0-9_-]*$
+                    required:
+                      - kem
+                      - wrapped
+                    additionalProperties: false
+                  description: The key sealed for each member, in the envelope’s order.
+              required:
+                - envelope
+                - wraps
+              additionalProperties: false
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `CHAT_KEY_INVALID`: The chat key names another group, or another creator than the user."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/profile:
+    get:
+      summary: The name and picture of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiProfile
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The newest the person can open.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupProfile"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      summary: The same name under another chat key, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiPutProfile
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyId:
+                  type: string
+                  format: uuid
+                  description: The chat key it is encrypted with.
+                number:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: "The current number (`GroupChat.profileNumber`): the same name under another key, from any member. The next one: a new name, from the owner."
+                ciphertext:
+                  description: The name and picture the owner signed, encrypted under a chat key and padded, as base64url.
+                  type: string
+                  maxLength: 109264
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyId
+                - number
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/records:
+    post:
+      summary: Key records of a group chat’s people, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on. The marks are the person’s server’s to add."
+      operationId: groupChatsApiRecords
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                of:
+                  maxItems: 100
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      actor:
+                        type: string
+                        maxLength: 2048
+                        format: uri
+                      keyVersion:
+                        type: integer
+                        minimum: 1
+                        maximum: 2147483647
+                        description: 1 at first; one more each time the person starts over.
+                    required:
+                      - actor
+                      - keyVersion
+                    additionalProperties: false
+              required:
+                - of
+              additionalProperties: false
+      responses:
+        "200":
+          description: The records.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupRecordList"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/messages:
+    get:
+      summary: Messages of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiPage
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: before
+          required: false
+          in: query
+          description: "Messages older than this one, newest first: loading upwards."
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          required: false
+          in: query
+          description: "Messages newer than this one, oldest first: catching up after being away."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          required: false
+          in: query
+          description: Messages per page.
+          schema:
+            default: 50
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMessagePage"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Send a message to a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiSend
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  format: uuid
+                  description: The device’s own id for the message, which its signature covers. Sent again, it answers the message it made the first time.
+                keyId:
+                  type: string
+                  format: uuid
+                  description: The chat key the message is encrypted with.
+                ciphertext:
+                  description: "The message, signed, encrypted and padded on the device: one of the padded sizes, as base64url."
+                  type: string
+                  maxLength: 48188
+                  pattern: ^[A-Za-z0-9_-]*$
+                attachmentIds:
+                  default: []
+                  description: Encrypted files the user uploaded for this chat, each used by one message.
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - clientId
+                - keyId
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMessage"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `ATTACHMENT_INVALID`: A file is not the person’s upload for this chat, or another message has it."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/messages/{messageId}:
+    delete:
+      summary: Delete one’s own message in a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiRemove
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the person sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/messages/{messageId}/reaction:
+    put:
+      summary: React to a message of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiReact
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyId:
+                  type: string
+                  format: uuid
+                  description: "The chat key the reaction is encrypted with: one of the members there are now."
+                ciphertext:
+                  description: "The reaction, signed, encrypted and padded on the device: 3657 bytes as base64url."
+                  type: string
+                  minLength: 4876
+                  maxLength: 4876
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyId
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "200":
+          description: The message’s reactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the person sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a reaction back in a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiUnreact
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The message’s reactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the person sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/messages/{messageId}/reactions:
+    get:
+      summary: The reactions to a message of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiReactionsTo
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The reactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the person sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/attachments:
+    post:
+      summary: Hand a group chat an encrypted file, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on. This server fetches the file from the person's at once, at `/e2ee/files/{id}`, signed by the group's owner, and answers the id it has here."
+      operationId: groupChatsApiUpload
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: The file on the person’s server, which hands it at `/e2ee/files/{id}` to the group’s owner.
+                size:
+                  type: integer
+                  minimum: 28
+                  maximum: 26220812
+                  description: Its encrypted size, in bytes.
+              required:
+                - id
+                - size
+              additionalProperties: false
+      responses:
+        "201":
+          description: The stored file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageAttachment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `ATTACHMENT_INVALID`: The person’s server has no such file of that size, or it is no encrypted file."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The person’s server didn’t answer for the file."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/attachments/{attachmentId}:
+    get:
+      summary: Whether a person may have a file, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on. Asked before handing them the copy that server has."
+      operationId: groupChatsApiFile
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: attachmentId
+          required: true
+          in: path
+          description: "The file: the `id` of a `MessageAttachment`."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: They may.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupChatFile"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `ATTACHMENT_NOT_FOUND`: No such file the person may have.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /group-chats-api/chats/{id}/attachments/{attachmentId}/content:
+    get:
+      summary: An encrypted file of a group chat, for another server
+      description: "For other Pletyvo servers, not for the web app (docs/urls.md): the request carries an HTTP Signature by the key of the person who asks, as their server signs it; a POST or PUT covers its body with its digest. Otherwise as the route of the same name under `/api/v1/group-chats`, whose answer their server hands on."
+      operationId: groupChatsApiContent
+      tags:
+        - GroupChatsApi
+      security: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: attachmentId
+          required: true
+          in: path
+          description: "The file: the `id` of a `MessageAttachment`."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The ciphertext.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `ATTACHMENT_NOT_FOUND`: No such file the person may have.
           content:
             application/json:
               schema:
@@ -18029,6 +19694,15 @@ components:
       required:
         - items
         - people
+      additionalProperties: false
+    GroupChatFile:
+      type: object
+      properties:
+        size:
+          type: integer
+          description: Its encrypted size, in bytes.
+      required:
+        - size
       additionalProperties: false
     PersonPage:
       type: object

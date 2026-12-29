@@ -4,6 +4,7 @@ import { DataSource, IsNull } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
 import { newIdAfter } from '../common/ids.js';
+import type { Viewer } from '../common/viewer.js';
 import { messageNotFound } from '../conversations/conversation.errors.js';
 import type {
   MarkReadInput,
@@ -11,7 +12,6 @@ import type {
 } from '../messages/message.schemas.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { ActorSummary } from '../profiles/profile.views.js';
-import type { User } from '../users/user.entity.js';
 import {
   GroupChatKey,
   GroupChatMember,
@@ -40,7 +40,7 @@ export class GroupMessagesService {
 
   /** What the user sees of the chat, from when they joined on, by page. */
   async page(
-    user: User,
+    user: Viewer,
     chatId: string,
     { before, after, limit }: MessagePageQuery,
   ): Promise<GroupMessagePage> {
@@ -76,7 +76,7 @@ export class GroupMessagesService {
 
   /** Stores a message under a key of the members there are now. */
   async send(
-    user: User,
+    user: Viewer,
     chatId: string,
     { clientId, keyId, ciphertext, attachmentIds }: SendGroupMessageInput,
   ): Promise<GroupMessageView> {
@@ -115,6 +115,12 @@ export class GroupMessagesService {
         senderId,
         messageId: id,
       });
+      await this.roster.pass(
+        tx,
+        chat,
+        members.map((one) => one.actorId),
+        { what: 'message', messageId: id, senderId },
+      );
       return {
         message: await tx.findOneByOrFail(GroupChatMessage, { id }),
         members,
@@ -122,7 +128,7 @@ export class GroupMessagesService {
     });
     if (members) {
       this.activity.record('group_chat.message_sent', {
-        userId: user.id,
+        userId: user.id ?? undefined,
         conversationId: chatId,
         messageId: message.id,
       });
@@ -149,10 +155,10 @@ export class GroupMessagesService {
    * Deletes a message for everyone: its row stays, empty, so a device that
    * was away learns of it. Only who sent it may; again changes nothing.
    */
-  async remove(user: User, chatId: string, messageId: string): Promise<void> {
+  async remove(user: Viewer, chatId: string, messageId: string): Promise<void> {
     const senderId = user.actorId;
     const actorIds = await this.db.transaction(async (tx) => {
-      const { members } = await this.roster.lock(tx, chatId, senderId);
+      const { chat, members } = await this.roster.lock(tx, chatId, senderId);
       const mine = {
         id: messageId,
         chatId,
@@ -171,12 +177,17 @@ export class GroupMessagesService {
       // Its row stays, emptied: its reactions and files go with what it said.
       await tx.delete(GroupChatReaction, { messageId });
       await this.files.release(tx, messageId);
-      return this.roster.seeing(members, messageId);
+      const actorIds = this.roster.seeing(members, messageId);
+      await this.roster.pass(tx, chat, actorIds, {
+        what: 'deleted',
+        messageId,
+      });
+      return actorIds;
     });
     if (!actorIds) return;
     await this.files.sweep();
     this.activity.record('message.deleted', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       conversationId: chatId,
       messageId,
     });
@@ -185,7 +196,7 @@ export class GroupMessagesService {
 
   /** The user read up to a message they see. Never moves backwards. */
   async markRead(
-    user: User,
+    user: Viewer,
     chatId: string,
     { upTo }: MarkReadInput,
   ): Promise<void> {

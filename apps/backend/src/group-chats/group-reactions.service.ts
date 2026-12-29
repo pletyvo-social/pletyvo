@@ -3,9 +3,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
+import type { Viewer } from '../common/viewer.js';
 import { messageNotFound } from '../conversations/conversation.errors.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
-import type { User } from '../users/user.entity.js';
 import { GroupChatKey } from './group-chat.entity.js';
 import { groupStale } from './group-chat.errors.js';
 import type { ReactInGroupInput } from './group-chat.schemas.js';
@@ -31,7 +31,7 @@ export class GroupReactions {
 
   /** The user reacts, or changes their reaction, under a key of the members there are now. */
   async react(
-    user: User,
+    user: Viewer,
     chatId: string,
     messageId: string,
     { keyId, ciphertext }: ReactInGroupInput,
@@ -63,7 +63,12 @@ export class GroupReactions {
         },
         ['messageId', 'actorId'],
       );
-      return this.roster.seeing(members, messageId);
+      const actorIds = this.roster.seeing(members, messageId);
+      await this.roster.pass(tx, chat, actorIds, {
+        what: 'reacted',
+        messageId,
+      });
+      return actorIds;
     });
     this.told(user, chatId, messageId, actorIds, 'message.reacted');
     return this.list(user, chatId, messageId);
@@ -71,18 +76,28 @@ export class GroupReactions {
 
   /** Takes the user's reaction back; none to take back changes nothing. */
   async unreact(
-    user: User,
+    user: Viewer,
     chatId: string,
     messageId: string,
   ): Promise<GroupReactionList> {
     const actorIds = await this.db.transaction(async (tx) => {
-      const { members } = await this.roster.lock(tx, chatId, user.actorId);
+      const { chat, members } = await this.roster.lock(
+        tx,
+        chatId,
+        user.actorId,
+      );
       await this.message(user, chatId, messageId, tx);
       const taken = await tx.delete(GroupChatReaction, {
         messageId,
         actorId: user.actorId,
       });
-      return taken.affected ? this.roster.seeing(members, messageId) : null;
+      if (!taken.affected) return null;
+      const actorIds = this.roster.seeing(members, messageId);
+      await this.roster.pass(tx, chat, actorIds, {
+        what: 'reacted',
+        messageId,
+      });
+      return actorIds;
     });
     if (actorIds)
       this.told(user, chatId, messageId, actorIds, 'message.unreacted');
@@ -90,7 +105,7 @@ export class GroupReactions {
   }
 
   async list(
-    user: User,
+    user: Viewer,
     chatId: string,
     messageId: string,
   ): Promise<GroupReactionList> {
@@ -125,7 +140,7 @@ export class GroupReactions {
 
   /** Throws unless it is a message the user sees that is not deleted. */
   private async message(
-    user: User,
+    user: Viewer,
     chatId: string,
     messageId: string,
     tx: EntityManager = this.db.manager,
@@ -141,14 +156,14 @@ export class GroupReactions {
   }
 
   private told(
-    user: User,
+    user: Viewer,
     chatId: string,
     messageId: string,
     actorIds: string[],
     event: 'message.reacted' | 'message.unreacted',
   ): void {
     this.activity.record(event, {
-      userId: user.id,
+      userId: user.id ?? undefined,
       conversationId: chatId,
       messageId,
     });

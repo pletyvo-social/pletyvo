@@ -7,8 +7,10 @@ import {
   GROUP_REACTION_CIPHERTEXT_BYTES,
   GROUP_SIGNED_OVERHEAD_BYTES,
   KEM_CIPHERTEXT_BYTES,
+  MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   MAX_GROUP_MEMBERS,
+  MIN_ATTACHMENT_BYTES,
   PADDING_BUCKETS,
   SIGNATURE_BYTES,
   TRUST_MARK_BYTES,
@@ -123,7 +125,7 @@ export const inviteToGroupSchema = strictObject({
     .min(1)
     .max(320)
     .describe(
-      'Someone on this server with messages on, a friend of the owner or not.',
+      'Someone with messages on, a friend of the owner or not: a name on this server, or an address on another Pletyvo server (`@name@host`) whose keys the owner’s device has read.',
     ),
   invite: groupInviteSchema,
   profile: bytesTextOfSchema(GROUP_INVITE_PROFILE_BYTES)
@@ -159,6 +161,23 @@ export const departFromGroupSchema = strictObject({
     .describe('Null only for someone who is invited and has not joined.'),
 });
 export type DepartFromGroupInput = z.infer<typeof departFromGroupSchema>;
+
+/** `POST /group-chats-api/chats/{id}/departures`: who signed goes. */
+export const leaveGroupSchema = departFromGroupSchema.pick({ proof: true });
+export type LeaveGroupInput = z.infer<typeof leaveGroupSchema>;
+
+/** `POST /group-chats-api/chats/{id}/attachments`. */
+export const sentGroupFileSchema = strictObject({
+  id: uuidSchema.describe(
+    'The file on the person’s server, which hands it at `/e2ee/files/{id}` to the group’s owner.',
+  ),
+  size: z
+    .int()
+    .min(MIN_ATTACHMENT_BYTES)
+    .max(MAX_ATTACHMENT_BYTES)
+    .describe('Its encrypted size, in bytes.'),
+});
+export type SentGroupFileInput = z.infer<typeof sentGroupFileSchema>;
 
 const keyVersionOf = {
   actor: actorUriSchema,

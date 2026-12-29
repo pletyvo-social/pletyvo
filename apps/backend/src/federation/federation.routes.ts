@@ -254,8 +254,9 @@ export class FederationRoutes implements OnModuleInit {
         nodeName: this.config.get('INSTANCE_NAME', { infer: true }),
         // People of other Pletyvo servers may be members of groups here,
         // and people here of groups there; this server answers for its
-        // people's profiles (GroupPeers reads it).
-        pletyvo: { groupMembers: 3, profiles: 1 },
+        // people's profiles, and its people take part in encrypted group
+        // chats of other servers (GroupPeers reads it).
+        pletyvo: { groupMembers: 3, profiles: 1, groupChats: 1 },
       },
     };
   }

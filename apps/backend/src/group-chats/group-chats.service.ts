@@ -6,6 +6,7 @@ import { ActorsService } from '../actors/actors.service.js';
 import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
+import type { Viewer } from '../common/viewer.js';
 import { Block } from '../conversations/block.entity.js';
 import {
   chatKeyInvalid,
@@ -15,7 +16,11 @@ import { formatRetention } from '../conversations/message-retention.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { notAvailable, setupRequired } from '../e2ee/e2ee.errors.js';
 import { MAX_GROUP_MEMBERS } from '../e2ee/e2ee-sizes.js';
+import { GroupPeers } from '../federation/group-peers.js';
+import { serverUnreachable } from '../federation/remote-actors.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { InstanceUrls } from '../instance/instance-urls.js';
+import { MessagePeople } from '../messages/message-people.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -30,6 +35,7 @@ import {
   groupStale,
   groupUnavailable,
   memberExists,
+  serverUnsupported,
 } from './group-chat.errors.js';
 import { GroupChatKeys } from './group-chat-keys.service.js';
 import type {
@@ -45,6 +51,7 @@ import type {
   GroupChatList,
   GroupChatView,
 } from './group-chat.views.js';
+import type { GroupStanding } from './group-chat-notice.js';
 import { GroupFiles } from './group-files.service.js';
 import { GroupRoster } from './group-roster.service.js';
 import {
@@ -54,6 +61,7 @@ import {
 } from './group-unread.js';
 
 interface ChatRow {
+  actor_id: string;
   id: string;
   group_id: string;
   owner_id: string;
@@ -83,15 +91,18 @@ export class GroupChatsService {
     private readonly follows: FollowsService,
     private readonly accounts: E2eeAccounts,
     private readonly files: GroupFiles,
+    private readonly people: MessagePeople,
+    private readonly peers: GroupPeers,
+    private readonly urls: InstanceUrls,
     private readonly clock: Clock,
     private readonly activity: ActivityLog,
   ) {}
 
-  async list(user: User): Promise<GroupChatList> {
+  async list(user: Viewer): Promise<GroupChatList> {
     return { items: await this.views(user.actorId, null) };
   }
 
-  async details(user: User, chatId: string): Promise<GroupChatDetails> {
+  async details(user: Viewer, chatId: string): Promise<GroupChatDetails> {
     await this.roster.settle(chatId);
     const chat = await this.one(user, chatId);
     const people = (
@@ -122,7 +133,7 @@ export class GroupChatsService {
   }
 
   async create(
-    user: User,
+    user: Viewer,
     input: CreateGroupChatInput,
   ): Promise<GroupChatView> {
     const { groupId, key, profile } = input;
@@ -167,7 +178,7 @@ export class GroupChatsService {
   }
 
   /** The owner deletes the chat, with all in it, for everyone. */
-  async remove(user: User, chatId: string): Promise<void> {
+  async remove(user: Viewer, chatId: string): Promise<void> {
     const actorIds = await this.db.transaction(async (tx) => {
       const { chat, people, me } = await this.roster.lock(
         tx,
@@ -177,23 +188,26 @@ export class GroupChatsService {
       );
       if (me.actorId !== chat.ownerId) throw groupForbidden();
       await tx.delete(GroupChat, { id: chatId });
-      return people.map((one) => one.actorId);
+      const actorIds = people.map((one) => one.actorId);
+      await this.roster.pass(tx, chat, actorIds, { what: 'changed' });
+      return actorIds;
     });
     await this.files.sweep();
     this.told(user, chatId, 'group_chat.deleted', actorIds);
   }
 
   /**
-   * The owner invites someone of this server with messages on, a friend
-   * or not: joining is up to that person. If they blocked the owner, they
-   * never see the invitation, and the owner is not told.
+   * The owner invites someone with messages on, a friend or not, of this
+   * server or by their address on another Pletyvo server: joining is up to
+   * that person. If they blocked the owner, they never see the invitation,
+   * and the owner is not told; on another server, that one sees to it.
    */
   async invite(
     user: User,
     chatId: string,
     { username, invite, profile }: InviteToGroupInput,
   ): Promise<void> {
-    const target = await this.actors.findLocal(username);
+    const target = await this.person(user, username);
     const { others, invited } = await this.db.transaction(async (tx) => {
       const { chat, people, me } = await this.roster.lock(
         tx,
@@ -227,8 +241,14 @@ export class GroupChatsService {
         invite,
         inviteProfile: profile,
       });
+      const others = people.map((one) => one.actorId);
+      await this.roster.pass(tx, chat, others, { what: 'changed' });
+      await this.roster.pass(tx, chat, [target.id], {
+        what: 'invited',
+        senderId: chat.ownerId,
+      });
       return {
-        others: people.map((one) => one.actorId),
+        others,
         invited: unseen
           ? null
           : await tx.findOneByOrFail(GroupChatMember, {
@@ -250,12 +270,32 @@ export class GroupChatsService {
   }
 
   /**
+   * Whom the owner names: someone here, or at an address on another
+   * server that takes part in group chats, and can see the owner. The
+   * owner's device has read their keys by then, so they are known here.
+   */
+  private async person(user: User, name: string): Promise<Actor | null> {
+    const local = this.urls.localName(name);
+    if (local !== null) return this.actors.findLocal(local);
+    const [self, target] = await Promise.all([
+      this.actors.findById(user.actorId),
+      this.people.find(user, name, 'known'),
+    ]);
+    if (!self || target.domain === null) return target;
+    await this.people.mayReach(self, target);
+    const takesPart = await this.peers.status(target.domain, 'groupChats');
+    if (takesPart === 'unknown') throw serverUnreachable();
+    if (takesPart === 'no') throw serverUnsupported();
+    return target;
+  }
+
+  /**
    * The owner signs their word for people again, with new keys of their
    * own: who joins later has never seen the old ones, and could check
    * nobody. Changes neither who is in nor the number of the list.
    */
   async renewInvites(
-    user: User,
+    user: Viewer,
     chatId: string,
     { items }: RenewInvitesInput,
   ): Promise<void> {
@@ -288,13 +328,13 @@ export class GroupChatsService {
       }
     });
     this.activity.record('group_chat.invites_renewed', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       conversationId: chatId,
     });
   }
 
   /** An invited person joins, by their own choice alone. */
-  async join(user: User, chatId: string): Promise<GroupChatView> {
+  async join(user: Viewer, chatId: string): Promise<GroupChatView> {
     await this.roster.settle(chatId);
     const joined = await this.db.transaction(async (tx) => {
       const { chat, people, me } = await this.roster.lock(
@@ -320,7 +360,9 @@ export class GroupChatsService {
         { state: 'member', joinedAfter, lastReadMessageId: line },
       );
       await this.roster.changed(tx, chat);
-      return people.map((one) => one.actorId);
+      const actorIds = people.map((one) => one.actorId);
+      await this.roster.pass(tx, chat, actorIds, { what: 'changed' });
+      return actorIds;
     });
     if (joined) this.told(user, chatId, 'group_chat.joined', joined);
     return this.one(user, chatId);
@@ -331,7 +373,7 @@ export class GroupChatsService {
    * owner's; an invited person by either's request alone.
    */
   async depart(
-    user: User,
+    user: Viewer,
     chatId: string,
     { memberId, proof }: DepartFromGroupInput,
   ): Promise<void> {
@@ -352,6 +394,7 @@ export class GroupChatsService {
         if (!target) throw groupUnavailable();
         const gone = { chatId, actorId: memberId };
         const actorIds = people.map((one) => one.actorId);
+        await this.roster.pass(tx, chat, actorIds, { what: 'changed' });
         if (target.state === 'invited') {
           await tx.delete(GroupChatMember, gone);
           return {
@@ -394,7 +437,7 @@ export class GroupChatsService {
   }
 
   async notifications(
-    user: User,
+    user: Viewer,
     chatId: string,
     { muted }: GroupNotificationsInput,
   ): Promise<void> {
@@ -419,27 +462,48 @@ export class GroupChatsService {
   }
 
   private told(
-    user: User,
+    user: Viewer,
     chatId: string,
     event: ActivityEvent,
     actorIds: string[],
   ): void {
-    this.activity.record(event, { userId: user.id, conversationId: chatId });
+    this.activity.record(event, {
+      userId: user.id ?? undefined,
+      conversationId: chatId,
+    });
     this.roster.tell({ chatId, actorIds, what: 'changed' });
   }
 
-  private async one(user: User, chatId: string): Promise<GroupChatView> {
+  private async one(user: Viewer, chatId: string): Promise<GroupChatView> {
     const [chat] = await this.views(user.actorId, chatId);
     if (!chat) throw groupUnavailable();
     return chat;
   }
 
-  private async views(
-    actorId: string,
+  /** Where each of these people stands in the chat, those who are in it or invited. */
+  async standings(
+    chatId: string,
+    actorIds: readonly string[],
+  ): Promise<Map<string, GroupStanding>> {
+    const rows = await this.rows(actorIds, chatId);
+    return new Map(
+      rows.map((row) => {
+        const { lastMessageAt, ...now } = this.standing(row);
+        return [
+          row.actor_id,
+          { ...now, lastMessageAt: lastMessageAt.toISOString() },
+        ];
+      }),
+    );
+  }
+
+  /** The chats of `actorIds`, or this one; the latest active first. */
+  private rows(
+    actorIds: readonly string[],
     chatId: string | null,
-  ): Promise<GroupChatView[]> {
-    const rows = await this.db.query<ChatRow[]>(
-      `SELECT c.id, c.group_id, c.owner_id, c.roster, c.profile_number,
+  ): Promise<ChatRow[]> {
+    return this.db.query<ChatRow[]>(
+      `SELECT m.actor_id, c.id, c.group_id, c.owner_id, c.roster, c.profile_number,
               m.state, m.muted, m.invite,
               CASE WHEN p.key_id IS NULL THEN m.invite_profile END AS invite_profile,
               (SELECT count(*)::int FROM group_chat_members x
@@ -459,18 +523,42 @@ export class GroupChatsService {
              JOIN group_chat_profiles p ON p.key_id = k.id
             WHERE k.chat_id = c.id AND m.state = 'member'
             ORDER BY p.number DESC, k.created_at DESC, k.id DESC LIMIT 1) p ON true
-        WHERE m.actor_id = $1 AND ($3::uuid IS NULL OR c.id = $3)
+        WHERE m.actor_id = ANY($1) AND ($3::uuid IS NULL OR c.id = $3)
           -- An invitation from someone they blocked is not shown to them.
           AND (m.state = 'member' OR ${INVITED_TO_GROUP})
         ORDER BY active_at DESC, c.id DESC`,
-      [actorId, new Date(this.clock.now()), chatId],
+      [actorIds, new Date(this.clock.now()), chatId],
     );
+  }
+
+  private standing(row: ChatRow) {
+    return {
+      state: row.state,
+      muted: row.muted,
+      unreadCount: row.unread,
+      roster: row.roster,
+      memberCount: row.member_count,
+      messageRetention: formatRetention(this.roster.retentionMinutes),
+      lastMessageId: row.last_id,
+      lastMessageAt: row.active_at,
+      profileNumber: row.profile_number,
+      profile:
+        row.profile_key_id === null || row.profile_known === null
+          ? null
+          : { keyId: row.profile_key_id, number: row.profile_known },
+    };
+  }
+
+  private async views(
+    actorId: string,
+    chatId: string | null,
+  ): Promise<GroupChatView[]> {
+    const rows = await this.rows([actorId], chatId);
     const ownerIds = [...new Set(rows.map((row) => row.owner_id))];
     const [owners, friends] = await Promise.all([
       this.profiles.summaries(ownerIds),
       this.follows.friendsAmong(actorId, ownerIds),
     ]);
-    const messageRetention = formatRetention(this.roster.retentionMinutes);
     return rows.flatMap((row) => {
       const owner = owners.get(row.owner_id);
       if (!owner) return [];
@@ -478,19 +566,7 @@ export class GroupChatsService {
         id: row.id,
         groupId: row.group_id,
         owner,
-        state: row.state,
-        muted: row.muted,
-        unreadCount: row.unread,
-        roster: row.roster,
-        memberCount: row.member_count,
-        messageRetention,
-        lastMessageId: row.last_id,
-        lastMessageAt: row.active_at,
-        profileNumber: row.profile_number,
-        profile:
-          row.profile_key_id === null || row.profile_known === null
-            ? null
-            : { keyId: row.profile_key_id, number: row.profile_known },
+        ...this.standing(row),
         invite:
           row.invite && row.invite_profile
             ? {

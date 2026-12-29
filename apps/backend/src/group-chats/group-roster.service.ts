@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -15,6 +16,10 @@ import {
   E2eeAccounts,
   type KeysReplacedEvent,
 } from '../e2ee/e2ee-accounts.service.js';
+import {
+  type GroupChatPassed,
+  groupChatPassed,
+} from '../federation/federation-outbox.js';
 import {
   GroupChat,
   GroupChatMember,
@@ -48,6 +53,7 @@ export class GroupRoster {
     private readonly config: ConfigService<Env, true>,
     private readonly clock: Clock,
     private readonly events: EventEmitter2,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** How long messages are kept, in minutes; 0: for good. */
@@ -162,8 +168,41 @@ export class GroupRoster {
     return id;
   }
 
+  /**
+   * In the change's transaction: what tells the servers of those people
+   * who are of another one (GroupChatNotices). `tell()` is for this
+   * server's.
+   */
+  async pass(
+    tx: EntityManager,
+    { id: chatId, groupId, ownerId }: GroupChat,
+    actorIds: readonly string[],
+    what: Omit<GroupChatPassed, 'chatId' | 'groupId' | 'ownerId' | 'actorIds'>,
+  ): Promise<void> {
+    const rows = await tx.query<{ domain: string; ids: string[] }[]>(
+      `SELECT domain, array_agg(id) AS ids FROM actors
+        WHERE id = ANY($1) AND domain IS NOT NULL GROUP BY domain`,
+      [actorIds],
+    );
+    if (rows.length > 0)
+      await this.outbox.add(
+        tx,
+        rows.map(({ domain, ids }) =>
+          groupChatPassed(domain, {
+            chatId,
+            groupId,
+            ownerId,
+            actorIds: ids,
+            ...what,
+          }),
+        ),
+      );
+  }
+
   /** Once the change is committed. */
   tell(notice: GroupChatNotice): void {
+    // Another server may be waiting for what `pass()` recorded.
+    this.outbox.notify();
     this.events.emit(GROUP_CHAT_TOLD, notice);
   }
 
@@ -211,7 +250,9 @@ export class GroupRoster {
         left = true;
       }
       if (left) await this.changed(tx, chat);
-      return people.map((one) => one.actorId);
+      const actorIds = people.map((one) => one.actorId);
+      await this.pass(tx, chat, actorIds, { what: 'changed' });
+      return actorIds;
     });
     this.tell({ chatId, actorIds, what: 'changed' });
   }

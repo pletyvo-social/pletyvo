@@ -11,6 +11,7 @@ import {
   type ReactionEvent,
 } from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
+import type { GroupNoticeContent } from '../group-chats/group-chat-notice.js';
 import type { GroupNotice } from '../groups/group-notice.js';
 
 /**
@@ -404,6 +405,39 @@ export function groupNotice(
     NOTICE_TOPICS[change],
     `notice:${recipientActorId} ${type} ${sourceId ?? `${actorId} ${subjectId}`}`,
     notice,
+  );
+}
+
+/** Topics of encrypted group chats with people of other servers (src/group-chats). */
+export const GROUP_CHAT_TOPICS = {
+  told: 'group_chat.told',
+} as const;
+
+/**
+ * Something happened in a group chat of this server, for its people on
+ * one other server. Where they stand is read when its turn comes.
+ */
+export interface GroupChatPassed {
+  chatId: string;
+  groupId: string;
+  ownerId: string;
+  actorIds: string[];
+  what: GroupNoticeContent['what'];
+  messageId?: string;
+  keyId?: string;
+  /** Who wrote, or invited. */
+  senderId?: string;
+}
+
+/** In the transaction of what happened; one chat's go to a server in order. */
+export function groupChatPassed(
+  domain: string,
+  passed: GroupChatPassed,
+): NewOutboxMessage<GroupChatPassed> {
+  return message(
+    GROUP_CHAT_TOPICS.told,
+    `group-chat:${passed.chatId} ${domain}`,
+    passed,
   );
 }
 

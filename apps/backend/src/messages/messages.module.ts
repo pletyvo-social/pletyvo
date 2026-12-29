@@ -34,5 +34,6 @@ import { MessagesService } from './messages.service.js';
   ],
   controllers: [E2eeKeysController, ConversationsController, BlocksController],
   providers: [MessagePeople, CatchUp, MessagesService],
+  exports: [MessagePeople],
 })
 export class MessagesModule {}
