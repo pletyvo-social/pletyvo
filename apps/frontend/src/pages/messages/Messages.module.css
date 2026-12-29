@@ -727,6 +727,17 @@
   color: var(--color-like);
 }
 
+/* Apart: one of the two throws the message away. */
+.sendActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.sendActions .linkButton {
+  min-height: 24px;
+}
+
 .linkButton {
   border: 0;
   background: none;
@@ -1305,6 +1316,10 @@
 
   .invitationHead {
     display: flex;
+  }
+
+  .sendActions .linkButton {
+    min-height: 44px;
   }
 
   .bubble {

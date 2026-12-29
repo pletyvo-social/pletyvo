@@ -101,22 +101,24 @@ export function MessageBubble({
         {failed ? (
           <p className={styles.sendError} role="alert">
             {t('messages.bubble.notSent')} {messagingErrorText(outgoing.error, { remote })}{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.retry(outgoing.clientId)}
-            >
-              {t('app.retry')}
-            </button>{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.discard(outgoing.clientId)}
-            >
-              {t('messages.bubble.discard')}
-            </button>
+            <span className={styles.sendActions}>
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.retry(outgoing.clientId)}
+              >
+                {t('app.retry')}
+              </button>{' '}
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.discard(outgoing.clientId)}
+              >
+                {t('messages.bubble.discard')}
+              </button>
+            </span>
           </p>
         ) : (
           <p className={styles.sending} role="status">
