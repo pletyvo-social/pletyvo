@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ActorLink } from '../../components/ActorLink'
 import { Button } from '../../components/Button'
 import { KeysChangedError } from '../../lib/e2ee/device'
+import { MembershipChangedError } from '../../lib/e2ee/groupDevice'
 import { block } from '../../lib/messages/api'
 import type { GroupChat } from '../../lib/messages/groupApi'
 import type { GroupThread, GroupThreadState } from '../../lib/messages/groupThread'
@@ -20,6 +21,7 @@ export function GroupInvitation({
   profile,
   onGone,
   onBlocked,
+  onChanged,
 }: {
   thread: GroupThread
   chat: GroupChat
@@ -28,6 +30,8 @@ export function GroupInvitation({
   onGone: () => void
   /** Who invites is blocked: the invitation shows no more, and no event tells of it. */
   onBlocked: () => void
+  /** The person is in the group already: this makes way for it, which says why they weren't taken out. */
+  onChanged: (error: MembershipChangedError) => void
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState<'join' | 'decline' | 'block' | null>(null)
@@ -37,7 +41,8 @@ export function GroupInvitation({
     setBusy(what)
     setError(null)
     work().catch((failure: unknown) => {
-      setError(failure)
+      if (failure instanceof MembershipChangedError) onChanged(failure)
+      else setError(failure)
       setBusy(null)
     })
   }

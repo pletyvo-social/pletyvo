@@ -92,6 +92,21 @@ export class NoGroupNameError extends Error {
   }
 }
 
+/** Someone isn't in the group the way this person last saw: nothing was done, for them to decide again. */
+export class MembershipChangedError extends Error {
+  /** Whether it is about this person themselves. */
+  readonly own: boolean
+  /** How they are in it now. */
+  readonly state: GroupMember['state']
+
+  constructor(own: boolean, state: GroupMember['state']) {
+    super('This person joined, or was invited again, in the meantime')
+    this.name = 'MembershipChangedError'
+    this.own = own
+    this.state = state
+  }
+}
+
 type RosterMember = { actor: ActorSummary; record: AccountRecord; invite: GroupInvite | null }
 
 /** Who is in the group, as this device checked it. */
@@ -218,6 +233,11 @@ export class GroupDevice {
     if (!known || of.actor === this.actor) return 'unknown'
     const standing = this.device.standingOf(known.record, known.marks)
     return standing === 'first_contact' ? 'new' : standing
+  }
+
+  /** Whether this person accepted these keys, on any of their devices as far as this one knows. */
+  goesBy(record: AccountRecord): boolean {
+    return this.standing(versionOf(record)) === 'trusted'
   }
 
   /** Remembers people met for the first time, for every device of this person. */
@@ -509,7 +529,8 @@ export class GroupDevice {
     const from = chat.profile ? `${chat.profile.keyId} ${chat.profile.number}` : (chat.invite?.invite.signature ?? null)
     if (from === null || from === known?.from || !isGroupIdOf(chat.groupId, chat.owner.url)) return known?.profile ?? null
     const read = chat.profile ? await this.openNamed(chat) : await this.openInvited(chat)
-    if (read && (!known || read.number >= known.number)) this.names.set(chat.id, { ...read, from })
+    // Not `known`: a newer one may have been read, or given, meanwhile.
+    if (read && read.number >= (this.names.get(chat.id)?.number ?? 0)) this.names.set(chat.id, { ...read, from })
     return this.names.get(chat.id)?.profile ?? null
   }
 
@@ -651,7 +672,7 @@ export class GroupDevice {
     return this.server.joinGroupChat(chat.id)
   }
 
-  /** Leaves the group, or declines its invitation. */
+  /** Leaves the group, or declines its invitation: whichever `chat` says. */
   async leave(chat: GroupChat): Promise<void> {
     try {
       // From what this device knows: a group's server that is silent can't
@@ -661,25 +682,27 @@ export class GroupDevice {
       this.rosters.delete(chat.id)
     } catch (error) {
       if (!isStale(error)) throw error
-      await this.depart(chat, this.actor)
+      await this.depart(chat, this.actor, chat.state)
     }
   }
 
-  /** The owner takes someone out, or takes their invitation back. */
-  remove(chat: GroupChat, actor: string): Promise<void> {
-    return this.depart(chat, actor)
+  /** The owner takes someone out, or takes their invitation back: `seen` is how they were shown when the owner chose that. */
+  remove(chat: GroupChat, actor: string, seen: GroupMember['state']): Promise<void> {
+    return this.depart(chat, actor, seen)
   }
 
   private departure(chat: GroupChat, member: string, memberKeyVersion: number) {
     return groupDepartureToJson(signGroupDeparture({ groupId: chat.groupId, by: this.device.holder, member, memberKeyVersion }))
   }
 
-  private async depart(chat: GroupChat, actor: string): Promise<void> {
+  /** Throws `MembershipChangedError` rather than do the one when the other was asked for. */
+  private async depart(chat: GroupChat, actor: string, seen: GroupMember['state']): Promise<void> {
     for (let tries = 1; ; tries++) {
       const { members } = await this.server.groupChatById(chat.id)
       const member = members.find((one) => one.actor.url === actor)
       // Gone already.
       if (!member) return
+      if (member.state !== seen) throw new MembershipChangedError(actor === this.actor, member.state)
       const proof = member.state === 'invited' ? null : this.departure(chat, actor, member.keyVersion)
       try {
         await this.server.departFromGroup(chat.id, { memberId: member.actor.id, proof })

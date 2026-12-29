@@ -196,12 +196,13 @@ export class RemoteGroupChats {
       },
     );
     if (!affected) return NOTHING;
+    const again =
+      now.state === 'invited' &&
+      row.standing.state === 'member' &&
+      !(await this.blocked(actorId, owner));
     return {
       changed: !isDeepStrictEqual(now, row.standing),
-      invited:
-        now.state === 'invited' && row.standing.state === 'member'
-          ? preferenceId
-          : null,
+      invited: again ? preferenceId : null,
     };
   }
 
@@ -257,6 +258,24 @@ export class RemoteGroupChats {
     }
   }
 
+  /**
+   * Whether all they have of the chat is an invitation by someone they
+   * blocked: it is kept, but they never learn of it, nor of what changes.
+   */
+  async hides(owner: Actor, actorId: string, chatId: string): Promise<boolean> {
+    const row = await this.row(actorId, chatId);
+    return (
+      row?.standing.state === 'invited' && (await this.blocked(actorId, owner))
+    );
+  }
+
+  private blocked(actorId: string, owner: Actor): Promise<boolean> {
+    return this.db.manager.existsBy(Block, {
+      blockerActorId: actorId,
+      blockedActorId: owner.id,
+    });
+  }
+
   tell(notice: GroupChatNotice): void {
     this.events.emit(GROUP_CHAT_TOLD, notice);
   }
@@ -289,6 +308,7 @@ export class RemoteGroupChats {
     for (const chat of items) {
       const whose = await this.between.actorAt(chat.owner.url, budget);
       if (!whose || whose.domain !== owner.domain) continue;
+      const hidden = await this.hides(whose, actorId, chat.id);
       const taken = await this.take(
         whose,
         actorId,
@@ -302,16 +322,20 @@ export class RemoteGroupChats {
         // One they had and have no more went while the answer was on its way.
         { anew: !known.has(chat.id) },
       );
-      if (taken.changed) changed = chat.id;
+      if (taken.changed && !hidden) changed = chat.id;
     }
-    const [gone] = await this.db.query<[{ chat_id: string }[], number]>(
+    const [gone] = await this.db.query<
+      [{ chat_id: string; hidden: boolean }[], number]
+    >(
       `DELETE FROM remote_group_chats r USING actors o
         WHERE o.id = r.owner_id AND o.domain = $2 AND r.actor_id = $1
           AND r.said_at <= $3 AND r.chat_id <> ALL($4::uuid[])
-        RETURNING r.chat_id`,
+        RETURNING r.chat_id, r.standing->>'state' = 'invited' AND EXISTS (
+          SELECT 1 FROM blocks b WHERE b.blocker_actor_id = r.actor_id
+            AND b.blocked_actor_id = r.owner_id) AS hidden`,
       [actorId, owner.domain, new Date(at), items.map((chat) => chat.id)],
     );
-    const chatId = gone[0]?.chat_id ?? changed;
+    const chatId = gone.find((row) => !row.hidden)?.chat_id ?? changed;
     if (chatId) this.tell({ chatId, actorIds: [actorId], what: 'changed' });
   }
 
@@ -356,10 +380,7 @@ export class RemoteGroupChats {
     if (
       !(await this.federated.findById(actorId, { friends: [owner.id] })) ||
       !(await this.accounts.current(actorId)) ||
-      (await manager.existsBy(Block, {
-        blockerActorId: actorId,
-        blockedActorId: owner.id,
-      })) ||
+      (await this.blocked(actorId, owner)) ||
       (await manager.existsBy(GroupChat, { id: chatId }))
     )
       return false;

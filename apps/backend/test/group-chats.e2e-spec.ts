@@ -220,6 +220,52 @@ describe('Group chats (e2e)', () => {
       ]);
     });
 
+    it('tells someone who blocked the owner of nothing that changes in the group', async () => {
+      const { owner, others, chat } = await groupOf(2);
+      const [bob] = others;
+      const [carol, dave] = await Promise.all([person(), person()]);
+      await owner.invite(chat, carol.device);
+      await t
+        .http()
+        .put(`/api/v1/blocks/${nameOf(owner)}`)
+        .set(carol.device.person.auth)
+        .expect((response) => expect(response.status).toBeLessThan(300));
+      const [{ id: carolId }] = await db().query(
+        'SELECT id FROM actors WHERE uri = $1',
+        [carol.device.actor],
+      );
+      const heard: GroupChatNotice[] = [];
+      const listen = (notice: GroupChatNotice) => heard.push(notice);
+      t.app.get(EventEmitter2).on(GROUP_CHAT_TOLD, listen);
+      const { members } = await owner.details(chat.id);
+      const invitedId = members.find((one) => one.state === 'invited')!.actor
+        .id;
+      for (const change of [
+        () => owner.invite(chat, dave.device),
+        () => dave.join(chat),
+        () => bob.device.reset(),
+        () =>
+          owner
+            .post(`/${chat.id}/departures`, {
+              memberId: invitedId,
+              proof: null,
+            })
+            .expect(204),
+        async () => {
+          await owner.invite(chat, carol.device);
+          await owner.delete(`/${chat.id}`).expect(204);
+        },
+      ]) {
+        heard.splice(0);
+        await change();
+        await vi.waitFor(() => expect(heard).not.toHaveLength(0));
+        expect(heard.flatMap((notice) => notice.actorIds)).not.toContain(
+          carolId,
+        );
+      }
+      t.app.get(EventEmitter2).off(GROUP_CHAT_TOLD, listen);
+    });
+
     it('takes 100 people, invited ones too, and a key for all of them', async () => {
       const { owner, chat } = await groupOf(1);
       const [record] = await db().query(
@@ -653,6 +699,7 @@ describe('Group chats (e2e)', () => {
       expect(await bob.read(chat)).toEqual([]);
       expect((await bob.list())[0].unreadCount).toBe(0);
       await t.app.get(GroupMessagesCleanup).run();
+      await t.app.get(GroupMessagesCleanup).dropKeys();
       const [{ messages, keys }] = await db().query(
         `SELECT (SELECT count(*)::int FROM group_chat_messages WHERE chat_id = $1) AS messages,
                 (SELECT array_agg(roster ORDER BY roster) FROM group_chat_keys WHERE chat_id = $1) AS keys`,
@@ -664,6 +711,35 @@ describe('Group chats (e2e)', () => {
       expect(await owner.name(chat)).toBe('Плетиво');
       await bob.send(chat, 'Нове');
       expect(await owner.read(chat)).toEqual([`${nameOf(bob)}: Нове`]);
+    });
+
+    it('drops a key nobody needs once it is a day old, whatever expired by then', async () => {
+      const { owner, chat } = await groupOf(2);
+      await owner.send(chat, 'Старе');
+      await add(owner, chat, await person());
+      await owner.send(chat, 'Для трьох');
+      const cleanup = t.app.get(GroupMessagesCleanup);
+      const rosters = async () => {
+        await cleanup.run();
+        await cleanup.dropKeys();
+        const [{ keys }] = await db().query(
+          'SELECT array_agg(roster ORDER BY roster) AS keys FROM group_chat_keys WHERE chat_id = $1',
+          [chat.id],
+        );
+        return keys as number[];
+      };
+      const age = () =>
+        db().query(
+          `UPDATE group_chat_keys SET created_at = created_at - interval '2 days' WHERE chat_id = $1`,
+          [chat.id],
+        );
+      await db().query(
+        `UPDATE group_chat_messages SET expires_at = now() WHERE chat_id = $1`,
+        [chat.id],
+      );
+      expect(await rosters()).toEqual([1, 2, 3]);
+      await age();
+      expect(await rosters()).toEqual([1, 3]);
     });
   });
 

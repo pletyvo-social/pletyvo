@@ -2,7 +2,7 @@ import { E2eeError } from '@pletyvo/e2ee'
 import i18n from '../../i18n'
 import { ApiError, errorText } from '../../lib/api'
 import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
-import { ForgedRosterError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
+import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
 import type { ConversationState } from '../../lib/messages/api'
 
 /*
@@ -38,6 +38,8 @@ export function messagingErrorText(error: unknown, { remote = false, typedServer
   if (error instanceof KeysChangedError) return t('messages.errors.keysChanged')
   if (error instanceof ForgedRecordError) return t('messages.errors.forged')
   if (error instanceof ForgedRosterError) return t('groupChats.errors.forged')
+  if (error instanceof MembershipChangedError)
+    return t(`groupChats.errors.${error.state === 'member' ? 'joined' : 'invitedAgain'}${error.own ? 'Own' : ''}`)
   if (error instanceof NoGroupNameError) return t('groupChats.errors.noName')
   if (error instanceof OwnKeysReplacedError) return t('messages.errors.ownKeysReplaced')
   if (error instanceof E2eeError) return t(error.code === 'file_too_large' ? 'messages.errors.tooLarge' : 'messages.errors.encryption')

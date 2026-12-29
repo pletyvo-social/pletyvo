@@ -9,7 +9,7 @@ import type { StickerRef } from '../stickers'
 import type { MessageReactionList, MessageReactionView, MessageRow } from './api'
 import { onMessageEvent } from './events'
 import { makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
-import { type Preview, setPreview } from './previews'
+import { dropPreview, type Preview, setPreview } from './previews'
 import { refreshUnreadMessages } from './unread'
 
 /*
@@ -296,7 +296,10 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     const refresh = ++this.refreshes
     this.set({ refreshing: true, error: null } as Partial<ChatState<C, R> & X>)
     try {
-      if (!(await this.readChat())) return this.publish({ status: 'ready', refreshing: false })
+      if (!(await this.readChat())) {
+        this.forget()
+        return this.publish({ status: 'ready', refreshing: false })
+      }
       const page = await this.readPage({ limit: PAGE })
       const news = page.items.filter((row) => !this.rows.has(row.id))
       const kept = [...this.rows.keys()].sort().at(-1)
@@ -336,15 +339,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       this.worked = Math.max(this.worked, refresh)
       this.publish({ status: 'ready', refreshing: false })
     } catch (error) {
-      if (this.gone(error)) {
-        this.rows.clear()
-        this.readouts.clear()
-        this.reactionReads.clear()
-        this.pagedUpTo = null
-        this.pagedFrom = null
-        this.loaded = false
-        this.dropOutgoing()
-      }
+      if (this.gone(error)) this.forget()
       this.set({ refreshing: false, error, ...(!this.loaded && { status: 'failed' }) } as Partial<ChatState<C, R> & X>)
     }
   }
@@ -583,10 +578,35 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     this.publish()
   }
 
-  /** The person is out of the chat: what was not delivered never will be. */
-  protected dropOutgoing(): void {
+  /**
+   * The person is out of the chat: none of its messages are theirs to see
+   * here any more, also once they are in it again, and what was not
+   * delivered never will be.
+   */
+  protected forget(): void {
+    this.rows.clear()
+    this.readouts.clear()
+    this.reactionReads.clear()
     this.outgoing.clear()
-    this.publish()
+    this.pagedUpTo = null
+    this.pagedFrom = null
+    this.readUpTo = null
+    this.loaded = false
+    this.publish({ hasOlder: false } as Partial<ChatState<C, R>>)
+    dropPreview(this.id)
+  }
+
+  /** Lets go of what came before row `id`, which is the first the person may see. */
+  protected startFrom(id: string): void {
+    const before = [...this.rows.keys()].filter((one) => one < id)
+    if (before.length === 0) return
+    for (const one of before) {
+      this.rows.delete(one)
+      this.readouts.delete(one)
+      this.reactionReads.delete(one)
+    }
+    this.pagedFrom = id
+    this.set({ hasOlder: false } as Partial<ChatState<C, R> & X>)
   }
 
   private update(clientId: string, change: Partial<Outgoing>) {

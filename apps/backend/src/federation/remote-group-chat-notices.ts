@@ -82,6 +82,7 @@ export class RemoteGroupChatNotices {
     const { chatId, groupId, at } = notice;
     const others: string[] = [];
     for (const { actorId, now } of people) {
+      const hidden = await this.chats.hides(owner, actorId, chatId);
       const taken = now
         ? await this.chats.take(
             owner,
@@ -101,7 +102,10 @@ export class RemoteGroupChatNotices {
           push: now?.muted ? [] : [{ actorId, preferenceId: taken.invited }],
         });
       // Late or not, what it names is news to the open tabs of who is in.
-      else if (taken.changed || (await this.chats.row(actorId, chatId)))
+      else if (
+        !hidden &&
+        (taken.changed || (await this.chats.row(actorId, chatId)))
+      )
         others.push(actorId);
     }
     if (others.length > 0)

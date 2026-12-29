@@ -115,6 +115,15 @@ export function setPreview(conversationId: string, preview: Preview): void {
   publish()
 }
 
+/** The person is out of the chat: nothing it said stays in the list, nor comes back from a read on its way. */
+export function dropPreview(conversationId: string): void {
+  wanted.delete(conversationId)
+  stale.delete(conversationId)
+  const waiting = queue.findIndex((item) => item.id === conversationId)
+  if (waiting !== -1) queue.splice(waiting, 1)
+  if (previews.delete(conversationId)) publish()
+}
+
 /** Reads the newest message of `conversation` if the preview isn't of it yet. */
 export function wantPreview(conversation: Conversation, device: Device): void {
   want({
@@ -183,8 +192,8 @@ async function drain() {
           continue
         }
         const read = await row.read()
-        // Signed out meanwhile: nothing of that account's is kept.
-        if (asked !== sessionGeneration()) continue
+        // Signed out meanwhile, or out of the chat: nothing of it is kept.
+        if (asked !== sessionGeneration() || !wanted.has(id)) continue
         stale.delete(id)
         setPreview(id, { messageId: row.id, mine: row.mine, files: row.attachments.length, expiresAt: row.expiresAt, ...read })
       } catch {

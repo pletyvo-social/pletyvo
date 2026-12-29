@@ -28,6 +28,7 @@ import { ProfilesService } from '../profiles/profiles.service.js';
 import {
   chatServerSilent,
   groupForbidden,
+  groupStale,
   groupUnavailable,
 } from './group-chat.errors.js';
 import {
@@ -183,6 +184,9 @@ export class GroupChatsElsewhere {
   ): Promise<void> {
     // The owner is on that server: nobody here removes anyone else.
     if (memberId !== user.actorId) throw groupForbidden();
+    // Declining what they have joined since, on another device. That server
+    // would say the same, but may be silent.
+    if (!proof && chat.standing.state === 'member') throw groupStale();
     await this.departures.leave(chat, proof);
     this.told(
       user,

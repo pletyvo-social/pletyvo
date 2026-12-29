@@ -682,7 +682,7 @@ A conversation is two actors, stored in a fixed order (`actor_low_id < actor_hig
 
 ### `group_chat_keys`, `group_chat_key_wraps` and `group_chat_profiles`
 
-`group_chat_keys` keeps the signed envelopes of chat keys: `envelope` names each person and their key version, and `roster` is the number of the list it was made for. The key itself, sealed for each person, is in `group_chat_key_wraps`, a row a person, so a device loads only its own. `group_chat_profiles` holds the name and picture under a chat key, padded: whoever makes a new key puts them under it, as the owner signed them. Keys of an older list that no message, reaction or name uses are deleted when messages of the chat expire, if the keys are over a day old. Where messages don't expire, such keys stay.
+`group_chat_keys` keeps the signed envelopes of chat keys: `envelope` names each person and their key version, and `roster` is the number of the list it was made for. The key itself, sealed for each person, is in `group_chat_key_wraps`, a row a person, so a device loads only its own. `group_chat_profiles` holds the name and picture under a chat key, padded: whoever makes a new key puts them under it, as the owner signed them. Keys of an older list that no message, reaction or name uses are deleted once they are over a day old.
 
 ### `group_chat_messages`, `group_chat_reactions` and `group_chat_attachments`
 

@@ -586,6 +586,57 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     });
   });
 
+  it('tells who blocked its owner of nothing about an invitation that waits', async () => {
+    const [bob, home] = await Promise.all([
+      someone(),
+      server().then((remote) => new RemoteGroupHome(t, remote)),
+    ]);
+    const dana = await someone();
+    await home.invite(bob.uri);
+    await until(async () => (await bob.chats()).length === 1);
+    await t
+      .http()
+      .put(`/api/v1/blocks/${remoteHandle(home.server)}`)
+      .set(bob.auth)
+      .expect((res) => expect(res.status).toBeLessThan(300));
+    heard.splice(0);
+    // Someone joined there, then the invitation was taken back.
+    await home.tell([
+      { member: bob.uri, now: { ...home.invited(), roster: 9 } },
+    ]);
+    await home.tell([{ member: bob.uri, now: null }]);
+    // One after them that is told, so both were handled.
+    await new RemoteGroupHome(t, home.server).invite(dana.uri);
+    await until(async () => (await dana.chats()).length === 1);
+    await until(
+      async () =>
+        (
+          await db().query(
+            'SELECT 1 FROM remote_group_chats WHERE chat_id = $1',
+            [home.chatId],
+          )
+        ).length === 0,
+    );
+    expect(heard.flatMap((notice) => notice.actorIds)).toEqual([
+      await actorId(dana.uri),
+    ]);
+  });
+
+  it('takes nobody out by declining once they have joined, also while that server is silent', async () => {
+    const { bob, home, path } = await joined();
+    home.answer('POST', '/departures', () => refusal(503, 'DOWN'));
+    const answer = await bob.post(`${path}/departures`, {
+      memberId: null,
+      proof: null,
+    });
+    expect([answer.status, answer.body.errorCode]).toEqual([
+      409,
+      'GROUP_CHAT_STALE',
+    ]);
+    expect(await bob.chats()).toMatchObject([{ state: 'member' }]);
+    expect(home.asked).toHaveLength(0);
+  });
+
   it('leaves at once, and tells a silent server later', async () => {
     const { bob, home, path } = await joined();
     const proof = {
