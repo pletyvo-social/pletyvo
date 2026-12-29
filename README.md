@@ -77,7 +77,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Private messages** | End-to-end encrypted chats, group chats, videos and files, between Pletyvo servers too; messages deleted after a set time, which either person can change for new messages or turn off |
 | **Search** | People and posts, and people on other servers by their address |
 | **Accounts** | Sign-up and sign-in, sessions with refresh tokens; optional email confirmation and hCaptcha; the colour scheme kept on the account |
-| **Moderation** | Administrators block for a while, ban and verify people of their server; anyone can block a person from messaging them |
+| **Moderation** | Administrators block for a while, ban and verify people of their server, and write the server's rules that people accept when they sign up; anyone can block a person from messaging them |
 | **Media** | Image uploads for avatars, covers, posts and comments, on a volume or in S3-compatible storage |
 | **Federation** | WebFinger and NodeInfo; ActivityPub actors for users and groups; friends, follows, posts, comments, likes and reposts across servers; other fediverse software can follow a public group (joining a group on another server isn't built yet) |
 | **Self-hosting** | Docker Compose or Podman Quadlets, with PostgreSQL, Redis, Caddy and CrowdSec; optional worker containers for the background work |
