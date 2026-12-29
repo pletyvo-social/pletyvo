@@ -20,7 +20,7 @@ Every function throws an `E2eeError` whose `code` says what was refused.
 | Messages | `encryptMessage`, `decryptMessage` |
 | Group chats: keys | `createGroupKey`, `openGroupKey`, `pickGroupKey` |
 | Group chats: messages | `encryptGroupMessage`, `decryptGroupMessage`, `encryptGroupReaction`, `decryptGroupReaction` |
-| Group chats: name and people | `signGroupProfile`, `sealGroupProfile`, `openGroupProfile`, `sealInviteProfile`, `openInviteProfile`, `signGroupInvite`, `verifyGroupInvite`, `inviteSpent`, `signGroupDeparture`, `verifyGroupDeparture` |
+| Group chats: name and people | `makeGroupId`, `isGroupIdOf`, `signGroupProfile`, `sealGroupProfile`, `openGroupProfile`, `sealInviteProfile`, `openInviteProfile`, `signGroupInvite`, `verifyGroupInvite`, `inviteSpent`, `signGroupDeparture`, `verifyGroupDeparture` |
 | Files | `generateFileKey`, `encryptFile`, `decryptFile`, `encryptFileStream`, `decryptFileStream`, `encryptedFileSize` |
 | Sizes and names | the constants in `src/constants.ts` |
 
@@ -46,7 +46,7 @@ Every function throws an `E2eeError` whose `code` says what was refused.
 
 **Group chats.** The same mechanism for up to 100 people.
 
-- The owner makes a group id (a UUID), then `createGroupKey` with their own record alone, `signGroupProfile` and `sealGroupProfile`. To invite someone: look them up as above, `signGroupInvite`, `sealInviteProfile`.
+- The owner makes a group id with `makeGroupId`: a UUID that says who made it, so check `isGroupIdOf` before believing a server about who the owner is. Then `createGroupKey` with their own record alone, `signGroupProfile` and `sealGroupProfile`. To invite someone: look them up as above, `signGroupInvite`, `sealInviteProfile`.
 - Before sending, check every member as above, and that the owner invited each of them: `verifyGroupInvite`, and not `inviteSpent`. `pickGroupKey` among the keys that opened. If it gives none, whoever sends makes the next key with `createGroupKey`, and carries the name over with `sealGroupProfile`.
 - Every member holds the chat key, so each message and reaction is signed by its author, inside the encryption. `decryptGroupMessage` takes the author's record of the key version that the chat key names for them.
 - Someone who goes signs `signGroupDeparture`; the owner signs it for someone they remove. The next message then goes under a new key.

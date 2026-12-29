@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { LoadState } from '../components/LoadState'
 import { loadE2ee, useE2ee } from '../lib/e2ee/account'
 import type { Device } from '../lib/e2ee/device'
 import { fitAboveKeyboard } from '../lib/fitAboveKeyboard'
 import { ConversationList } from './messages/ConversationList'
 import { messagingErrorText } from './messages/errors'
+import { GroupChats } from './messages/GroupChats'
 import styles from './messages/Messages.module.css'
 import page from './Page.module.css'
 import { ConfirmElsewhere, RecoveryEntry, RecoveryKeyCard, TurnOnMessages } from './messages/Setup'
@@ -41,19 +42,26 @@ export function MessagesPage() {
 function Messenger({ device, conversationId }: { device: Device; conversationId?: string }) {
   const { t } = useTranslation()
   const box = useRef<HTMLElement>(null)
+  const [params] = useSearchParams()
   const open = conversationId !== undefined
   useEffect(() => {
     if (open && box.current) return fitAboveKeyboard(box.current)
   }, [open])
   return (
     <main ref={box} className={styles.messenger} data-open={conversationId ? '' : undefined}>
-      <ConversationList device={device} selected={conversationId} />
-      {conversationId ? (
-        <ThreadView key={conversationId} device={device} id={conversationId} />
+      {params.get('list') === 'groups' ? (
+        <GroupChats device={device} id={conversationId} />
       ) : (
-        <div className={styles.pick}>
-          <p>{t('messages.thread.pick')}</p>
-        </div>
+        <>
+          <ConversationList device={device} selected={conversationId} />
+          {conversationId ? (
+            <ThreadView key={conversationId} device={device} id={conversationId} />
+          ) : (
+            <div className={styles.pick}>
+              <p>{t('messages.thread.pick')}</p>
+            </div>
+          )}
+        </>
       )}
     </main>
   )

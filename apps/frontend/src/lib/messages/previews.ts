@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import type { Device, Readout } from '../e2ee/device'
+import type { GroupDevice } from '../e2ee/groupDevice'
 import { onSignedOut, sessionGeneration } from '../session'
+import type { ActorSummary } from '../views'
 import { type Conversation, messagesOf } from './api'
+import type { ChatRow } from './chatThread'
 import { onMessageEvent } from './events'
+import { type GroupChat, type GroupEvent, groupMessagesOf } from './groupApi'
 
 /*
  * The line under each conversation in the list: its newest message as this
@@ -11,16 +15,32 @@ import { onMessageEvent } from './events'
  * conversation at a time.
  */
 
-export type Preview = { messageId: string; mine: boolean; readout: Readout; files: number; expiresAt: string | null }
+export type Preview = {
+  messageId: string
+  mine: boolean
+  readout: Readout
+  files: number
+  expiresAt: string | null
+  /** In a group: who it is of, or the line about the group it is. */
+  group?: { sender: ActorSummary | null; event: GroupEvent | null; subject: ActorSummary | null }
+}
+
+type PageQuery = { before?: string; limit: number }
+/** A chat whose line is wanted: how its messages are read. */
+type Source = {
+  id: string
+  lastMessageId: string | null
+  page: (query: PageQuery) => Promise<{ items: (ChatRow & { read: () => Promise<Pick<Preview, 'readout' | 'group'>> })[]; hasMore: boolean }>
+}
 
 let previews = new Map<string, Preview>()
 const listeners = new Set<() => void>()
-const queue: { conversation: Conversation; device: Device }[] = []
+const queue: Source[] = []
 let running = false
 /** Read again when next wanted, though the newest message is the same: the stream was down. */
 let stale = new Set<string>()
 /** What each preview was last wanted with, to read it again once its message is past its time. */
-const wanted = new Map<string, { conversation: Conversation; device: Device }>()
+const wanted = new Map<string, Source>()
 /** Wakes the list when the next shown message's time is up. */
 let expiryTimer: ReturnType<typeof setTimeout> | null = null
 /** How far back to look for a message still in time when the newest is past it (the server deletes within a minute). */
@@ -78,7 +98,7 @@ function dropExpired() {
     previews.delete(conversationId)
     dropped = true
     const again = wanted.get(conversationId)
-    if (again && !queue.some((item) => item.conversation.id === conversationId)) queue.push(again)
+    if (again && !queue.some((item) => item.id === conversationId)) queue.push(again)
   }
   publish()
   if (dropped) void drain()
@@ -97,12 +117,44 @@ export function setPreview(conversationId: string, preview: Preview): void {
 
 /** Reads the newest message of `conversation` if the preview isn't of it yet. */
 export function wantPreview(conversation: Conversation, device: Device): void {
-  if (!conversation.lastMessageId) return
-  wanted.set(conversation.id, { conversation, device })
-  const known = previews.get(conversation.id)
-  if (known && known.messageId >= conversation.lastMessageId && !stale.has(conversation.id)) return
-  if (queue.some((item) => item.conversation.id === conversation.id)) return
-  queue.push({ conversation, device })
+  want({
+    id: conversation.id,
+    lastMessageId: conversation.lastMessageId,
+    page: async (query) => {
+      const { items, hasMore } = await messagesOf(conversation.id, query)
+      const read = async (row: (typeof items)[number]) => ({ readout: await device.read(conversation, row, await device.chatKeys(conversation)) })
+      return { items: items.map((row) => ({ ...row, read: () => read(row) })), hasMore }
+    },
+  })
+}
+
+/** The same, for a group this person is in. */
+export function wantGroupPreview(chat: GroupChat, device: GroupDevice): void {
+  want({
+    id: chat.id,
+    lastMessageId: chat.lastMessageId,
+    page: async (query) => {
+      const { items, hasMore, people } = await groupMessagesOf(chat.id, query)
+      const personOf = (uri: string | null) => people.find((one) => one.url === uri) ?? null
+      const read = async (row: (typeof items)[number]) => ({
+        readout: row.event
+          ? { status: 'line' as const, proven: await device.proven(chat, row) }
+          : await device.read(chat, row, await device.keysFor(chat, [row])),
+        group: { sender: personOf(row.senderUri), event: row.event, subject: personOf(row.event?.subjectUri ?? null) },
+      })
+      return { items: items.map((row) => ({ ...row, read: () => read(row) })), hasMore }
+    },
+  })
+}
+
+function want(source: Source): void {
+  const { id, lastMessageId } = source
+  if (!lastMessageId) return
+  wanted.set(id, source)
+  const known = previews.get(id)
+  if (known && known.messageId >= lastMessageId && !stale.has(id)) return
+  if (queue.some((item) => item.id === id)) return
+  queue.push(source)
   void drain()
 }
 
@@ -111,31 +163,30 @@ async function drain() {
   running = true
   try {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const { conversation, device } = next
+      const { id } = next
       const asked = sessionGeneration()
-      const known = previews.get(conversation.id)
+      const known = previews.get(id)
       try {
-        let page = await messagesOf(conversation.id, { limit: 1 })
+        let page = await next.page({ limit: 1 })
         // Past its time and not yet deleted: the newest still in time, a few pages back at most.
-        if (page.items[0] && pastItsTime(page.items[0].expiresAt)) page = await messagesOf(conversation.id, { limit: LOOKBACK })
+        if (page.items[0] && pastItsTime(page.items[0].expiresAt)) page = await next.page({ limit: LOOKBACK })
         let row = page.items.find((item) => !pastItsTime(item.expiresAt))
         for (let pages = 1; !row && page.hasMore && pages < LOOKBACK_PAGES; pages++) {
           const before = page.items.at(-1)?.id
           if (!before) break
-          page = await messagesOf(conversation.id, { before, limit: LOOKBACK })
+          page = await next.page({ before, limit: LOOKBACK })
           row = page.items.find((item) => !pastItsTime(item.expiresAt))
         }
         if (!row) {
           // Not one a chat open meanwhile showed, newer than this read.
-          if (asked === sessionGeneration() && previews.get(conversation.id) === known && previews.delete(conversation.id)) publish()
+          if (asked === sessionGeneration() && previews.get(id) === known && previews.delete(id)) publish()
           continue
         }
-        const keys = await device.chatKeys(conversation)
-        const readout = await device.read(conversation, row, keys)
+        const read = await row.read()
         // Signed out meanwhile: nothing of that account's is kept.
         if (asked !== sessionGeneration()) continue
-        stale.delete(conversation.id)
-        setPreview(conversation.id, { messageId: row.id, mine: row.mine, readout, files: row.attachments.length, expiresAt: row.expiresAt })
+        stale.delete(id)
+        setPreview(id, { messageId: row.id, mine: row.mine, files: row.attachments.length, expiresAt: row.expiresAt, ...read })
       } catch {
         // The list shows the address instead; the thread reads it when opened.
       }

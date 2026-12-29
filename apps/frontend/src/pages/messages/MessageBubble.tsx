@@ -3,25 +3,37 @@ import { EmojiGrid } from '../../components/EmojiGrid'
 import { Sheet, SentSticker } from '../../components/Stickers'
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ActorAvatar } from '../../components/ActorAvatar'
+import { ActorLink } from '../../components/ActorLink'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
 import { Menu, type MenuItem } from '../../components/Menu'
 import { keyboardIsOpen } from '../../lib/fitAboveKeyboard'
-import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
+import type { MessageAttachment } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
 import { countReactions } from '../../lib/reactions'
-import type { Shown, Thread } from '../../lib/messages/thread'
+import type { ChatRow, Shown } from '../../lib/messages/chatThread'
 import { formatClock } from '../../lib/time'
+import type { ActorSummary } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
 
+/** What a message's menu and its "not sent" line do. */
+type Actions = {
+  retry: (clientId: string) => void
+  discard: (clientId: string) => void
+  react: (messageId: string, emoji: string | null) => Promise<void>
+  remove: (messageId: string) => Promise<void>
+}
+
 /**
  * One message: what it says once decrypted, or why it says nothing. Never
  * text that didn't decrypt. With `canReact` (a chat both took up, no
- * block), its menu starts with the quick reactions.
+ * block), its menu starts with the quick reactions. `group`: who wrote it,
+ * to be seen in a group, with the first of their messages in a row.
  */
 export function MessageBubble({
   shown,
@@ -30,13 +42,15 @@ export function MessageBubble({
   remote,
   accepted,
   canReact = false,
+  group,
 }: {
   accepted: boolean
   shown: Shown
-  thread: Thread
+  thread: Actions
   otherName: string
   remote: boolean
   canReact?: boolean
+  group?: { sender: ActorSummary | null; first: boolean }
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
@@ -130,7 +144,7 @@ export function MessageBubble({
   const text = said?.text ?? ''
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
-  if ((said || sticker) && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
+  if ((said || sticker) && mine && !group) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
   const reactable = canReact && (said !== null || sticker !== null)
   const hasMenu = items.length > 0 || reactable
   const myReaction = shown.reactions.find((reaction) => reaction.mine)?.emoji ?? null
@@ -151,8 +165,10 @@ export function MessageBubble({
     }
   }
 
+  const named = group?.first && !mine && group.sender
   return (
-    <li className={styles.line} data-mine={mine || undefined}>
+    <li className={styles.line} data-mine={mine || undefined} data-group={group && !mine ? '' : undefined}>
+      {named && <ActorAvatar actor={named} size={28} className={styles.senderAvatar} />}
       <div
         ref={bubble}
         className={styles.bubble}
@@ -198,7 +214,13 @@ export function MessageBubble({
             : undefined
         }
       >
-        <Sender mine={mine} name={otherName} />
+        {named ? (
+          <ActorLink actor={named} className={styles.senderName}>
+            {otherName}
+          </ActorLink>
+        ) : (
+          <Sender mine={mine} name={otherName} />
+        )}
         {notice ? (
           <p className={styles.notice}>
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
@@ -320,7 +342,7 @@ function selectedWithin(element: HTMLElement): boolean {
 }
 
 /** The files a message names: pictures by their previews, the others as tiles. */
-function Attachments({ conversationId, row, refs, remote }: { conversationId: string; row: MessageRow; refs: FileRef[]; remote: boolean }) {
+function Attachments({ conversationId, row, refs, remote }: { conversationId: string; row: ChatRow; refs: FileRef[]; remote: boolean }) {
   const previews = new Map(refs.flatMap((ref) => (previewOf(ref) ? [[previewOf(ref), ref] as const] : [])))
   const stored = (ref: FileRef) => row.attachments.find((attachment) => attachment.ref === ref.id)
   return (

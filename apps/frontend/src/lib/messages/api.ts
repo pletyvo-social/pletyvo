@@ -86,7 +86,7 @@ export type ChatKeyList = {
   missingKeyIds: string[]
 }
 
-export type UnreadMessages = { messages: number; requests: number }
+export type UnreadMessages = { messages: number; requests: number; groups?: number }
 
 export type Blocked = { actor: ActorSummary; createdAt: string }
 

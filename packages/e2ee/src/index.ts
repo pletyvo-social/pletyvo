@@ -77,6 +77,7 @@ export {
   encryptedFileSize,
   generateFileKey,
 } from './file.js';
+export { isGroupIdOf, makeGroupId } from './group-id.js';
 export {
   type GroupKeyEnvelope,
   type GroupKeyEnvelopeJson,

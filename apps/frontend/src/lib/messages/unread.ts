@@ -29,7 +29,8 @@ export async function refreshUnreadMessages(): Promise<void> {
   const mine = ++asked
   try {
     const next = await unreadMessages()
-    if (mine === asked && (next.messages !== counts?.messages || next.requests !== counts.requests)) publish(next)
+    if (mine === asked && (next.messages !== counts?.messages || next.requests !== counts.requests || next.groups !== counts.groups))
+      publish(next)
   } catch {
     // Offline, signed out, or no messages here: the next event tries again.
   }

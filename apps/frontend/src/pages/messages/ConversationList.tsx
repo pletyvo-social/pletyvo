@@ -4,30 +4,26 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
-import { Icon } from '../../components/Icon'
 import { LoadState } from '../../components/LoadState'
 import type { Device } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
 import { useConversations } from '../../lib/messages/conversations'
 import { type Preview, usePreviews, wantPreview } from '../../lib/messages/previews'
-import { useUnreadMessages } from '../../lib/messages/unread'
 import { formatListTime } from '../../lib/time'
 import { actorName } from '../../lib/views'
 import { messagingErrorText } from './errors'
+import { ListFrame } from './ListFrame'
 import { NewConversationDialog } from './NewConversationDialog'
 import { payloadLine } from './payloadLine'
 import { retentionSentence } from './retentionText'
 import styles from './Messages.module.css'
 
-export type ListTab = 'chats' | 'requests'
-
 /** The list beside (or, on phones, before) a conversation: chats and requests. */
 export function ConversationList({ device, selected }: { device: Device; selected?: string }) {
   const { t, i18n } = useTranslation()
-  const [params, setParams] = useSearchParams()
-  const tab: ListTab = params.get('list') === 'requests' ? 'requests' : 'chats'
+  const [params] = useSearchParams()
+  const tab = params.get('list') === 'requests' ? 'requests' : 'chats'
   const list = useConversations(tab)
-  const unread = useUnreadMessages()
   const previews = usePreviews()
   const [composing, setComposing] = useState(false)
   const locale = i18n.resolvedLanguage ?? 'en'
@@ -36,46 +32,8 @@ export function ConversationList({ device, selected }: { device: Device; selecte
     for (const conversation of list.items) wantPreview(conversation, device)
   }, [list.items, device])
 
-  const tabs: { id: ListTab; label: string; badge: number }[] = [
-    { id: 'chats', label: t('messages.list.chats'), badge: unread?.messages ?? 0 },
-    { id: 'requests', label: t('messages.list.requests'), badge: unread?.requests ?? 0 },
-  ]
-
   return (
-    <section className={styles.list} aria-labelledby="messages-title">
-      <div className={styles.listHead}>
-        <h1 id="messages-title" className={styles.listTitle}>
-          {t('nav.messages')}
-        </h1>
-        <Button variant="secondary" size="sm" className={styles.newWide} onClick={() => setComposing(true)}>
-          {t('messages.new.button')}
-        </Button>
-        <button type="button" className={styles.newNarrow} aria-label={t('messages.new.button')} onClick={() => setComposing(true)}>
-          <Icon name="plus" />
-        </button>
-      </div>
-      <div role="tablist" aria-label={t('messages.list.label')} className={styles.tabs}>
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            className={styles.tab}
-            onClick={() => setParams(item.id === 'chats' ? {} : { list: item.id }, { replace: true })}
-          >
-            {item.label}
-            {item.badge > 0 && (
-              <span className={styles.tabBadge}>
-                <span aria-hidden="true">{item.badge}</span>
-                <span className="visually-hidden">
-                  {item.id === 'chats' ? t('nav.unread', { count: item.badge }) : t('messages.list.waiting', { count: item.badge })}
-                </span>
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+    <ListFrame tab={tab} newLabel={t('messages.new.button')} onNew={() => setComposing(true)}>
       {tab === 'requests' && <p className={styles.listIntro}>{t('messages.list.requestsIntro')}</p>}
       <div className={styles.listBody} role="tabpanel">
         {list.status === 'loading' && <LoadState failed={false} onRetry={list.retry} />}
@@ -113,7 +71,7 @@ export function ConversationList({ device, selected }: { device: Device; selecte
         )}
       </div>
       <NewConversationDialog open={composing} onClose={() => setComposing(false)} />
-    </section>
+    </ListFrame>
   )
 }
 

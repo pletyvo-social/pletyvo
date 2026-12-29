@@ -38,6 +38,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-2) 10px 0;
   border-bottom: 1px solid var(--color-border);
@@ -458,6 +459,31 @@
 
 .line[data-mine] {
   align-items: flex-end;
+}
+
+/* In a group: others' messages leave room for who wrote them. */
+.line[data-group] {
+  padding-left: 36px;
+}
+
+.senderAvatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.senderName {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-link);
+  font-size: 13px;
+  font-weight: 600;
+  /* Said, not shown: a copied text doesn't bring it along. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .bubble {
@@ -938,6 +964,11 @@
   font-weight: 700;
 }
 
+/* Focused by the app as the dialog opens, for screen readers: it does nothing when pressed. */
+.dialogTitle:focus {
+  outline: none;
+}
+
 .dialogText {
   margin: 0;
   font-size: 14px;
@@ -1045,6 +1076,161 @@
   text-align: center;
 }
 
+/* Groups */
+
+.threadWhoButton {
+  justify-content: center;
+  /* A finger's height, in a header no taller for it. */
+  min-height: 44px;
+  margin: -2px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.threadWhoButton:hover .threadName {
+  text-decoration: underline;
+}
+
+.mutedMark {
+  vertical-align: -2px;
+}
+
+.threadHandle .mutedMark {
+  margin-left: 6px;
+}
+
+/* A muted group's count waits quietly. */
+.unread[data-muted] {
+  background: var(--color-text-muted);
+}
+
+.groupAlone {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+  color: var(--color-text-muted);
+}
+
+.groupAlone p {
+  margin: 0;
+}
+
+.invitation {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.invitation > * {
+  max-width: 400px;
+}
+
+.invitation p {
+  margin: 0;
+}
+
+.invitationName {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.invitationFrom {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.invitationButtons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* The name is said large below it. */
+.invitationHead {
+  display: none;
+}
+
+.groupForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.groupPicture {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.groupInviteButton {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.groupPeople {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groupPerson {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-2) 0;
+}
+
+.groupPerson + .groupPerson {
+  border-top: 1px solid var(--color-border);
+}
+
+.groupPerson .personText {
+  flex: 1;
+}
+
+.groupPerson .personText b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.groupPersonState {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+/* Under a long list the way out stays in view: the dialog scrolls, not the list. */
+.dialogEnd {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  background: var(--color-surface);
+}
+
 /* One pane at a time below 900px: the list, or the open conversation. */
 @media (max-width: 899px) {
   /* Down to the bottom nav: the shell's gap above it goes. */
@@ -1066,6 +1252,10 @@
 
   .back {
     display: inline-grid;
+  }
+
+  .invitationHead {
+    display: flex;
   }
 
   .bubble {
