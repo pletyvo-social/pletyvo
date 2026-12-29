@@ -38,6 +38,8 @@ import { Budget } from './relay-budget.js';
 const MAX_WAITING = 100;
 /** How often a server is asked for all of someone's chats, at most. */
 const ASK_EVERY_MS = 60_000;
+/** All of someone's chats: MAX_WAITING invitations of them with the largest pictures (111 KB), and room for the rest. */
+const LIST = { maxBytes: 16 * 1024 * 1024, timeoutMs: 20_000 };
 
 /** The errors of that server that are this one's to hand on. */
 const RELAYED: Record<string, I18nKey> = {
@@ -147,8 +149,12 @@ export class RemoteGroupChats {
       if (!full) return this.drop(owner, actorId, chatId, said.at);
       said = full;
     }
-    const { now, at, groupId, invite = null } = said;
+    const { now, at, groupId, invite } = said;
     const saidAt = new Date(at);
+    // Until a chat key has the name, only the invitation does: news that
+    // don't speak of it don't take it.
+    const keeps =
+      invite === undefined && now.state === 'member' && !now.profile;
     if (!row) {
       if (now.state !== 'invited' || !invite) return NOTHING;
       const { raw } = await this.db
@@ -182,7 +188,7 @@ export class RemoteGroupChats {
       {
         groupId,
         standing: now,
-        invite,
+        ...(keeps ? {} : { invite: invite ?? null }),
         saidAt,
         ...(now.muted === row.standing.muted ? {} : { preferenceId: newId() }),
       },
@@ -263,6 +269,7 @@ export class RemoteGroupChats {
       'GET',
       '/chats',
       listWireSchema,
+      LIST,
     );
     const budget = new Budget();
     let changed: string | null = null;

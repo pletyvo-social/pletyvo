@@ -7,7 +7,6 @@ import { type ActivityEvent, ActivityLog } from '../common/activity-log.js';
 import type { Viewer } from '../common/viewer.js';
 import { Block } from '../conversations/block.entity.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
-import { notAvailable } from '../e2ee/e2ee.errors.js';
 import type { KeyRecordView } from '../e2ee/e2ee.views.js';
 import { BetweenServers, Unreachable } from '../federation/between-servers.js';
 import {
@@ -280,15 +279,18 @@ export class GroupChatsElsewhere {
     return { items: await this.records(user, items) };
   }
 
-  /** The marks are the person's own, made by their devices: they stay here. */
+  /**
+   * The marks are the person's own, made by their devices: they stay here.
+   * Someone this server can't read, silent or blocked, has nothing here to
+   * keep one by: the devices meet them again, and the group still opens.
+   */
   async trust(user: Viewer, { items }: GroupTrustInput): Promise<void> {
     const actors = await this.actorsAt(items.map((one) => one.actor));
     await this.accounts.putMarks(
       user.actorId,
-      items.map(({ actor, keyVersion, mark }) => {
+      items.flatMap(({ actor, keyVersion, mark }) => {
         const subject = actors.get(actor);
-        if (!subject) throw notAvailable();
-        return { subjectActorId: subject.id, keyVersion, mark };
+        return subject ? { subjectActorId: subject.id, keyVersion, mark } : [];
       }),
     );
   }

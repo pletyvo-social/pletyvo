@@ -597,16 +597,26 @@ describe('Group chats of other servers, for people here (e2e)', () => {
       'SELECT id, actor_id AS "actorId" FROM users LIMIT 1',
     )) as User[];
     // Every server of these tests: taken back at once.
+    const invited = new RemoteGroupHome(t, home.server);
+    await invited.invite(bob.uri);
+    await home.tell([
+      { member: bob.uri, now: home.standing({ unreadCount: 3 }) },
+    ]);
+    await until(async () => (await bob.unread()).groups === 3);
+    await until(async () => (await bob.unread()).invitations === 1);
     await blocks.block(admin, '127.0.0.1');
     try {
       expect(await bob.chats()).toHaveLength(0);
+      // Nor do they count: nobody could open them to read.
+      expect(await bob.unread()).toEqual({ messages: 0, requests: 0 });
       const asked = home.server.gets.length;
       await bob.get(`${path}/messages`).expect(404);
       expect(home.server.gets).toHaveLength(asked);
     } finally {
       await blocks.unblock(admin, '127.0.0.1');
     }
-    expect(await bob.chats()).toHaveLength(1);
+    expect(await bob.chats()).toHaveLength(2);
+    expect(await bob.unread()).toMatchObject({ groups: 3, invitations: 1 });
   });
 
   it('shows the list as it stands, and reads it again behind it', async () => {
@@ -644,6 +654,58 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     expect(lists()).toBe(2);
   });
 
+  it('reads the list again also when many invitations with pictures wait', async () => {
+    const { bob, home } = await joined();
+    const waiting = Array.from({ length: 12 }, () => {
+      const { invite, ...chat } = new RemoteGroupHome(t, home.server).chat(
+        home.invited(),
+      );
+      // The most a name with a picture takes.
+      const profile = 'A'.repeat(111_000);
+      return { ...chat, invite: { ...invite!, profile } };
+    });
+    home.server.serveWith('/group-chats-api/chats', () => ({
+      at: new Date().toISOString(),
+      items: [home.chat(home.standing({ unreadCount: 4 })), ...waiting],
+    }));
+    await db().query(
+      `UPDATE remote_group_chats SET asked_at = now() - interval '2 minutes'`,
+    );
+    await bob.chats();
+    await until(async () => (await bob.unread()).groups === 4);
+    await until(async () => (await bob.chats()).length === 13);
+  });
+
+  it('keeps the name of the invitation until a chat key has it', async () => {
+    const { bob, home } = await joined();
+    const { invite } = home.chat(home.invited());
+    const keyId = randomUUID();
+    const invitation = async () =>
+      (await bob.get().expect(200)).body.items[0].invite as object | null;
+    home.serve('', () => ({
+      at: new Date().toISOString(),
+      chat: { ...home.chat(home.standing()), invite },
+      members: [],
+    }));
+    await bob.get(`/${home.chatId}`).expect(200);
+    expect(await invitation()).toMatchObject({ profile: invite!.profile });
+    // What is told of a member says nothing of it.
+    await home.tell([
+      { member: bob.uri, now: home.standing({ memberCount: 3 }) },
+    ]);
+    await until(async () => heard.length > 0);
+    expect(await invitation()).toMatchObject({ profile: invite!.profile });
+    heard.splice(0);
+    await home.tell([
+      {
+        member: bob.uri,
+        now: home.standing({ profile: { keyId, number: 1 } }),
+      },
+    ]);
+    await until(async () => heard.length > 0);
+    expect(await invitation()).toBeNull();
+  });
+
   it('has the person’s own marks, and answers for people here itself', async () => {
     const { bob, home, path } = await joined();
     const carol = await someone();
@@ -666,8 +728,13 @@ describe('Group chats of other servers, for people here (e2e)', () => {
       { actor: carol.uri, keyVersion: 1 },
     ];
     const mark = randomBytes(32).toString('base64url');
+    // Someone who can't be read here, on a silent or blocked server: the
+    // others' marks are kept all the same.
+    const unknown = { actor: 'https://nobody.example/users/x', keyVersion: 1 };
     await bob
-      .put(`${path}/trust`, { items: of.map((one) => ({ ...one, mark })) })
+      .put(`${path}/trust`, {
+        items: [unknown, ...of].map((one) => ({ ...one, mark })),
+      })
       .expect(204);
     const { body } = await bob.post(`${path}/records`, { of }).expect(200);
     expect(body.items).toEqual([
