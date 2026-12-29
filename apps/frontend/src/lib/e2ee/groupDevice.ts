@@ -558,7 +558,7 @@ export class GroupDevice {
     const known = this.names.get(chat.id)
     if (known?.number !== chat.profileNumber) return
     const ciphertext = await sealGroupProfile({ groupId: chat.groupId, chatKey, keyId, signed: known.signed })
-    await this.server.putGroupProfile(chat.id, { keyId, number: known.number, ciphertext: toBase64Url(ciphertext) })
+    await this.server.putGroupProfile(chat.id, { keyId, number: known.number, renames: false, ciphertext: toBase64Url(ciphertext) })
   }
 
   /** The same, when the group is opened: whoever made the key may not have got to it. */
@@ -597,7 +597,7 @@ export class GroupDevice {
       const number = roster.chat.profileNumber + 1
       const signed = signGroupProfile({ groupId, owner: this.device.holder, number, profile })
       const ciphertext = await sealGroupProfile({ groupId, chatKey, keyId, signed })
-      await this.server.putGroupProfile(chat.id, { keyId, number, ciphertext: toBase64Url(ciphertext) })
+      await this.server.putGroupProfile(chat.id, { keyId, number, renames: true, ciphertext: toBase64Url(ciphertext) })
       this.names.set(chat.id, { signed, number, profile, from: `${keyId} ${number}` })
     })
     // The next one counts from this one.

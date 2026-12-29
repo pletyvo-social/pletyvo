@@ -204,8 +204,13 @@ export type GroupKeysQuery = z.infer<typeof groupKeysQuerySchema>;
 export const putGroupProfileSchema = strictObject({
   keyId: uuidSchema.describe('The chat key it is encrypted with.'),
   number: countSchema.describe(
-    'The current number (`GroupChat.profileNumber`): the same name under another key, from any member. The next one: a new name, from the owner.',
+    'Of a new name, the next one after `GroupChat.profileNumber`; else that one.',
   ),
+  renames: z
+    .boolean()
+    .describe(
+      'Whether it is a new name, from the owner; else the current one under another key, from any member.',
+    ),
   ciphertext: profileCiphertextSchema,
 });
 export type PutGroupProfileInput = z.infer<typeof putGroupProfileSchema>;

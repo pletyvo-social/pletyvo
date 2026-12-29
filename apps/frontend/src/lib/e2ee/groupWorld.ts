@@ -217,12 +217,12 @@ export class GroupWorld {
           ],
         }
       },
-      putGroupProfile: async (_id, { keyId, number, ciphertext }) => {
+      putGroupProfile: async (_id, { keyId, number, renames, ciphertext }) => {
         const key = this.keys.find((one) => one.envelope.keyId === keyId)
-        if (!key || key.roster !== this.roster || number < this.profileNumber || number > this.profileNumber + 1) throw stale()
+        if (!key || key.roster !== this.roster || number !== this.profileNumber + (renames ? 1 : 0)) throw stale()
         if (key.profile && key.profile.number >= number) return
         key.profile = { number, ciphertext }
-        if (number === this.profileNumber) return
+        if (!renames) return
         this.profileNumber = number
         this.profileKeyVersion = this.person(actor)!.keyVersion
         this.line('renamed', actor)

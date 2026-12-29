@@ -12651,7 +12651,10 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 2147483647
-                  description: "The current number (`GroupChat.profileNumber`): the same name under another key, from any member. The next one: a new name, from the owner."
+                  description: Of a new name, the next one after `GroupChat.profileNumber`; else that one.
+                renames:
+                  type: boolean
+                  description: Whether it is a new name, from the owner; else the current one under another key, from any member.
                 ciphertext:
                   description: The name and picture the owner signed, encrypted under a chat key and padded, as base64url.
                   type: string
@@ -12660,6 +12663,7 @@ paths:
               required:
                 - keyId
                 - number
+                - renames
                 - ciphertext
               additionalProperties: false
       responses:
