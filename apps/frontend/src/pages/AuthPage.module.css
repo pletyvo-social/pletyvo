@@ -75,6 +75,20 @@
   accent-color: var(--color-link);
 }
 
+/* A finger's height, taken from the gaps around the row. */
+@media (max-width: 899px) {
+  .check {
+    margin-block: calc(-1 * var(--space-2));
+    padding-block: 12px;
+  }
+
+  .check input {
+    width: 22px;
+    height: 22px;
+    margin-top: -1px;
+  }
+}
+
 .address {
   font-weight: 600;
   color: var(--color-text);
@@ -169,14 +183,6 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--color-like);
-}
-
-.rules {
-  margin: 0;
-  padding-left: 1.4em;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
 /* Sign-up code step */

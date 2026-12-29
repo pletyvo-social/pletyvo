@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { use, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '../components/Button'
@@ -6,13 +6,15 @@ import { buttonClassName } from '../components/buttonClassName'
 import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
+import { RulesLink } from '../components/RulesLink'
 import { TextField } from '../components/TextField'
 import { languages, type Language } from '../i18n'
 import { ApiError, register } from '../lib/api'
 import { offerInstall } from '../lib/installPrompt'
-import { RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
+import { useInstance, type InstanceInfo } from '../lib/instance'
 import { loadPendingSignup, savePendingSignup, type PendingSignup } from '../lib/pendingSignup'
 import { returnPath } from '../lib/returnTo'
+import { OfferAcceptContext } from '../lib/rulesAcceptance'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 import { SignupCodeStep } from './SignupCodeStep'
@@ -56,18 +58,38 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
   // On a server that confirms addresses: the sign-up waiting for its code.
   const [pending, setPending] = useState<PendingSignup | null>(loadPendingSignup)
   const rulesErrorId = useId()
+  // Without rules there is nothing to accept.
+  const asksRules = server.rules.length > 0
   const errorText = (field: Field) => {
     const error = errors[field]
     if (!error) return undefined
     return typeof error === 'string' ? t(`auth.errors.${error}`, { min: MIN_PASSWORD }) : error.server
   }
 
+  const rulesBox = useRef<HTMLInputElement>(null)
+
+  /** Accepts the rules where they were read, then goes on from the box, now ticked. */
+  const acceptRules = useCallback(() => {
+    setRules(true)
+    setErrors((current) => ({ ...current, rules: undefined }))
+    rulesBox.current?.focus()
+  }, [])
+
+  // The link beside the form offers the same, while the box is there and not ticked.
+  const offerAccept = use(OfferAcceptContext)
+  const mayAccept = asksRules && !rules && !pending
+  useEffect(() => {
+    if (!mayAccept) return
+    offerAccept(acceptRules)
+    return () => offerAccept(null)
+  }, [mayAccept, acceptRules, offerAccept])
+
   function validate(): Errors {
     return {
       username: USERNAME.test(username) ? undefined : 'username',
       email: EMAIL.test(email.trim()) ? undefined : 'email',
       password: password.length >= MIN_PASSWORD ? undefined : 'passwordShort',
-      rules: rules ? undefined : 'rules',
+      rules: rules || !asksRules ? undefined : 'rules',
       captcha: server.captcha && !captcha.token ? 'captchaRequired' : undefined,
     }
   }
@@ -212,30 +234,35 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           error={errorText('password')}
         />
 
-        <div>
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={rules}
-              onChange={(e) => setRules(e.target.checked)}
-              required
-              aria-invalid={errors.rules ? true : undefined}
-              aria-describedby={errors.rules ? rulesErrorId : undefined}
-            />
-            <span>
-              {server.rules.length > 0 ? (
-                <Trans i18nKey="auth.register.acceptRules" components={{ a: <a href={RULES_PATH} target="_blank" rel="noreferrer" /> }} />
-              ) : (
-                t('auth.register.acceptRulesPlain')
-              )}
-            </span>
-          </label>
-          {errors.rules && (
-            <p id={rulesErrorId} className={styles.checkError} role="alert">
-              {errorText('rules')}
-            </p>
-          )}
-        </div>
+        {asksRules && (
+          <div>
+            <label className={styles.check}>
+              <input
+                ref={rulesBox}
+                type="checkbox"
+                checked={rules}
+                onChange={(e) => {
+                  setRules(e.target.checked)
+                  setErrors((current) => ({ ...current, rules: undefined }))
+                }}
+                required
+                aria-invalid={errors.rules ? true : undefined}
+                aria-describedby={errors.rules ? rulesErrorId : undefined}
+              />
+              <span>
+                <Trans
+                  i18nKey="auth.register.acceptRules"
+                  components={{ a: <RulesLink server={server} onAccept={rules ? undefined : acceptRules} /> }}
+                />
+              </span>
+            </label>
+            {errors.rules && (
+              <p id={rulesErrorId} className={styles.checkError} role="alert">
+                {errorText('rules')}
+              </p>
+            )}
+          </div>
+        )}
 
         {server.captcha && (
           <Captcha ref={captcha.ref} siteKey={server.captcha.siteKey} onToken={(token) => {

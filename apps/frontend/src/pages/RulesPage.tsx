@@ -1,13 +1,16 @@
 import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useSignedIn } from '../app/useSignedIn'
 import { Card } from '../components/Card'
+import { RulesList } from '../components/RulesList'
 import { useInstance } from '../lib/instance'
 import styles from './AuthPage.module.css'
 
-/** The admin's rules for this server, readable before signing up. */
+/** The administrators' rules for this server, readable before signing up. */
 export function RulesPage() {
   const { t } = useTranslation()
   const server = useInstance()
+  const signedIn = useSignedIn()
   return (
     <Card as="main" className={styles.card}>
       <div className={styles.heading}>
@@ -17,17 +20,16 @@ export function RulesPage() {
         </p>
       </div>
       {server.rules.length > 0 ? (
-        <ol className={styles.rules}>
-          {server.rules.map((rule) => (
-            <li key={rule}>{rule}</li>
-          ))}
-        </ol>
+        <RulesList rules={server.rules} />
       ) : (
         <p className={styles.note}>{t('auth.rules.empty')}</p>
       )}
       <hr className={styles.divider} />
       <p className={styles.switch}>
-        <Link to="/register">{t('auth.rules.back')}</Link>
+        {signedIn === 'in' && <Link to="/feed">{t('auth.rules.backToFeed')}</Link>}
+        {signedIn === 'out' && <Link to="/register">{t('auth.rules.back')}</Link>}
+        {/* Holds the line while that is found out. */}
+        {signedIn === 'checking' && '\u00a0'}
       </p>
     </Card>
   )

@@ -948,7 +948,7 @@
   },
   "auth": {
     "showPassword": "Show password",
-    "serverRules": "server rules",
+    "serverRules": "Server rules",
     "fields": {
       "email": "Email",
       "password": "Password",
@@ -971,7 +971,6 @@
       "emailHint": "For signing in and password recovery. Nobody else sees it.",
       "passwordHint": "At least {{min}} characters.",
       "acceptRules": "I have read and accept the <a>server rules</a>",
-      "acceptRulesPlain": "I accept the server rules",
       "submit": "Create account",
       "haveAccount": "Already have an account?",
       "toLogin": "Sign in"
@@ -1034,7 +1033,10 @@
       "title": "Server rules",
       "subtitle": "of <b>{{host}}</b>",
       "empty": "The admin has not published any rules yet.",
-      "back": "Back to sign-up"
+      "accept": "Accept",
+      "close": "Close",
+      "back": "Back to sign-up",
+      "backToFeed": "Back to the feed"
     },
     "loading": "Loading…",
     "unavailable": {
@@ -1718,7 +1720,27 @@
     "tabsLabel": "Moderation sections",
     "tabs": {
       "people": "People",
-      "federations": "Federations"
+      "federations": "Federations",
+      "rules": "Rules"
+    },
+    "rules": {
+      "label": "Server rules, one per line",
+      "intro": "People accept these rules when they sign up. Saving publishes them at once, and people already here aren't notified. Rules aren't translated: write them in the languages people here read.",
+      "hint": "Numbers are added for you. Up to {{max}} characters in a rule.",
+      "placeholder": "Be kind to each other.\nNo spam or ads.\nDon't share other people's private information.",
+      "tooMany": "At most {{max}} rules; there are {{total}}.",
+      "tooLong": "Rule {{n}} is too long: {{length}} of {{max}} characters.",
+      "save": "Save",
+      "undo": "Undo changes",
+      "saving": "Saving…",
+      "unsaved": "You have unsaved changes",
+      "saved": "Rules saved.",
+      "preview": "How people see them",
+      "previewUnsaved": "How people will see them",
+      "removeTitle": "Remove all rules?",
+      "removeBody": "People will sign up without accepting any.",
+      "remove": "Remove",
+      "none": "No rules: people sign up without accepting any."
     },
     "federations": {
       "domainLabel": "Domain",
