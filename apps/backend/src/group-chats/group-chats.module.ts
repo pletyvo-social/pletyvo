@@ -4,6 +4,7 @@ import { ActorsModule } from '../actors/actors.module.js';
 import { ClockModule } from '../common/clock.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
+import { MediaModule } from '../media/media.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import {
   GroupChat,
@@ -13,12 +14,16 @@ import {
   GroupChatMessage,
   GroupChatProfile,
 } from './group-chat.entity.js';
+import { GroupChatAttachment } from './group-chat-attachment.entity.js';
 import { GroupChatKeys } from './group-chat-keys.service.js';
+import { GroupChatReaction } from './group-chat-reaction.entity.js';
 import { GroupChatsController } from './group-chats.controller.js';
 import { GroupChatsService } from './group-chats.service.js';
+import { GroupFiles } from './group-files.service.js';
 import { GroupMessagesCleanup } from './group-messages.cleanup.js';
 import { GroupMessagesController } from './group-messages.controller.js';
 import { GroupMessagesService } from './group-messages.service.js';
+import { GroupReactions } from './group-reactions.service.js';
 import { GroupRoster } from './group-roster.service.js';
 
 /**
@@ -35,11 +40,14 @@ import { GroupRoster } from './group-roster.service.js';
       GroupChatKeyWrap,
       GroupChatProfile,
       GroupChatMessage,
+      GroupChatReaction,
+      GroupChatAttachment,
     ]),
     ActorsModule,
     ClockModule,
     E2eeModule,
     FollowsModule,
+    MediaModule,
     ProfilesModule,
   ],
   controllers: [GroupChatsController, GroupMessagesController],
@@ -48,6 +56,8 @@ import { GroupRoster } from './group-roster.service.js';
     GroupChatKeys,
     GroupChatsService,
     GroupMessagesService,
+    GroupReactions,
+    GroupFiles,
     GroupMessagesCleanup,
   ],
 })

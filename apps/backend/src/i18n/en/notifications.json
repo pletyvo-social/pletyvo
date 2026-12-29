@@ -1,6 +1,7 @@
 {
   "push": {
     "groupMessage": "New message in a group",
+    "groupInvitation": "Invites you to a group chat",
     "others": {
       "one": "{name} and {count} other",
       "other": "{name} and {count} others"

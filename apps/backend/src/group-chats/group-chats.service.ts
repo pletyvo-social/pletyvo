@@ -45,8 +45,13 @@ import type {
   GroupChatList,
   GroupChatView,
 } from './group-chat.views.js';
+import { GroupFiles } from './group-files.service.js';
 import { GroupRoster } from './group-roster.service.js';
-import { UNREAD_IN_GROUP, VISIBLE_IN_GROUP } from './group-unread.js';
+import {
+  INVITED_TO_GROUP,
+  UNREAD_IN_GROUP,
+  VISIBLE_IN_GROUP,
+} from './group-unread.js';
 
 interface ChatRow {
   id: string;
@@ -77,6 +82,7 @@ export class GroupChatsService {
     private readonly profiles: ProfilesService,
     private readonly follows: FollowsService,
     private readonly accounts: E2eeAccounts,
+    private readonly files: GroupFiles,
     private readonly clock: Clock,
     private readonly activity: ActivityLog,
   ) {}
@@ -173,6 +179,7 @@ export class GroupChatsService {
       await tx.delete(GroupChat, { id: chatId });
       return people.map((one) => one.actorId);
     });
+    await this.files.sweep();
     this.told(user, chatId, 'group_chat.deleted', actorIds);
   }
 
@@ -187,7 +194,7 @@ export class GroupChatsService {
     { username, invite, profile }: InviteToGroupInput,
   ): Promise<void> {
     const target = await this.actors.findLocal(username);
-    const actorIds = await this.db.transaction(async (tx) => {
+    const { others, invited } = await this.db.transaction(async (tx) => {
       const { chat, people, me } = await this.roster.lock(
         tx,
         chatId,
@@ -220,10 +227,26 @@ export class GroupChatsService {
         invite,
         inviteProfile: profile,
       });
-      const others = people.map((one) => one.actorId);
-      return unseen ? others : [...others, target.id];
+      return {
+        others: people.map((one) => one.actorId),
+        invited: unseen
+          ? null
+          : await tx.findOneByOrFail(GroupChatMember, {
+              chatId,
+              actorId: target.id,
+            }),
+      };
     });
-    this.told(user, chatId, 'group_chat.invited', actorIds);
+    this.told(user, chatId, 'group_chat.invited', others);
+    if (!invited) return;
+    const { actorId, preferenceId } = invited;
+    this.roster.tell({
+      chatId,
+      actorIds: [actorId],
+      what: 'invited',
+      senderActorId: user.actorId,
+      push: [{ actorId, preferenceId }],
+    });
   }
 
   /**
@@ -438,9 +461,7 @@ export class GroupChatsService {
             ORDER BY p.number DESC, k.created_at DESC, k.id DESC LIMIT 1) p ON true
         WHERE m.actor_id = $1 AND ($3::uuid IS NULL OR c.id = $3)
           -- An invitation from someone they blocked is not shown to them.
-          AND (m.state = 'member' OR NOT EXISTS (
-            SELECT 1 FROM blocks b
-             WHERE b.blocker_actor_id = m.actor_id AND b.blocked_actor_id = c.owner_id))
+          AND (m.state = 'member' OR ${INVITED_TO_GROUP})
         ORDER BY active_at DESC, c.id DESC`,
       [actorId, new Date(this.clock.now()), chatId],
     );

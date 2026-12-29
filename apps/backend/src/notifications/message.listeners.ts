@@ -48,11 +48,10 @@ export class MessageListeners {
         where: { actorId: In(notice.actorIds) },
       });
       const event = groupEvent(notice);
-      await Promise.all(
-        users.map((user) => this.live.publish(user.id, event)),
-      );
-      if (notice.what !== 'message') return;
-      const { chatId, messageId, senderActorId } = notice;
+      await Promise.all(users.map((user) => this.live.publish(user.id, event)));
+      if (notice.what !== 'message' && notice.what !== 'invited') return;
+      const { chatId, senderActorId } = notice;
+      const messageId = notice.what === 'message' ? notice.messageId : null;
       const ids = new Map(users.map((user) => [user.actorId, user.id]));
       await this.push.enqueueGroup(
         { chatId, messageId, senderActorId },
@@ -175,9 +174,22 @@ function groupEvent(notice: GroupChatNotice): StreamEvent {
   const conversationId = notice.chatId;
   switch (notice.what) {
     case 'changed':
+    case 'invited':
       return { event: 'group_chat', conversationId };
     case 'message':
       return { event: 'message', conversationId, messageId: notice.messageId };
+    case 'deleted':
+      return {
+        event: 'message_deleted',
+        conversationId,
+        messageId: notice.messageId,
+      };
+    case 'reacted':
+      return {
+        event: 'message_reaction',
+        conversationId,
+        messageId: notice.messageId,
+      };
     case 'key':
       return { event: 'chat_key', conversationId, keyId: notice.keyId };
     case 'read':

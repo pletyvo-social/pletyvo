@@ -5,7 +5,7 @@
  */
 export const GROUP_CHAT_TOLD = 'group-chat.told';
 
-/** Someone to push to: a member who has not muted the chat. */
+/** Someone to push to: a member who has not muted the chat, or someone invited. */
 export interface GroupPushTarget {
   actorId: string;
   /**
@@ -25,6 +25,17 @@ export type GroupChatNotice = { chatId: string; actorIds: string[] } & (
       messageId: string;
       senderActorId: string;
       push: GroupPushTarget[];
+    }
+  | {
+      /** The owner invited someone, who is pushed to. */
+      what: 'invited';
+      senderActorId: string;
+      push: GroupPushTarget[];
+    }
+  | {
+      /** The sender deleted it, or the reactions to it changed: read it again. */
+      what: 'deleted' | 'reacted';
+      messageId: string;
     }
   | { what: 'key'; keyId: string }
   | {

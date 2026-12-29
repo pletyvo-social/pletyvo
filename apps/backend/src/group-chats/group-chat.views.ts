@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { keyRecordViewSchema } from '../e2ee/e2ee.views.js';
-import { messageViewSchema } from '../messages/message.views.js';
+import {
+  messageReactionListSchema,
+  messageViewSchema,
+} from '../messages/message.views.js';
 import { actorSummarySchema } from '../profiles/profile.views.js';
 import { GROUP_LINE_KINDS } from './group-chat.entity.js';
 
@@ -220,6 +223,16 @@ export const groupMessageViewSchema = messageViewSchema
   })
   .meta({ id: 'GroupMessage' });
 export type GroupMessageView = z.infer<typeof groupMessageViewSchema>;
+
+/** `GET`, `PUT` and `DELETE` of a message's reactions. */
+export const groupReactionListSchema = messageReactionListSchema
+  .extend({
+    people: z
+      .array(actorSummarySchema)
+      .describe('Who reacted, also those who have left.'),
+  })
+  .meta({ id: 'GroupReactionList' });
+export type GroupReactionList = z.infer<typeof groupReactionListSchema>;
 
 /** `GET /group-chats/{id}/messages`. */
 export const groupMessagePageSchema = z

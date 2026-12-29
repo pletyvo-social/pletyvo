@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -13,6 +14,7 @@ import {
   type GroupChatNotice,
 } from '../src/group-chats/group-chat.events.js';
 import { GroupMessagesCleanup } from '../src/group-chats/group-messages.cleanup.js';
+import { OpaqueFiles } from '../src/media/opaque-files.js';
 import { PushSubscriptionsService } from '../src/notifications/push-subscriptions.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { Device, type Person } from './support/e2ee-device.js';
@@ -655,6 +657,304 @@ describe('Group chats (e2e)', () => {
       await bob.send(chat, 'Нове');
       expect(await owner.read(chat)).toEqual([`${nameOf(bob)}: Нове`]);
     });
+  });
+
+  describe('deleting, reactions and files', () => {
+    /** What was told of while `work` ran, but for new chat keys. */
+    async function heardOf(work: () => Promise<unknown>) {
+      const heard: GroupChatNotice[] = [];
+      const listen = (notice: GroupChatNotice) => heard.push(notice);
+      t.app.get(EventEmitter2).on(GROUP_CHAT_TOLD, listen);
+      await work();
+      t.app.get(EventEmitter2).off(GROUP_CHAT_TOLD, listen);
+      return heard.filter((notice) => notice.what !== 'key');
+    }
+    const actorId = async (who: GroupDevice) =>
+      (
+        await db().query('SELECT id FROM actors WHERE uri = $1', [
+          who.device.actor,
+        ])
+      )[0].id as string;
+    const linkOf = async (who: GroupDevice, chat: ChatJson, id: string) =>
+      new URL(
+        (await who.get(`/${chat.id}/attachments/${id}`).expect(200)).body.url,
+      ).pathname;
+    const photo = randomBytes(2_000);
+
+    it('deletes a message for everyone, only by who sent it', async () => {
+      const { owner, others, chat } = await groupOf(3);
+      const [bob, carol] = others;
+      const file = await bob.upload(chat, photo);
+      const sent = await bob.send(chat, 'Зайве', [file]);
+      await carol.react(chat, sent, '👍');
+      const link = await linkOf(carol, chat, sent.attachments[0].id);
+      const path = `/${chat.id}/messages/${sent.id}`;
+      // Not even the owner deletes what someone else wrote.
+      for (const other of [owner, carol])
+        expect(code(await other.delete(path).expect(404))).toBe(
+          'MESSAGE_NOT_FOUND',
+        );
+      const late = await person();
+      await add(owner, chat, late);
+
+      const heard = await heardOf(async () => {
+        await bob.delete(path).expect(204);
+        // Again: nothing more happens.
+        await bob.delete(path).expect(204);
+      });
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toMatchObject({ what: 'deleted', messageId: sent.id });
+      expect(heard[0].actorIds).toHaveLength(3);
+      expect(heard[0].actorIds).not.toContain(await actorId(late));
+
+      const row = (await carol.page(chat)).items.find(
+        (one) => one.id === sent.id,
+      )!;
+      expect(row).toMatchObject({
+        ciphertext: null,
+        attachments: [],
+        reactions: [],
+      });
+      expect(row.deletedAt).not.toBeNull();
+      expect((await carol.list())[0].unreadCount).toBe(0);
+      await t.http().get(link).expect(404);
+      expect(
+        code(
+          await carol
+            .put(`${path}/reaction`, await carol.reaction(chat, sent, '👍'))
+            .expect(404),
+        ),
+      ).toBe('MESSAGE_NOT_FOUND');
+      // A line about the group is nobody's to delete.
+      const line = (await owner.page(chat, '?limit=50')).items.find(
+        (one) => one.event && one.mine,
+      )!;
+      await owner.delete(`/${chat.id}/messages/${line.id}`).expect(404);
+    });
+
+    it('keeps one reaction of each person, for those who see the message', async () => {
+      const { owner, others, chat } = await groupOf(2);
+      const [bob] = others;
+      const sent = await owner.send(chat, 'Зустріч о 19:00?');
+      const stale = await bob.reaction(chat, sent, '👎');
+      const heard = await heardOf(async () => {
+        await bob.react(chat, sent, '🤔');
+        await bob.react(chat, sent, '👍');
+      });
+      expect(heard.map((notice) => notice.what)).toEqual([
+        'reacted',
+        'reacted',
+      ]);
+      const both = await owner.react(chat, sent, '🎉');
+      expect(both.items.map((one) => one.mine)).toEqual([false, true]);
+      expect(both.people).toHaveLength(2);
+      expect(await owner.reactions(chat, sent)).toEqual([
+        `${nameOf(bob)} 👍`,
+        `${nameOf(owner)} 🎉`,
+      ]);
+      // Neither unread nor pushed: nobody wrote anything.
+      expect((await owner.list())[0].unreadCount).toBe(0);
+
+      const path = `/${chat.id}/messages/${sent.id}/reaction`;
+      const carol = await person();
+      await add(owner, chat, carol);
+      expect(
+        code(
+          await carol
+            .put(path, await carol.reaction(chat, sent, '👀'))
+            .expect(404),
+        ),
+      ).toBe('MESSAGE_NOT_FOUND');
+      // Under a key from before she joined: as with a message.
+      expect(code(await bob.put(path, stale).expect(409))).toBe(
+        'GROUP_CHAT_STALE',
+      );
+      await bob.delete(path).expect(200);
+      await bob.delete(path).expect(200);
+      expect(await owner.reactions(chat, sent)).toEqual([
+        `${nameOf(owner)} 🎉`,
+      ]);
+      // Who reacted and left is still named.
+      await bob.react(chat, sent, '👍');
+      await bob
+        .post(`/${chat.id}/departures`, await bob.departure(chat, bob.device))
+        .expect(204);
+      expect(
+        (await owner.page(chat, `?limit=50`)).people.map((p) => p.url),
+      ).toContain(bob.device.actor);
+      await (
+        await person()
+      )
+        .get(`/${chat.id}/messages/${sent.id}/reactions`)
+        .expect(404);
+    });
+
+    it('takes each file once, and hands it to those who see its message', async () => {
+      const { owner, others, chat } = await groupOf(2);
+      const [bob] = others;
+      const file = await owner.upload(chat, photo);
+      // Its uploader's alone until a message has it.
+      await owner.get(`/${chat.id}/attachments/${file.id}`).expect(200);
+      expect(
+        code(await bob.get(`/${chat.id}/attachments/${file.id}`).expect(404)),
+      ).toBe('ATTACHMENT_NOT_FOUND');
+      const take = async (who: GroupDevice) =>
+        who.post(
+          `/${chat.id}/messages`,
+          await who.sealed(chat, await who.sendKey(chat), 'Ось', [file]),
+        );
+      expect(code(await take(bob))).toBe('ATTACHMENT_INVALID');
+      const sent = await owner.send(chat, 'Ось', [file]);
+      expect(sent.attachments).toEqual([
+        { id: file.id, ref: file.id, size: expect.any(Number) },
+      ]);
+      expect(code(await take(owner))).toBe('ATTACHMENT_INVALID');
+      expect((await bob.page(chat)).items[0].attachments).toEqual(
+        sent.attachments,
+      );
+      const { body } = await t
+        .http()
+        .get(await linkOf(bob, chat, file.id))
+        .buffer(true)
+        .expect(200);
+      expect(body.length).toBe(sent.attachments[0].size);
+
+      const carol = await person();
+      expect(code(await carol.uploadBytes(chat, photo).expect(404))).toBe(
+        'GROUP_CHAT_UNAVAILABLE',
+      );
+      await add(owner, chat, carol);
+      await carol.get(`/${chat.id}/attachments/${file.id}`).expect(404);
+      expect(code(await bob.uploadBytes(chat, photo).expect(422))).toBe(
+        'ATTACHMENT_INVALID',
+      );
+    });
+
+    it('leaves no file behind: of what expired, was never sent, or a group that is gone', async () => {
+      const { owner, others, chat } = await groupOf(2);
+      const [bob] = others;
+      const cleanup = t.app.get(GroupMessagesCleanup);
+      const expired = await owner.upload(chat, photo);
+      const kept = await bob.upload(chat, photo);
+      const unsent = await bob.upload(chat, photo);
+      const old = await owner.send(chat, 'Старе', [expired]);
+      await bob.send(chat, 'Нове', [kept]);
+      const links = await Promise.all([
+        linkOf(owner, chat, expired.id),
+        linkOf(owner, chat, kept.id),
+        linkOf(bob, chat, unsent.id),
+      ]);
+      const answers = async () =>
+        Promise.all(
+          links.map(async (link) => (await t.http().get(link)).status),
+        );
+      await cleanup.run();
+      expect(await answers()).toEqual([200, 200, 200]);
+      await db().query(
+        'UPDATE group_chat_messages SET expires_at = now() WHERE id = $1',
+        [old.id],
+      );
+      await db().query(
+        `UPDATE group_chat_attachments SET created_at = created_at - interval '25 hours' WHERE id = $1`,
+        [unsent.id],
+      );
+      await cleanup.run();
+      expect(await answers()).toEqual([404, 200, 404]);
+
+      await owner.delete(`/${chat.id}`).expect(204);
+      expect(await answers()).toEqual([404, 404, 404]);
+      const [{ left }] = await db().query(
+        'SELECT count(*)::int AS left FROM group_chat_attachments WHERE id = ANY($1)',
+        [[expired.id, kept.id, unsent.id]],
+      );
+      expect(left).toBe(0);
+    });
+
+    it('tries again to delete a file its storage did not', async () => {
+      const { owner, chat } = await groupOf(1);
+      const file = await owner.upload(chat, photo);
+      const sent = await owner.send(chat, 'Ось', [file]);
+      const link = await linkOf(owner, chat, file.id);
+      const logged = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      const failing = vi
+        .spyOn(t.app.get(OpaqueFiles), 'delete')
+        .mockRejectedValueOnce(new Error('storage is away'));
+      await owner.delete(`/${chat.id}/messages/${sent.id}`).expect(204);
+      expect(failing).toHaveBeenCalled();
+      expect(logged).toHaveBeenCalledOnce();
+      failing.mockRestore();
+      logged.mockRestore();
+      // Nobody gets a link to it meanwhile, not even its sender.
+      await owner.get(`/${chat.id}/attachments/${file.id}`).expect(404);
+      await t.http().get(link).expect(200);
+      await t.app.get(GroupMessagesCleanup).run();
+      await t.http().get(link).expect(404);
+    });
+  });
+
+  it('counts and pushes an invitation, only while it waits', async () => {
+    const [owner, bob, carol] = await Promise.all([
+      person(),
+      person(),
+      person(),
+    ]);
+    const chat = await owner.create();
+    const count = async (who: GroupDevice) =>
+      (
+        await t
+          .http()
+          .get('/api/v1/conversations/unread-count')
+          .set(who.device.person.auth)
+          .expect(200)
+      ).body;
+    await t
+      .http()
+      .put(`/api/v1/blocks/${nameOf(owner)}`)
+      .set(carol.device.person.auth)
+      .expect((res) => expect(res.status).toBeLessThan(300));
+
+    const heard: GroupChatNotice[] = [];
+    const listen = (notice: GroupChatNotice) => heard.push(notice);
+    t.app.get(EventEmitter2).on(GROUP_CHAT_TOLD, listen);
+    await owner.invite(chat, bob.device);
+    await owner.invite(chat, carol.device);
+    t.app.get(EventEmitter2).off(GROUP_CHAT_TOLD, listen);
+    const invitations = heard.filter((notice) => notice.what === 'invited');
+    expect(invitations).toHaveLength(1);
+    const [invited] = invitations;
+    expect(invited).toMatchObject({ chatId: chat.id });
+    // Carol blocked the owner: nothing tells her, not even that there is a chat.
+    const [{ id: carolId }] = await db().query(
+      'SELECT id FROM actors WHERE uri = $1',
+      [carol.device.actor],
+    );
+    expect(heard.flatMap((notice) => notice.actorIds)).not.toContain(carolId);
+    expect(await count(bob)).toEqual({
+      messages: 0,
+      requests: 0,
+      invitations: 1,
+    });
+    expect(await count(carol)).toEqual({ messages: 0, requests: 0 });
+
+    const [target] = invited.push;
+    expect(invited.actorIds).toEqual([target.actorId]);
+    expect(invited.push).toHaveLength(1);
+    const [user] = await db().query(
+      'SELECT id FROM users WHERE actor_id = $1',
+      [target.actorId],
+    );
+    const wanted = () =>
+      t.app.get(PushSubscriptionsService)['groupWanted'](user.id, {
+        chatId: chat.id,
+        messageId: null,
+        preferenceId: target.preferenceId,
+      });
+    expect(await wanted()).toBe(true);
+    await bob.join(chat);
+    expect(await wanted()).toBe(false);
+    expect(await count(bob)).toEqual({ messages: 0, requests: 0 });
   });
 
   it('marks many people’s keys as accepted at once', async () => {

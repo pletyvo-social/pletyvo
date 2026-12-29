@@ -1,24 +1,42 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpStatus,
   Param,
   Post,
   Put,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import {
+  AttachmentUpload,
+  type UploadedBytes,
+} from '../messages/attachment-upload.interceptor.js';
+import {
+  attachmentIdParamSchema,
   type MarkReadInput,
   markReadSchema,
+  messageIdParamSchema,
   type MessagePageQuery,
   messagePageQuerySchema,
 } from '../messages/message.schemas.js';
+import {
+  type AttachmentLink,
+  attachmentLinkSchema,
+  type MessageAttachmentView,
+  messageAttachmentSchema,
+} from '../messages/message.views.js';
 import { ApiRoute } from '../openapi/api-route.js';
-import { MESSAGE_SEND_THROTTLE } from '../rate-limit/rate-limit.module.js';
+import {
+  ATTACHMENT_UPLOAD_THROTTLE,
+  MESSAGE_SEND_THROTTLE,
+} from '../rate-limit/rate-limit.module.js';
 import type { User } from '../users/user.entity.js';
 import {
   chatIdParamSchema,
@@ -32,6 +50,8 @@ import {
   groupTrustSchema,
   type PutGroupProfileInput,
   putGroupProfileSchema,
+  type ReactInGroupInput,
+  reactInGroupSchema,
   type SendGroupMessageInput,
   sendGroupMessageSchema,
 } from './group-chat.schemas.js';
@@ -44,6 +64,8 @@ import {
   groupMessageViewSchema,
   type GroupProfileView,
   groupProfileViewSchema,
+  type GroupReactionList,
+  groupReactionListSchema,
   type GroupRecordList,
   groupRecordListSchema,
 } from './group-chat.views.js';
@@ -53,14 +75,23 @@ import {
   GROUP_STALE,
   NOT_IN_GROUP,
 } from './group-chats.controller.js';
+import { GroupFiles } from './group-files.service.js';
 import { GroupMessagesService } from './group-messages.service.js';
+import { GroupReactions } from './group-reactions.service.js';
 
-/** What is encrypted in a group chat: its keys, its name and its messages. */
+const NO_MESSAGE = {
+  ...NOT_IN_GROUP,
+  MESSAGE_NOT_FOUND: 'No such message the user sees in it, or it was deleted.',
+};
+
+/** What is encrypted in a group chat: its keys, its name, its messages and what goes with them. */
 @Controller('group-chats/:id')
 export class GroupMessagesController {
   constructor(
     private readonly chatKeys: GroupChatKeys,
     private readonly messages: GroupMessagesService,
+    private readonly reactions: GroupReactions,
+    private readonly files: GroupFiles,
   ) {}
 
   @ApiRoute({
@@ -213,6 +244,10 @@ export class GroupMessagesController {
     errors: {
       [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
       [HttpStatus.CONFLICT]: GROUP_STALE,
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        ATTACHMENT_INVALID:
+          'A file doesn’t exist, isn’t the user’s upload for this chat, or is in a message already.',
+      },
     },
   })
   @Can.Anyone()
@@ -224,6 +259,154 @@ export class GroupMessagesController {
     @Body({ schema: sendGroupMessageSchema }) input: SendGroupMessageInput,
   ): Promise<GroupMessageView> {
     return this.messages.send(user, id, input);
+  }
+
+  @ApiRoute({
+    summary: 'Delete a message of a group chat',
+    description:
+      'For everyone; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it; its files and reactions are deleted. Deleting it again changes nothing.',
+    response: { status: HttpStatus.NO_CONTENT, description: 'Deleted.' },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...NOT_IN_GROUP,
+        MESSAGE_NOT_FOUND:
+          'No such message in this chat, or the user didn’t send it.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Delete('messages/:messageId')
+  remove(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+  ): Promise<void> {
+    return this.messages.remove(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'React to a message of a group chat',
+    description:
+      'One emoji, signed and encrypted on the user’s device under a chat key of the members there are now; the server can’t read which. One reaction per person and message: another replaces it. Counts as nothing unread and is pushed to nobody; the open tabs of those who see the message hear `message_reaction`.',
+    response: {
+      description: 'The message’s reactions now.',
+      schema: groupReactionListSchema,
+    },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NO_MESSAGE,
+      [HttpStatus.CONFLICT]: GROUP_STALE,
+    },
+  })
+  @Can.Anyone()
+  @Throttle(MESSAGE_SEND_THROTTLE)
+  @Put('messages/:messageId/reaction')
+  react(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+    @Body({ schema: reactInGroupSchema }) input: ReactInGroupInput,
+  ): Promise<GroupReactionList> {
+    return this.reactions.react(user, id, messageId, input);
+  }
+
+  @ApiRoute({
+    summary: 'Take a reaction in a group chat back',
+    description: 'None to take back changes nothing.',
+    response: {
+      description: 'The message’s reactions now.',
+      schema: groupReactionListSchema,
+    },
+    errors: { [HttpStatus.NOT_FOUND]: NO_MESSAGE },
+  })
+  @Can.Anyone()
+  @Delete('messages/:messageId/reaction')
+  unreact(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+  ): Promise<GroupReactionList> {
+    return this.reactions.unreact(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'Reactions to a message of a group chat',
+    description:
+      'What a `message_reaction` event asks the user’s device to read again.',
+    response: {
+      description: 'The message’s reactions.',
+      schema: groupReactionListSchema,
+    },
+    errors: { [HttpStatus.NOT_FOUND]: NO_MESSAGE },
+  })
+  @Can.Anyone()
+  @Get('messages/:messageId/reactions')
+  reactionsOf(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
+  ): Promise<GroupReactionList> {
+    return this.reactions.list(user, id, messageId);
+  }
+
+  @ApiRoute({
+    summary: 'Upload an encrypted file for a group chat',
+    description:
+      'As `POST /conversations/{id}/attachments`: name its `id` in `attachmentIds` of a message of this chat within a day, or it is deleted. Its key, name and type go inside the message’s ciphertext.',
+    upload: {
+      field: 'file',
+      description:
+        'The encrypted file, as the device made it: up to 25 MiB of content.',
+    },
+    response: {
+      status: HttpStatus.CREATED,
+      description: 'The stored file.',
+      schema: messageAttachmentSchema,
+    },
+    errors: {
+      [HttpStatus.BAD_REQUEST]: { FILE_REQUIRED: 'No `file` field.' },
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.PAYLOAD_TOO_LARGE]: {
+        ATTACHMENT_TOO_LARGE: 'The encrypted file is over 26 220 812 bytes.',
+      },
+      [HttpStatus.UNPROCESSABLE_ENTITY]: {
+        ATTACHMENT_INVALID:
+          'Not an encrypted file: too short, or it doesn’t start as one does.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Throttle(ATTACHMENT_UPLOAD_THROTTLE)
+  @UseInterceptors(AttachmentUpload)
+  @Post('attachments')
+  upload(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @UploadedFile() file: UploadedBytes | undefined,
+  ): Promise<MessageAttachmentView> {
+    return this.files.upload(user, id, file);
+  }
+
+  @ApiRoute({
+    summary: 'Where to download a file of a group chat',
+    description:
+      'The user’s own upload, or a file of a message they see. Nothing but the link is needed to download it.',
+    response: { description: 'The link.', schema: attachmentLinkSchema },
+    errors: {
+      [HttpStatus.NOT_FOUND]: {
+        ...NOT_IN_GROUP,
+        ATTACHMENT_NOT_FOUND: 'No such file the user may have.',
+      },
+    },
+  })
+  @Can.Anyone()
+  @Get('attachments/:attachmentId')
+  file(
+    @CurrentUser() user: User,
+    @Param('id', { schema: chatIdParamSchema }) id: string,
+    @Param('attachmentId', { schema: attachmentIdParamSchema })
+    attachmentId: string,
+  ): Promise<AttachmentLink> {
+    return this.files.link(user, id, attachmentId);
   }
 
   @ApiRoute({

@@ -92,7 +92,7 @@ export class NotificationsController {
       '- `message_deleted`: the message `messageId` of `conversationId` was deleted.',
       '- `message_reaction`: someone reacted to the message `messageId` of `conversationId`, changed or took back their reaction: ask for its reactions again.',
       '- `chat_key`: `conversationId` has one more chat key, `keyId`.',
-      '- `group_chat`: the members or the name of the group chat `conversationId` changed, or the user’s own settings in it; or they are not in it any more. The other events name a group chat in `conversationId` too.',
+      '- `group_chat`: the user was invited to the group chat `conversationId`, or the members or the name of it changed, or the user’s own settings in it; or they are not in it any more. The other events name a group chat in `conversationId` too.',
       '- `chat_request`: someone who needs the user’s consent wrote to them for the first time, in `conversationId`.',
       '- `chat_accepted`: the request `conversationId`, the user’s own or one to them, was accepted and is a chat now.',
       '- `messages_read`: another tab read `conversationId` up to the message `upTo`.',

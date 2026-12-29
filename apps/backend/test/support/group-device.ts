@@ -2,10 +2,15 @@ import { randomUUID } from 'node:crypto';
 import {
   type AccountRecord,
   accountRecordFromJson,
+  type AttachmentRef,
   createGroupKey,
   decryptGroupMessage,
+  decryptGroupReaction,
+  encryptFile,
   encryptGroupMessage,
+  encryptGroupReaction,
   fromBase64Url,
+  generateFileKey,
   groupDepartureToJson,
   groupInviteToJson,
   groupKeyFromJson,
@@ -30,6 +35,7 @@ import type {
   GroupChatView,
   GroupMessagePage,
   GroupMessageView,
+  GroupReactionList,
 } from '../../src/group-chats/group-chat.views.js';
 import type { TestApp } from './app.js';
 import type { Device } from './e2ee-device.js';
@@ -46,6 +52,7 @@ export type ChatJson = Json<GroupChatView>;
 export type DetailsJson = Json<GroupChatDetails>;
 export type PageJson = Json<GroupMessagePage>;
 export type MessageJson = Json<GroupMessageView>;
+export type ReactionsJson = Json<GroupReactionList>;
 
 export const GROUPS = '/api/v1/group-chats';
 
@@ -198,8 +205,7 @@ export class GroupDevice {
 
   private async records(chat: ChatJson, actor: string, keyVersion: number) {
     const record = await this.record(chat, actor, keyVersion);
-    return (version: number) =>
-      version === keyVersion ? record : undefined;
+    return (version: number) => (version === keyVersion ? record : undefined);
   }
 
   /** The body of a new chat key for the members there are now. */
@@ -272,8 +278,86 @@ export class GroupDevice {
     }
   }
 
+  /** Encrypts a file and uploads it for the chat. */
+  async upload(chat: ChatJson, bytes: Uint8Array): Promise<AttachmentRef> {
+    const key = generateFileKey();
+    const { body } = await this.uploadBytes(
+      chat,
+      await encryptFile(key, bytes),
+    ).expect(201);
+    return {
+      id: (body as { ref: string }).ref,
+      key: toBase64Url(key),
+      name: 'photo.jpg',
+      type: 'image/jpeg',
+      size: bytes.length,
+    };
+  }
+
+  uploadBytes(chat: ChatJson, encrypted: Uint8Array) {
+    return this.t
+      .http()
+      .post(`${GROUPS}/${chat.id}/attachments`)
+      .set(this.device.person.auth)
+      .attach('file', Buffer.from(encrypted), 'file');
+  }
+
+  /** The body of a reaction to the message, under the key to send with now. */
+  async reaction(chat: ChatJson, message: MessageJson, emoji: string) {
+    const keyId = await this.sendKey(chat);
+    const ciphertext = await encryptGroupReaction({
+      groupId: chat.groupId,
+      chatKey: this.chatKeys.get(keyId)!,
+      keyId,
+      messageClientId: message.clientId!,
+      messageSender: message.senderUri,
+      reactor: this.holder,
+      emoji,
+      sentAt: new Date().toISOString(),
+    });
+    return { keyId, ciphertext: toBase64Url(ciphertext) };
+  }
+
+  async react(
+    chat: ChatJson,
+    message: MessageJson,
+    emoji: string,
+  ): Promise<ReactionsJson> {
+    const { body } = await this.put(
+      `/${chat.id}/messages/${message.id}/reaction`,
+      await this.reaction(chat, message, emoji),
+    ).expect(200);
+    return body as ReactionsJson;
+  }
+
+  /** Who reacted to the message with what, as this device opens it. */
+  async reactions(chat: ChatJson, message: MessageJson): Promise<string[]> {
+    await this.sendKey(chat);
+    const { items } = await this.page(chat, '?limit=50');
+    const row = items.find((one) => one.id === message.id)!;
+    return Promise.all(
+      row.reactions.map(async (one) => {
+        const { emoji } = await decryptGroupReaction({
+          groupId: chat.groupId,
+          chatKey: this.chatKeys.get(one.keyId)!,
+          keyId: one.keyId,
+          messageClientId: message.clientId!,
+          messageSender: message.senderUri,
+          reactorRecord: await this.record(chat, one.actorUri, 1),
+          ciphertext: fromBase64Url(one.ciphertext),
+        });
+        return `${one.actorUri.split('/').at(-1)} ${emoji}`;
+      }),
+    );
+  }
+
   /** The body of a message under `keyId`, which this device has. */
-  async sealed(chat: ChatJson, keyId: string, text: string) {
+  async sealed(
+    chat: ChatJson,
+    keyId: string,
+    text: string,
+    attachments: AttachmentRef[] = [],
+  ) {
     const clientId = randomUUID();
     const ciphertext = await encryptGroupMessage({
       groupId: chat.groupId,
@@ -286,14 +370,28 @@ export class GroupDevice {
         type: 'text',
         text,
         sentAt: new Date().toISOString(),
-        attachments: [],
+        attachments,
       },
     });
-    return { clientId, keyId, ciphertext: toBase64Url(ciphertext) };
+    return {
+      clientId,
+      keyId,
+      ciphertext: toBase64Url(ciphertext),
+      attachmentIds: attachments.map((file) => file.id),
+    };
   }
 
-  async send(chat: ChatJson, text: string): Promise<MessageJson> {
-    const body = await this.sealed(chat, await this.sendKey(chat), text);
+  async send(
+    chat: ChatJson,
+    text: string,
+    attachments: AttachmentRef[] = [],
+  ): Promise<MessageJson> {
+    const body = await this.sealed(
+      chat,
+      await this.sendKey(chat),
+      text,
+      attachments,
+    );
     return (await this.post(`/${chat.id}/messages`, body).expect(200))
       .body as MessageJson;
   }

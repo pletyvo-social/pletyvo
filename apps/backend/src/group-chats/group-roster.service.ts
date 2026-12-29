@@ -2,7 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  type SelectQueryBuilder,
+} from 'typeorm';
 import { Clock } from '../common/clock.js';
 import { newIdAfter } from '../common/ids.js';
 import type { Env } from '../config/env.schema.js';
@@ -75,6 +79,45 @@ export class GroupRoster {
       members: people.filter((one) => one.state === 'member'),
       me,
     };
+  }
+
+  /** The user's own row; throws unless they are in the chat. */
+  async member(
+    actorId: string,
+    chatId: string,
+    tx: EntityManager = this.db.manager,
+  ): Promise<GroupChatMember> {
+    const me = await tx.findOneBy(GroupChatMember, {
+      chatId,
+      actorId,
+      state: 'member',
+    });
+    if (!me) throw groupUnavailable();
+    return me;
+  }
+
+  /** The messages and lines (`g`) a member sees: from when they joined on, in time. */
+  async visible(
+    actorId: string,
+    chatId: string,
+    tx: EntityManager = this.db.manager,
+  ): Promise<SelectQueryBuilder<GroupChatMessage>> {
+    const { joinedAfter } = await this.member(actorId, chatId, tx);
+    const query = tx
+      .createQueryBuilder(GroupChatMessage, 'g')
+      .where('g.chat_id = :chatId', { chatId })
+      .andWhere('(g.expires_at IS NULL OR g.expires_at > :now)', {
+        now: new Date(this.clock.now()),
+      });
+    if (joinedAfter) query.andWhere('g.id > :joinedAfter', { joinedAfter });
+    return query;
+  }
+
+  /** Those of the members who see the message: it was written after they joined. */
+  seeing(members: readonly GroupChatMember[], messageId: string): string[] {
+    return members
+      .filter(({ joinedAfter }) => !joinedAfter || joinedAfter < messageId)
+      .map((one) => one.actorId);
   }
 
   /** The list of members changed: keys made before take no more messages. */

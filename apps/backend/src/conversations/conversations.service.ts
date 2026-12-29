@@ -28,9 +28,13 @@ import {
   messageSent,
 } from '../federation/federation-outbox.js';
 import { FollowsService } from '../follows/follows.service.js';
-import { UNREAD_IN_GROUP } from '../group-chats/group-unread.js';
+import {
+  INVITED_TO_GROUP,
+  UNREAD_IN_GROUP,
+} from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
+import type { UnreadMessages } from '../messages/message.views.js';
 import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
 import { MAX_ATTACHMENTS } from './conversation-options.js';
@@ -1588,13 +1592,17 @@ export class ConversationsService {
 
   /**
    * What a person hasn't seen: the other people's messages after the last
-   * one read, over accepted conversations, and how many requests wait.
+   * one read, over accepted conversations and group chats, and how many
+   * requests and invitations wait.
    */
-  async unread(
-    viewerActorId: string,
-  ): Promise<{ messages: number; requests: number; groups?: number }> {
+  async unread(viewerActorId: string): Promise<UnreadMessages> {
     const [counts] = await this.db.query<
-      { messages: string; requests: string; groups: number }[]
+      {
+        messages: string;
+        requests: string;
+        groups: number;
+        invitations: number;
+      }[]
     >(
       `SELECT
          (SELECT count(*) FROM conversation_participants p
@@ -1610,13 +1618,17 @@ export class ConversationsService {
             AND ${LISTS.requests}) AS requests,
          (SELECT count(*)::int FROM group_chat_members m
             JOIN group_chat_messages g ON ${UNREAD_IN_GROUP}
-          WHERE m.actor_id = $1 AND NOT m.muted) AS groups`,
+          WHERE m.actor_id = $1 AND NOT m.muted) AS groups,
+         (SELECT count(*)::int FROM group_chat_members m
+            JOIN group_chats c ON ${INVITED_TO_GROUP}
+          WHERE m.actor_id = $1) AS invitations`,
       [viewerActorId, new Date(this.clock.now())],
     );
     return {
       messages: Number(counts.messages) + counts.groups,
       ...(counts.groups ? { groups: counts.groups } : {}),
       requests: Number(counts.requests),
+      ...(counts.invitations ? { invitations: counts.invitations } : {}),
     };
   }
 

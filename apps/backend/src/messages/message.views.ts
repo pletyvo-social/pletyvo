@@ -130,7 +130,7 @@ export const messageReactionViewSchema = z
     ciphertext: z
       .string()
       .describe(
-        'The reaction, encrypted and padded on the device: 284 bytes as base64url.',
+        'The reaction, encrypted and padded on the device, as base64url: 284 bytes, or 3657 in a group chat, where it is signed too.',
       ),
     publishedAt: z.date().describe('When it was given or last changed.'),
   })
@@ -228,18 +228,25 @@ export const unreadMessagesSchema = z
     messages: z
       .number()
       .int()
-      .describe('Unread messages: of accepted conversations, and of group chats the user has not muted.'),
+      .describe(
+        'Unread messages: of accepted conversations, and of group chats the user has not muted.',
+      ),
     groups: z
       .int()
       .positive()
       .optional()
-      .describe(
-        'How many of them are in group chats. Left out when none.',
-      ),
+      .describe('How many of them are in group chats. Left out when none.'),
     requests: z
       .number()
       .int()
       .describe('Requests that wait for the user’s answer.'),
+    invitations: z
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Invitations to group chats that wait for the user’s answer. Left out when none.',
+      ),
   })
   .meta({ id: 'UnreadMessages' });
 export type UnreadMessages = z.infer<typeof unreadMessagesSchema>;

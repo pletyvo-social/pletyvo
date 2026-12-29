@@ -4,8 +4,10 @@ import {
   E2EE_VERSION,
   GROUP_INVITE_PROFILE_BYTES,
   GROUP_PROFILE_BYTES,
+  GROUP_REACTION_CIPHERTEXT_BYTES,
   GROUP_SIGNED_OVERHEAD_BYTES,
   KEM_CIPHERTEXT_BYTES,
+  MAX_ATTACHMENTS,
   MAX_GROUP_MEMBERS,
   PADDING_BUCKETS,
   SIGNATURE_BYTES,
@@ -221,8 +223,26 @@ export const sendGroupMessageSchema = strictObject({
     .describe(
       'The message, signed, encrypted and padded on the device: one of the padded sizes, as base64url.',
     ),
+  attachmentIds: z
+    .array(uuidSchema)
+    .max(MAX_ATTACHMENTS)
+    .default([])
+    .describe(
+      'Encrypted files the user uploaded for this chat, each used by one message.',
+    ),
 });
 export type SendGroupMessageInput = z.infer<typeof sendGroupMessageSchema>;
+
+/** `PUT /group-chats/{id}/messages/{messageId}/reaction`. */
+export const reactInGroupSchema = strictObject({
+  keyId: uuidSchema.describe(
+    'The chat key the reaction is encrypted with: one of the members there are now.',
+  ),
+  ciphertext: bytesSchema(GROUP_REACTION_CIPHERTEXT_BYTES).describe(
+    `The reaction, signed, encrypted and padded on the device: ${GROUP_REACTION_CIPHERTEXT_BYTES} bytes as base64url.`,
+  ),
+});
+export type ReactInGroupInput = z.infer<typeof reactInGroupSchema>;
 
 /** `PUT /group-chats/{id}/notifications`. */
 export const groupNotificationsSchema = strictObject({

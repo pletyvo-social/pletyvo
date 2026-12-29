@@ -12,7 +12,10 @@ import { Clock } from '../common/clock.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
-import { UNREAD_IN_GROUP } from '../group-chats/group-unread.js';
+import {
+  INVITED_TO_GROUP,
+  UNREAD_IN_GROUP,
+} from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { activeAccountWhere } from '../users/account-state.js';
@@ -39,11 +42,12 @@ import { topicOf, WebPushService } from './web-push.service.js';
 
 export const PUSH_QUEUE = 'push';
 
-/** What a group message's push is made from, and checked by again. */
+/** What a push of a group chat is made from, and checked by again. */
 export interface GroupPushSource {
   chatId: string;
-  messageId: string;
-  /** Who wrote. */
+  /** Null: an invitation to the chat. */
+  messageId: string | null;
+  /** Who wrote, or invites. */
   senderActorId: string;
 }
 
@@ -245,8 +249,8 @@ export class PushSubscriptionsService {
   }
 
   /**
-   * Queues the push of a new message in a group chat, for the browsers of
-   * the members it is for. Never throws.
+   * Queues the push of a new message in a group chat, or of an invitation
+   * to one, for the browsers of the people it is for. Never throws.
    */
   async enqueueGroup(
     group: GroupPushSource,
@@ -270,7 +274,9 @@ export class PushSubscriptionsService {
             userId,
             subscriptionId,
           },
-          opts: { jobId: `${group.messageId}_${subscriptionId}` },
+          opts: {
+            jobId: `${group.messageId ?? preferences.get(userId)}_${subscriptionId}`,
+          },
         })),
       );
     } catch (error) {
@@ -284,7 +290,7 @@ export class PushSubscriptionsService {
   /**
    * Whether the member still wants it when it goes out: in the chat, not
    * read yet, messages' pushes on, and the chat not muted, nor muted and
-   * unmuted since.
+   * unmuted since. An invitation: while it waits for their answer.
    */
   private async groupWanted(
     userId: string,
@@ -295,9 +301,11 @@ export class PushSubscriptionsService {
     const rows = await this.db.query<unknown[]>(
       `SELECT 1 FROM users u
          JOIN group_chat_members m ON m.actor_id = u.actor_id AND m.chat_id = $3
-         JOIN group_chat_messages g ON ${UNREAD_IN_GROUP}
          LEFT JOIN notification_settings s ON s.user_id = u.id
-        WHERE u.id = $1 AND g.id = $4 AND m.preference_id = $5 AND NOT m.muted
+        WHERE u.id = $1 AND m.preference_id = $5 AND NOT m.muted
+          AND CASE WHEN $4::uuid IS NULL
+                THEN EXISTS (SELECT 1 FROM group_chats c WHERE ${INVITED_TO_GROUP} AND $2::timestamptz IS NOT NULL)
+                ELSE EXISTS (SELECT 1 FROM group_chat_messages g WHERE g.id = $4 AND ${UNREAD_IN_GROUP}) END
           AND NOT ('message' = ANY(COALESCE(s.muted_types, '{}'::text[])))`,
       [
         userId,
@@ -497,7 +505,7 @@ export class PushSubscriptionsService {
 
   private async groupPush(
     user: User,
-    { chatId, senderActorId }: GroupPushSource,
+    { chatId, messageId, senderActorId }: GroupPushSource,
   ): Promise<PushMessage> {
     const senders = await this.profiles.summaries([senderActorId]);
     return messagePush({
@@ -505,9 +513,12 @@ export class PushSubscriptionsService {
       group: true,
       sender: senders.get(senderActorId),
       body: String(
-        this.i18n.translate('notifications.push.groupMessage', {
-          locale: user.locale,
-        }),
+        this.i18n.translate(
+          messageId === null
+            ? 'notifications.push.groupInvitation'
+            : 'notifications.push.groupMessage',
+          { locale: user.locale },
+        ),
       ),
       unread: await this.unread(user),
       bannedName: this.bannedName(user),

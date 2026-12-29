@@ -1357,7 +1357,7 @@ paths:
         - `message_deleted`: the message `messageId` of `conversationId` was deleted.
         - `message_reaction`: someone reacted to the message `messageId` of `conversationId`, changed or took back their reaction: ask for its reactions again.
         - `chat_key`: `conversationId` has one more chat key, `keyId`.
-        - `group_chat`: the members or the name of the group chat `conversationId` changed, or the user’s own settings in it; or they are not in it any more. The other events name a group chat in `conversationId` too.
+        - `group_chat`: the user was invited to the group chat `conversationId`, or the members or the name of it changed, or the user’s own settings in it; or they are not in it any more. The other events name a group chat in `conversationId` too.
         - `chat_request`: someone who needs the user’s consent wrote to them for the first time, in `conversationId`.
         - `chat_accepted`: the request `conversationId`, the user’s own or one to them, was accepted and is a chat now.
         - `messages_read`: another tab read `conversationId` up to the message `upTo`.
@@ -12992,6 +12992,14 @@ paths:
                   type: string
                   maxLength: 48188
                   pattern: ^[A-Za-z0-9_-]*$
+                attachmentIds:
+                  default: []
+                  description: Encrypted files the user uploaded for this chat, each used by one message.
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
               required:
                 - clientId
                 - keyId
@@ -13032,6 +13040,403 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `ATTACHMENT_INVALID`: A file doesn’t exist, isn’t the user’s upload for this chat, or is in a message already."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-chats/{id}/messages/{messageId}:
+    delete:
+      summary: Delete a message of a group chat
+      description: For everyone; only who sent it may. Its row stays, without the ciphertext, so a device that was away learns of it; its files and reactions are deleted. Deleting it again changes nothing.
+      operationId: groupMessagesRemove
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message in this chat, or the user didn’t send it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-chats/{id}/messages/{messageId}/reaction:
+    put:
+      summary: React to a message of a group chat
+      description: "One emoji, signed and encrypted on the user’s device under a chat key of the members there are now; the server can’t read which. One reaction per person and message: another replaces it. Counts as nothing unread and is pushed to nobody; the open tabs of those who see the message hear `message_reaction`."
+      operationId: groupMessagesReact
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyId:
+                  type: string
+                  format: uuid
+                  description: "The chat key the reaction is encrypted with: one of the members there are now."
+                ciphertext:
+                  description: "The reaction, signed, encrypted and padded on the device: 3657 bytes as base64url."
+                  type: string
+                  minLength: 4876
+                  maxLength: 4876
+                  pattern: ^[A-Za-z0-9_-]*$
+              required:
+                - keyId
+                - ciphertext
+              additionalProperties: false
+      responses:
+        "200":
+          description: The message’s reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the user sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "- `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Take a reaction in a group chat back
+      description: None to take back changes nothing.
+      operationId: groupMessagesUnreact
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The message’s reactions now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the user sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-chats/{id}/messages/{messageId}/reactions:
+    get:
+      summary: Reactions to a message of a group chat
+      description: What a `message_reaction` event asks the user’s device to read again.
+      operationId: groupMessagesReactionsOf
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          required: true
+          in: path
+          description: The message.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The message’s reactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupReactionList"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `MESSAGE_NOT_FOUND`: No such message the user sees in it, or it was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-chats/{id}/attachments:
+    post:
+      summary: Upload an encrypted file for a group chat
+      description: "As `POST /conversations/{id}/attachments`: name its `id` in `attachmentIds` of a message of this chat within a day, or it is deleted. Its key, name and type go inside the message’s ciphertext."
+      operationId: groupMessagesUpload
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "The encrypted file, as the device made it: up to 25 MiB of content."
+              required:
+                - file
+      responses:
+        "201":
+          description: The stored file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageAttachment"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid multipart/form-data.
+            - `FILE_REQUIRED`: No `file` field.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `ATTACHMENT_TOO_LARGE`: The encrypted file is over 26 220 812 bytes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `ATTACHMENT_INVALID`: Not an encrypted file: too short, or it doesn’t start as one does."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/group-chats/{id}/attachments/{attachmentId}:
+    get:
+      summary: Where to download a file of a group chat
+      description: The user’s own upload, or a file of a message they see. Nothing but the link is needed to download it.
+      operationId: groupMessagesFile
+      tags:
+        - GroupMessages
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: The group chat.
+          schema:
+            type: string
+            format: uuid
+        - name: attachmentId
+          required: true
+          in: path
+          description: "The file: the `id` of a `MessageAttachment`."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentLink"
+        "400":
+          description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: |-
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more).
+            - `ATTACHMENT_NOT_FOUND`: No such file the user may have.
           content:
             application/json:
               schema:
@@ -16943,6 +17348,11 @@ components:
         requests:
           type: integer
           description: Requests that wait for the user’s answer.
+        invitations:
+          description: Invitations to group chats that wait for the user’s answer. Left out when none.
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
       required:
         - messages
         - requests
@@ -17103,7 +17513,7 @@ components:
           description: "The chat key it is encrypted with: the one in use when it was given, not necessarily the message’s."
         ciphertext:
           type: string
-          description: "The reaction, encrypted and padded on the device: 284 bytes as base64url."
+          description: "The reaction, encrypted and padded on the device, as base64url: 284 bytes, or 3657 in a group chat, where it is signed too."
         publishedAt:
           description: When it was given or last changed.
           type: string
@@ -17602,6 +18012,23 @@ components:
         - memberKeyVersion
         - createdAt
         - signature
+      additionalProperties: false
+    GroupReactionList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageReaction"
+          description: Oldest first; one per person.
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorSummary"
+          description: Who reacted, also those who have left.
+      required:
+        - items
+        - people
       additionalProperties: false
     PersonPage:
       type: object
