@@ -261,13 +261,10 @@ export class E2eeAccounts {
           keyVersion,
         })),
       }),
-      this.db.getRepository(E2eeTrustMark).find({
-        where: {
-          ownerActorId,
-          subjectActorId: In(wanted.map(({ actor }) => actor.id)),
-        },
-        order: { keyVersion: 'ASC' },
-      }),
+      this.marks(
+        ownerActorId,
+        wanted.map(({ actor }) => actor.id),
+      ),
     ]);
     return wanted.flatMap(({ actor, keyVersion }) => {
       const row = rows.find(
@@ -276,11 +273,27 @@ export class E2eeAccounts {
       if (!row) return [];
       return {
         record: this.recordView(row, actor.uri),
-        marks: marks
-          .filter((one) => one.subjectActorId === actor.id)
-          .map((one) => ({ keyVersion: one.keyVersion, mark: text(one.mark) })),
+        marks: marks.get(actor.id) ?? [],
       };
     });
+  }
+
+  /** The owner's marks about each of these people, by key version. */
+  async marks(
+    ownerActorId: string,
+    subjectActorIds: readonly string[],
+  ): Promise<Map<string, TrustMarkView[]>> {
+    const rows = await this.db.getRepository(E2eeTrustMark).find({
+      where: { ownerActorId, subjectActorId: In([...subjectActorIds]) },
+      order: { keyVersion: 'ASC' },
+    });
+    const marks = new Map<string, TrustMarkView[]>();
+    for (const { subjectActorId, keyVersion, mark } of rows)
+      marks.set(subjectActorId, [
+        ...(marks.get(subjectActorId) ?? []),
+        { keyVersion, mark: text(mark) },
+      ]);
+    return marks;
   }
 
   /** Keeps marks about several people, as `putMark` does for one. */

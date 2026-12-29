@@ -38,6 +38,7 @@ import {
   type GroupChatView,
   groupChatViewSchema,
 } from './group-chat.views.js';
+import { GroupChatsElsewhere } from './group-chats-elsewhere.service.js';
 import { GroupChatsService } from './group-chats.service.js';
 
 export const NOT_IN_GROUP = {
@@ -54,10 +55,16 @@ export const GROUP_KEY_INVALID = {
 };
 const OWNER_ONLY = { FORBIDDEN: 'Only the owner of the group does this.' };
 
-/** Encrypted group chats, and who is in them. */
+/**
+ * Encrypted group chats, and who is in them. What concerns a chat of
+ * another Pletyvo server is asked of that one (GroupChatsElsewhere).
+ */
 @Controller('group-chats')
 export class GroupChatsController {
-  constructor(private readonly chats: GroupChatsService) {}
+  constructor(
+    private readonly chats: GroupChatsService,
+    private readonly elsewhere: GroupChatsElsewhere,
+  ) {}
 
   @ApiRoute({
     summary: 'The user’s group chats and invitations',
@@ -68,8 +75,16 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Get()
-  list(@CurrentUser() user: User): Promise<GroupChatList> {
-    return this.chats.list(user);
+  async list(@CurrentUser() user: User): Promise<GroupChatList> {
+    const [{ items }, others] = await Promise.all([
+      this.chats.list(user),
+      this.elsewhere.list(user),
+    ]);
+    return {
+      items: [...items, ...others].sort(
+        (a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime(),
+      ),
+    };
   }
 
   @ApiRoute({
@@ -105,11 +120,14 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Get(':id')
-  details(
+  async details(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
   ): Promise<GroupChatDetails> {
-    return this.chats.details(user, id);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.details(user, chat)
+      : this.chats.details(user, id);
   }
 
   @ApiRoute({
@@ -197,11 +215,12 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Post(':id/join')
-  join(
+  async join(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
   ): Promise<GroupChatView> {
-    return this.chats.join(user, id);
+    const chat = await this.elsewhere.find(user, id);
+    return chat ? this.elsewhere.join(user, chat) : this.chats.join(user, id);
   }
 
   @ApiRoute({
@@ -223,12 +242,15 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Post(':id/departures')
-  depart(
+  async depart(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: departFromGroupSchema }) input: DepartFromGroupInput,
   ): Promise<void> {
-    return this.chats.depart(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.depart(user, chat, input)
+      : this.chats.depart(user, id, input);
   }
 
   @ApiRoute({
@@ -238,11 +260,14 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Put(':id/notifications')
-  notifications(
+  async notifications(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: groupNotificationsSchema }) input: GroupNotificationsInput,
   ): Promise<void> {
-    return this.chats.notifications(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.notifications(user, chat, input)
+      : this.chats.notifications(user, id, input);
   }
 }

@@ -129,6 +129,9 @@ describe('Group chats with people of other servers, on the owner’s (e2e)', () 
     });
     expect(post.signedBy).toBe(`${alice.device.actor}#main-key`);
 
+    // Every answer says when it was read: later than what was told before.
+    const listed = await bob.get('').expect(200);
+    expect(listed.body.at > invited.at).toBe(true);
     const [waiting] = await bob.list();
     expect(waiting).toMatchObject({ id: chat.id, state: 'invited' });
     expect(waiting.owner.url).toBe(alice.device.actor);

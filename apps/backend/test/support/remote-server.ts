@@ -22,6 +22,12 @@ function signerOf(headers: IncomingHttpHeaders): string | null {
  * runs on localhost, which only the test app may reach
  * (`allowPrivateAddress`).
  */
+/** What a request that isn't a GET is answered (`answer()`): no body, or JSON. */
+export interface Answer {
+  status: number;
+  body?: unknown;
+}
+
 /** An answer of `serveWith()` with a status of its own and a JSON body. */
 export class Reply {
   constructor(
@@ -68,7 +74,7 @@ export class RemoteServer {
       url: URL,
       body: unknown,
       signedBy: string | null,
-    ) => { status: number; body?: unknown }
+    ) => Answer | Promise<Answer>
   >();
   /** Every POST, PUT or DELETE that isn't to an inbox: method, path with query, JSON body, signer's key id. */
   readonly sent: {
@@ -190,10 +196,13 @@ export class RemoteServer {
             body,
             signedBy,
           });
-          const { status, body: reply } = answer(asked, body, signedBy);
-          if (reply === undefined) return void res.writeHead(status).end();
-          res.writeHead(status, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(reply));
+          void Promise.resolve(answer(asked, body, signedBy)).then(
+            ({ status, body: reply }) => {
+              if (reply === undefined) return void res.writeHead(status).end();
+              res.writeHead(status, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify(reply));
+            },
+          );
         });
         return;
       }
@@ -415,7 +424,7 @@ export class RemoteServer {
       url: URL,
       body: unknown,
       signedBy: string | null,
-    ) => { status: number; body?: unknown },
+    ) => Answer | Promise<Answer>,
   ): void {
     this.answers.set(`${method} ${path}`, reply);
   }

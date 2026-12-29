@@ -42,6 +42,7 @@ import { SignerLimits } from '../rate-limit/signer-limits.js';
 import {
   type GroupStandingAnswer,
   groupStandingAnswerSchema,
+  saidAtSchema,
 } from './group-chat-notice.js';
 import {
   chatIdParamSchema,
@@ -65,11 +66,8 @@ import {
   sentGroupFileSchema,
 } from './group-chat.schemas.js';
 import {
-  type GroupChatDetails,
   groupChatDetailsSchema,
-  type GroupChatList,
   groupChatListSchema,
-  type GroupChatView,
   groupChatViewSchema,
   type GroupKeyList,
   groupKeyListSchema,
@@ -119,6 +117,17 @@ const NO_FILE = {
   },
 };
 const STALE = { [HttpStatus.CONFLICT]: GROUP_STALE };
+
+const at = saidAtSchema;
+const listAnswerSchema = groupChatListSchema
+  .extend({ at })
+  .meta({ id: 'GroupChatListAnswer' });
+const detailsAnswerSchema = groupChatDetailsSchema
+  .extend({ at })
+  .meta({ id: 'GroupChatDetailsAnswer' });
+const joinAnswerSchema = z
+  .object({ at, chat: groupChatViewSchema })
+  .meta({ id: 'GroupChatAnswer' });
 
 const fileSizeSchema = z
   .object({ size: z.int().describe('Its encrypted size, in bytes.') })
@@ -177,7 +186,7 @@ export class GroupChatsApiController {
     access: 'public',
     response: {
       description: 'All of them, the latest active first.',
-      schema: groupChatListSchema,
+      schema: listAnswerSchema,
     },
     errors: SIGNED,
   })
@@ -185,15 +194,16 @@ export class GroupChatsApiController {
   async list(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<GroupChatList> {
-    return this.chats.list(viewerOf(await this.signer(req, res)));
+  ): Promise<z.infer<typeof listAnswerSchema>> {
+    const viewer = viewerOf(await this.signer(req, res));
+    return this.api.stamped(() => this.chats.list(viewer));
   }
 
   @ApiRoute({
     summary: 'A group chat and its people, for another server',
     description: BETWEEN_SERVERS,
     access: 'public',
-    response: { description: 'The chat.', schema: groupChatDetailsSchema },
+    response: { description: 'The chat.', schema: detailsAnswerSchema },
     errors: { ...SIGNED, ...NOT_IN },
   })
   @Get('chats/:id')
@@ -201,15 +211,16 @@ export class GroupChatsApiController {
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<GroupChatDetails> {
-    return this.chats.details(viewerOf(await this.signer(req, res)), id);
+  ): Promise<z.infer<typeof detailsAnswerSchema>> {
+    const viewer = viewerOf(await this.signer(req, res));
+    return this.api.stamped(() => this.chats.details(viewer, id));
   }
 
   @ApiRoute({
     summary: 'Join a group chat, for another server',
     description: BETWEEN_SERVERS,
     access: 'public',
-    response: { description: 'The chat.', schema: groupChatViewSchema },
+    response: { description: 'The chat.', schema: joinAnswerSchema },
     errors: { ...SIGNED, ...NOT_IN },
   })
   @Post('chats/:id/join')
@@ -217,8 +228,13 @@ export class GroupChatsApiController {
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<GroupChatView> {
-    return this.chats.join(viewerOf(await this.signer(req, res)), id);
+  ): Promise<z.infer<typeof joinAnswerSchema>> {
+    const viewer = viewerOf(await this.signer(req, res));
+    await this.chats.join(viewer, id);
+    return this.api.stamped(async () => {
+      const { chat } = await this.chats.details(viewer, id);
+      return { chat };
+    });
   }
 
   @ApiRoute({

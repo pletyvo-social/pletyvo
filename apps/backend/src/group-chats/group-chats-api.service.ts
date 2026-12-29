@@ -119,13 +119,22 @@ export class GroupChatsApiService {
     return this.files.upload(viewer, chatId, { buffer });
   }
 
+  /** `read`'s answer, and when it was asked for: what changes meanwhile is later. */
+  async stamped<T extends object>(
+    read: () => Promise<T>,
+  ): Promise<T & { at: string }> {
+    const at = new Date(this.clock.now()).toISOString();
+    return { at, ...(await read()) };
+  }
+
   private async standing(
     { id }: Actor,
     chatId: string,
   ): Promise<GroupStandingAnswer> {
-    const at = new Date(this.clock.now()).toISOString();
-    const now = (await this.chats.standings(chatId, [id])).get(id);
-    if (!now) throw groupUnavailable();
-    return { at, now };
+    return this.stamped(async () => {
+      const now = (await this.chats.standings(chatId, [id])).get(id);
+      if (!now) throw groupUnavailable();
+      return { now };
+    });
   }
 }

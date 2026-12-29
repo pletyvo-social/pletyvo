@@ -33,11 +33,14 @@ export const groupStandingSchema = z.object({
 });
 export type GroupStanding = z.infer<typeof groupStandingSchema>;
 
+/** Every answer between servers that says where the asker stands carries it. */
+export const saidAtSchema = z.iso
+  .datetime()
+  .describe('By this server’s clock: what it told before is older.');
+
 /** What a request that changes only where the asker stands answers. */
 export const groupStandingAnswerSchema = z.object({
-  at: z.iso
-    .datetime()
-    .describe('By this server’s clock: what it told before is older.'),
+  at: saidAtSchema,
   now: groupStandingSchema,
 });
 export type GroupStandingAnswer = z.infer<typeof groupStandingAnswerSchema>;
@@ -62,7 +65,7 @@ export const groupNoticeSchema = z.object({
   // Said by a later version: read as a change, which covers everything.
   what: z.enum(GROUP_NOTICE_KINDS).catch('changed'),
   /** When where they stand was read: a later one replaces it, in whatever order they come. */
-  at: z.iso.datetime(),
+  at: saidAtSchema,
   messageId: idSchema.optional(),
   keyId: idSchema.optional(),
   /** Who wrote or invited: an actor URI. */

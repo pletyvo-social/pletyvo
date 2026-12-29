@@ -13619,7 +13619,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GroupChatList"
+                $ref: "#/components/schemas/GroupChatListAnswer"
         "401":
           description: "- `SIGNATURE_REQUIRED`: The request has no valid HTTP Signature by a person of another server, with an address."
           content:
@@ -13654,7 +13654,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GroupChatDetails"
+                $ref: "#/components/schemas/GroupChatDetailsAnswer"
         "400":
           description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
           content:
@@ -13701,7 +13701,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GroupChat"
+                $ref: "#/components/schemas/GroupChatAnswer"
         "400":
           description: "- `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field."
           content:
@@ -19694,6 +19694,54 @@ components:
       required:
         - items
         - people
+      additionalProperties: false
+    GroupChatListAnswer:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupChat"
+          description: The latest active first.
+        at:
+          type: string
+          format: date-time
+          description: "By this server’s clock: what it told before is older."
+      required:
+        - items
+        - at
+      additionalProperties: false
+    GroupChatDetailsAnswer:
+      type: object
+      properties:
+        chat:
+          $ref: "#/components/schemas/GroupChat"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupMember"
+          description: "The owner first, then as they were invited. To someone invited: the owner and themselves."
+        at:
+          type: string
+          format: date-time
+          description: "By this server’s clock: what it told before is older."
+      required:
+        - chat
+        - members
+        - at
+      additionalProperties: false
+    GroupChatAnswer:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: "By this server’s clock: what it told before is older."
+        chat:
+          $ref: "#/components/schemas/GroupChat"
+      required:
+        - at
+        - chat
       additionalProperties: false
     GroupChatFile:
       type: object

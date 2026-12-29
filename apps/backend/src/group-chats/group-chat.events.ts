@@ -23,7 +23,8 @@ export type GroupChatNotice = { chatId: string; actorIds: string[] } & (
   | {
       what: 'message';
       messageId: string;
-      senderActorId: string;
+      /** Null: someone of another server who can't be read. */
+      senderActorId: string | null;
       push: GroupPushTarget[];
     }
   | {

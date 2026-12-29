@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Clock } from '../common/clock.js';
+import { GroupFilesElsewhere } from './group-files-elsewhere.service.js';
 import { GroupFiles } from './group-files.service.js';
 
 /** Messages deleted per statement. */
@@ -25,6 +26,7 @@ export class GroupMessagesCleanup {
     @InjectDataSource() private readonly db: DataSource,
     private readonly clock: Clock,
     private readonly files: GroupFiles,
+    private readonly filesElsewhere: GroupFilesElsewhere,
   ) {}
 
   @Cron('* * * * *', { name: 'group-messages-cleanup' })
@@ -48,6 +50,7 @@ export class GroupMessagesCleanup {
       if (rows.length < BATCH) break;
     }
     await this.files.sweep();
+    await this.filesElsewhere.sweep();
     if (deleted === 0) return 0;
     await this.db.query(
       `DELETE FROM group_chat_keys k USING group_chats c

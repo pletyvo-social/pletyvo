@@ -75,6 +75,8 @@ import {
   GROUP_STALE,
   NOT_IN_GROUP,
 } from './group-chats.controller.js';
+import { GroupChatsElsewhere } from './group-chats-elsewhere.service.js';
+import { GroupFilesElsewhere } from './group-files-elsewhere.service.js';
 import { GroupFiles } from './group-files.service.js';
 import { GroupMessagesService } from './group-messages.service.js';
 import { GroupReactions } from './group-reactions.service.js';
@@ -84,7 +86,11 @@ const NO_MESSAGE = {
   MESSAGE_NOT_FOUND: 'No such message the user sees in it, or it was deleted.',
 };
 
-/** What is encrypted in a group chat: its keys, its name, its messages and what goes with them. */
+/**
+ * What is encrypted in a group chat: its keys, its name, its messages and
+ * what goes with them. Of a chat of another Pletyvo server it is asked of
+ * that one (GroupChatsElsewhere).
+ */
 @Controller('group-chats/:id')
 export class GroupMessagesController {
   constructor(
@@ -92,6 +98,8 @@ export class GroupMessagesController {
     private readonly messages: GroupMessagesService,
     private readonly reactions: GroupReactions,
     private readonly files: GroupFiles,
+    private readonly elsewhere: GroupChatsElsewhere,
+    private readonly filesElsewhere: GroupFilesElsewhere,
   ) {}
 
   @ApiRoute({
@@ -106,12 +114,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Get('keys')
-  keys(
+  async keys(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Query({ schema: groupKeysQuerySchema }) { ids }: GroupKeysQuery,
   ): Promise<GroupKeyList> {
-    return this.chatKeys.list(user, id, ids);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.keys(user, chat, ids)
+      : this.chatKeys.list(user, id, ids);
   }
 
   @ApiRoute({
@@ -128,12 +139,15 @@ export class GroupMessagesController {
   @Can.Anyone()
   @Throttle(MESSAGE_SEND_THROTTLE)
   @Post('keys')
-  addKey(
+  async addKey(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: groupKeySchema }) input: GroupKeyInput,
   ): Promise<void> {
-    return this.chatKeys.add(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.addKey(user, chat, input)
+      : this.chatKeys.add(user, id, input);
   }
 
   @ApiRoute({
@@ -150,11 +164,14 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Get('profile')
-  profile(
+  async profile(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
   ): Promise<GroupProfileView> {
-    return this.chatKeys.profile(user, id);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.profile(user, chat)
+      : this.chatKeys.profile(user, id);
   }
 
   @ApiRoute({
@@ -171,12 +188,15 @@ export class GroupMessagesController {
   @Can.Anyone()
   @Throttle(MESSAGE_SEND_THROTTLE)
   @Put('profile')
-  putProfile(
+  async putProfile(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: putGroupProfileSchema }) input: PutGroupProfileInput,
   ): Promise<void> {
-    return this.chatKeys.putProfile(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.putProfile(user, chat, input)
+      : this.chatKeys.putProfile(user, id, input);
   }
 
   @ApiRoute({
@@ -188,12 +208,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Post('records')
-  records(
+  async records(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: groupRecordsSchema }) input: GroupRecordsInput,
   ): Promise<GroupRecordList> {
-    return this.chatKeys.records(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.recordsOf(user, chat, input)
+      : this.chatKeys.records(user, id, input);
   }
 
   @ApiRoute({
@@ -211,12 +234,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Put('trust')
-  trust(
+  async trust(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: groupTrustSchema }) input: GroupTrustInput,
   ): Promise<void> {
-    return this.chatKeys.trust(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.trust(user, input)
+      : this.chatKeys.trust(user, id, input);
   }
 
   @ApiRoute({
@@ -228,12 +254,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Get('messages')
-  page(
+  async page(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Query({ schema: messagePageQuerySchema }) query: MessagePageQuery,
   ): Promise<GroupMessagePage> {
-    return this.messages.page(user, id, query);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.page(user, chat, query)
+      : this.messages.page(user, id, query);
   }
 
   @ApiRoute({
@@ -253,12 +282,15 @@ export class GroupMessagesController {
   @Can.Anyone()
   @Throttle(MESSAGE_SEND_THROTTLE)
   @Post('messages')
-  send(
+  async send(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: sendGroupMessageSchema }) input: SendGroupMessageInput,
   ): Promise<GroupMessageView> {
-    return this.messages.send(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.send(user, chat, input)
+      : this.messages.send(user, id, input);
   }
 
   @ApiRoute({
@@ -276,12 +308,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Delete('messages/:messageId')
-  remove(
+  async remove(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
   ): Promise<void> {
-    return this.messages.remove(user, id, messageId);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.remove(user, chat, messageId)
+      : this.messages.remove(user, id, messageId);
   }
 
   @ApiRoute({
@@ -300,13 +335,16 @@ export class GroupMessagesController {
   @Can.Anyone()
   @Throttle(MESSAGE_SEND_THROTTLE)
   @Put('messages/:messageId/reaction')
-  react(
+  async react(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
     @Body({ schema: reactInGroupSchema }) input: ReactInGroupInput,
   ): Promise<GroupReactionList> {
-    return this.reactions.react(user, id, messageId, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.react(user, chat, messageId, input)
+      : this.reactions.react(user, id, messageId, input);
   }
 
   @ApiRoute({
@@ -320,12 +358,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Delete('messages/:messageId/reaction')
-  unreact(
+  async unreact(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
   ): Promise<GroupReactionList> {
-    return this.reactions.unreact(user, id, messageId);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.unreact(user, chat, messageId)
+      : this.reactions.unreact(user, id, messageId);
   }
 
   @ApiRoute({
@@ -340,12 +381,15 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Get('messages/:messageId/reactions')
-  reactionsOf(
+  async reactionsOf(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Param('messageId', { schema: messageIdParamSchema }) messageId: string,
   ): Promise<GroupReactionList> {
-    return this.reactions.list(user, id, messageId);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.reactionsTo(user, chat, messageId)
+      : this.reactions.list(user, id, messageId);
   }
 
   @ApiRoute({
@@ -378,12 +422,15 @@ export class GroupMessagesController {
   @Throttle(ATTACHMENT_UPLOAD_THROTTLE)
   @UseInterceptors(AttachmentUpload)
   @Post('attachments')
-  upload(
+  async upload(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @UploadedFile() file: UploadedBytes | undefined,
   ): Promise<MessageAttachmentView> {
-    return this.files.upload(user, id, file);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.filesElsewhere.upload(user, chat, file)
+      : this.files.upload(user, id, file);
   }
 
   @ApiRoute({
@@ -400,13 +447,16 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Get('attachments/:attachmentId')
-  file(
+  async file(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Param('attachmentId', { schema: attachmentIdParamSchema })
     attachmentId: string,
   ): Promise<AttachmentLink> {
-    return this.files.link(user, id, attachmentId);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.filesElsewhere.link(user, chat, attachmentId)
+      : this.files.link(user, id, attachmentId);
   }
 
   @ApiRoute({
@@ -421,11 +471,14 @@ export class GroupMessagesController {
   })
   @Can.Anyone()
   @Post('read')
-  read(
+  async read(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: markReadSchema }) input: MarkReadInput,
   ): Promise<void> {
-    return this.messages.markRead(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.markRead(user, chat, input)
+      : this.messages.markRead(user, id, input);
   }
 }

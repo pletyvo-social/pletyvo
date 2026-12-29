@@ -18,3 +18,12 @@ export const INVITED_TO_GROUP = `c.id = m.chat_id AND m.state = 'invited'
 export const UNREAD_IN_GROUP = `${VISIBLE_IN_GROUP}
   AND g.kind = 'message' AND g.deleted_at IS NULL AND g.sender_id <> m.actor_id
   AND (m.last_read_message_id IS NULL OR g.id > m.last_read_message_id)`;
+
+/** `remote_group_chats r`: an invitation of another server that waits, and not from someone the person blocked. */
+export const INVITED_ELSEWHERE = `r.standing->>'state' = 'invited'
+  AND NOT EXISTS (SELECT 1 FROM blocks b
+    WHERE b.blocker_actor_id = r.actor_id AND b.blocked_actor_id = r.owner_id)`;
+
+/** `remote_group_chats r`: a chat of another server with something to read, not muted. */
+export const UNREAD_ELSEWHERE = `r.standing->>'state' = 'member'
+  AND NOT (r.standing->>'muted')::boolean AND (r.standing->>'unreadCount')::int > 0`;

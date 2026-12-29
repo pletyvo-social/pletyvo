@@ -29,7 +29,9 @@ import {
 } from '../federation/federation-outbox.js';
 import { FollowsService } from '../follows/follows.service.js';
 import {
+  INVITED_ELSEWHERE,
   INVITED_TO_GROUP,
+  UNREAD_ELSEWHERE,
   UNREAD_IN_GROUP,
 } from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -1618,10 +1620,14 @@ export class ConversationsService {
             AND ${LISTS.requests}) AS requests,
          (SELECT count(*)::int FROM group_chat_members m
             JOIN group_chat_messages g ON ${UNREAD_IN_GROUP}
-          WHERE m.actor_id = $1 AND NOT m.muted) AS groups,
+          WHERE m.actor_id = $1 AND NOT m.muted)
+         + (SELECT COALESCE(sum((r.standing->>'unreadCount')::int), 0)::int
+              FROM remote_group_chats r WHERE r.actor_id = $1 AND ${UNREAD_ELSEWHERE}) AS groups,
          (SELECT count(*)::int FROM group_chat_members m
             JOIN group_chats c ON ${INVITED_TO_GROUP}
-          WHERE m.actor_id = $1) AS invitations`,
+          WHERE m.actor_id = $1)
+         + (SELECT count(*)::int FROM remote_group_chats r
+             WHERE r.actor_id = $1 AND ${INVITED_ELSEWHERE}) AS invitations`,
       [viewerActorId, new Date(this.clock.now())],
     );
     return {

@@ -242,8 +242,8 @@ export class GroupChatsService {
         inviteProfile: profile,
       });
       const others = people.map((one) => one.actorId);
-      await this.roster.pass(tx, chat, others, { what: 'changed' });
-      await this.roster.pass(tx, chat, [target.id], {
+      // One message for a server that has both: who is in is no news there.
+      await this.roster.pass(tx, chat, [...others, target.id], {
         what: 'invited',
         senderId: chat.ownerId,
       });
@@ -326,6 +326,14 @@ export class GroupChatsService {
           { invite },
         );
       }
+      // Another server shows its people the invitation it read.
+      const waiting = people.filter((one) => one.state === 'invited');
+      await this.roster.pass(
+        tx,
+        chat,
+        waiting.map((one) => one.actorId),
+        { what: 'changed' },
+      );
     });
     this.activity.record('group_chat.invites_renewed', {
       userId: user.id ?? undefined,

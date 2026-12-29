@@ -30,6 +30,19 @@ const FILE_MAGIC = Buffer.from(FILE_MAGIC_HEX, 'hex');
 /** Files deleted at once. */
 const BATCH = 100;
 
+/** The bytes of an upload, if they are an encrypted file's: refused otherwise. */
+export function encryptedBytes(file: { buffer: Buffer } | undefined): Buffer {
+  if (!file) throw uploadRequired();
+  const bytes = file.buffer;
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw attachmentTooLarge();
+  if (
+    bytes.length < MIN_ATTACHMENT_BYTES ||
+    !bytes.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
+  )
+    throw uploadInvalid();
+  return bytes;
+}
+
 /** The encrypted files of group chats. */
 @Injectable()
 export class GroupFiles {
@@ -54,14 +67,7 @@ export class GroupFiles {
     file: { buffer: Buffer } | undefined,
   ): Promise<MessageAttachmentView> {
     await this.roster.member(user.actorId, chatId);
-    if (!file) throw uploadRequired();
-    const bytes = file.buffer;
-    if (bytes.length > MAX_ATTACHMENT_BYTES) throw attachmentTooLarge();
-    if (
-      bytes.length < MIN_ATTACHMENT_BYTES ||
-      !bytes.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
-    )
-      throw uploadInvalid();
+    const bytes = encryptedBytes(file);
     const id = newId();
     const storageKey = await this.files.put(bytes);
     try {

@@ -11,6 +11,7 @@ import {
   type ReactionEvent,
 } from '../posts/post.events.js';
 import type { Post } from '../posts/post.entity.js';
+import type { GroupDepartureInput } from '../group-chats/group-chat.schemas.js';
 import type { GroupNoticeContent } from '../group-chats/group-chat-notice.js';
 import type { GroupNotice } from '../groups/group-notice.js';
 
@@ -411,6 +412,8 @@ export function groupNotice(
 /** Topics of encrypted group chats with people of other servers (src/group-chats). */
 export const GROUP_CHAT_TOPICS = {
   told: 'group_chat.told',
+  left: 'group_chat.left',
+  keysReplaced: 'group_chat.keys_replaced',
 } as const;
 
 /**
@@ -498,4 +501,43 @@ function message<P>(
   payload: P,
 ): NewOutboxMessage<P> {
   return { id: newId(), topic, key, payload };
+}
+
+/** Someone here left a chat of another server, or declined, while it was silent. */
+export interface LeftElsewhere {
+  actorId: string;
+  /** The chat's owner, on its server. */
+  ownerId: string;
+  chatId: string;
+  proof: GroupDepartureInput | null;
+}
+
+/** With the deletion of their row, in one transaction. */
+export function leftElsewhere(
+  left: LeftElsewhere,
+): NewOutboxMessage<LeftElsewhere> {
+  return message(
+    GROUP_CHAT_TOPICS.left,
+    `group-chat:${left.chatId} ${left.actorId}`,
+    left,
+  );
+}
+
+/** Someone here started over with new keys: for a server whose group chats they were in. */
+export interface KeysReplacedElsewhere {
+  actorId: string;
+  /** An owner of one of them, on that server. */
+  ownerId: string;
+}
+
+/** One person's go to a server in order: the record sent is the current one. */
+export function keysReplacedElsewhere(
+  domain: string,
+  replaced: KeysReplacedElsewhere,
+): NewOutboxMessage<KeysReplacedElsewhere> {
+  return message(
+    GROUP_CHAT_TOPICS.keysReplaced,
+    `group-chat-keys:${replaced.actorId} ${domain}`,
+    replaced,
+  );
 }

@@ -22,13 +22,13 @@ import { toRemoteActor } from './remote-actor.js';
 import { missingAnswer } from './remote-actor-lookup.js';
 import { SignedFetch } from './signed-fetch.js';
 
-/** The APIs between Pletyvo servers: for groups, and for people. */
-type ServerApi = '/group-members-api' | '/people-api';
+/** The APIs between Pletyvo servers: for groups, for people, and for group chats. */
+type ServerApi = '/group-members-api' | '/people-api' | '/group-chats-api';
 
 /** The other server didn't answer, or not with anything usable. */
 export class Unreachable extends Error {}
 
-/** The most of an answer read: a page of posts with their words. */
+/** The most of an answer read, unless the caller says: a page of posts with their words. */
 const MAX_ANSWER_BYTES = 1024 * 1024;
 
 /**
@@ -38,6 +38,10 @@ const MAX_ANSWER_BYTES = 1024 * 1024;
 const NOT_FOUND: Record<ServerApi, [string, I18nKey]> = {
   '/group-members-api': ['GROUP_NOT_FOUND', 'errors.groups.notFound'],
   '/people-api': ['PROFILE_NOT_FOUND', 'errors.profiles.notFound'],
+  '/group-chats-api': [
+    'GROUP_CHAT_UNAVAILABLE',
+    'errors.groupChat.unavailable',
+  ],
 };
 
 /** A body of JSON, or null when it isn't JSON. */
@@ -90,6 +94,7 @@ export class BetweenServers {
     relayed: Record<string, I18nKey>,
     body?: object,
     timeoutMs?: number,
+    maxBytes = MAX_ANSWER_BYTES,
   ): Promise<z.infer<S>> {
     const as = await this.actors.findById(viewer.actorId);
     if (!as) {
@@ -103,14 +108,14 @@ export class BetweenServers {
         method === 'GET'
           ? await this.signed.get(as, url, {
               accept: 'application/json',
-              maxBytes: MAX_ANSWER_BYTES,
+              maxBytes,
               errorBodies: true,
               timeoutMs,
             })
           : await this.signed.send(as, url, {
               method,
               body,
-              maxBytes: MAX_ANSWER_BYTES,
+              maxBytes,
               errorBodies: true,
               timeoutMs,
             });

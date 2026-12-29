@@ -117,18 +117,39 @@ export class RemoteE2ee {
    * The encrypted file a message of `from` names by `remoteId`, if it is
    * the `size` the message said, and an encrypted file at all.
    */
-  async file(
+  file(
     as: Actor,
     from: Actor,
     remoteId: string,
     size: number,
   ): Promise<Buffer | null> {
-    const body = await this.ask(
+    return this.encrypted(as, at(from, `/e2ee/files/${remoteId}`), size);
+  }
+
+  /** The same for a file of a group chat, from its owner's server. */
+  groupFile(
+    as: Actor,
+    owner: Actor,
+    chatId: string,
+    fileId: string,
+    size: number,
+  ): Promise<Buffer | null> {
+    return this.encrypted(
       as,
-      at(from, `/e2ee/files/${remoteId}`),
-      'application/octet-stream',
+      at(
+        owner,
+        `/group-chats-api/chats/${chatId}/attachments/${fileId}/content`,
+      ),
       size,
     );
+  }
+
+  private async encrypted(
+    as: Actor,
+    url: URL,
+    size: number,
+  ): Promise<Buffer | null> {
+    const body = await this.ask(as, url, 'application/octet-stream', size);
     return body?.length === size &&
       body.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
       ? body

@@ -1,7 +1,12 @@
 import { type RemotePletyvo } from './remote-pletyvo.js';
 import type { Response } from 'supertest';
 import type { TestApp } from './app.js';
-import { type Asked, GroupDevice, type Holder } from './group-device.js';
+import {
+  type Asked,
+  type ChatJson,
+  GroupDevice,
+  type Holder,
+} from './group-device.js';
 import { remoteHandle, signedApi } from './remote-friends.js';
 import type { Received, RemoteServer } from './remote-server.js';
 
@@ -33,7 +38,6 @@ export interface GroupNoticeJson {
   at: string;
   messageId?: string;
   keyId?: string;
-  upTo?: string;
   sender?: string;
   people: { member: string; now: Standing | null }[];
 }
@@ -74,6 +78,11 @@ export class RemoteGroupDevice extends GroupDevice<Holder> {
   }
   override delete(path: string): Asked {
     return this.ask('DELETE', path);
+  }
+
+  /** Between servers a join says when it was read, too. */
+  override async join(chat: ChatJson): Promise<ChatJson> {
+    return (await this.post(`/${chat.id}/join`).expect(200)).body.chat;
   }
 
   private ask(

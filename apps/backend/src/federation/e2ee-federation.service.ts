@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, IsNull, Not } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
 import { ActorsService } from '../actors/actors.service.js';
 import type { Conversation } from '../conversations/conversation.entity.js';
@@ -8,6 +10,7 @@ import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import type { EnvelopeInput } from '../e2ee/e2ee.schemas.js';
 import type { AccountRecordView } from '../e2ee/e2ee.views.js';
 import { FollowsService } from '../follows/follows.service.js';
+import { RemoteGroupFile } from '../group-chats/remote-group-chat.entity.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import type { CatchUpPage, CatchUpQuery } from './e2ee-federation.schemas.js';
 
@@ -26,6 +29,7 @@ export class E2eeFederation {
     private readonly accounts: E2eeAccounts,
     private readonly conversations: ConversationsService,
     private readonly follows: FollowsService,
+    @InjectDataSource() private readonly db: DataSource,
   ) {}
 
   /**
@@ -128,9 +132,16 @@ export class E2eeFederation {
 
   /**
    * Where an encrypted file of a message is stored, for the other person
-   * of its conversation, while the message is there.
+   * of its conversation, while the message is there; or what someone here
+   * uploads for a group chat of `signer`'s, until their server has it.
    */
   async file(signer: Actor, attachmentId: string): Promise<string> {
+    const offered = await this.db.getRepository(RemoteGroupFile).findOneBy({
+      ownerId: signer.id,
+      id: attachmentId,
+      uploaderId: Not(IsNull()),
+    });
+    if (offered) return offered.storageKey;
     const found = await this.conversations.sentFile(attachmentId);
     const storageKey = found?.file.storageKey;
     if (!found || !storageKey) throw new NotFoundException();
