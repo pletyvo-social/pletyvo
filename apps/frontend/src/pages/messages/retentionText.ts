@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import { retentionParts } from '../../lib/messages/retention'
 
 /** How long `value` is, as a sentence names it ("a week", "30 minutes"); null for off or what is no retention. */
-function retentionTime(t: TFunction, value: string): string | null {
+export function retentionTime(t: TFunction, value: string): string | null {
   const parts = retentionParts(value)
   if (!parts || parts.unit === 'off') return null
   if (parts.unit === 'minutes') return t('messages.retention.minutes', { count: parts.count })

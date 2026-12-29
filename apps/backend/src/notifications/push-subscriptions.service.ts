@@ -4,7 +4,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { I18nService } from '@nestjs/i18n';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { Queue } from 'bullmq';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { PostgresRefreshTokenStore } from '../auth/refresh-token.store.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { AppException } from '../common/app.exception.js';
@@ -12,6 +12,12 @@ import { Clock } from '../common/clock.js';
 import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
+import {
+  INVITED_ELSEWHERE,
+  INVITED_TO_GROUP,
+  UNREAD_ELSEWHERE,
+  UNREAD_IN_GROUP,
+} from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { activeAccountWhere } from '../users/account-state.js';
@@ -38,6 +44,15 @@ import { topicOf, WebPushService } from './web-push.service.js';
 
 export const PUSH_QUEUE = 'push';
 
+/** What a push of a group chat is made from, and checked by again. */
+export interface GroupPushSource {
+  chatId: string;
+  /** Null: an invitation to the chat. */
+  messageId: string | null;
+  /** Who wrote, or invites; null for someone who can't be read here. */
+  senderActorId: string | null;
+}
+
 /**
  * What a message's push is made from: ids only. The queue holds nothing of
  * the message itself, not even which one it was.
@@ -53,6 +68,11 @@ export interface MessagePushSource {
 /** One notification for one browser, or one new message for one. */
 export type PushJob =
   | { notificationId: string; subscriptionId: string }
+  | {
+      group: GroupPushSource & { preferenceId: string };
+      userId: string;
+      subscriptionId: string;
+    }
   | { message: MessagePushSource; userId: string; subscriptionId: string };
 
 /**
@@ -231,6 +251,84 @@ export class PushSubscriptionsService {
   }
 
   /**
+   * Queues the push of a new message in a group chat, or of an invitation
+   * to one, for the browsers of the people it is for. Never throws.
+   */
+  async enqueueGroup(
+    group: GroupPushSource,
+    to: { userId: string; preferenceId: string }[],
+  ): Promise<void> {
+    if (!this.webPush.enabled || to.length === 0) return;
+    try {
+      const targets = await this.subscriptions.find({
+        select: { id: true, userId: true },
+        where: { userId: In(to.map(({ userId }) => userId)) },
+      });
+      if (targets.length === 0) return;
+      const preferences = new Map(
+        to.map(({ userId, preferenceId }) => [userId, preferenceId]),
+      );
+      await this.queue.addBulk(
+        targets.map(({ id: subscriptionId, userId }) => ({
+          name: 'push',
+          data: {
+            group: { ...group, preferenceId: preferences.get(userId)! },
+            userId,
+            subscriptionId,
+          },
+          opts: {
+            jobId: `${group.messageId ?? preferences.get(userId)}_${subscriptionId}`,
+          },
+        })),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Queueing a push failed',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Whether the member still wants it when it goes out: in the chat, not
+   * read yet, messages' pushes on, and the chat not muted, nor muted and
+   * unmuted since. An invitation: while it waits for their answer.
+   */
+  private async groupWanted(
+    userId: string,
+    group: Pick<GroupPushSource, 'chatId' | 'messageId'> & {
+      preferenceId: string;
+    },
+  ): Promise<boolean> {
+    const rows = await this.db.query<unknown[]>(
+      `SELECT 1 FROM users u
+         JOIN group_chat_members m ON m.actor_id = u.actor_id AND m.chat_id = $3
+         LEFT JOIN notification_settings s ON s.user_id = u.id
+        WHERE u.id = $1 AND m.preference_id = $5 AND NOT m.muted
+          AND CASE WHEN $4::uuid IS NULL
+                THEN EXISTS (SELECT 1 FROM group_chats c WHERE ${INVITED_TO_GROUP} AND $2::timestamptz IS NOT NULL)
+                ELSE EXISTS (SELECT 1 FROM group_chat_messages g WHERE g.id = $4 AND ${UNREAD_IN_GROUP}) END
+          AND NOT ('message' = ANY(COALESCE(s.muted_types, '{}'::text[])))
+       UNION ALL
+       SELECT 1 FROM users u
+         JOIN remote_group_chats r ON r.actor_id = u.actor_id AND r.chat_id = $3
+         LEFT JOIN notification_settings s ON s.user_id = u.id
+        WHERE u.id = $1 AND r.preference_id = $5
+          -- Which of a chat's messages are read is known to its server alone.
+          AND CASE WHEN $4::uuid IS NULL THEN ${INVITED_ELSEWHERE} ELSE ${UNREAD_ELSEWHERE} END
+          AND NOT ('message' = ANY(COALESCE(s.muted_types, '{}'::text[])))`,
+      [
+        userId,
+        new Date(this.clock.now()),
+        group.chatId,
+        group.messageId,
+        group.preferenceId,
+      ],
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * One job per browser of the person's, for what `about` (a notification
    * or a message) tells; none when `wanted` says no. Never throws.
    */
@@ -289,7 +387,15 @@ export class PushSubscriptionsService {
     }
     let message: PushMessage;
     let urgent: boolean;
-    if ('message' in job) {
+    if ('group' in job) {
+      if (
+        job.userId !== user.id ||
+        !(await this.groupWanted(user.id, job.group))
+      )
+        return 'unneeded';
+      message = await this.groupPush(user, job.group);
+      urgent = true;
+    } else if ('message' in job) {
       // A message is for one person: never to a browser that isn't theirs.
       if (job.userId !== user.id) return 'unneeded';
       message = await this.messagePush(user, job.message);
@@ -402,6 +508,28 @@ export class PushSubscriptionsService {
       conversationId,
       sender: senders.get(senderActorId),
       body: String(body),
+      unread: await this.unread(user),
+      bannedName: this.bannedName(user),
+    });
+  }
+
+  private async groupPush(
+    user: User,
+    { chatId, messageId, senderActorId }: GroupPushSource,
+  ): Promise<PushMessage> {
+    const senders = await this.profiles.summaries([senderActorId ?? []].flat());
+    return messagePush({
+      conversationId: chatId,
+      group: true,
+      sender: senderActorId ? senders.get(senderActorId) : undefined,
+      body: String(
+        this.i18n.translate(
+          messageId === null
+            ? 'notifications.push.groupInvitation'
+            : 'notifications.push.groupMessage',
+          { locale: user.locale },
+        ),
+      ),
       unread: await this.unread(user),
       bannedName: this.bannedName(user),
     });

@@ -27,10 +27,10 @@ const FOR_NOW = (status: number) =>
 /** What a server is: one that takes group members, one that doesn't, or silent. */
 export type PeerStatus = 'yes' | 'no' | 'unknown';
 /** What a Pletyvo server announces in `metadata.pletyvo`. */
-export type PeerCapability = 'groupMembers' | 'profiles';
+export type PeerCapability = 'groupMembers' | 'profiles' | 'groupChats';
 /** What one NodeInfo read says, each as its version, 0 for none; a server that is not Pletyvo has none. */
 type Capabilities = Record<PeerCapability, number>;
-const NONE: Capabilities = { groupMembers: 0, profiles: 0 };
+const NONE: Capabilities = { groupMembers: 0, profiles: 0, groupChats: 0 };
 const USER_AGENT = getUserAgent({ software: `Pletyvo/${SOFTWARE.version}` });
 
 /** `/.well-known/nodeinfo`: where the NodeInfo document is. */
@@ -44,8 +44,10 @@ const NODEINFO_SCHEMAS = [
 
 /**
  * What NodeInfo says of a Pletyvo server: `metadata.pletyvo.groupMembers`
- * (it takes members of groups on other servers) and `profiles` (it answers
- * for its people's profiles); each 1 for this version, later versions count up.
+ * (it takes members of groups on other servers), `profiles` (it answers for
+ * its people's profiles) and `groupChats` (its people take part in encrypted
+ * group chats of other servers); each 1 for this version, later versions
+ * count up.
  */
 const pletyvoSchema = z.object({
   software: z.object({ name: z.literal(SOFTWARE.name) }),
@@ -53,6 +55,7 @@ const pletyvoSchema = z.object({
     pletyvo: z.object({
       groupMembers: z.int().min(1).optional(),
       profiles: z.int().min(1).optional(),
+      groupChats: z.int().min(1).optional(),
     }),
   }),
 });
@@ -168,7 +171,7 @@ export class GroupPeers {
         this.clock.now() +
         (answer === 'unknown'
           ? UNKNOWN_TTL_MS
-          : answer.groupMembers || answer.profiles
+          : answer.groupMembers || answer.profiles || answer.groupChats
             ? YES_TTL_MS
             : NO_TTL_MS);
     });
@@ -207,8 +210,12 @@ export class GroupPeers {
     if (!href || href.origin !== new URL(origin).origin) return NONE;
     const info = pletyvoSchema.safeParse(await this.json(href));
     if (!info.success) return NONE;
-    const { groupMembers, profiles } = info.data.metadata.pletyvo;
-    return { groupMembers: groupMembers ?? 0, profiles: profiles ?? 0 };
+    const { groupMembers, profiles, groupChats } = info.data.metadata.pletyvo;
+    return {
+      groupMembers: groupMembers ?? 0,
+      profiles: profiles ?? 0,
+      groupChats: groupChats ?? 0,
+    };
   }
 
   /**

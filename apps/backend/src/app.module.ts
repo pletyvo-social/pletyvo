@@ -31,6 +31,7 @@ import { PersonasModule } from './personas/personas.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InstanceModule } from './instance/instance.module.js';
 import { MediaModule } from './media/media.module.js';
+import { GroupChatsModule } from './group-chats/group-chats.module.js';
 import { MessagesModule } from './messages/messages.module.js';
 import { FederationBlocksModule } from './federation-blocks/federation-blocks.module.js';
 import { ModerationModule } from './moderation/moderation.module.js';
@@ -91,6 +92,7 @@ import { UsersModule } from './users/users.module.js';
     E2eeModule,
     ConversationsModule,
     MessagesModule,
+    GroupChatsModule,
     PostsModule,
     NotificationsModule,
     FederationModule,

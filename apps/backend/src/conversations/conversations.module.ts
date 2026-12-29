@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActorsModule } from '../actors/actors.module.js';
 import { ClockModule } from '../common/clock.js';
 import { E2eeModule } from '../e2ee/e2ee.module.js';
+import { FederationBlocksModule } from '../federation-blocks/federation-blocks.module.js';
 import { FollowsModule } from '../follows/follows.module.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { MediaModule } from '../media/media.module.js';
@@ -40,6 +41,7 @@ import { MessageRetentionCleanup } from './message-retention.cleanup.js';
       Block,
     ]),
     E2eeModule,
+    FederationBlocksModule,
     FollowsModule,
     ActorsModule,
     ClockModule,

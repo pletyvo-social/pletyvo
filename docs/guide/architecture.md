@@ -9,7 +9,7 @@ The same process answers two kinds of clients:
 | | Client API | Federation |
 | --- | --- | --- |
 | Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
-| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*`, `/people-api/*` |
+| Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*`, `/people-api/*`, `/group-chats-api/*` |
 | Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
 | Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
 | Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
@@ -42,6 +42,7 @@ flowchart TD
   Media --> Instance
   Messages[MessagesModule] --> Federation
   Messages --> Conversations[ConversationsModule]
+  GroupChats[GroupChatsModule] --> Messages
   Federation --> Conversations
   Conversations --> E2ee[E2eeModule]
   Conversations --> Follows
@@ -52,7 +53,7 @@ flowchart TD
   Blocks --> Instance
 ```
 
-The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: no module imports one that imports it, nothing imports `MessagesModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
+The diagram shows the domain modules; arrows point from a module to the modules it imports, leaving out imports already reached through another arrow (`PostsModule`, for one, also imports `ActorsModule`, `MediaModule` and `InstanceModule`). The infrastructure modules are global and listed in the table below. Dependencies go one way: no module imports one that imports it, only `GroupChatsModule` imports `MessagesModule`, and `ActorsModule`, `UsersModule`, `FollowsModule` and `InstanceModule` import no other domain module.
 
 ### Infrastructure
 
@@ -90,6 +91,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `E2eeModule` | `src/e2ee` | `e2ee_accounts`, `e2ee_trust_marks`: people's key records for encrypted messages, and what a person's devices remember of other people's keys | `/e2ee/account*` |
 | `ConversationsModule` | `src/conversations` | `conversations`, `conversation_participants`, `conversation_keys`, `messages`, `message_attachments`, `blocks`: ciphertext, chat requests and blocks, cleanup of unused uploads | none |
 | `MessagesModule` | `src/messages` | Nothing of its own: the client API of encrypted messages | `/e2ee/keys/*`, `/e2ee/trust/*`, `/conversations/*`, `/blocks/*` |
+| `GroupChatsModule` | `src/group-chats` | `group_chats` and the other `group_chat_*` tables, `remote_group_chats`, `remote_group_files`: encrypted group chats, their people, keys, messages and files, here and for people of other servers | `/group-chats/*`, and `/group-chats-api/*` at the root |
 | `ModerationModule` | `src/moderation` | `moderation_actions` (a log), and the moderation columns of `users`: this server's administrators block people for a while (with a reason they read at sign-in), ban and unban them, and verify them. Every route sits in one controller behind `AdminGuard`, which lets only accounts with `role = 'admin'` through; a test fails if a route under `/admin` goes without it | `/admin/*` |
 | `FederationBlocksModule` | `src/federation-blocks` | `blocked_domains`: the servers this one doesn't talk to, by domain (`ru` covers every `*.ru`) or IP address, set by administrators on the Moderation page's Federations tab. `FederationBlocks.isBlocked(host)` answers from Redis (`domain:<host>`, 15 minutes, each answer at the rules version it was read at: a rule change voids every answer at once; this server's own host is never blocked). Checked both ways: an Express middleware ahead of Fedify and Nest refuses (403) a request whose signature's key id is on a blocked host, before the key is fetched; inbox listeners ignore an activity whose actor is; delivery hand-offs leave out blocked recipients; an interceptor on undici's global dispatcher, and a wrapper of the global `fetch` for requests with a dispatcher of their own (Fedify's public fetch pins addresses with its own undici `Agent`), fail every outgoing `fetch` to a blocked host, redirects included; looking up `@name@host` answers `FEDERATION_DOMAIN_BLOCKED`. What is already stored from such a server stays | `/admin/federation/blocks*` |
 
@@ -223,6 +225,18 @@ The layers follow `follows`, `federation` and `friends`: rules below, federation
 What happens in a conversation is emitted as events after the commit, one per local person. `MessageListeners` in `src/notifications` turns them into events on the stream the web app already holds (`message`, `message_deleted`, `chat_key`, `chat_request`, `chat_accepted`, `messages_read`) and into a push that says who wrote and never what.
 
 Encrypted files are stored by `OpaqueFiles` (`src/media`) under `e2ee/`, at a random name with no type, and are never processed. How the two servers talk is in [How two servers talk](./federation#private-messages), the addresses in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md), and the tables in [Database schema](./database#encrypted-messages).
+
+### Group chats
+
+`GroupChatsModule` holds encrypted group chats, from the rules to the routes. It uses `E2eeModule` for key records, `FederationModule` to reach other servers and `MessagesModule` to find people.
+
+- **Who is in a group.** `GroupRoster` makes every change of a group's list of people under a lock of its row, and each change raises the list's number (`group_chats.roster`). A message, a reaction and a new name are taken only under a chat key made for the current number, otherwise the answer is `409 GROUP_CHAT_STALE`: the app then makes a new key and sends again.
+- **Signatures.** Devices sign invitations, departures, keys, names and messages. The backend stores them and checks shapes, sizes, rights and the number, never a signature.
+- **On the group's server.** `GroupChatsController` and `GroupMessagesController` answer people here, `GroupChatsApiController` answers other servers in the name of theirs. Both call the same services, with a `Viewer` whose `id` is null for someone from elsewhere. `GroupChatNotices` tells other servers what happened.
+- **On the server of a person in a group elsewhere.** `GroupChatsElsewhere` relays what they do and answers their list from `remote_group_chats`, which `RemoteGroupChats` and `RemoteGroupChatNotices` (`src/federation`) keep. `GroupFilesElsewhere` passes files on, and `GroupDepartures` says that someone left, or has new keys, trying again for about two hours.
+- **Cleanup.** A job deletes expired messages every minute, with their files and the old chat keys nothing needs any more.
+
+What goes between the servers is in [How two servers talk](./federation#group-chats).
 
 ## Where new features go
 

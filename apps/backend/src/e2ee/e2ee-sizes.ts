@@ -49,3 +49,18 @@ export const MAX_ATTACHMENT_BYTES = 26220812;
 export const MIN_ATTACHMENT_BYTES = 28;
 /** The first bytes of every encrypted file: `PLTV`, then its version. */
 export const FILE_MAGIC_HEX = '504c545601';
+
+/** People in a group chat at most, its owner included. */
+export const MAX_GROUP_MEMBERS = 100;
+/** A group message is a bucket and this much: its author's signature, nonce, tag. */
+export const GROUP_SIGNED_OVERHEAD_BYTES = 3401;
+/** A group reaction: a reaction and its author's signature. */
+export const GROUP_REACTION_CIPHERTEXT_BYTES = 3657;
+/** The sizes a group's sealed name and picture have. */
+export const GROUP_PROFILE_BYTES = [
+  4124, 8220, 16412, 32796, 49180, 65564, 81948,
+] as const;
+/** The same as an invited person gets it: sealed to their own key. */
+export const GROUP_INVITE_PROFILE_BYTES = [
+  5244, 9340, 17532, 33916, 50300, 66684, 83068,
+] as const;

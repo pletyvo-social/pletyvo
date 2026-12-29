@@ -200,15 +200,11 @@ function unpad(padded: Uint8Array): Uint8Array {
 }
 
 /**
- * A message's ciphertext: the payload as JSON, padded to a size bucket so
- * its length says little, under AES-256-GCM with the message's own key.
- * Throws `message_too_long` when the payload does not fit the largest
- * bucket.
+ * The payload as JSON, padded to a size bucket so its length says little:
+ * what gets sealed. Throws `message_too_long` when it does not fit the
+ * largest bucket.
  */
-export async function encryptMessage(
-  input: MessageContext & { payload: MessagePayload },
-): Promise<Bytes> {
-  const { payload } = input;
+export function encodePayload(payload: MessagePayload): Uint8Array {
   const fields = payload as unknown as Record<string, unknown>;
   if (
     !isStickerPayload(fields) &&
@@ -222,7 +218,18 @@ export async function encryptMessage(
   const json = utf8(payloadJson(payload));
   if (json.length > LARGEST_BUCKET - LENGTH_BYTES)
     throw new E2eeError('message_too_long');
-  return seal(messageKey(input), pad(json), boundTo(input));
+  return pad(json);
+}
+
+/**
+ * A message's ciphertext: the padded payload under AES-256-GCM with the
+ * message's own key. Throws as `encodePayload` does.
+ */
+export async function encryptMessage(
+  input: MessageContext & { payload: MessagePayload },
+): Promise<Bytes> {
+  const padded = encodePayload(input.payload);
+  return seal(messageKey(input), padded, boundTo(input));
 }
 
 /**
@@ -235,12 +242,20 @@ export async function encryptMessage(
 export async function decryptMessage(
   input: MessageContext & { ciphertext: Uint8Array },
 ): Promise<MessagePayload> {
-  const failed = () => new E2eeError('decrypt_failed');
   const padded = await open(
     messageKey(input),
     input.ciphertext,
     boundTo(input),
   );
+  return decodePayload(padded);
+}
+
+/**
+ * What `encodePayload` made. Throws `decrypt_failed` for anything else,
+ * `unsupported_version` and `unsupported_type` for what a newer app wrote.
+ */
+export function decodePayload(padded: Uint8Array): MessagePayload {
+  const failed = () => new E2eeError('decrypt_failed');
   let parsed: unknown;
   try {
     parsed = JSON.parse(

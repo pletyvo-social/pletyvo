@@ -10,6 +10,8 @@ export type E2eeErrorCode =
   | 'record_invalid'
   /** A chat key envelope that is malformed, forged or for other people. */
   | 'envelope_invalid'
+  /** What a group's owner or member signed: malformed, forged or for others. */
+  | 'group_invalid'
   /** A chat key wrapped to keys this device no longer has (a reset). */
   | 'wrong_key_version'
   | 'decrypt_failed'

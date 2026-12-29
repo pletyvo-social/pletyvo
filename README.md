@@ -74,7 +74,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 | **Friends** | Friend requests with a note; friends across servers |
 | **Feed** | Chronological feed from friends and groups, filterable by *All / Friends / Groups* |
 | **Groups** | Create and join groups, find them by topic; group page with description, members, moderators and posts; group profiles (personas) to post as, posting as the group, and a pinned post |
-| **Private messages** | End-to-end encrypted chats and files, between Pletyvo servers too; messages deleted after a set time, which either person can change for new messages or turn off |
+| **Private messages** | End-to-end encrypted chats, group chats and files, between Pletyvo servers too; messages deleted after a set time, which either person can change for new messages or turn off |
 | **Search** | People and posts, and people on other servers by their address |
 | **Accounts** | Sign-up and sign-in, sessions with refresh tokens; optional email confirmation and hCaptcha; the colour scheme kept on the account |
 | **Moderation** | Administrators block for a while, ban and verify people of their server; anyone can block a person from messaging them |

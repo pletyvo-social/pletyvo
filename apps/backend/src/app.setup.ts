@@ -3,10 +3,12 @@ import {
   type INestApplication,
   LOG_LEVELS,
   type LogLevel,
+  type RawBodyRequest,
   VersioningType,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Application } from 'express';
+import { json, type Application } from 'express';
+import type { IncomingMessage } from 'node:http';
 import type { Env } from './config/env.schema.js';
 import { blockedSignersMiddleware } from './federation-blocks/blocked-signers.middleware.js';
 import { FederationBlocks } from './federation-blocks/federation-blocks.service.js';
@@ -81,6 +83,18 @@ export function configureApp<T extends INestApplication>(app: T): T {
   // Before Nest's body parsers and middleware: ActivityPub, WebFinger and
   // NodeInfo answered by Fedify, with open CORS (FederationService).
   app.use(app.get(FederationService).middleware());
+  // A chat key sealed for 100 people is about 180 KB, more than the JSON
+  // parser takes everywhere else. Nest looks for parsers by the function's
+  // name, so this one stays wrapped.
+  // It keeps the body as it came too, for what another server signed.
+  const parseGroup = json({
+    limit: '512kb',
+    verify: (req, _res, body) => {
+      (req as RawBodyRequest<IncomingMessage>).rawBody = body;
+    },
+  });
+  for (const path of ['/' + API_PREFIX + '/group-chats', '/group-chats-api'])
+    express.use(path, (req, res, next) => parseGroup(req, res, next));
   // The web app, with cookies (the refresh token).
   app.enableCors({
     origin: config.get('FRONTEND_ORIGIN', { infer: true }),

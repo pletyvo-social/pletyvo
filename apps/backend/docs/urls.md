@@ -60,7 +60,7 @@ addresses one server asks another at are fixed like the rest:
 | A person's key record | `{base}/e2ee/keys/{username}`, with `?version=` for an older key version |
 | A chat key | `{base}/e2ee/chat-keys/{keyId}`, `keyId` as messages name it |
 | What a person sent who asks | `{base}/e2ee/outbox/{username}`, in pages (`?after=`, `?limit=`) |
-| An encrypted file of a message | `{base}/e2ee/files/{id}`, `id` as the message's `attachments` name it |
+| An encrypted file of a message | `{base}/e2ee/files/{id}`, `id` as the message's `attachments` name it; one a person here sends to a group chat elsewhere, for its owner |
 
 A message's address is an id alone, as are those of its activities:
 nothing answers there. A message travels as a `Create` of a `ChatMessage`
@@ -84,6 +84,49 @@ key record's current version is for any signed actor the person has not
 blocked; the rest is for the other person of the conversation alone. Other
 software has none of these addresses, which is what keeps encrypted
 messages between Pletyvo servers: without a key record nothing is ever sent.
+
+## Encrypted group chats with people of other servers
+
+A person of another Pletyvo server can be in an encrypted group chat here.
+Their server says it takes part in NodeInfo
+(`metadata.pletyvo.groupChats: 1`), relays what they ask, signed with their
+key, and this server answers as the group's authority
+(`GroupChatsApiController` in `src/group-chats/`, answered by Nest). The rules
+for a request are those of the next section: an HTTP Signature by the key of a
+person of another server (`401 SIGNATURE_REQUIRED` without one), a body
+covered by `Content-Digest`, no answer kept by a shared cache. A person sees
+only the chats they are in or invited to; any other is
+`404 GROUP_CHAT_UNAVAILABLE`.
+
+| What | Address |
+| --- | --- |
+| The person's group chats here | `GET {base}/group-chats-api/chats` |
+| One with its people | `GET {base}/group-chats-api/chats/{id}` |
+| Join it | `POST {base}/group-chats-api/chats/{id}/join` |
+| Leave it, decline its invitation | `POST {base}/group-chats-api/chats/{id}/departures`, `{"proof"}` |
+| Mute, unmute it | `PUT {base}/group-chats-api/chats/{id}/notifications`, `{"muted"}` |
+| Mark it read | `POST {base}/group-chats-api/chats/{id}/read`, `{"upTo"}` |
+| Its chat keys, a new one | `GET`, `POST {base}/group-chats-api/chats/{id}/keys` |
+| Its encrypted name and picture, the same under a new chat key | `GET`, `PUT {base}/group-chats-api/chats/{id}/profile` |
+| Key records of its people | `POST {base}/group-chats-api/chats/{id}/records`, `{"of"}` |
+| Its messages | `GET {base}/group-chats-api/chats/{id}/messages` (`?before=` or `?after=`, `?limit=`) |
+| Send one | `POST {base}/group-chats-api/chats/{id}/messages` |
+| Delete one's own | `DELETE {base}/group-chats-api/chats/{id}/messages/{messageId}` |
+| React to one, take it back | `PUT`, `DELETE {base}/group-chats-api/chats/{id}/messages/{messageId}/reaction` |
+| The reactions to one | `GET {base}/group-chats-api/chats/{id}/messages/{messageId}/reactions` |
+| Hand it an encrypted file, which this server then fetches | `POST {base}/group-chats-api/chats/{id}/attachments`, `{"id", "size"}` |
+| Whether the person may have a file, the file | `GET {base}/group-chats-api/chats/{id}/attachments/{attachmentId}`, and `/content` below it |
+| The person's new key record, which takes them out of the chats here | `PUT {base}/group-chats-api/record` |
+
+What happens in a chat is told to the servers of its people through the
+outbox (`GroupChatNotices`), as an `Update` by the chat's owner of a
+`ChatMessage` whose `mediaType` is `application/vnd.pletyvo.group-chat+json`.
+Its id is `{owner}#group-chats/{outbox message id}`, and the object's the same
+with `/notice` after it; nothing answers at either. The `content` is JSON
+(`groupNoticeSchema`): what happened, by ids, and where each person of that
+server stands (`null` for someone no longer in it), as of `at`. What goes
+where, and what happens when a server is down, is in
+[How two servers talk](../../../docs/guide/federation.md#group-chats).
 
 ## Members of groups on other servers
 

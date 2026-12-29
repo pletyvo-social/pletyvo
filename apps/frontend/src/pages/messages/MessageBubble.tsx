@@ -3,25 +3,40 @@ import { EmojiGrid } from '../../components/EmojiGrid'
 import { Sheet, SentSticker } from '../../components/Stickers'
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ActorAvatar } from '../../components/ActorAvatar'
+import { ActorLink } from '../../components/ActorLink'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
 import { Menu, type MenuItem } from '../../components/Menu'
 import { keyboardIsOpen } from '../../lib/fitAboveKeyboard'
-import type { MessageAttachment, MessageRow } from '../../lib/messages/api'
+import { conversationPath, type MessageAttachment } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { type FileRef, isInlineImage, previewOf } from '../../lib/messages/files'
 import { formatSize } from '../../lib/messages/format'
+import { groupPath } from '../../lib/messages/groupApi'
 import { countReactions } from '../../lib/reactions'
-import type { Shown, Thread } from '../../lib/messages/thread'
+import type { ChatRow, Shown } from '../../lib/messages/chatThread'
 import { formatClock } from '../../lib/time'
+import { type ActorSummary, actorName, serverOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
+import { type Reactor, WhoReactedDialog } from './WhoReactedDialog'
+
+/** What a message's menu and its "not sent" line do. */
+type Actions = {
+  retry: (clientId: string) => void
+  discard: (clientId: string) => void
+  react: (messageId: string, emoji: string | null) => Promise<void>
+  remove: (messageId: string) => Promise<void>
+}
 
 /**
  * One message: what it says once decrypted, or why it says nothing. Never
  * text that didn't decrypt. With `canReact` (a chat both took up, no
- * block), its menu starts with the quick reactions.
+ * block), its menu starts with the quick reactions. `group`: who wrote it,
+ * to be seen in a group with the first of their messages in a row, and
+ * the people its reactions name.
  */
 export function MessageBubble({
   shown,
@@ -30,17 +45,20 @@ export function MessageBubble({
   remote,
   accepted,
   canReact = false,
+  group,
 }: {
   accepted: boolean
   shown: Shown
-  thread: Thread
+  thread: Actions
   otherName: string
   remote: boolean
   canReact?: boolean
+  group?: { sender: ActorSummary | null; first: boolean; people: ReadonlyMap<string, ActorSummary> }
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const [confirming, setConfirming] = useState(false)
+  const [showingWho, setShowingWho] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   // Where a right click or a tap opened the menu; null: at its ⋯ (a long message's ⋯ may be out of view).
@@ -83,22 +101,24 @@ export function MessageBubble({
         {failed ? (
           <p className={styles.sendError} role="alert">
             {t('messages.bubble.notSent')} {messagingErrorText(outgoing.error, { remote })}{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.retry(outgoing.clientId)}
-            >
-              {t('app.retry')}
-            </button>{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.discard(outgoing.clientId)}
-            >
-              {t('messages.bubble.discard')}
-            </button>
+            <span className={styles.sendActions}>
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.retry(outgoing.clientId)}
+              >
+                {t('app.retry')}
+              </button>{' '}
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.discard(outgoing.clientId)}
+              >
+                {t('messages.bubble.discard')}
+              </button>
+            </span>
           </p>
         ) : (
           <p className={styles.sending} role="status">
@@ -130,6 +150,8 @@ export function MessageBubble({
   const text = said?.text ?? ''
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
+  const reactors: Reactor[] = group ? shown.reactions.map(({ emoji, actorUri = '', mine }) => ({ actor: group.people.get(actorUri) ?? null, emoji, mine })) : []
+  if (reactors.length > 0) items.push({ id: 'who', label: t('reactions.who'), icon: 'smile', onSelect: () => setShowingWho(true) })
   if ((said || sticker) && mine) items.push({ id: 'delete', label: t('messages.bubble.delete'), icon: 'trash', onSelect: () => setConfirming(true) })
   const reactable = canReact && (said !== null || sticker !== null)
   const hasMenu = items.length > 0 || reactable
@@ -151,8 +173,10 @@ export function MessageBubble({
     }
   }
 
+  const named = group?.first && !mine && group.sender
   return (
-    <li className={styles.line} data-mine={mine || undefined}>
+    <li className={styles.line} data-mine={mine || undefined} data-group={group && !mine ? '' : undefined}>
+      {named && <ActorAvatar actor={named} size={28} className={styles.senderAvatar} />}
       <div
         ref={bubble}
         className={styles.bubble}
@@ -198,7 +222,14 @@ export function MessageBubble({
             : undefined
         }
       >
-        <Sender mine={mine} name={otherName} />
+        {named ? (
+          <ActorLink actor={named} className={styles.senderName}>
+            {otherName}
+            {remote && <small> {serverOf(named.handle)}</small>}
+          </ActorLink>
+        ) : (
+          <Sender mine={mine} name={otherName} />
+        )}
         {notice ? (
           <p className={styles.notice}>
             {readout.status === 'waiting' ? <Icon name="clock" size={16} /> : <Icon name="lock" size={16} />}
@@ -209,7 +240,7 @@ export function MessageBubble({
         ) : said ? (
           <>
             {said.text && <MessageText text={said.text} />}
-            {said.attachments.length > 0 && <Attachments conversationId={row.conversationId} row={row} refs={said.attachments as FileRef[]} remote={remote} />}
+            {said.attachments.length > 0 && <Attachments chatPath={group ? groupPath(row.conversationId) : conversationPath(row.conversationId)} row={row} refs={said.attachments as FileRef[]} remote={remote} />}
           </>
         ) : null}
         <span className={styles.meta}>
@@ -249,6 +280,8 @@ export function MessageBubble({
           className={styles.reactions}
           items={countReactions(shown.reactions)}
           onToggle={canReact ? (emoji) => react(emoji === myReaction ? null : emoji) : undefined}
+          who={group && (() => Promise.resolve(reactors.map(({ actor, emoji }) => ({ name: actor ? actorName(actor) : '?', emoji }))))}
+          onWho={group && (() => setShowingWho(true))}
         />
       )}
       {reactError !== null && (
@@ -287,8 +320,9 @@ export function MessageBubble({
           thread.remove(row.id).catch(setError)
         }}
       >
-        <p>{t('messages.bubble.deleteBody', { name: otherName })}</p>
+        <p>{group ? t('groupChats.thread.deleteMessageBody') : t('messages.bubble.deleteBody', { name: otherName })}</p>
       </ConfirmDialog>
+      {group && <WhoReactedDialog open={showingWho} reactors={reactors} onClose={() => setShowingWho(false)} />}
     </li>
   )
 }
@@ -320,7 +354,7 @@ function selectedWithin(element: HTMLElement): boolean {
 }
 
 /** The files a message names: pictures by their previews, the others as tiles. */
-function Attachments({ conversationId, row, refs, remote }: { conversationId: string; row: MessageRow; refs: FileRef[]; remote: boolean }) {
+function Attachments({ chatPath, row, refs, remote }: { chatPath: string; row: ChatRow; refs: FileRef[]; remote: boolean }) {
   const previews = new Map(refs.flatMap((ref) => (previewOf(ref) ? [[previewOf(ref), ref] as const] : [])))
   const stored = (ref: FileRef) => row.attachments.find((attachment) => attachment.ref === ref.id)
   return (
@@ -334,9 +368,9 @@ function Attachments({ conversationId, row, refs, remote }: { conversationId: st
           return (
             <li key={ref.id}>
               {file && preview && previewFile && isInlineImage(ref) ? (
-                <Picture conversationId={conversationId} file={file} fileRef={ref} preview={previewFile} previewRef={preview} remote={remote} />
+                <Picture chatPath={chatPath} file={file} fileRef={ref} preview={previewFile} previewRef={preview} remote={remote} />
               ) : (
-                <FileTile conversationId={conversationId} file={file} fileRef={ref} remote={remote} />
+                <FileTile chatPath={chatPath} file={file} fileRef={ref} remote={remote} />
               )}
             </li>
           )
@@ -355,7 +389,7 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function FileTile({ conversationId, file, fileRef, remote }: { conversationId: string; file?: MessageAttachment; fileRef: FileRef; remote: boolean }) {
+function FileTile({ chatPath, file, fileRef, remote }: { chatPath: string; file?: MessageAttachment; fileRef: FileRef; remote: boolean }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'loading' | { error: unknown }>('idle')
   return (
@@ -370,7 +404,7 @@ function FileTile({ conversationId, file, fileRef, remote }: { conversationId: s
           disabled={state === 'loading'}
           onClick={() => {
             setState('loading')
-            attachmentBlob(conversationId, file, fileRef)
+            attachmentBlob(chatPath, file, fileRef)
               .then((blob) => {
                 save(blob, fileRef.name)
                 setState('idle')
@@ -406,14 +440,14 @@ function useObjectUrl(blob: Blob | null): string | null {
 }
 
 function Picture({
-  conversationId,
+  chatPath,
   file,
   fileRef,
   preview,
   previewRef,
   remote,
 }: {
-  conversationId: string
+  chatPath: string
   file: MessageAttachment
   fileRef: FileRef
   preview: MessageAttachment
@@ -429,14 +463,14 @@ function Picture({
 
   useEffect(() => {
     let live = true
-    attachmentBlob(conversationId, preview, previewRef).then(
+    attachmentBlob(chatPath, preview, previewRef).then(
       (blob) => live && setSmall(blob),
       (cause: unknown) => live && setError(cause),
     )
     return () => {
       live = false
     }
-  }, [conversationId, preview, previewRef, attempt])
+  }, [chatPath, preview, previewRef, attempt])
 
   if (error !== null && !url)
     return (
@@ -463,20 +497,20 @@ function Picture({
       <button type="button" className={styles.picture} onClick={() => setOpen(true)} aria-label={t('messages.file.open', { name: fileRef.name })}>
         {url ? <img src={url} alt={fileRef.name} /> : <span className={styles.picturePlaceholder}>{t('app.loading')}</span>}
       </button>
-      {open && <PictureDialog conversationId={conversationId} file={file} fileRef={fileRef} remote={remote} onClose={() => setOpen(false)} />}
+      {open && <PictureDialog chatPath={chatPath} file={file} fileRef={fileRef} remote={remote} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 /** The whole picture, downloaded and decrypted when asked for. */
 function PictureDialog({
-  conversationId,
+  chatPath,
   file,
   fileRef,
   remote,
   onClose,
 }: {
-  conversationId: string
+  chatPath: string
   file: MessageAttachment
   fileRef: FileRef
   remote: boolean
@@ -492,14 +526,14 @@ function PictureDialog({
   useEffect(() => {
     ref.current?.showModal()
     let live = true
-    attachmentBlob(conversationId, file, fileRef).then(
+    attachmentBlob(chatPath, file, fileRef).then(
       (whole) => live && setBlob(whole),
       (cause: unknown) => live && setError(cause),
     )
     return () => {
       live = false
     }
-  }, [conversationId, file, fileRef])
+  }, [chatPath, file, fileRef])
 
   return (
     <dialog

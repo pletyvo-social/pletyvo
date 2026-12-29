@@ -340,6 +340,7 @@ export function StartOverDialog({ open, onClose }: { open: boolean; onClose: () 
     >
       <p>{t('messages.reset.lostHistory')}</p>
       <p>{t('messages.reset.othersWarned')}</p>
+      <p>{t('messages.reset.groups')}</p>
       <p>{t('messages.reset.recoveryInstead')}</p>
       {error !== null && (
         <p role="alert" className={styles.error}>

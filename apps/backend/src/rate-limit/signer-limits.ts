@@ -3,7 +3,9 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import type { Actor } from '../actors/actor.entity.js';
 import { AppException } from '../common/app.exception.js';
 import {
+  ATTACHMENT_UPLOAD_THROTTLE,
   MEDIA_UPLOAD_THROTTLE,
+  MESSAGE_SEND_THROTTLE,
   PERSONA_CREATE_THROTTLE,
   SEARCH_ADDRESS_THROTTLE,
 } from './rate-limit.module.js';
@@ -31,6 +33,16 @@ export class SignerLimits {
   /** Counts someone the person has looked up by address, as SEARCH_ADDRESS_THROTTLE does here. */
   lookups(signer: Actor): Promise<void> {
     return this.count('lookups', signer, SEARCH_ADDRESS_THROTTLE.default, 1);
+  }
+
+  /** Counts what the person writes in group chats, as MESSAGE_SEND_THROTTLE does here. */
+  messages(signer: Actor): Promise<void> {
+    return this.count('messages', signer, MESSAGE_SEND_THROTTLE.default, 1);
+  }
+
+  /** Counts an encrypted file the person sends, as ATTACHMENT_UPLOAD_THROTTLE does here. */
+  files(signer: Actor): Promise<void> {
+    return this.count('files', signer, ATTACHMENT_UPLOAD_THROTTLE.default, 1);
   }
 
   private async count(

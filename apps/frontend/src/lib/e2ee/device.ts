@@ -45,7 +45,7 @@ import { retentionMinutes } from '../messages/retention'
  * Whether the server took `row` as its sender wrote `payload`: a change of
  * retention with the value sealed in it, anything else with none.
  */
-export function takenAsWritten(row: MessageRow, payload: MessagePayload): boolean {
+export function takenAsWritten(row: Pick<MessageRow, 'retention'>, payload: MessagePayload): boolean {
   const told = retentionMinutes(row.retention)
   return payload.type === 'retention' ? told !== null && told === retentionMinutes(payload.value) : row.retention === null
 }
@@ -57,7 +57,7 @@ export type DeviceServer = Pick<
 >
 
 /** A reaction as this device read it. */
-export type ShownReaction = { emoji: string; mine: boolean }
+export type ShownReaction = { emoji: string; mine: boolean; /** Who gave it, in a group. */ actorUri?: string }
 
 /*
  * One device of a person's: what the web app does with encrypted messages,
@@ -179,6 +179,8 @@ export type Readout =
   | { status: 'unverified' }
   /** It doesn't open: never shown as text. */
   | { status: 'unreadable' }
+  /** No message, but a line about a group. `proven`: signed by who did it, where that takes a signature. */
+  | { status: 'line'; proven: boolean }
 
 export class Device {
   /** Other people's records this device accepted, by actor URI: the newest of each. */
@@ -214,7 +216,8 @@ export class Device {
     return this.secrets.record
   }
 
-  private get holder(): KeyHolder {
+  /** Whose keys to sign and open with. */
+  get holder(): KeyHolder {
     return { actor: this.actor, keyVersion: this.keyVersion, keys: this.keys }
   }
 
@@ -249,7 +252,7 @@ export class Device {
    * this device accepted itself: a server that keeps the marks back can't
    * pass other keys off as a first contact.
    */
-  private standingOf(record: AccountRecord, marks: TrustMark[]): RecordStanding {
+  standingOf(record: AccountRecord, marks: TrustMark[]): RecordStanding {
     const standing = classifyRecord(this.keys.trustKey, record, marks)
     const accepted = this.records.get(record.actor)
     if (standing !== 'first_contact' || !accepted) return standing
@@ -264,6 +267,11 @@ export class Device {
   async trust(handle: string, record: AccountRecord): Promise<void> {
     await this.server.putTrustMark(handle, { keyVersion: record.keyVersion, mark: toBase64Url(makeTrustMark(this.keys.trustKey, record)) })
     this.records.set(record.actor, record)
+  }
+
+  /** Goes by `record` from now on: its mark was kept some other way (a group's). */
+  accepted(record: AccountRecord): void {
+    if ((this.records.get(record.actor)?.keyVersion ?? 0) <= record.keyVersion) this.records.set(record.actor, record)
   }
 
   /** The number the two people compare: null until this device accepted their record. */

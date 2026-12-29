@@ -86,7 +86,8 @@ export type ChatKeyList = {
   missingKeyIds: string[]
 }
 
-export type UnreadMessages = { messages: number; requests: number }
+/** Of `messages`, `groups` are in group chats. `invitations`: to group chats, not answered yet. */
+export type UnreadMessages = { messages: number; requests: number; groups?: number; invitations?: number }
 
 export type Blocked = { actor: ActorSummary; createdAt: string }
 
@@ -155,6 +156,9 @@ export const postMessage = (id: string, body: SendBody) =>
 export const deleteMessage = (id: string, messageId: string) =>
   api<void>(`/conversations/${id}/messages/${messageId}`, { method: 'DELETE' })
 
+/** Where the API has a conversation with one person: its files are under it. */
+export const conversationPath = (id: string) => `/conversations/${id}`
+
 /** Reacts to a message with an emoji sealed on the device: its reactions now. */
 export const reactToMessage = (id: string, messageId: string, body: { keyId: string; ciphertext: string }) =>
   api<MessageReactionList>(`/conversations/${id}/messages/${messageId}/reaction`, { method: 'PUT', body })
@@ -169,8 +173,8 @@ export const markRead = (id: string, upTo: string) => api<void>(`/conversations/
 
 export const unreadMessages = () => api<UnreadMessages>('/conversations/unread-count')
 
-export const attachmentLink = (id: string, attachmentId: string) =>
-  api<{ url: string; size: number }>(`/conversations/${id}/attachments/${attachmentId}`)
+export const attachmentLink = (chatPath: string, attachmentId: string) =>
+  api<{ url: string; size: number }>(`${chatPath}/attachments/${attachmentId}`)
 
 export const listBlocks = (limit: number, cursor?: string) => api<Page<Blocked>>(pageOf('/blocks', limit, cursor))
 

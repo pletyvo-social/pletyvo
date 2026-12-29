@@ -129,6 +129,14 @@
     "notAvailable": "This person hasn't turned on encrypted messages.",
     "keyVersionStale": "The encryption keys in this chat have changed. Reload and try again."
   },
+  "groupChat": {
+    "unavailable": "This group chat isn't available any more, or there's no such person to invite.",
+    "stale": "The group changed meanwhile. Try again.",
+    "full": "A group can have up to {max} people.",
+    "memberExists": "This person is in the group or invited already.",
+    "serverUnsupported": "This person's server doesn't support group chats yet.",
+    "serverSilent": "{server} isn't answering, and this group is kept there."
+  },
   "messages": {
     "conversationNotFound": "This conversation doesn't exist.",
     "withSelf": "You can't start a conversation with yourself.",

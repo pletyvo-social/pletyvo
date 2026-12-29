@@ -3,6 +3,7 @@ import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
+import { enterSends } from '../../lib/enterSends'
 import { isHeic, readHeic } from '../../lib/heic'
 import { insertAtCaret } from '../../lib/insertAtCaret'
 import { changeDraft, draftOf, inTurn, useDraft } from '../../lib/messages/drafts'
@@ -13,9 +14,6 @@ import styles from './Messages.module.css'
 
 /** Longest text a message takes here: well within what one ciphertext holds. */
 export const MESSAGE_MAX = 8000
-
-/** Enter sends on a keyboard; on touch screens it's a new line, and the button sends. */
-const enterSends = () => typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches
 
 type Props = {
   /** Whose draft it is: what isn't sent stays for when the conversation is opened again. */
@@ -44,6 +42,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
   }, [conversationId])
 
   const disabled = disabledReason !== undefined
+  const takesFiles = noFilesReason === undefined
   const canSend = !disabled && !preparing && (text.trim() !== '' || files.length > 0)
 
   const send = () => {
@@ -122,7 +121,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
         </ul>
       )}
       <div className={styles.composerRow}>
-        {noFilesReason === undefined && (
+        {takesFiles && (
           <>
             <button
               type="button"
@@ -160,7 +159,7 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
           onChange={(e) => change({ text: e.target.value })}
           // A pasted picture (a screenshot, say) is attached, as in the post composer; text pastes as text.
           onPaste={(e) => {
-            if (noFilesReason !== undefined) return
+            if (!takesFiles) return
             const pictures = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
             if (pictures.length === 0) return
             e.preventDefault()

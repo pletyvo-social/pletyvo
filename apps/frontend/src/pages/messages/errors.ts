@@ -2,6 +2,7 @@ import { E2eeError } from '@pletyvo/e2ee'
 import i18n from '../../i18n'
 import { ApiError, errorText } from '../../lib/api'
 import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
+import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
 import type { ConversationState } from '../../lib/messages/api'
 
 /*
@@ -10,6 +11,10 @@ import type { ConversationState } from '../../lib/messages/api'
  */
 
 const CODES: Record<string, string> = {
+  GROUP_CHAT_STALE: 'groupChats.errors.stale',
+  GROUP_CHAT_UNAVAILABLE: 'groupChats.errors.unavailable',
+  GROUP_CHAT_FULL: 'groupChats.errors.full',
+  GROUP_CHAT_MEMBER_EXISTS: 'groupChats.errors.memberExists',
   STICKER_UNAVAILABLE: 'stickers.locked',
   E2EE_SETUP_REQUIRED: 'messages.errors.setupRequired',
   PROFILE_NOT_FOUND: 'messages.errors.nobody',
@@ -32,6 +37,10 @@ export function messagingErrorText(error: unknown, { remote = false, typedServer
   const t = i18n.t.bind(i18n) as (key: string) => string
   if (error instanceof KeysChangedError) return t('messages.errors.keysChanged')
   if (error instanceof ForgedRecordError) return t('messages.errors.forged')
+  if (error instanceof ForgedRosterError) return t('groupChats.errors.forged')
+  if (error instanceof MembershipChangedError)
+    return t(`groupChats.errors.${error.state === 'member' ? 'joined' : 'invitedAgain'}${error.own ? 'Own' : ''}`)
+  if (error instanceof NoGroupNameError) return t('groupChats.errors.noName')
   if (error instanceof OwnKeysReplacedError) return t('messages.errors.ownKeysReplaced')
   if (error instanceof E2eeError) return t(error.code === 'file_too_large' ? 'messages.errors.tooLarge' : 'messages.errors.encryption')
   if (error instanceof ApiError) {

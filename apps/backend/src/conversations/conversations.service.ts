@@ -27,9 +27,17 @@ import {
   messageDeleted,
   messageSent,
 } from '../federation/federation-outbox.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { FollowsService } from '../follows/follows.service.js';
+import {
+  INVITED_ELSEWHERE,
+  INVITED_TO_GROUP,
+  UNREAD_ELSEWHERE,
+  UNREAD_IN_GROUP,
+} from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
 import { OpaqueFiles } from '../media/opaque-files.js';
+import type { UnreadMessages } from '../messages/message.views.js';
 import { Block } from './block.entity.js';
 import { ConversationKey } from './conversation-key.entity.js';
 import { MAX_ATTACHMENTS } from './conversation-options.js';
@@ -243,6 +251,7 @@ export class ConversationsService {
     private readonly outbox: Outbox<EntityManager>,
     private readonly files: OpaqueFiles,
     private readonly config: ConfigService<Env, true>,
+    private readonly blockedServers: FederationBlocks,
   ) {}
 
   /**
@@ -1587,13 +1596,19 @@ export class ConversationsService {
 
   /**
    * What a person hasn't seen: the other people's messages after the last
-   * one read, over accepted conversations, and how many requests wait.
+   * one read, over accepted conversations and group chats, and how many
+   * requests and invitations wait.
    */
-  async unread(
-    viewerActorId: string,
-  ): Promise<{ messages: number; requests: number }> {
+  async unread(viewerActorId: string): Promise<UnreadMessages> {
     const [counts] = await this.db.query<
-      { messages: string; requests: string }[]
+      {
+        messages: string;
+        requests: string;
+        groups: number;
+        invitations: number;
+        /** In groups of other servers, by whose they are. */
+        elsewhere: { owner: string; groups: number; invitations: number }[];
+      }[]
     >(
       `SELECT
          (SELECT count(*) FROM conversation_participants p
@@ -1606,12 +1621,35 @@ export class ConversationsService {
          (SELECT count(*) FROM conversation_participants p
             JOIN conversations c ON c.id = p.conversation_id
           WHERE p.actor_id = $1 AND p.last_message_id IS NOT NULL
-            AND ${LISTS.requests}) AS requests`,
-      [viewerActorId],
+            AND ${LISTS.requests}) AS requests,
+         (SELECT count(*)::int FROM group_chat_members m
+            JOIN group_chat_messages g ON ${UNREAD_IN_GROUP}
+          WHERE m.actor_id = $1 AND NOT m.muted) AS groups,
+         (SELECT count(*)::int FROM group_chat_members m
+            JOIN group_chats c ON ${INVITED_TO_GROUP}
+          WHERE m.actor_id = $1) AS invitations,
+         (SELECT COALESCE(json_agg(e), '[]') FROM (
+            SELECT o.uri AS owner,
+                COALESCE(sum((r.standing->>'unreadCount')::int)
+                  FILTER (WHERE ${UNREAD_ELSEWHERE}), 0) AS groups,
+                (count(*) FILTER (WHERE ${INVITED_ELSEWHERE}))::int AS invitations
+              FROM remote_group_chats r JOIN actors o ON o.id = r.owner_id
+             WHERE r.actor_id = $1 GROUP BY o.uri) e) AS elsewhere`,
+      [viewerActorId, new Date(this.clock.now())],
     );
+    let { groups, invitations } = counts;
+    for (const there of counts.elsewhere) {
+      if (!there.groups && !there.invitations) continue;
+      // Not shown either (GroupChatsElsewhere): nobody could read them.
+      if (await this.blockedServers.isBlockedUrl(there.owner)) continue;
+      groups += there.groups;
+      invitations += there.invitations;
+    }
     return {
-      messages: Number(counts.messages),
+      messages: Number(counts.messages) + groups,
+      ...(groups ? { groups } : {}),
       requests: Number(counts.requests),
+      ...(invitations ? { invitations } : {}),
     };
   }
 
