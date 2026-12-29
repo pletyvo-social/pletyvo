@@ -25,15 +25,16 @@ export class ServerRules {
 
   /** Puts `rules` in place of the ones before; the same ones again change and log nothing. */
   async replace(admin: User, rules: string[]): Promise<void> {
-    const changed = (await this.settings.query(
+    // The rules before, null when nobody had written any yet; no row when they are the same.
+    const [replaced] = (await this.settings.query(
       `INSERT INTO instance_settings (rules) VALUES ($1)
        ON CONFLICT ON CONSTRAINT instance_settings_pkey
          DO UPDATE SET rules = EXCLUDED.rules
          WHERE instance_settings.rules <> EXCLUDED.rules
-       RETURNING singleton`,
+       RETURNING old.rules AS before`,
       [rules],
-    )) as unknown[];
-    if (changed.length > 0)
+    )) as { before: string[] | null }[];
+    if (replaced && (replaced.before || rules.length > 0))
       this.activity.record('moderation.rules_updated', {
         userId: admin.id,
         actorId: admin.actorId,

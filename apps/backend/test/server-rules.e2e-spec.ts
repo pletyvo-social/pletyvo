@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { ActivityLog } from '../src/common/activity-log.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 
 type Person = Awaited<ReturnType<typeof registerUser>>;
@@ -48,6 +49,25 @@ describe('Server rules (e2e)', () => {
     const res = await put(person, { rules: ['Mine.'] }).expect(403);
     expect(res.body.errorCode).toBe('ADMIN_ONLY');
     expect(await published()).toEqual([]);
+  });
+
+  it('logs a change of the rules, and only that', async () => {
+    const record = vi.spyOn(t.app.get(ActivityLog), 'record');
+    const logged = async (rules: string[]) => {
+      record.mockClear();
+      await put(admin, { rules }).expect(200);
+      return record.mock.calls.map(([event]) => event);
+    };
+    try {
+      // None before, none after.
+      expect(await logged([])).toEqual([]);
+      expect(await logged(['First.'])).toEqual(['moderation.rules_updated']);
+      expect(await logged(['First.'])).toEqual([]);
+      expect(await logged([])).toEqual(['moderation.rules_updated']);
+      expect(await logged([])).toEqual([]);
+    } finally {
+      record.mockRestore();
+    }
   });
 
   it('publishes them to everyone, in order, each on one line', async () => {
