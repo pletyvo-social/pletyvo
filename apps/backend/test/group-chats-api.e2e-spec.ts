@@ -10,6 +10,7 @@ import {
   toBase64Url,
 } from '@pletyvo/e2ee';
 import { DataSource } from 'typeorm';
+import { GroupRoster } from '../src/group-chats/group-roster.service.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
 import { Device, type Person } from './support/e2ee-device.js';
 import { type ChatJson, GroupDevice } from './support/group-device.js';
@@ -336,6 +337,12 @@ describe('Group chats with people of other servers, on the owner’s (e2e)', () 
     const other = new RemotePletyvo(servers[0]);
     // Another person's record is not theirs to replace.
     expect((await put(accountRecordToJson(other.record))).status).toBe(400);
+    // Not done, so not said to be: their server says it again.
+    const settle = vi
+      .spyOn(t.app.get(GroupRoster), 'settle')
+      .mockRejectedValueOnce(new Error('the database is away'));
+    expect((await put(accountRecordToJson(pletyvo.record))).status).toBe(500);
+    settle.mockRestore();
     expect((await put(accountRecordToJson(pletyvo.record))).status).toBe(204);
 
     expect((await alice.read(chat)).at(-1)).toBe('(actor new_keys)');

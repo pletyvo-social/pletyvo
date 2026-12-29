@@ -257,14 +257,19 @@ export class GroupRoster {
     this.tell({ chatId, actorIds, what: 'changed' });
   }
 
+  /** `settle()` for every chat someone is in or invited to. */
+  async settleAll(actorId: string): Promise<void> {
+    const rows = await this.db.getRepository(GroupChatMember).find({
+      select: { chatId: true },
+      where: { actorId },
+    });
+    for (const { chatId } of rows) await this.settle(chatId);
+  }
+
   @OnEvent(E2EE_KEYS_REPLACED)
   async keysReplaced({ actorId }: KeysReplacedEvent): Promise<void> {
     try {
-      const rows = await this.db.getRepository(GroupChatMember).find({
-        select: { chatId: true },
-        where: { actorId },
-      });
-      for (const { chatId } of rows) await this.settle(chatId);
+      await this.settleAll(actorId);
     } catch (error) {
       this.logger.error(
         'Taking a person with new keys out of their group chats failed',

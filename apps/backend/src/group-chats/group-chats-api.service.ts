@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import type { Actor } from '../actors/actor.entity.js';
-import { Clock } from '../common/clock.js';
 import type { Viewer } from '../common/viewer.js';
 import { uploadInvalid } from '../conversations/conversation.errors.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
@@ -23,6 +22,7 @@ import { GroupChatsService } from './group-chats.service.js';
 import { GroupFiles } from './group-files.service.js';
 import { GroupMessagesService } from './group-messages.service.js';
 import { GroupRoster } from './group-roster.service.js';
+import { GroupStamps } from './group-stamps.js';
 
 /** Someone of another server, as the services of group chats take them. */
 export const viewerOf = (signer: Actor): Viewer => ({
@@ -46,7 +46,7 @@ export class GroupChatsApiService {
     private readonly accounts: E2eeAccounts,
     private readonly remote: RemoteE2ee,
     private readonly limits: SignerLimits,
-    private readonly clock: Clock,
+    private readonly stamps: GroupStamps,
   ) {}
 
   /** They go, by their own word: nobody of another server owns a chat here. */
@@ -95,7 +95,8 @@ export class GroupChatsApiService {
     )
       throw groupUnavailable();
     await this.accounts.storeRemote(signer, record);
-    await this.roster.keysReplaced({ actorId: signer.id });
+    // Failed, it is not answered as done: their server says it again.
+    await this.roster.settleAll(signer.id);
   }
 
   /** Reads a file they encrypted for the chat from their server, and keeps it. */
@@ -123,7 +124,7 @@ export class GroupChatsApiService {
   async stamped<T extends object>(
     read: () => Promise<T>,
   ): Promise<T & { at: string }> {
-    const at = new Date(this.clock.now()).toISOString();
+    const at = this.stamps.next();
     return { at, ...(await read()) };
   }
 

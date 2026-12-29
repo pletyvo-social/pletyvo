@@ -13,11 +13,13 @@ import {
   WRAPPED_KEY_BYTES,
 } from '../src/e2ee/e2ee-sizes.js';
 import { FederationBlocks } from '../src/federation-blocks/federation-blocks.service.js';
+import { RemoteGroupChats } from '../src/federation/remote-group-chats.js';
 import {
   GROUP_CHAT_TOLD,
   type GroupChatNotice,
 } from '../src/group-chats/group-chat.events.js';
 import { GroupMessagesCleanup } from '../src/group-chats/group-messages.cleanup.js';
+import { OpaqueFiles } from '../src/media/opaque-files.js';
 import { PushSubscriptionsService } from '../src/notifications/push-subscriptions.service.js';
 import type { User } from '../src/users/user.entity.js';
 import { createTestApp, registerUser, type TestApp } from './support/app.js';
@@ -212,6 +214,60 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     await home.tell([{ member: bob.uri, now: null }]);
     await until(async () => (await bob.chats()).length === 0);
     expect(await bob.unread()).toEqual({ messages: 0, requests: 0 });
+  });
+
+  it('counts as many unread messages as servers say there are', async () => {
+    const { bob, home } = await joined();
+    const other = new RemoteGroupHome(t, home.server);
+    await other.invite(bob.uri);
+    await until(async () => (await bob.chats()).length === 2);
+    const most = 2_147_483_647;
+    heard.splice(0);
+    for (const one of [home, other])
+      await one.tell([
+        { member: bob.uri, now: one.standing({ unreadCount: most }) },
+      ]);
+    await until(async () => heard.length === 2);
+    expect((await bob.unread()).groups).toBe(2 * most);
+  });
+
+  it('pushes an invitation though another person’s can’t be read yet', async () => {
+    const [bob, carol] = await Promise.all([someone(), someone()]);
+    const home = new RemoteGroupHome(t, await server());
+    let reads = 0;
+    home.serve('', () =>
+      reads++ === 0
+        ? {
+            at: new Date().toISOString(),
+            chat: home.chat(home.invited()),
+            members: [],
+          }
+        : refusal(503, 'DOWN'),
+    );
+    const tell = () =>
+      home.tell(
+        [bob, carol].map((one) => ({ member: one.uri, now: home.invited() })),
+        { what: 'invited', sender: home.server.actorId },
+      );
+    await tell();
+    await until(async () => reads > 1);
+    const id = await actorId(bob.uri);
+    await until(async () => heard.length > 0);
+    expect(heard[0]).toMatchObject({
+      what: 'invited',
+      actorIds: [id],
+      push: [{ actorId: id }],
+    });
+    // Taken again, as when it is tried once more: no news to the first.
+    home.serveChat(home.invited());
+    await tell();
+    const other = await actorId(carol.uri);
+    await until(async () =>
+      heard.some((one) => one.what === 'invited' && one.actorIds[0] === other),
+    );
+    expect(
+      heard.filter((one) => one.what === 'invited' && one.actorIds[0] === id),
+    ).toHaveLength(1);
   });
 
   it('takes no word of a group from anyone but its owner', async () => {
@@ -493,6 +549,31 @@ describe('Group chats of other servers, for people here (e2e)', () => {
       expect(fetches()).toBe(2);
     });
 
+    it('fetches a file again when its cleanup got no further than the bytes', async () => {
+      const { bob, home, path } = await joined();
+      const bytes = await encrypted();
+      const id = randomUUID();
+      home.serve(`/attachments/${id}`, { size: bytes.length });
+      home.server.serveBytes(home.path(`/attachments/${id}/content`), bytes);
+      const download = async () => {
+        const { body } = await bob.get(`${path}/attachments/${id}`).expect(200);
+        return t.http().get(new URL(body.url as string).pathname);
+      };
+      expect((await download()).status).toBe(200);
+      const [kept] = await db().query<{ storage_key: string }[]>(
+        'SELECT storage_key FROM remote_group_files WHERE id = $1',
+        [id],
+      );
+      await db().query(
+        `UPDATE remote_group_files SET used_at = now() - interval '25 hours' WHERE id = $1`,
+        [id],
+      );
+      await t.app.get(OpaqueFiles).delete([kept.storage_key]);
+      const again = await download();
+      expect(again.status).toBe(200);
+      expect(Buffer.from(again.body).equals(Buffer.from(bytes))).toBe(true);
+    });
+
     it('takes no file of another size, or that is no encrypted one', async () => {
       const { bob, home, path } = await joined();
       const id = randomUUID();
@@ -574,6 +655,75 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     ]);
   });
 
+  describe('an invitation declined while its server is silent', () => {
+    async function declined() {
+      const bob = await someone();
+      const home = new RemoteGroupHome(t, await server());
+      await home.invite(bob.uri);
+      await until(async () => (await bob.chats()).length === 1);
+      const first = home.chat(home.invited());
+      home.serve('', () => ({
+        at: new Date().toISOString(),
+        chat: first,
+        members: [],
+      }));
+      await home.tell([{ member: bob.uri, now: home.invited() }]);
+      const signature = async () =>
+        (
+          await db().query<{ signature: string }[]>(
+            `SELECT invite->'invite'->>'signature' AS signature
+               FROM remote_group_chats WHERE chat_id = $1`,
+            [home.chatId],
+          )
+        )[0]?.signature;
+      await until(
+        async () => (await signature()) === first.invite!.invite.signature,
+      );
+      let up = false;
+      home.answer('POST', '/departures', () =>
+        up ? { status: 204 } : refusal(503, 'DOWN'),
+      );
+      await bob
+        .post(`/${home.chatId}/departures`, { memberId: null, proof: null })
+        .expect(204);
+      const waiting = async () =>
+        (
+          await db().query<unknown[]>(
+            `SELECT 1 FROM nest_outbox.messages
+              WHERE topic = 'group_chat.left' AND payload::text LIKE $1`,
+            [`%${home.chatId}%`],
+          )
+        ).length;
+      expect(await waiting()).toBe(1);
+      const answers = () => (up = true);
+      return { bob, home, waiting, answers };
+    }
+
+    it('is left alone once there is another one', async () => {
+      const { bob, home, waiting, answers } = await declined();
+      await home.invite(bob.uri);
+      await until(async () => (await bob.chats()).length === 1);
+      const asked = home.asked.length;
+      answers();
+      await until(async () => (await waiting()) === 0);
+      expect(home.asked).toHaveLength(asked);
+      expect(await bob.chats()).toMatchObject([{ state: 'invited' }]);
+    });
+
+    it('is still declined when that server speaks of it again', async () => {
+      const { bob, home, waiting, answers } = await declined();
+      await home.tell([{ member: bob.uri, now: home.invited() }], {
+        what: 'invited',
+        sender: home.server.actorId,
+      });
+      await until(async () => (await bob.chats()).length === 1);
+      const asked = home.asked.length;
+      answers();
+      await until(async () => (await waiting()) === 0);
+      expect(home.asked.length).toBeGreaterThan(asked);
+    });
+  });
+
   it('is out of every group with new keys, and says so to their servers', async () => {
     const { bob, home } = await joined();
     home.server.answer('PUT', '/group-chats-api/record', () => ({
@@ -652,6 +802,31 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     await bob.chats();
     await until(async () => (await bob.chats()).length === 1);
     expect(lists()).toBe(2);
+  });
+
+  it('doesn’t bring back what was declined while the list was on its way', async () => {
+    const { bob, home } = await joined();
+    const other = new RemoteGroupHome(t, home.server);
+    await other.invite(bob.uri);
+    await until(async () => (await bob.chats()).length === 2);
+    const items = [
+      home.chat(home.standing({ unreadCount: 4 })),
+      other.chat(other.invited()),
+    ];
+    home.server.serveWith('/group-chats-api/chats', async () => {
+      const at = new Date().toISOString();
+      await bob
+        .post(`/${other.chatId}/departures`, { memberId: null, proof: null })
+        .expect(204);
+      return { at, items };
+    });
+    await db().query(
+      `UPDATE remote_group_chats SET asked_at = now() - interval '2 minutes'`,
+    );
+    await t.app.get(RemoteGroupChats).refresh(await actorId(bob.uri));
+    expect(await bob.chats()).toMatchObject([
+      { id: home.chatId, unreadCount: 4 },
+    ]);
   });
 
   it('reads the list again also when many invitations with pictures wait', async () => {

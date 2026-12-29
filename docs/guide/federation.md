@@ -187,8 +187,8 @@ An [encrypted group chat](./encrypted-messages#group-chats) can have people on s
 
 When something is lost or down:
 
-- **A notice that never arrived** is made up for when Olena opens Messages: B asks A for all her groups there, at most once a minute. An open group is read from A directly.
-- **While A is down,** the list still shows the group with its name. The chat says which server isn't answering, and a message that couldn't be sent waits on Olena's device with "Try again".
+- **A notice that never arrived** is made up for when Olena opens Messages: B asks A for all her groups there, at most once a minute. It asks only servers where she has a group already: if her first invitation from A is lost, the owner has to take it back and invite her again. An open group is read from A directly.
+- **While A is down,** the list still shows the group. Its name is there if B has read it for her before; otherwise “Group chat” stands in its place until A answers. The chat says which server isn't answering, and a message that couldn't be sent waits on Olena's device with "Try again".
 - **Leaving while A is down** works at once: the group goes from Olena's list, and B tells A when it can, for about two hours. If A never hears it, the others still see her in the group, and B shows her nothing of it.
 - **When one server blocks the other,** nothing goes between them. If B blocks A, the groups kept on A are in no list on B. If A blocks B, people on B see those groups as when A isn't answering.
 

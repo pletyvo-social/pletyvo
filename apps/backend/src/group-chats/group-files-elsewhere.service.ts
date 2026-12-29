@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, IsNull, Not } from 'typeorm';
+import {
+  DataSource,
+  type FindOptionsWhere,
+  IsNull,
+  LessThan,
+  MoreThanOrEqual,
+  Not,
+} from 'typeorm';
 import { ActorsService } from '../actors/actors.service.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
@@ -83,7 +90,7 @@ export class GroupFilesElsewhere {
       });
       return there;
     } catch (error) {
-      await this.discard({ ownerId, id });
+      await this.discard({ ownerId, id, uploaderId: Not(IsNull()) });
       throw error;
     }
   }
@@ -103,8 +110,11 @@ export class GroupFilesElsewhere {
     );
     const copy = { ownerId: chat.ownerId, id, uploaderId: IsNull() };
     const rows = this.db.getRepository(RemoteGroupFile);
-    const kept = await rows.findOneBy(copy);
-    const { affected } = await rows.update(copy, { usedAt: this.now() });
+    // Past its time, its bytes may be gone and only the row left, when
+    // `sweep()` failed in between: it isn't used again.
+    const fresh = { ...copy, usedAt: MoreThanOrEqual(this.keptSince()) };
+    const kept = await rows.findOneBy(fresh);
+    const { affected } = await rows.update(fresh, { usedAt: this.now() });
     if (kept && affected)
       return { url: this.files.link(kept.storageKey), size: kept.byteSize };
     const me = await this.actors.findById(user.actorId);
@@ -114,6 +124,7 @@ export class GroupFilesElsewhere {
         ? null
         : await this.remote.groupFile(me, chat.owner, chat.chatId, id, size);
     if (!bytes) throw attachmentUnavailable();
+    await this.discard({ ...copy, usedAt: LessThan(this.keptSince()) });
     await this.keep({ ownerId: chat.ownerId, id, uploaderId: null }, bytes);
     const { storageKey } = await rows.findOneByOrFail(copy);
     return { url: this.files.link(storageKey), size };
@@ -121,7 +132,7 @@ export class GroupFilesElsewhere {
 
   /** Deletes the files nobody asked for in a day. Never throws. */
   async sweep(): Promise<void> {
-    const before = new Date(this.clock.now() - KEPT_MS);
+    const before = this.keptSince();
     try {
       for (;;) {
         const swept = await this.db.transaction(async (tx) => {
@@ -150,6 +161,7 @@ export class GroupFilesElsewhere {
   }
 
   private now = () => new Date(this.clock.now());
+  private keptSince = () => new Date(this.clock.now() - KEPT_MS);
 
   /** Stores the bytes under this key; what is there already stays. */
   private async keep(
@@ -179,13 +191,12 @@ export class GroupFilesElsewhere {
   }
 
   private async discard(
-    key: Pick<RemoteGroupFile, 'ownerId' | 'id'>,
+    which: FindOptionsWhere<RemoteGroupFile>,
   ): Promise<void> {
     const rows = this.db.getRepository(RemoteGroupFile);
-    const mine = { ...key, uploaderId: Not(IsNull()) };
-    const row = await rows.findOneBy(mine);
+    const row = await rows.findOneBy(which);
     if (!row) return;
-    await rows.delete(mine);
+    await rows.delete({ storageKey: row.storageKey });
     await this.delete([row.storageKey]);
   }
 

@@ -510,6 +510,8 @@ export interface LeftElsewhere {
   ownerId: string;
   chatId: string;
   proof: GroupDepartureInput | null;
+  /** The owner's signature on the invitation they declined, if they weren't in it. */
+  declined: string | null;
 }
 
 /** With the deletion of their row, in one transaction. */

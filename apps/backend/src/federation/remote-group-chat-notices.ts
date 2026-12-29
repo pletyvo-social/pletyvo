@@ -48,6 +48,9 @@ export class RemoteGroupChatNotices {
     const by = update.actorId;
     // Not theirs to say, whatever it is: said by what handles posts.
     if (!by || update.objectId?.origin !== by.origin) return false;
+    // Of their own profile: read by what drops its cached copy first
+    // (RemoteActorUpdates), as an activity keeps the object it was read with.
+    if (update.objectId.href === by.href) return false;
     const object = await objectOf(ctx, update);
     const notice = readGroupNotice(object);
     if (notice === null) return false;
@@ -77,7 +80,6 @@ export class RemoteGroupChatNotices {
     people: Told[],
   ): Promise<void> {
     const { chatId, groupId, at } = notice;
-    const invited: string[] = [];
     const others: string[] = [];
     for (const { actorId, now } of people) {
       const taken = now
@@ -88,19 +90,20 @@ export class RemoteGroupChatNotices {
             { anew: notice.what === 'invited' && now.state === 'invited' },
           )
         : await this.chats.drop(owner, actorId, chatId, at);
-      if (taken.invited) invited.push(actorId);
+      // Told at once: what comes next may fail, and is no news to them when
+      // all of it is taken again.
+      if (taken.invited)
+        this.chats.tell({
+          chatId,
+          actorIds: [actorId],
+          what: 'invited',
+          senderActorId: owner.id,
+          push: now?.muted ? [] : [{ actorId, preferenceId: taken.invited }],
+        });
       // Late or not, what it names is news to the open tabs of who is in.
       else if (taken.changed || (await this.chats.row(actorId, chatId)))
         others.push(actorId);
     }
-    if (invited.length > 0)
-      this.chats.tell({
-        chatId,
-        actorIds: invited,
-        what: 'invited',
-        senderActorId: owner.id,
-        push: await this.targets(invited, chatId),
-      });
     if (others.length > 0)
       this.chats.tell(await this.newsFor(others, notice, owner));
   }

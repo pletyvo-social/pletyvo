@@ -72,12 +72,13 @@ interface Said {
   invite?: RemoteInvite | null;
 }
 
-/** What `take()` did: `invited` when an invitation is news. */
+/** What `take()` did. */
 export interface Taken {
   changed: boolean;
-  invited: boolean;
+  /** When an invitation is news: the row's `preferenceId`, for its push. */
+  invited: string | null;
 }
-const NOTHING: Taken = { changed: false, invited: false };
+const NOTHING: Taken = { changed: false, invited: null };
 
 /** Where the person stands, out of what that server says of a chat. */
 export const standingOf = (chat: ChatWire): GroupStanding =>
@@ -172,12 +173,13 @@ export class RemoteGroupChats {
           askedAt: new Date(this.clock.now()),
         })
         .orIgnore()
-        .returning('chat_id')
+        .returning('preference_id')
         .execute();
-      return (raw as unknown[]).length > 0
-        ? { changed: true, invited: true }
-        : NOTHING;
+      const [added] = raw as { preference_id: string }[];
+      return added ? { changed: true, invited: added.preference_id } : NOTHING;
     }
+    const preferenceId =
+      now.muted === row.standing.muted ? row.preferenceId : newId();
     const { affected } = await this.db.getRepository(RemoteGroupChat).update(
       {
         actorId,
@@ -190,13 +192,16 @@ export class RemoteGroupChats {
         standing: now,
         ...(keeps ? {} : { invite: invite ?? null }),
         saidAt,
-        ...(now.muted === row.standing.muted ? {} : { preferenceId: newId() }),
+        preferenceId,
       },
     );
     if (!affected) return NOTHING;
     return {
       changed: !isDeepStrictEqual(now, row.standing),
-      invited: now.state === 'invited' && row.standing.state === 'member',
+      invited:
+        now.state === 'invited' && row.standing.state === 'member'
+          ? preferenceId
+          : null,
     };
   }
 
@@ -213,7 +218,7 @@ export class RemoteGroupChats {
       ownerId: owner.id,
       saidAt: LessThanOrEqual(new Date(at)),
     });
-    return { changed: !!affected, invited: false };
+    return { changed: !!affected, invited: null };
   }
 
   /**
@@ -263,6 +268,14 @@ export class RemoteGroupChats {
   }
 
   private async refreshFrom(owner: Actor, actorId: string): Promise<void> {
+    const known = new Set(
+      (
+        await this.db.getRepository(RemoteGroupChat).find({
+          select: { chatId: true },
+          where: { actorId, owner: { domain: owner.domain! } },
+        })
+      ).map((row) => row.chatId),
+    );
     const { at, items } = await this.ask(
       { id: null, actorId },
       owner,
@@ -286,7 +299,8 @@ export class RemoteGroupChats {
           now: standingOf(chat),
           invite: chat.invite,
         },
-        { anew: true },
+        // One they had and have no more went while the answer was on its way.
+        { anew: !known.has(chat.id) },
       );
       if (taken.changed) changed = chat.id;
     }

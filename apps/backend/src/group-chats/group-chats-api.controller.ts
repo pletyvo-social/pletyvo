@@ -359,7 +359,12 @@ export class GroupChatsApiController {
     description: BETWEEN_SERVERS,
     access: 'public',
     response: { status: HttpStatus.NO_CONTENT, description: 'Stored.' },
-    errors: { ...SIGNED, ...NOT_IN, ...STALE },
+    errors: {
+      ...SIGNED,
+      [HttpStatus.FORBIDDEN]: { FORBIDDEN: 'Only the owner renames.' },
+      ...NOT_IN,
+      ...STALE,
+    },
   })
   @Put('chats/:id/profile')
   async putProfile(

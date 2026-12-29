@@ -40,6 +40,7 @@ import { GroupMessagesController } from './group-messages.controller.js';
 import { GroupMessagesService } from './group-messages.service.js';
 import { GroupReactions } from './group-reactions.service.js';
 import { GroupRoster } from './group-roster.service.js';
+import { GroupStamps } from './group-stamps.js';
 
 /**
  * Encrypted group chats of people of this server: who is in them, their
@@ -80,6 +81,7 @@ import { GroupRoster } from './group-roster.service.js';
   ],
   providers: [
     GroupRoster,
+    GroupStamps,
     GroupChatKeys,
     GroupChatsService,
     GroupMessagesService,

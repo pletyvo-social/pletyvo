@@ -3,7 +3,6 @@ import { OnOutboxMessage, type OutboxHandlerContext } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
-import { Clock } from '../common/clock.js';
 import { FederatedActors } from '../federation/federated-actors.service.js';
 import {
   consumer,
@@ -16,6 +15,7 @@ import { FederationHandOffs } from '../federation/hand-offs.js';
 import { secureRecipients } from '../federation/secure-recipients.js';
 import { buildGroupNotice } from './group-chat-notice.js';
 import { GroupChatsService } from './group-chats.service.js';
+import { GroupStamps } from './group-stamps.js';
 
 /**
  * Tells another Pletyvo server what happened in a group chat here that its
@@ -32,7 +32,7 @@ export class GroupChatNotices {
     private readonly federated: FederatedActors,
     private readonly handOffs: FederationHandOffs,
     private readonly chats: GroupChatsService,
-    private readonly clock: Clock,
+    private readonly stamps: GroupStamps,
     @InjectDataSource() private readonly db: DataSource,
   ) {}
 
@@ -65,7 +65,7 @@ export class GroupChatNotices {
                 .getRepository(Actor)
                 .findOne({ select: { uri: true }, where: { id: senderId } });
         // Before it is read: what changes while it is, is told of again.
-        const at = new Date(this.clock.now()).toISOString();
+        const at = this.stamps.next();
         const now = await this.chats.standings(chatId, actorIds);
         await handOff.send(
           { identifier: owner.identifier },

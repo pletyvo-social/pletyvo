@@ -1631,7 +1631,7 @@ export class ConversationsService {
          (SELECT COALESCE(json_agg(e), '[]') FROM (
             SELECT o.uri AS owner,
                 COALESCE(sum((r.standing->>'unreadCount')::int)
-                  FILTER (WHERE ${UNREAD_ELSEWHERE}), 0)::int AS groups,
+                  FILTER (WHERE ${UNREAD_ELSEWHERE}), 0) AS groups,
                 (count(*) FILTER (WHERE ${INVITED_ELSEWHERE}))::int AS invitations
               FROM remote_group_chats r JOIN actors o ON o.id = r.owner_id
              WHERE r.actor_id = $1 GROUP BY o.uri) e) AS elsewhere`,

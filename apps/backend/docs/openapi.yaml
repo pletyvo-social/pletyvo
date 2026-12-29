@@ -14571,6 +14571,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `FORBIDDEN`: Only the owner renames."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: "- `GROUP_CHAT_UNAVAILABLE`: No such group chat, or the user is not in it (any more)."
           content:

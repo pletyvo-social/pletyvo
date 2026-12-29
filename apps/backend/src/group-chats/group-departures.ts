@@ -49,10 +49,19 @@ export class GroupDepartures {
    * (`GROUP_CHAT_STALE`: signed for what has changed since).
    */
   async leave(
-    { actorId, chatId, ownerId, owner }: RemoteGroupChat & { owner: Actor },
+    {
+      actorId,
+      chatId,
+      ownerId,
+      owner,
+      standing,
+      invite,
+    }: RemoteGroupChat & { owner: Actor },
     proof: GroupDepartureInput | null,
   ): Promise<void> {
-    const left = { actorId, ownerId, chatId, proof };
+    const declined =
+      standing.state === 'invited' ? (invite?.invite.signature ?? null) : null;
+    const left = { actorId, ownerId, chatId, proof, declined };
     let silent = false;
     try {
       await this.ask(owner, left);
@@ -71,9 +80,14 @@ export class GroupDepartures {
   async left(left: LeftElsewhere): Promise<void> {
     const owner = await this.actors.findById(left.ownerId);
     if (!owner) return;
-    // They were in it and are invited again: what they signed is of before,
-    // and would take them out once more.
-    if (left.proof && (await this.remote.row(left.actorId, left.chatId)))
+    // Invited again since: what they said is of before, and would take them
+    // out once more. The invitation they declined may be back as well, while
+    // that server doesn't know: it still has to hear.
+    const row = await this.remote.row(left.actorId, left.chatId);
+    if (
+      row &&
+      (!left.declined || row.invite?.invite.signature !== left.declined)
+    )
       return;
     await this.settled(() => this.ask(owner, left));
   }
