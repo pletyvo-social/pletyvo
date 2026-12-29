@@ -600,10 +600,22 @@ describe('Group chats of other servers, for people here (e2e)', () => {
       .set(bob.auth)
       .expect((res) => expect(res.status).toBeLessThan(300));
     heard.splice(0);
-    // Someone joined there, then the invitation was taken back.
-    await home.tell([
-      { member: bob.uri, now: { ...home.invited(), roster: 9 } },
-    ]);
+    // Someone joined there, then the invitation was taken back. One at a
+    // time: this server asks for the invitation again after the first, and an
+    // answer given after the second would say that it still waits.
+    const changed = { ...home.invited(), roster: 9 };
+    home.serveChat(changed);
+    await home.tell([{ member: bob.uri, now: changed }]);
+    await until(
+      async () =>
+        (
+          await db().query(
+            `SELECT 1 FROM remote_group_chats
+              WHERE chat_id = $1 AND (standing->>'roster')::int = 9`,
+            [home.chatId],
+          )
+        ).length === 1,
+    );
     await home.tell([{ member: bob.uri, now: null }]);
     // One after them that is told, so both were handled.
     await new RemoteGroupHome(t, home.server).invite(dana.uri);
