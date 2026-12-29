@@ -75,7 +75,7 @@ type Sent<R> = { row: R; payload: MessagePayload }
 export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { keys: ReadonlyMap<string, unknown> }, X extends object> {
   readonly id: string
   protected state: ChatState<C, R> & X
-  private readonly listeners = new Set<() => void>()
+  protected readonly listeners = new Set<() => void>()
   protected readonly rows = new Map<string, R>()
   protected readonly readouts = new Map<string, Readout>()
   protected readonly outgoing = new Map<string, Outgoing>()
@@ -134,6 +134,10 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   protected abstract readPage(query: PageQuery): Promise<{ items: R[]; hasMore: boolean }>
   /** The chat keys, `rows`' among them, as this device opened them. */
   protected abstract readKeys(rows: R[]): Promise<K>
+  /** Whether who wrote or reacted in `rows` is still to be read, though the chat keys are here. */
+  protected lacksAuthors(_rows: R[]): boolean {
+    return false
+  }
   protected abstract readRow(row: R, keys: K): Promise<Readout>
   protected abstract readReactions(row: R, keys: K): Promise<ShownReaction[]>
   /** Whether nothing is still to come that would show more of the row's reactions. */
@@ -334,7 +338,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
         this.pagedUpTo = null
         this.pagedFrom = null
         this.loaded = false
-        this.publish()
+        this.dropOutgoing()
       }
       this.set({ refreshing: false, ...(this.loaded ? {} : { status: 'failed', error }) } as Partial<ChatState<C, R> & X>)
     }
@@ -351,14 +355,16 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     })
     const changedReactions = [...this.rows.values()].filter((row) => this.reactionReads.get(row.id)?.signature !== signatureOf(row.reactions))
     if (unread.length === 0 && changedReactions.length === 0 && !fresh) return
+    const toRead = [...new Set([...unread, ...changedReactions])]
     const needsKey = (keyId: string | null) => keyId !== null && !this.keys!.keys.has(keyId)
     const refetch =
       fresh ||
       !this.keys ||
       unread.some((row) => needsKey(row.keyId)) ||
-      changedReactions.some((row) => row.reactions.some((reaction) => needsKey(reaction.keyId)))
+      changedReactions.some((row) => row.reactions.some((reaction) => needsKey(reaction.keyId))) ||
+      this.lacksAuthors(toRead)
     if (refetch) {
-      this.keys = await this.readKeys([...new Set([...unread, ...changedReactions])])
+      this.keys = await this.readKeys(toRead)
     }
     const keys = this.keys!
     for (const row of unread) {
@@ -564,6 +570,12 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   discard(clientId: string): void {
     if (this.outgoing.get(clientId)?.state !== 'failed') return
     this.outgoing.delete(clientId)
+    this.publish()
+  }
+
+  /** The person is out of the chat: what was not delivered never will be. */
+  protected dropOutgoing(): void {
+    this.outgoing.clear()
     this.publish()
   }
 

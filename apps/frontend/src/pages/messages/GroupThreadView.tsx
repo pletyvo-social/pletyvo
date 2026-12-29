@@ -11,6 +11,7 @@ import { setShownConversation, useThread } from '../../lib/messages/chatThread'
 import type { GroupDevice } from '../../lib/e2ee/groupDevice'
 import type { GroupMessageRow } from '../../lib/messages/groupApi'
 import { type GroupShown, type GroupThread, groupThreadOf, type GroupThreadState } from '../../lib/messages/groupThread'
+import { refreshUnreadMessages } from '../../lib/messages/unread'
 import { actorName } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { ChangedKeys } from './ChangedKeys'
@@ -32,7 +33,7 @@ import { retentionTime } from './retentionText'
 type Dialog = 'members' | 'invite' | 'edit' | 'leave' | 'delete'
 
 /** One group chat: its header, what's said in it, and the field to answer; or the invitation to it. */
-export function GroupThreadView({ device, id }: { device: GroupDevice; id: string }) {
+export function GroupThreadView({ device, id, reloadList }: { device: GroupDevice; id: string; reloadList: () => void }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const thread = useMemo(() => groupThreadOf(id, device), [id, device])
@@ -49,6 +50,11 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
   }, [id, inIt])
 
   const toList = () => void navigate(GROUPS_PATH, { replace: true })
+  const blocked = () => {
+    reloadList()
+    void refreshUnreadMessages()
+    toList()
+  }
   const back = (
     <Link to={GROUPS_PATH} className={styles.back} aria-label={t('groupChats.back')}>
       <Icon name="chevronLeft" />
@@ -79,7 +85,7 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
           {back}
           <span className={styles.threadName}>{name}</span>
         </header>
-        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} />
+        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} onBlocked={blocked} />
       </section>
     )
 

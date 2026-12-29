@@ -69,7 +69,7 @@ export function GroupChats({ device, id }: { device: Device; id?: string }) {
         </div>
       </ListFrame>
       {id ? (
-        <GroupThreadView key={id} device={groups} id={id} />
+        <GroupThreadView key={id} device={groups} id={id} reloadList={list.reload} />
       ) : (
         <div className={styles.pick}>
           <p>{t('groupChats.pick')}</p>

@@ -99,6 +99,10 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
     return keys
   }
 
+  protected override lacksAuthors(rows: GroupMessageRow[]): boolean {
+    return this.device.lacksAuthors(this.id, rows)
+  }
+
   protected async readRow(row: GroupMessageRow, keys: GroupKeys): Promise<Readout> {
     if (row.event) return { status: 'line', proven: await this.device.proven(this.conversation, row) }
     return this.device.read(this.conversation, row, keys)
@@ -174,8 +178,9 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
   }
 
   chatChanged(shown: boolean): void {
-    // One not on screen is read whole when it is opened.
-    if (!shown || this.again) return
+    // One not on screen is read whole when it is opened. An invitation is
+    // on screen too, though nothing in it counts as `shown`.
+    if ((!shown && this.listeners.size === 0) || this.again) return
     if (!this.reading) return void this.open()
     this.again = true
     void this.open().finally(() => {
@@ -194,19 +199,25 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
   }
 
   async join(): Promise<void> {
-    await this.device.join(this.conversation)
+    const joined = await this.device.join(this.conversation)
+    // Begun before, it may still answer the invitation.
+    if (this.reading) await this.open()
+    // They are in, also if the group can't be read just now.
+    this.set({ conversation: joined })
     await this.open()
     void refreshUnreadMessages()
   }
 
   /** Leaves the group, or declines its invitation. */
-  leave(): Promise<void> {
-    return this.device.leave(this.conversation)
+  async leave(): Promise<void> {
+    await this.device.leave(this.conversation)
+    this.dropOutgoing()
   }
 
   /** The owner deletes the group for everyone. */
-  deleteAll(): Promise<void> {
-    return deleteGroupChat(this.id)
+  async deleteAll(): Promise<void> {
+    await deleteGroupChat(this.id)
+    this.dropOutgoing()
   }
 
   /** The owner takes someone out, or their invitation back. */

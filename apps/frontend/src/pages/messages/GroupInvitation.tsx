@@ -19,12 +19,15 @@ export function GroupInvitation({
   chat,
   profile,
   onGone,
+  onBlocked,
 }: {
   thread: GroupThread
   chat: GroupChat
   profile: GroupThreadState['profile']
   /** The invitation is off this person's list. */
   onGone: () => void
+  /** Who invites is blocked: the invitation shows no more, and no event tells of it. */
+  onBlocked: () => void
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState<'join' | 'decline' | 'block' | null>(null)
@@ -77,7 +80,7 @@ export function GroupInvitation({
           {t('groupChats.invitation.decline')}
         </Button>
         {stranger && handle && (
-          <Button variant="secondary" disabled={busy !== null} onClick={() => answer('block', () => block(handle).then(onGone))}>
+          <Button variant="secondary" disabled={busy !== null} onClick={() => answer('block', () => block(handle).then(onBlocked))}>
             {t('groupChats.invitation.block', { name: owner })}
           </Button>
         )}

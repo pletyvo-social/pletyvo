@@ -350,7 +350,7 @@ export class GroupDevice {
     for (const batch of chunks(ids, KEYS_AT_ONCE)) items.push(...(await this.server.groupKeysOf(chat.id, batch)).items)
     const { unverifiedKeyIds, changed } = await this.open(chat, items)
 
-    const authors = rows.flatMap((row) => [this.senderOf(chat.id, row) ?? [], ...row.reactions.map((one) => this.authorOf(chat.id, one.keyId, one.actorUri) ?? [])].flat())
+    const authors = this.authorsOf(chat.id, rows)
     await this.load(chat.id, authors)
     if (authors.some((author) => this.standing(author) === 'new')) {
       if (!this.rosters.has(chat.id)) await this.roster(chat.id)
@@ -359,6 +359,16 @@ export class GroupDevice {
     }
     for (const author of authors) if (this.standing(author) === 'changed') changed.set(nameOf(author), this.recordOf(author)!)
     return { keys: opened, unverifiedKeyIds, changed: [...changed.values()] }
+  }
+
+  /** Whether `keysFor()` would learn whose keys some of `rows` are signed with. */
+  lacksAuthors(chatId: string, rows: readonly GroupMessageRow[]): boolean {
+    return this.authorsOf(chatId, rows).some((author) => this.standing(author) === 'new' || !this.recordOf(author))
+  }
+
+  /** Who wrote `rows` and reacted to them, as far as their chat keys are open. */
+  private authorsOf(chatId: string, rows: readonly GroupMessageRow[]): KeyVersionOf[] {
+    return rows.flatMap((row) => [this.senderOf(chatId, row) ?? [], ...row.reactions.map((one) => this.authorOf(chatId, one.keyId, one.actorUri) ?? [])].flat())
   }
 
   /** Who wrote `row`, with the version of their keys that its chat key names. */
