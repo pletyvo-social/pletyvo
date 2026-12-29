@@ -17,6 +17,7 @@ vi.mock('./groupApi', async (original) => ({
   unreactToGroupMessage: vi.fn(),
   groupMessageReactions: vi.fn(),
   deleteGroupMessage: vi.fn(),
+  deleteGroupChat: vi.fn(async () => undefined),
 }))
 vi.mock('./files', async (original) => ({ ...(await original<typeof import('./files')>()), sealAndUpload: vi.fn(), makePreview: vi.fn(async () => null) }))
 vi.mock('./api', () => ({ unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
@@ -229,6 +230,51 @@ describe('GroupThread', () => {
     changed()
     await vi.waitFor(() => expect(thread.snapshot().status).toBe('failed'))
     expect(thread.snapshot()).toMatchObject({ messages: [], conversation: null, error: { code: 'GROUP_CHAT_UNAVAILABLE' } })
+  })
+
+  it('reads older messages of someone who is out since, under a key it has already', async () => {
+    const iryna = await world.join('iryna')
+    await invite(iryna)
+    await iryna.join(chatOf(iryna))
+    // The key is of someone who stays.
+    await say(olena, 'Привіт')
+    await say(iryna, 'Від Ірини')
+    for (let i = 0; i < 31; i++) await say(olena, `${i}`)
+    await olena.remove(chatOf(olena), uriOf('iryna'))
+    await thread.open()
+    expect(shown()).toHaveLength(30)
+    await thread.loadOlder()
+    expect(shown()).toContain('Від Ірини')
+  })
+
+  describe('with a message that was refused', () => {
+    beforeEach(async () => {
+      await thread.open()
+      world.beforeMessage = () => {
+        throw new ApiError(503, 'HTTP_ERROR', 'down')
+      }
+      thread.send('Привіт', [])
+      await vi.waitFor(() => expect(shown().at(-1)).toBe('…failed'))
+      expect(thread.hasUndelivered()).toBe(true)
+    })
+
+    it('lets it go once the person is taken out', async () => {
+      await olena.remove(chatOf(olena), uriOf('taras'))
+      changed()
+      await vi.waitFor(() => expect(thread.snapshot().status).toBe('failed'))
+      expect(thread.hasUndelivered()).toBe(false)
+      expect(shown()).toEqual([])
+    })
+
+    it('lets it go once the person leaves', async () => {
+      await thread.leave()
+      expect(thread.hasUndelivered()).toBe(false)
+    })
+
+    it('lets it go once the group is deleted', async () => {
+      await thread.deleteAll()
+      expect(thread.hasUndelivered()).toBe(false)
+    })
   })
 
   it('marks read up to the newest, and mutes', async () => {

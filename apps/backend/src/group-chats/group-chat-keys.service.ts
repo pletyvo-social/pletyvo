@@ -240,7 +240,7 @@ export class GroupChatKeys {
   async putProfile(
     user: Viewer,
     chatId: string,
-    { keyId, number, ciphertext }: PutGroupProfileInput,
+    { keyId, number, renames, ciphertext }: PutGroupProfileInput,
   ): Promise<void> {
     await this.roster.settle(chatId);
     const told = await this.db.transaction(async (tx) => {
@@ -249,10 +249,10 @@ export class GroupChatKeys {
         chatId,
         user.actorId,
       );
-      const renames = number === chat.profileNumber + 1;
       if (renames && me.actorId !== chat.ownerId) throw groupForbidden();
       if (
-        (!renames && number !== chat.profileNumber) ||
+        // Also a new name made before another device's was known.
+        number !== chat.profileNumber + (renames ? 1 : 0) ||
         !(await tx.existsBy(GroupChatKey, {
           id: keyId,
           chatId,

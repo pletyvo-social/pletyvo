@@ -447,6 +447,7 @@ describe('Group chats (e2e)', () => {
       const renamed = {
         keyId,
         number: 2,
+        renames: true,
         ciphertext: await seal(owner, keyId),
       };
       expect((await bob.put(`/${chat.id}/profile`, renamed)).status).toBe(403);
@@ -454,6 +455,9 @@ describe('Group chats (e2e)', () => {
       expect(
         code(await owner.put(`/${chat.id}/profile`, { ...renamed, number: 4 })),
       ).toBe('GROUP_CHAT_STALE');
+      // Another device of theirs, which has not seen the new name yet.
+      const late = await owner.put(`/${chat.id}/profile`, renamed);
+      expect([late.status, code(late)]).toEqual([409, 'GROUP_CHAT_STALE']);
       expect(await bob.name(chat)).toBe('Нова назва');
       expect((await bob.read(chat)).at(-1)).toBe(`(${nameOf(owner)} renamed)`);
 
@@ -465,6 +469,7 @@ describe('Group chats (e2e)', () => {
         .put(`/${chat.id}/profile`, {
           keyId: next,
           number: 2,
+          renames: false,
           ciphertext: await seal(bob, next),
         })
         .expect(204);

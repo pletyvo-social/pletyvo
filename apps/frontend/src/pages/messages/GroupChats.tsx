@@ -70,7 +70,14 @@ export function GroupChats({ device, id }: { device: Device; id?: string }) {
         </div>
       </ListFrame>
       {id ? (
-        <GroupThreadView key={id} device={groups} id={id} inList={open} known={open ? shownProfile(open, list.profiles.get(open.id) ?? null) : null} />
+        <GroupThreadView
+          key={id}
+          device={groups}
+          id={id}
+          inList={open}
+          known={open ? shownProfile(open, list.profiles.get(open.id) ?? null) : null}
+          reloadList={list.reload}
+        />
       ) : (
         <div className={styles.pick}>
           <p>{t('groupChats.pick')}</p>

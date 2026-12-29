@@ -353,6 +353,19 @@ describe('GroupDevice', () => {
     await expect(taras.rename(chatOf(world, taras), { name: 'Чужа', avatar: null })).rejects.toThrow()
   })
 
+  it('gives the name of the last of two devices that rename from the same one', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [olena, taras] = devices
+    const phone = world.again(olena)
+    // Both have read the group as it is now.
+    await send(world, olena, 'раз')
+    await send(world, phone, 'два')
+    await olena.rename(chatOf(world, olena), { name: 'З комп’ютера', avatar: null })
+    await phone.rename(chatOf(world, phone), { name: 'З телефона', avatar: null })
+    expect((await taras.profile(chatOf(world, taras)))?.name).toBe('З телефона')
+    expect((await olena.profile(chatOf(world, olena)))?.name).toBe('З телефона')
+  })
+
   it('gives a key without a name the name, when a member opens the group', async () => {
     const { world, devices } = await groupOf('olena', 'taras')
     const [olena, taras] = devices

@@ -12,6 +12,7 @@ import type { GroupDevice } from '../../lib/e2ee/groupDevice'
 import type { GroupProfile } from '@pletyvo/e2ee'
 import type { GroupChat, GroupMessageRow } from '../../lib/messages/groupApi'
 import { type GroupShown, type GroupThread, groupThreadOf, type GroupThreadState } from '../../lib/messages/groupThread'
+import { refreshUnreadMessages } from '../../lib/messages/unread'
 import { actorName, otherServerOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { ChangedKeys } from './ChangedKeys'
@@ -37,7 +38,19 @@ type Dialog = 'members' | 'invite' | 'edit' | 'leave' | 'delete'
  * the invitation to it. `inList` and `known`: the group and its name as
  * the list has them, until it is read.
  */
-export function GroupThreadView({ device, id, inList, known }: { device: GroupDevice; id: string; inList?: GroupChat; known: GroupProfile | null }) {
+export function GroupThreadView({
+  device,
+  id,
+  inList,
+  known,
+  reloadList,
+}: {
+  device: GroupDevice
+  id: string
+  inList?: GroupChat
+  known: GroupProfile | null
+  reloadList: () => void
+}) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const thread = useMemo(() => groupThreadOf(id, device), [id, device])
@@ -57,6 +70,11 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
   }, [id, inIt])
 
   const toList = () => void navigate(GROUPS_PATH, { replace: true })
+  const blocked = () => {
+    reloadList()
+    void refreshUnreadMessages()
+    toList()
+  }
   const act = (work: () => Promise<void>) => {
     setActionError(null)
     work().catch(setActionError)
@@ -131,7 +149,7 @@ export function GroupThreadView({ device, id, inList, known }: { device: GroupDe
           {back}
           <span className={styles.threadName}>{name}</span>
         </header>
-        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} />
+        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} onBlocked={blocked} />
       </section>
     )
 

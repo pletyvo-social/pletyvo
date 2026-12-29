@@ -253,6 +253,53 @@ describe('an invitation', () => {
     await until(() => expect(field()).not.toBeNull())
   })
 
+  it('goes from the list and from what is unread once the person blocks who sent it', async () => {
+    world.friends = false
+    await show(taras, thread())
+    await until(() => expect(button('Block olena')).toBeDefined())
+    vi.mocked(client.api).mockResolvedValue(undefined)
+    vi.mocked(http.listGroupChats).mockResolvedValue({ items: [] })
+    vi.mocked(unreadMessages).mockClear()
+    await press('Block olena')
+    await until(() => expect(text()).toContain('Your group chats will be here'))
+    expect(text()).not.toContain('olena invites you')
+    expect(unreadMessages).toHaveBeenCalled()
+  })
+
+  it('goes from the screen when it is taken back', async () => {
+    await show(taras, thread())
+    await until(() => expect(button('Join')).toBeDefined())
+    await olena.remove(chatOf(olena), uriOf('taras'))
+    await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
+    await until(() => expect(button('Join')).toBeUndefined())
+    // Sent anew, it is there again.
+    await olena.invite(chatOf(olena), summaryOf(uriOf('taras')))
+    await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
+    await until(() => expect(button('Join')).toBeDefined())
+  })
+
+  it('opens the chat when the person joins on another device', async () => {
+    await show(taras, thread())
+    await until(() => expect(button('Join')).toBeDefined())
+    const phone = world.again(taras)
+    await phone.join(chatOf(phone))
+    await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
+    await until(() => expect(field()).not.toBeNull())
+  })
+
+  it('says so when the group could not be read once joined, and tries again', async () => {
+    await show(taras, thread())
+    await until(() => expect(button('Join')).toBeDefined())
+    const details = vi.spyOn(taras, 'details').mockRejectedValue(new client.ApiError(503, 'HTTP_ERROR', 'Down for a moment'))
+    await press('Join')
+    const section = () => host.querySelector('section[aria-label="Group Knitters"]')!
+    await until(() => expect(button('Try again', section())).toBeDefined())
+    expect(text()).not.toContain('Joining…')
+    details.mockRestore()
+    await press('Try again', section())
+    await until(() => expect(lines().join()).toContain('You joined'))
+  })
+
   it('goes back to the list when declined', async () => {
     await show(taras, thread())
     await until(() => expect(button('Decline')).toBeDefined())

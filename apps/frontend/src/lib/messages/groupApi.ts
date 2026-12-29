@@ -113,7 +113,7 @@ export const postGroupKey = (id: string, body: GroupKeyBody) => api<void>(at(id,
 
 export const groupProfileOf = (id: string) => api<GroupProfileView>(at(id, '/profile'))
 
-export const putGroupProfile = (id: string, body: { keyId: string; number: number; ciphertext: string }) =>
+export const putGroupProfile = (id: string, body: { keyId: string; number: number; renames: boolean; ciphertext: string }) =>
   api<void>(at(id, '/profile'), { method: 'PUT', body })
 
 /** Key records of up to 100 people of the chat, with this person's marks about each. */

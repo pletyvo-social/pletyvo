@@ -350,7 +350,7 @@ export class GroupDevice {
     for (const batch of chunks(ids, KEYS_AT_ONCE)) items.push(...(await this.server.groupKeysOf(chat.id, batch)).items)
     const { unverifiedKeyIds, changed } = await this.open(chat, items)
 
-    const authors = rows.flatMap((row) => [this.senderOf(chat.id, row) ?? [], ...row.reactions.map((one) => this.authorOf(chat.id, one.keyId, one.actorUri) ?? [])].flat())
+    const authors = this.authorsOf(chat.id, rows)
     await this.load(chat.id, authors)
     if (authors.some((author) => this.standing(author) === 'new')) {
       if (!this.rosters.has(chat.id)) await this.roster(chat.id)
@@ -359,6 +359,16 @@ export class GroupDevice {
     }
     for (const author of authors) if (this.standing(author) === 'changed') changed.set(nameOf(author), this.recordOf(author)!)
     return { keys: opened, unverifiedKeyIds, changed: [...changed.values()] }
+  }
+
+  /** Whether `keysFor()` would learn whose keys some of `rows` are signed with. */
+  lacksAuthors(chatId: string, rows: readonly GroupMessageRow[]): boolean {
+    return this.authorsOf(chatId, rows).some((author) => this.standing(author) === 'new' || !this.recordOf(author))
+  }
+
+  /** Who wrote `rows` and reacted to them, as far as their chat keys are open. */
+  private authorsOf(chatId: string, rows: readonly GroupMessageRow[]): KeyVersionOf[] {
+    return rows.flatMap((row) => [this.senderOf(chatId, row) ?? [], ...row.reactions.map((one) => this.authorOf(chatId, one.keyId, one.actorUri) ?? [])].flat())
   }
 
   /** Who wrote `row`, with the version of their keys that its chat key names. */
@@ -558,7 +568,7 @@ export class GroupDevice {
     const known = this.names.get(chat.id)
     if (known?.number !== chat.profileNumber) return
     const ciphertext = await sealGroupProfile({ groupId: chat.groupId, chatKey, keyId, signed: known.signed })
-    await this.server.putGroupProfile(chat.id, { keyId, number: known.number, ciphertext: toBase64Url(ciphertext) })
+    await this.server.putGroupProfile(chat.id, { keyId, number: known.number, renames: false, ciphertext: toBase64Url(ciphertext) })
   }
 
   /** The same, when the group is opened: whoever made the key may not have got to it. */
@@ -597,7 +607,7 @@ export class GroupDevice {
       const number = roster.chat.profileNumber + 1
       const signed = signGroupProfile({ groupId, owner: this.device.holder, number, profile })
       const ciphertext = await sealGroupProfile({ groupId, chatKey, keyId, signed })
-      await this.server.putGroupProfile(chat.id, { keyId, number, ciphertext: toBase64Url(ciphertext) })
+      await this.server.putGroupProfile(chat.id, { keyId, number, renames: true, ciphertext: toBase64Url(ciphertext) })
       this.names.set(chat.id, { signed, number, profile, from: `${keyId} ${number}` })
     })
     // The next one counts from this one.
