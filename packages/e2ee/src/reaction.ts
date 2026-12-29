@@ -101,16 +101,11 @@ function boundTo(context: ReactionContext): Uint8Array {
   return encodeFields(LABEL, uuidBytes(context.keyId), ...target(context));
 }
 
-/**
- * A reaction's ciphertext: `{ v, type, emoji, sentAt }` as JSON, padded
- * to 256 bytes, under AES-256-GCM with the reaction's own key; always
- * `REACTION_CIPHERTEXT_BYTES` long. A server holding it can delete it, or
- * hand back an older one of the same person on the same message, but can
- * neither read nor forge nor move one.
- */
-export async function encryptReaction(
-  input: ReactionContext & { emoji: string; sentAt: string },
-): Promise<Bytes> {
+/** An emoji as padded JSON, always the same size: what gets sealed. */
+export function encodeReaction(input: {
+  emoji: string;
+  sentAt: string;
+}): Uint8Array {
   if (!isReactionEmoji(input.emoji) || typeof input.sentAt !== 'string')
     throw new E2eeError('invalid_input', 'expected one emoji');
   const json = utf8(
@@ -125,6 +120,20 @@ export async function encryptReaction(
     throw new E2eeError('invalid_input', 'sentAt too long');
   const padded = new Uint8Array(PADDED_BYTES);
   padded.set(concat(u32be(json.length), json));
+  return padded;
+}
+
+/**
+ * A reaction's ciphertext: `{ v, type, emoji, sentAt }` as JSON, padded
+ * to 256 bytes, under AES-256-GCM with the reaction's own key; always
+ * `REACTION_CIPHERTEXT_BYTES` long. A server holding it can delete it, or
+ * hand back an older one of the same person on the same message, but can
+ * neither read nor forge nor move one.
+ */
+export async function encryptReaction(
+  input: ReactionContext & { emoji: string; sentAt: string },
+): Promise<Bytes> {
+  const padded = encodeReaction(input);
   return seal(reactionKey(input), padded, boundTo(input));
 }
 
@@ -136,12 +145,17 @@ export async function encryptReaction(
 export async function decryptReaction(
   input: ReactionContext & { ciphertext: Uint8Array },
 ): Promise<ReactionPayload> {
-  const failed = () => new E2eeError('decrypt_failed');
   const padded = await open(
     reactionKey(input),
     input.ciphertext,
     boundTo(input),
   );
+  return decodeReaction(padded);
+}
+
+/** What `encodeReaction` made; throws as `decryptReaction` does. */
+export function decodeReaction(padded: Uint8Array): ReactionPayload {
+  const failed = () => new E2eeError('decrypt_failed');
   if (padded.length !== PADDED_BYTES) throw failed();
   const length = new DataView(
     padded.buffer,

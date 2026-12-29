@@ -57,3 +57,6 @@ export const REQUEST_MESSAGE_LIMIT = 5;
 
 /** The `mediaType` of a message between two Pletyvo servers. */
 export const MESSAGE_MEDIA_TYPE = 'application/vnd.pletyvo.e2ee-message+json';
+
+/** People in a group chat at most, its owner included. */
+export const MAX_GROUP_MEMBERS = 100;
