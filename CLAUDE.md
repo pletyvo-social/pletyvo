@@ -51,5 +51,7 @@ pnpm --filter backend exec vitest run --config vitest.config.e2e.ts test/posts.e
 
 Delegate to a subagent only for large tasks that are genuinely independent and parallelizable, such as
 a wide multi-file investigation or else. Do not delegate work you can finish yourself in a handful of tool
-calls, and do not use subagents to verify or double-check your own work. If one subagent can complete
-the task, use one rather than several, and keep spawn counts low.
+calls. If one subagent can complete the task, use one rather than several, and keep spawn counts low.
+
+When a subagent has reported on something or fixed something, do not start another subagent to re-check
+its work: that leads to a loop of rechecking.
