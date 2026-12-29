@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+const rulesSchema = z
+  .array(z.string())
+  .describe(
+    "The server's rules, one an entry, in order, as its administrators wrote them (not translated). Empty when none are published: there is nothing to accept then.",
+  );
+
+/** The rules, as `PUT /admin/rules` answers them. */
+export const serverRulesViewSchema = z
+  .object({ rules: rulesSchema })
+  .meta({ id: 'ServerRules' });
+export type ServerRulesView = z.infer<typeof serverRulesViewSchema>;
+
 /** What the web app needs to know about the instance before anyone signs in. */
 export const instanceSchema = z
   .object({
@@ -41,6 +53,7 @@ export const instanceSchema = z
       .describe(
         'Set when the server can push notifications to closed browsers; null when push is off.',
       ),
+    rules: rulesSchema,
   })
   .meta({ id: 'Instance' });
 export type Instance = z.infer<typeof instanceSchema>;

@@ -102,6 +102,8 @@ export type ActivityEvent =
   // `actorId` the administrator's, `blockedDomainId` the rule's).
   | 'moderation.domain_blocked'
   | 'moderation.domain_unblocked'
+  // An administrator changed the server's rules (never what they say).
+  | 'moderation.rules_updated'
   // A person turned encrypted messages on, started over with new keys, or
   // sealed their root secret under a new recovery key.
   | 'e2ee.set_up'
