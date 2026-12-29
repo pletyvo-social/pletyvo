@@ -315,3 +315,9 @@ export function avatarColorOf(key: string): AvatarColor {
 export function serverOf(handle: string | null | undefined) {
   return handle?.split('@').at(-1)
 }
+
+/** The server of `actor`, when `other` is on another one: by the addresses devices check, not by names. */
+export function otherServerOf(actor: string, other: string): string | null {
+  const { host } = new URL(actor)
+  return host === new URL(other).host ? null : host
+}

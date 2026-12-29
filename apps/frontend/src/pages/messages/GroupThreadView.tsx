@@ -9,9 +9,10 @@ import { Menu, type MenuEntry } from '../../components/Menu'
 import { ApiError } from '../../lib/api'
 import { setShownConversation, useThread } from '../../lib/messages/chatThread'
 import type { GroupDevice } from '../../lib/e2ee/groupDevice'
-import type { GroupMessageRow } from '../../lib/messages/groupApi'
+import type { GroupProfile } from '@pletyvo/e2ee'
+import type { GroupChat, GroupMessageRow } from '../../lib/messages/groupApi'
 import { type GroupShown, type GroupThread, groupThreadOf, type GroupThreadState } from '../../lib/messages/groupThread'
-import { actorName } from '../../lib/views'
+import { actorName, otherServerOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { ChangedKeys } from './ChangedKeys'
 import { EventLine } from './EventLine'
@@ -31,12 +32,19 @@ import { retentionTime } from './retentionText'
 
 type Dialog = 'members' | 'invite' | 'edit' | 'leave' | 'delete'
 
-/** One group chat: its header, what's said in it, and the field to answer; or the invitation to it. */
-export function GroupThreadView({ device, id }: { device: GroupDevice; id: string }) {
+/**
+ * One group chat: its header, what's said in it, and the field to answer; or
+ * the invitation to it. `inList` and `known`: the group and its name as
+ * the list has them, until it is read.
+ */
+export function GroupThreadView({ device, id, inList, known }: { device: GroupDevice; id: string; inList?: GroupChat; known: GroupProfile | null }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const thread = useMemo(() => groupThreadOf(id, device), [id, device])
-  const state: GroupThreadState = useThread(thread, false)
+  const me = device.device.actor
+  const about = thread.snapshot().conversation ?? inList
+  // A group of another server is asked for what that one couldn't tell this one.
+  const state: GroupThreadState = useThread(thread, !!about && otherServerOf(about.owner.url, me) !== null)
   const { conversation: chat, profile, people } = state
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
@@ -57,8 +65,16 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
 
   if (!chat) {
     const gone = state.error instanceof ApiError && state.error.code === 'GROUP_CHAT_UNAVAILABLE'
+    const name = known?.name ?? t('groupChats.unnamed')
     return (
-      <section className={styles.thread}>
+      <section className={styles.thread} aria-label={t('groupChats.label', { name })}>
+        {!gone && (
+          <header className={styles.threadHead}>
+            {back}
+            <GroupAvatar id={id} profile={known} size={36} />
+            <span className={styles.threadName}>{name}</span>
+          </header>
+        )}
         {gone ? (
           <div className={styles.invitation} role="alert">
             <p>{messagingErrorText(state.error)}</p>
@@ -83,7 +99,9 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
       </section>
     )
 
-  const owner = chat.owner.url === device.device.actor
+  const owner = chat.owner.url === me
+  const acrossServers = state.members.some(({ actor }) => otherServerOf(actor.url, chat.owner.url))
+  const silent = state.status === 'ready' && state.error instanceof ApiError && state.error.code === 'REMOTE_SERVER_UNREACHABLE'
   const act = (work: () => Promise<void>) => {
     setActionError(null)
     work().catch(setActionError)
@@ -131,7 +149,7 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
   const line = (shown: GroupShown, previous?: GroupShown) => {
     if (shown.kind === 'row' && shown.row.event)
       return <EventLine kind={shown.row.event.kind} text={sentence(shown.row, shown.readout.status === 'line' && shown.readout.proven) ?? ''} />
-    const sender = shown.kind === 'row' ? shown.row.senderUri : device.device.actor
+    const sender = shown.kind === 'row' ? shown.row.senderUri : me
     const goesOn = previous?.kind === 'row' && !previous.row.event && previous.row.senderUri === sender
     return (
       <MessageBubble
@@ -140,7 +158,7 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
         shown={shown}
         thread={thread}
         otherName={nameOf(sender)}
-        remote={false}
+        remote={otherServerOf(sender, me) !== null}
         group={{ sender: people.get(sender) ?? null, first: !goesOn, people }}
       />
     )
@@ -168,6 +186,14 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
       {/* What needs an answer stays in view above the thread. */}
       <div className={styles.notices}>
         <Warnings thread={thread} state={state} device={device} listed={listed} nameOf={nameOf} onAct={act} />
+        {silent && (
+          <div className={styles.banner} role="alert">
+            <span>{messagingErrorText(state.error)}</span>
+            <Button variant="secondary" size="sm" onClick={() => void thread.open()}>
+              {t('app.retry')}
+            </Button>
+          </div>
+        )}
         {actionError !== null && (
           <p className={styles.sendError} role="alert">
             {messagingErrorText(actionError)}
@@ -183,7 +209,7 @@ export function GroupThreadView({ device, id }: { device: GroupDevice; id: strin
         before={
           <>
             <p className={styles.e2eeNote}>
-              <Icon name="lock" size={14} /> {t('groupChats.thread.e2ee')}
+              <Icon name="lock" size={14} /> {t(acrossServers ? 'groupChats.thread.e2eeServers' : 'groupChats.thread.e2ee')}
             </p>
             {keeps && (
               <p className={styles.e2eeNote}>

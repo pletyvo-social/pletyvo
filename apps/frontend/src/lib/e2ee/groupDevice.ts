@@ -606,7 +606,7 @@ export class GroupDevice {
 
   /** The owner invites someone, with the keys they have now. */
   async invite(chat: GroupChat, who: ActorSummary): Promise<void> {
-    if (!who.username || !who.handle) throw new Error('Only people of this server can be invited')
+    if (!who.handle) throw new Error('Someone without an address cannot be invited')
     const { record, standing } = await this.device.lookup(who.handle, who.url)
     if (standing === 'changed') throw new KeysChangedError(record)
     const { groupId } = chat
@@ -622,7 +622,7 @@ export class GroupDevice {
       const invite = signGroupInvite({ groupId, owner, member: record, roster: roster.number })
       const profile = toBase64Url(await sealInviteProfile({ groupId, member: record, signed }))
       try {
-        return await this.server.inviteToGroup(chat.id, { username: who.username, invite: groupInviteToJson(invite), profile })
+        return await this.server.inviteToGroup(chat.id, { username: who.handle, invite: groupInviteToJson(invite), profile })
       } catch (error) {
         if (!isStale(error) || tries === TRIES) throw error
       }

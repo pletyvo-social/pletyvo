@@ -71,6 +71,7 @@ import {
 } from './group-chat.views.js';
 import { GroupChatKeys } from './group-chat-keys.service.js';
 import {
+  CHAT_SERVER_SILENT,
   GROUP_KEY_INVALID,
   GROUP_STALE,
   NOT_IN_GROUP,
@@ -110,7 +111,10 @@ export class GroupMessagesController {
       description: 'Those the user has a wrap of.',
       schema: groupKeyListSchema,
     },
-    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Get('keys')
@@ -134,6 +138,7 @@ export class GroupMessagesController {
       [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
       [HttpStatus.CONFLICT]: GROUP_STALE,
       [HttpStatus.UNPROCESSABLE_ENTITY]: GROUP_KEY_INVALID,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -160,6 +165,7 @@ export class GroupMessagesController {
         GROUP_CHAT_UNAVAILABLE:
           'Not the user’s chat, or no key of theirs has a name yet (`GroupChat.profile` is null).',
       },
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -183,6 +189,7 @@ export class GroupMessagesController {
       [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
       [HttpStatus.FORBIDDEN]: { FORBIDDEN: 'Only the owner renames.' },
       [HttpStatus.CONFLICT]: GROUP_STALE,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -204,7 +211,10 @@ export class GroupMessagesController {
     description:
       'The versions that chat keys, messages and invitations name, with the user’s marks about each person. The device compares each record with its marks before it goes by it.',
     response: { description: 'The records.', schema: groupRecordListSchema },
-    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Post('records')
@@ -250,7 +260,10 @@ export class GroupMessagesController {
     description:
       'What the user sees from when they joined, and lines about the group among them.',
     response: { description: 'A page.', schema: groupMessagePageSchema },
-    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Get('messages')
@@ -277,6 +290,7 @@ export class GroupMessagesController {
         ATTACHMENT_INVALID:
           'A file doesn’t exist, isn’t the user’s upload for this chat, or is in a message already.',
       },
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -304,6 +318,7 @@ export class GroupMessagesController {
         MESSAGE_NOT_FOUND:
           'No such message in this chat, or the user didn’t send it.',
       },
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -330,6 +345,7 @@ export class GroupMessagesController {
     errors: {
       [HttpStatus.NOT_FOUND]: NO_MESSAGE,
       [HttpStatus.CONFLICT]: GROUP_STALE,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
@@ -354,7 +370,10 @@ export class GroupMessagesController {
       description: 'The message’s reactions now.',
       schema: groupReactionListSchema,
     },
-    errors: { [HttpStatus.NOT_FOUND]: NO_MESSAGE },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NO_MESSAGE,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Delete('messages/:messageId/reaction')
@@ -377,7 +396,10 @@ export class GroupMessagesController {
       description: 'The message’s reactions.',
       schema: groupReactionListSchema,
     },
-    errors: { [HttpStatus.NOT_FOUND]: NO_MESSAGE },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NO_MESSAGE,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Get('messages/:messageId/reactions')
@@ -416,6 +438,11 @@ export class GroupMessagesController {
         ATTACHMENT_INVALID:
           'Not an encrypted file: too short, or it doesn’t start as one does.',
       },
+      [HttpStatus.BAD_GATEWAY]: {
+        ...CHAT_SERVER_SILENT,
+        ATTACHMENT_UNAVAILABLE:
+          'The chat’s server didn’t hand the file over, or took another one.',
+      },
     },
   })
   @Can.Anyone()
@@ -443,6 +470,11 @@ export class GroupMessagesController {
         ...NOT_IN_GROUP,
         ATTACHMENT_NOT_FOUND: 'No such file the user may have.',
       },
+      [HttpStatus.BAD_GATEWAY]: {
+        ...CHAT_SERVER_SILENT,
+        ATTACHMENT_UNAVAILABLE:
+          'The chat’s server didn’t hand the file over, or took another one.',
+      },
     },
   })
   @Can.Anyone()
@@ -467,6 +499,7 @@ export class GroupMessagesController {
         ...NOT_IN_GROUP,
         MESSAGE_NOT_FOUND: 'No such message the user sees in it.',
       },
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()

@@ -22,6 +22,7 @@ export function WhoReactedDialog({ open, reactors, onClose }: { open: boolean; r
               {actor && <ActorAvatar actor={actor} size={36} />}
               <span className={styles.personText}>
                 <b>{mine ? `${name} (${t('groupChats.people.you')})` : name}</b>
+                {actor && <span>{actor.handle}</span>}
               </span>
               <span className={styles.reactorEmoji}>{emoji}</span>
             </li>

@@ -11786,6 +11786,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       summary: Delete a group chat for everyone
       operationId: groupChatsRemove
@@ -11837,7 +11843,7 @@ paths:
   /api/v1/group-chats/{id}/invitations:
     post:
       summary: Invite someone
-      description: Anyone on this server with messages on, with the owner’s signed word for exactly the keys the person has now, and the name and picture sealed to them. They join by themselves. The owner is not told that someone declined, or never sees it because they blocked the owner.
+      description: Anyone with messages on, here or on another Pletyvo server that takes part in group chats, with the owner’s signed word for exactly the keys the person has now, and the name and picture sealed to them. They join by themselves. The owner is not told that someone declined, or never sees it because they blocked the owner.
       operationId: groupChatsInvite
       tags:
         - GroupChats
@@ -11947,13 +11953,14 @@ paths:
           description: |-
             - `FORBIDDEN`: Only the owner of the group does this.
             - `MESSAGES_BLOCKED_BY_YOU`: The owner blocked this person.
+            - `MESSAGES_PROFILE_NOT_FEDERATED`: The person is on another server, isn’t a friend, and the owner’s profile is hidden from other servers.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
           description: |-
-            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or nobody of that name on this server.
+            - `GROUP_CHAT_UNAVAILABLE`: No such group chat, or nobody of that name or address.
             - `E2EE_NOT_AVAILABLE`: The person has not turned messages on.
           content:
             application/json:
@@ -11964,6 +11971,7 @@ paths:
             - `GROUP_CHAT_STALE`: The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now.
             - `GROUP_CHAT_FULL`: The group has 100 people, invited ones included.
             - `GROUP_CHAT_MEMBER_EXISTS`: The person is in it or invited already.
+            - `GROUP_CHAT_SERVER_UNSUPPORTED`: The person’s server doesn’t take part in group chats.
           content:
             application/json:
               schema:
@@ -11976,6 +11984,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `SERVER_UNREACHABLE`: The person’s server didn’t answer."
           content:
             application/json:
               schema:
@@ -12158,10 +12172,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/departures:
     post:
       summary: Leave, remove a member, decline or take back an invitation
-      description: At once. A member leaves by their own signed word; the owner removes one by theirs. The next message goes under a new chat key.
+      description: "At once, also from a chat of another server that is silent: it is told later. A member leaves by their own signed word; the owner removes one by theirs. The next message goes under a new chat key."
       operationId: groupChatsDepart
       tags:
         - GroupChats
@@ -12349,6 +12369,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/keys:
     get:
       summary: Chat keys of a group chat
@@ -12399,6 +12425,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -12572,6 +12604,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/profile:
     get:
       summary: The name and picture of a group chat
@@ -12616,6 +12654,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -12709,6 +12753,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/records:
     post:
       summary: Key records of people of a group chat
@@ -12790,6 +12840,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -12956,6 +13012,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     post:
       summary: Write to a group chat
       description: Under a chat key of the members there are now. Repeated with the same `clientId`, it answers the message made the first time.
@@ -13056,6 +13118,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/messages/{messageId}:
     delete:
       summary: Delete a message of a group chat
@@ -13105,6 +13173,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -13201,6 +13275,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     delete:
       summary: Take a reaction in a group chat back
       description: None to take back changes nothing.
@@ -13253,6 +13333,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -13310,6 +13396,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:
@@ -13390,6 +13482,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer.
+            - `ATTACHMENT_UNAVAILABLE`: The chat’s server didn’t hand the file over, or took another one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/group-chats/{id}/attachments/{attachmentId}:
     get:
       summary: Where to download a file of a group chat
@@ -13443,6 +13543,14 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: |-
+            - `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer.
+            - `ATTACHMENT_UNAVAILABLE`: The chat’s server didn’t hand the file over, or took another one.
           content:
             application/json:
               schema:
@@ -13510,6 +13618,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: "- `REMOTE_SERVER_UNREACHABLE`: The chat is on another server, which didn’t answer."
           content:
             application/json:
               schema:

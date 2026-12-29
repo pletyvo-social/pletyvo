@@ -335,7 +335,8 @@ describe('Group chats of other servers, for people here (e2e)', () => {
     const { bob, home, path } = await joined();
     home.serve('/messages', () => refusal(500, 'INTERNAL'));
     const silent = await bob.get(`${path}/messages`).expect(502);
-    expect(silent.body.errorCode).toBe('SERVER_UNREACHABLE');
+    expect(silent.body.errorCode).toBe('REMOTE_SERVER_UNREACHABLE');
+    expect(silent.body.message).toContain(new URL(home.server.origin).host);
     expect(await bob.chats()).toHaveLength(1);
 
     // It says they are out: the chat goes, once it says so of the chat itself.

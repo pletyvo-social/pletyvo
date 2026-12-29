@@ -389,25 +389,25 @@ describe('a group chat', () => {
       await until(() => expect(button('Group menu')).toBeDefined())
     })
 
-    it('offers friends of this server who are not in it yet', async () => {
+    it('offers friends who are not in it yet, of other servers too', async () => {
       await world.join('iryna')
-      const friend = (name: string, handle = `@${name}@a.example`) => ({ actor: { ...summaryOf(uriOf(name)), handle } })
-      vi.mocked(client.api).mockResolvedValue({ items: [friend('taras'), friend('iryna'), friend('bob', '@bob@b.example')], nextCursor: null })
+      const friend = (name: string) => ({ actor: summaryOf(uriOf(name)) })
+      vi.mocked(client.api).mockResolvedValue({ items: [friend('taras'), friend('iryna'), friend('bob@b.example')], nextCursor: null })
       await fromMenu('Invite people')
       await until(() => expect(button('Invite iryna', dialog())).toBeDefined())
-      expect(button('Invite bob', dialog())).toBeUndefined()
+      expect(button('Invite bob', dialog())!.closest('li')!.textContent).toContain('@bob@b.example')
       expect(button('Invite taras', dialog())).toBeUndefined()
       await press('Invite iryna', dialog())
       await until(() => expect(world.person(uriOf('iryna'))?.state).toBe('invited'))
       await until(() => expect(dialog().textContent).toContain('Invited'))
     })
 
-    it('finds anyone on this server by name, friends first', async () => {
+    it('finds anyone known here by name, friends first', async () => {
       await world.join('irena')
       const found = (name: string, change: object = {}) => ({ actor: summaryOf(uriOf(name)), friendship: 'none', local: true, self: false, ...change })
       vi.mocked(client.api).mockImplementation(async (asked) => {
         if (!asked.startsWith('/search/people?q=ir')) return { items: [{ actor: summaryOf(uriOf('iryna')) }], nextCursor: null }
-        const people = [found('irena'), found('iryna', { friendship: 'friends' }), found('irbob', { local: false }), found('irolena', { self: true }), found('taras')]
+        const people = [found('irena'), found('iryna', { friendship: 'friends' }), found('irbob@b.example', { local: false }), found('irolena', { self: true }), found('taras')]
         return { items: people, nextCursor: null }
       })
       await fromMenu('Invite people')
@@ -416,7 +416,7 @@ describe('a group chat', () => {
       await type(dialog().querySelector('input')!, 'ir')
       await until(() => expect(button('Invite irena', dialog())).toBeDefined())
       const offered = [...dialog().querySelectorAll('li button')].map((one) => one.getAttribute('aria-label'))
-      expect(offered).toEqual(['Invite iryna', 'Invite irena'])
+      expect(offered).toEqual(['Invite iryna', 'Invite irena', 'Invite irbob'])
       await press('Invite irena', dialog())
       await until(() => expect(world.person(uriOf('irena'))?.state).toBe('invited'))
     })
@@ -426,11 +426,62 @@ describe('a group chat', () => {
       expect(document.activeElement).toBe(dialog().querySelector('input'))
     })
 
-    it('says that people of other servers cannot be invited yet', async () => {
-      vi.mocked(client.api).mockResolvedValue({ items: [], nextCursor: null })
-      await fromMenu('Invite people')
-      await type(dialog().querySelector('input')!, '@bob@b.example')
-      await until(() => expect(dialog().textContent).toContain('b.example is another server'))
+    describe('by an address on another server', () => {
+      const bob = { actor: summaryOf(uriOf('bob@b.example')), friendship: 'none', local: false, self: false }
+      const answers = (address: () => Promise<unknown>) =>
+        vi.mocked(client.api).mockImplementation(async (asked) => (asked.startsWith('/search/address') ? address() : { items: [], nextCursor: null }))
+      const look = async () => {
+        await fromMenu('Invite people')
+        await type(dialog().querySelector('input')!, '@bob@b.example')
+      }
+
+      it('finds and invites them', async () => {
+        await world.join('bob@b.example')
+        let found: (one: unknown) => void = () => undefined
+        answers(() => new Promise((done) => (found = done)))
+        await look()
+        await until(() => expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example…'))
+        await until(() => expect(client.api).toHaveBeenCalledWith('/search/address?address=%40bob%40b.example'))
+        found(bob)
+        await until(() => expect(button('Invite bob', dialog())).toBeDefined())
+        expect(dialog().textContent).toContain('@bob@b.example')
+        await press('Invite bob', dialog())
+        await until(() => expect(world.person(uriOf('bob@b.example'))?.state).toBe('invited'))
+      })
+
+      it('says that nobody has that name there', async () => {
+        answers(() => Promise.reject(new client.ApiError(404, 'ACTOR_NOT_FOUND', 'none')))
+        await look()
+        await until(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('b.example has nobody called @bob. Check the name.'))
+      })
+
+      it('says that the server is silent, and asks it again', async () => {
+        answers(() => Promise.reject(new client.ApiError(502, 'SERVER_UNREACHABLE', 'silent')))
+        await look()
+        await until(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("b.example isn't answering"))
+        answers(() => Promise.resolve(bob))
+        await press('Try again', dialog())
+        await until(() => expect(button('Invite bob', dialog())).toBeDefined())
+        expect(dialog().querySelector('[role="alert"]')).toBeNull()
+      })
+
+      it('says that someone found there is in the group already', async () => {
+        answers(() => Promise.resolve({ ...bob, actor: summaryOf(uriOf('taras')) }))
+        await look()
+        await until(() => expect(dialog().textContent).toContain('This person is already in the group or invited.'))
+        expect(button('Invite taras', dialog())).toBeUndefined()
+      })
+
+      it('says why their server cannot take part', async () => {
+        answers(() => Promise.resolve(bob))
+        vi.spyOn(olena, 'invite').mockRejectedValue(new client.ApiError(404, 'E2EE_NOT_AVAILABLE', 'none'))
+        await look()
+        await until(() => expect(button('Invite bob', dialog())).toBeDefined())
+        await press('Invite bob', dialog())
+        await until(() =>
+          expect(dialog().querySelector('[role="alert"]')?.textContent).toBe("bob: This person hasn't turned messages on yet, or their server doesn't support them."),
+        )
+      })
     })
 
     it('says why someone could not be invited', async () => {
@@ -496,5 +547,75 @@ describe('a group chat', () => {
       expect(http.deleteGroupChat).toHaveBeenCalledWith(world.chatId)
       await until(() => expect(path).toBe('/messages?list=groups'))
     })
+  })
+})
+
+describe('a group of another server', () => {
+  const silent = () => new client.ApiError(502, 'REMOTE_SERVER_UNREACHABLE', "a.example isn't answering, and this group is kept there. Try again later.")
+  let bob: GroupDevice
+
+  beforeEach(async () => {
+    bob = await world.join('bob@b.example')
+    await olena.invite(chatOf(olena), summaryOf(uriOf('bob@b.example')))
+  })
+
+  it('says before joining which server will see what', async () => {
+    await show(bob, thread())
+    await until(() => expect(text()).toContain('olena invites you to this group.'))
+    expect(text()).toContain('The group is kept on a.example.')
+    await show(taras, thread())
+    await until(() => expect(text()).toContain('olena invites you to this group.'))
+    expect(text()).not.toContain('is kept on')
+  })
+
+  it('shows the pictures of stickers from the servers of who sent them', async () => {
+    await taras.join(chatOf(taras))
+    await bob.join(chatOf(bob))
+    const sticker = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', caption: 'Hi' }
+    const stick = (device: GroupDevice) => device.send(chatOf(device), { sticker, text: '', files: [], attachmentIds: [], clientId: crypto.randomUUID() })
+    await stick(taras)
+    await stick(bob)
+    await show(bob, thread())
+    const path = `/api/v1/stickers/${sticker.id}/image`
+    await until(() => expect([...host.querySelectorAll('img[alt="Hi"]')].map((img) => img.getAttribute('src'))).toEqual([`https://a.example${path}`, path]))
+    // Who writes from another server is named with their address.
+    expect(lines().find((line) => line.includes('@taras'))).toContain('@taras@a.example')
+  })
+
+  it('keeps what was read when its server falls silent, and says so above it', async () => {
+    await bob.join(chatOf(bob))
+    await say(olena, 'Before')
+    await show(bob, thread())
+    await until(() => expect(text()).toContain('Before'))
+    const details = vi.spyOn(bob, 'details').mockRejectedValue(silent())
+    await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
+    await until(() => expect(host.querySelector('section [role="alert"]')?.textContent).toContain("a.example isn't answering"))
+    expect(text()).toContain('Before')
+    details.mockRestore()
+    await press('Try again', host.querySelector('section[aria-label="Group Knitters"]')!)
+    await until(() => expect(host.querySelector('section [role="alert"]')).toBeNull())
+  })
+
+  it('names its server when that is silent, under the name of the group, and tries again', async () => {
+    await bob.join(chatOf(bob))
+    const details = vi.spyOn(bob, 'details').mockRejectedValue(silent())
+    await show(bob, thread())
+    await until(() => expect(host.querySelector('section [role="alert"]')?.textContent).toContain("a.example isn't answering"))
+    const section = host.querySelector('section[aria-label="Group Knitters"]')!
+    expect(button('Back to groups', section)).toBeDefined()
+    details.mockRestore()
+    await press('Try again', section)
+    await until(() => expect(field()).not.toBeNull())
+  })
+
+  it('shows the addresses of its people, the role of the owner beside', async () => {
+    await bob.join(chatOf(bob))
+    await show(bob, thread())
+    await until(() => expect(button('Group menu')).toBeDefined())
+    await fromMenu('Members')
+    const people = [...dialog().querySelectorAll('li')].map((li) => li.textContent)
+    expect(people[0]).toContain('@olena@a.example')
+    expect(people[0]).toContain('Owner')
+    expect(people.at(-1)).toContain('@bob@b.example')
   })
 })

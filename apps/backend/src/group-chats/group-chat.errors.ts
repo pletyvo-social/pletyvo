@@ -44,6 +44,15 @@ export const recordNotTheirs = () =>
     'errors.http.badRequest',
   );
 
+/** The chat is on another server, which didn't answer. */
+export const chatServerSilent = (server: string | null) =>
+  new AppException(
+    HttpStatus.BAD_GATEWAY,
+    'REMOTE_SERVER_UNREACHABLE',
+    'errors.groupChat.serverSilent',
+    { server },
+  );
+
 /** The person's server is no Pletyvo server, or an older one. */
 export const serverUnsupported = () =>
   new AppException(

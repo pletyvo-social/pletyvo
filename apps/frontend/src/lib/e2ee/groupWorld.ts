@@ -12,15 +12,21 @@ import { GroupDevice, type GroupServer } from './groupDevice'
  * a test makes it lie by changing what it holds.
  */
 
-export const uriOf = (name: string) => `https://a.example/users/${name}`
+/** `name`, or `name@server` for someone of another one. */
+export const uriOf = (name: string) => {
+  const [username, server = 'a.example'] = name.split('@')
+  return `https://${server}/users/${username}`
+}
+/** Of an address, as the API takes it. */
+const uriAt = (handle: string) => uriOf(handle.replace(/^@/, ''))
 
 export const summaryOf = (actor: string): ActorSummary => {
   const username = actor.split('/').at(-1)!
   return {
-    id: `id-of-${username}`,
+    id: `id-of-${username}${new URL(actor).host === 'a.example' ? '' : `@${new URL(actor).host}`}`,
     type: 'person',
     username,
-    handle: `@${username}@a.example`,
+    handle: `@${username}@${new URL(actor).host}`,
     displayName: null,
     verified: false,
     url: actor,
@@ -168,7 +174,7 @@ export class GroupWorld {
         return this.chatFor(actor)
       },
       inviteToGroup: async (_id, { username, invite, profile }) => {
-        const member = uriOf(username)
+        const member = uriAt(username)
         if (invite.roster !== this.roster || invite.memberKeyVersion !== this.current(member).keyVersion) throw stale()
         this.people.push({ actor: member, state: 'invited', keyVersion: invite.memberKeyVersion, invite, inviteProfile: profile, from: 0 })
       },
@@ -309,10 +315,10 @@ export class GroupWorld {
   private serverFor(viewer: string): DeviceServer {
     return {
       keyRecordOf: async (handle: string) => {
-        const actor = uriOf(handle.split('@')[1])
+        const actor = uriAt(handle)
         return { record: this.current(actor), marks: this.marks.get(`${viewer}|${actor}`) ?? [] }
       },
-      putTrustMark: async (handle: string, mark: TrustMarkJson) => this.mark(viewer, uriOf(handle.split('@')[1]), mark),
+      putTrustMark: async (handle: string, mark: TrustMarkJson) => this.mark(viewer, uriAt(handle), mark),
     } as unknown as DeviceServer
   }
 

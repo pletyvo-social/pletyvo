@@ -95,7 +95,8 @@ function People({ device, state, owner, onRemove, onInvite, onClose }: Props) {
               <ActorAvatar actor={actor} size={36} />
               <span className={styles.personText}>
                 <b>{me ? `${name} (${t('groupChats.people.you')})` : name}</b>
-                <span>{about ?? actor.handle}</span>
+                <span>{actor.handle}</span>
+                {about && <span>{about}</span>}
               </span>
               {!me && (
                 <Menu

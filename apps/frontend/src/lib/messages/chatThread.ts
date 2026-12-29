@@ -336,7 +336,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
         this.loaded = false
         this.publish()
       }
-      this.set({ refreshing: false, ...(this.loaded ? {} : { status: 'failed', error }) } as Partial<ChatState<C, R> & X>)
+      this.set({ refreshing: false, error, ...(!this.loaded && { status: 'failed' }) } as Partial<ChatState<C, R> & X>)
     }
   }
 
@@ -411,9 +411,10 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       }
       this.came(news)
       await this.readAll(false)
-      this.publish()
-    } catch {
+      this.publish({ error: null })
+    } catch (error) {
       // The next event or poll tries again.
+      this.set({ error } as Partial<ChatState<C, R> & X>)
     }
   }
 

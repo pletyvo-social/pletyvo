@@ -18,7 +18,6 @@ import {
   type Taken,
 } from '../federation/remote-group-chats.js';
 import { Budget, inTurns } from '../federation/relay-budget.js';
-import { serverUnreachable } from '../federation/remote-actors.js';
 import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { FollowsService } from '../follows/follows.service.js';
 import type {
@@ -27,7 +26,11 @@ import type {
 } from '../messages/message.schemas.js';
 import type { ActorSummary } from '../profiles/profile.views.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
-import { groupForbidden, groupUnavailable } from './group-chat.errors.js';
+import {
+  chatServerSilent,
+  groupForbidden,
+  groupUnavailable,
+} from './group-chat.errors.js';
 import {
   groupStandingAnswerSchema,
   type GroupStanding,
@@ -381,7 +384,7 @@ export class GroupChatsElsewhere {
     try {
       return await ask(method, path, schema, options);
     } catch (error) {
-      if (error instanceof Unreachable) throw serverUnreachable();
+      if (error instanceof Unreachable) throw chatServerSilent(owner.domain);
       if (isUnavailable(error))
         await ask('GET', '', detailsWireSchema, KEYS).catch(
           async (again: unknown) => {

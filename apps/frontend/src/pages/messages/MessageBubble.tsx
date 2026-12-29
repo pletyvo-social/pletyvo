@@ -223,6 +223,7 @@ export function MessageBubble({
         {named ? (
           <ActorLink actor={named} className={styles.senderName}>
             {otherName}
+            {remote && <small> {named.handle}</small>}
           </ActorLink>
         ) : (
           <Sender mine={mine} name={otherName} />
