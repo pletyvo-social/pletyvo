@@ -24,7 +24,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 let container: HTMLDivElement
 let root: Root
 let published: string[]
-let put: (rules: string[]) => Response
+let put: (rules: string[]) => Response | Promise<Response>
 const sent: string[][] = []
 const fetch = vi.fn(async (_url: string, init: RequestInit) => {
   if (init.method !== 'PUT') return json({ rules: published })
@@ -163,6 +163,75 @@ describe('ModerationRules', () => {
     await render()
     expect(field().value).toBe('New.')
     expect(container.textContent).toContain('You have unsaved changes')
+  })
+
+  it('goes on saving while another page is open, and shows it on the way back', async () => {
+    let answer: (response: Response) => void = () => undefined
+    put = () => new Promise((resolve) => (answer = resolve))
+    await render()
+    await type('First edit.')
+    await save()
+    await leave()
+    await render()
+    // Nothing typed now could be lost to the save, or race it.
+    expect(field().value).toBe('First edit.')
+    expect(field().readOnly).toBe(true)
+    expect(container.textContent).toContain('Saving…')
+    await save()
+    expect(sent).toEqual([['First edit.']])
+    // The page read the rules before they were saved.
+    await act(async () => answer(json({ rules: ['First edit.'] })))
+    expect(field().value).toBe('First edit.')
+    expect(field().readOnly).toBe(false)
+    expect(container.textContent).toContain('Rules saved.')
+    expect(asksBeforeLeaving()).toBe(false)
+    await type('Second edit.')
+    expect(container.textContent).toContain('You have unsaved changes')
+  })
+
+  it('shows the published rules, not those of an earlier save, once the page is opened again', async () => {
+    await render()
+    await type('Mine.')
+    await save()
+    await leave()
+    published = ["Another administrator's."]
+    await render()
+    expect(field().value).toBe("Another administrator's.")
+    expect(container.textContent).not.toContain('Rules saved.')
+  })
+
+  it('tells of a save refused while another page was open', async () => {
+    let answer: (response: Response) => void = () => undefined
+    put = () => new Promise((resolve) => (answer = resolve))
+    await render()
+    await type('New.')
+    await save()
+    await leave()
+    await act(async () => answer(json({ statusCode: 403, errorCode: 'ADMIN_ONLY', message: 'Only for administrators.' }, 403)))
+    await render()
+    expect(field().value).toBe('New.')
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('Only for administrators.')
+  })
+
+  it("leaves the next person's draft alone when a save from before the sign-out ends", async () => {
+    let answer: (response: Response) => void = () => undefined
+    put = () => new Promise((resolve) => (answer = resolve))
+    await render()
+    await type('Before.')
+    await save()
+    act(() => clearSession())
+    signedIn({ accessToken: tokenFor(ADMIN), expiresIn: 900 })
+    await type('After.')
+    await act(async () => answer(json({ rules: ['Before.'] })))
+    expect(field().value).toBe('After.')
+    expect(asksBeforeLeaving()).toBe(true)
+  })
+
+  it('has nothing to save in rules just loaded, whatever they begin with', async () => {
+    published = ['- Published through the API.']
+    await render()
+    expect(preview()).toEqual(published)
+    expect(off('Save')).toBe(true)
   })
 
   it("doesn't leave a draft to whoever signs in next", async () => {

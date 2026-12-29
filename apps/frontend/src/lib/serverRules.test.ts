@@ -16,6 +16,19 @@ describe('parseRules', () => {
     ])
   })
 
+  it('drops all the marks before a rule at once: read again after saving, it stays the same', () => {
+    expect(parseRules('1. - No spam.\n- 2) No ads.')).toEqual(['No spam.', 'No ads.'])
+  })
+
+  it('counts letters as the server does, however their accents were typed', () => {
+    const [rule] = parseRules('и\u0306'.repeat(251))
+    expect(rule).toBe('й'.repeat(251))
+  })
+
+  it('drops what nobody sees, and a line of nothing else', () => {
+    expect(parseRules('No\u200b spam.\n\u200b\n\u200b- No ads.\n👩\u200d💻 welcome.')).toEqual(['No spam.', 'No ads.', '👩\u200d💻 welcome.'])
+  })
+
   it('keeps a number that is part of the rule', () => {
     expect(parseRules('18+ content goes behind a warning.\n2026 is the year.\n1.5 MB at most.')).toEqual([
       '18+ content goes behind a warning.',

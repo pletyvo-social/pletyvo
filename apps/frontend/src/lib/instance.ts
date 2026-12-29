@@ -66,7 +66,10 @@ export function loadInstance(): Promise<InstanceInfo> {
 
 /** An administrator saved new rules here: pages opened later in this visit show them. */
 export function rulesChanged(rules: string[]) {
-  request = request?.then((info) => ({ ...info, rules })) ?? null
+  if (!request) return
+  request = request.then((info) => ({ ...info, rules }))
+  // If the load fails, those who asked for it hear so; nobody may have asked for this one.
+  request.catch(() => undefined)
 }
 
 export const InstanceContext = createContext<InstanceInfo | null>(null)

@@ -7,8 +7,8 @@ import { LoadState } from '../components/LoadState'
 import { RulesList } from '../components/RulesList'
 import { TextAreaField } from '../components/TextAreaField'
 import { errorText } from '../lib/api'
-import { setRulesDraft, useRulesDraft } from '../lib/rulesDraft'
-import { parseRules, saveRules, SERVER_RULE_MAX_LENGTH, SERVER_RULES_MAX } from '../lib/serverRules'
+import { saveRulesDraft, setRulesDraft, useRulesEdit } from '../lib/rulesDraft'
+import { parseRules, SERVER_RULE_MAX_LENGTH, SERVER_RULES_MAX } from '../lib/serverRules'
 import { useResource } from '../lib/useResource'
 import page from './Page.module.css'
 import styles from './ModerationRules.module.css'
@@ -22,22 +22,20 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((rul
  * The Rules tab of the Moderation page: the server's rules, typed one a
  * line and shown below as people read them when they sign up. Saving
  * publishes them at once. What isn't saved waits while the rest of the app
- * is open (`rulesDraft`). The server checks that the user is an
- * administrator.
+ * is open, and a save goes on (`rulesDraft`). The server checks that the
+ * user is an administrator.
  */
 export function ModerationRules() {
   const { t } = useTranslation()
-  const { loaded, retry, update } = useResource<{ rules: string[] }>('/instance')
-  const draft = useRulesDraft()
+  const { loaded, retry } = useResource<{ rules: string[] }>('/instance')
+  const { draft, saving, error, stored } = useRulesEdit()
   const form = useRef<HTMLFormElement>(null)
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
 
-  const published = loaded.status === 'ready' ? loaded.data.rules : null
+  const published = loaded.status === 'ready' ? (stored ?? loaded.data.rules) : null
   const text = draft?.text ?? published?.join('\n') ?? ''
-  const rules = parseRules(text)
+  // Published ones as they are: only what is typed is tidied.
+  const rules = draft ? parseRules(draft.text) : (published ?? [])
   const dirty = published !== null && !same(rules, published)
 
   const long = rules.findIndex((rule) => rule.length > SERVER_RULE_MAX_LENGTH)
@@ -62,8 +60,6 @@ export function ModerationRules() {
 
   function type(next: string | null) {
     setRulesDraft(next === null ? null : { text: next, changed: !same(parseRules(next), published ?? []) })
-    setSaved(false)
-    setError('')
   }
 
   function submit(event: FormEvent) {
@@ -72,22 +68,7 @@ export function ModerationRules() {
     // The message is tied to the field: it's read there, and what is wrong is there.
     if (invalid) focusField()
     else if (rules.length === 0) setRemoving(true)
-    else void save()
-  }
-
-  async function save() {
-    setSaving(true)
-    setError('')
-    try {
-      const stored = await saveRules(rules)
-      update((instance) => ({ ...instance, rules: stored }))
-      setRulesDraft(null)
-      setSaved(true)
-    } catch (failure) {
-      setError(errorText(failure))
-    } finally {
-      setSaving(false)
-    }
+    else void saveRulesDraft(rules)
   }
 
   return (
@@ -113,14 +94,14 @@ export function ModerationRules() {
           <p className="visually-hidden" role="status">
             {readOut}
           </p>
-          {error && (
+          {error !== null && (
             <p role="alert" className={styles.error}>
-              {error}
+              {errorText(error)}
             </p>
           )}
           <div className={styles.actions}>
             <span className={styles.status} role="status">
-              {saving ? t('moderation.rules.saving') : dirty ? t('moderation.rules.unsaved') : saved ? t('moderation.rules.saved') : ''}
+              {saving ? t('moderation.rules.saving') : dirty ? t('moderation.rules.unsaved') : stored ? t('moderation.rules.saved') : ''}
             </span>
             {dirty && (
               <Button
@@ -154,7 +135,7 @@ export function ModerationRules() {
         confirmLabel={t('moderation.rules.remove')}
         onConfirm={() => {
           setRemoving(false)
-          void save()
+          void saveRulesDraft(rules)
         }}
         onCancel={() => setRemoving(false)}
       >
