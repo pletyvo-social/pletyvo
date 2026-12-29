@@ -7,6 +7,8 @@ import { Composer } from '../components/Composer'
 import { FilterTabs } from '../components/FilterTabs'
 import { PendingPosts } from '../components/PendingPosts'
 import { PostStream } from '../components/PostStream'
+import { RulesLink } from '../components/RulesLink'
+import { useLoadedInstance } from '../lib/instance'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
@@ -31,13 +33,14 @@ export function FeedPage() {
   const feed = usePosts('/feed')
   const groups = useResource<Page<GroupSummary>>('/groups/mine?limit=50')
   const federation = useResource<Federation>('/profiles/me/federation')
+  const server = useLoadedInstance()
   const serverFriends =
     federation.loaded.status === 'ready'
       ? t('feed.yourServerFriends', { count: federation.loaded.data.remoteServerCount })
       : null
   // The side cards show whole, once what they list is in, so neither grows
   // and moves the other; below the feed (narrow screens) they wait for it too.
-  const asideReady = groups.loaded.status !== 'loading' && federation.loaded.status !== 'loading'
+  const asideReady = groups.loaded.status !== 'loading' && federation.loaded.status !== 'loading' && server !== undefined
 
   return (
     <div className={page.withAside}>
@@ -120,6 +123,11 @@ export function FeedPage() {
                 />{' '}
                 {serverFriends}
               </p>
+              {server && server.rules.length > 0 && (
+                <p className={page.mutedText}>
+                  <RulesLink server={server}>{t('auth.serverRules')}</RulesLink>
+                </p>
+              )}
             </Card>
           </>
         )}

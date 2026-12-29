@@ -1,0 +1,26 @@
+.rules {
+  margin: 0;
+  padding-left: 1.3em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 70ch;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Room for two digits. */
+.rules:has(> :nth-child(10)) {
+  padding-left: 1.9em;
+}
+
+.rules li {
+  padding-left: var(--space-1);
+}
+
+.rules li::marker {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}

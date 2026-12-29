@@ -7,6 +7,7 @@ import { WebPushService } from '../notifications/web-push.service.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { type Instance, instanceSchema } from './instance.views.js';
 import { Registration } from './registration.js';
+import { ServerRules } from './server-rules.service.js';
 
 @Controller('instance')
 export class InstanceController {
@@ -15,17 +16,18 @@ export class InstanceController {
     private readonly captcha: CaptchaVerifier,
     private readonly registration: Registration,
     private readonly webPush: WebPushService,
+    private readonly rules: ServerRules,
   ) {}
 
   @ApiRoute({
     summary: 'About this instance',
     description:
-      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, and the key for push notifications.',
+      'What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, the key for push notifications, and the rules of the server.',
     access: 'public',
     response: { description: 'The instance.', schema: instanceSchema },
   })
   @Get()
-  get(): Instance {
+  async get(): Promise<Instance> {
     const { siteKey } = this.captcha;
     return {
       name: this.config.get('INSTANCE_NAME', { infer: true }),
@@ -45,6 +47,7 @@ export class InstanceController {
       push: this.webPush.publicKey
         ? { publicKey: this.webPush.publicKey }
         : null,
+      rules: await this.rules.list(),
     };
   }
 }

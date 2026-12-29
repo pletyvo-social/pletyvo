@@ -55,6 +55,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         registrationOpen: true,
         captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
         push: null,
+        rules: [],
         video: { maxBytes: 100 * 1024 * 1024, maxSeconds: 1800 },
       });
     });
@@ -162,6 +163,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
         registrationOpen: true,
         captcha: null,
         push: null,
+        rules: [],
         video: { maxBytes: 100 * 1024 * 1024, maxSeconds: 1800 },
       });
     });

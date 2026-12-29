@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { api } from './api'
 
 /** `GET /api/v1/instance`, as the backend serves it. */
@@ -10,6 +10,7 @@ type InstanceResponse = {
   /** The VAPID key for Web Push; null with push off on the server. */
   push: { publicKey: string } | null
   video: VideoLimits
+  rules: string[]
 }
 
 /** The largest and the longest video a post takes. */
@@ -27,14 +28,18 @@ export type InstanceInfo = {
   /** Set when the server can push notifications to closed browsers. */
   pushKey: string | null
   video: VideoLimits
+  /**
+   * The server's rules, one an entry, as its administrators wrote them on
+   * the Moderation page. Not translated. Empty: none are published, and
+   * signing up asks to accept none.
+   */
+  rules: string[]
   // Not served by the backend yet: shown once it is.
   /** Optional note from the admin, shown when sign-ups are closed. Not translated. */
   registrationClosedMessage?: string
   /** Optional admin-written description of the server. Not translated. */
   description?: string
   userCount?: number
-  /** Admin-written server rules, shown at /rules. Not translated. */
-  rules: string[]
 }
 
 let request: Promise<InstanceInfo> | null = null
@@ -42,14 +47,14 @@ let request: Promise<InstanceInfo> | null = null
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
   request ??= api<InstanceResponse>('/instance', { auth: false }).then(
-    ({ name, domain, registrationOpen, captcha, push, video }) => ({
+    ({ name, domain, registrationOpen, captcha, push, video, rules }) => ({
       name,
       host: domain,
       registrationOpen,
       captcha,
       pushKey: push?.publicKey ?? null,
       video,
-      rules: [],
+      rules,
     }),
     (error: unknown) => {
       request = null
@@ -57,6 +62,14 @@ export function loadInstance(): Promise<InstanceInfo> {
     },
   )
   return request
+}
+
+/** An administrator saved new rules here: pages opened later in this visit show them. */
+export function rulesChanged(rules: string[]) {
+  if (!request) return
+  request = request.then((info) => ({ ...info, rules }))
+  // If the load fails, those who asked for it hear so; nobody may have asked for this one.
+  request.catch(() => undefined)
 }
 
 export const InstanceContext = createContext<InstanceInfo | null>(null)
@@ -75,6 +88,29 @@ export function useInstance(): InstanceInfo {
     const flag = new URLSearchParams(window.location.search).get('registration')
     if (flag === 'closed' || flag === 'open') return { ...info, registrationOpen: flag === 'open' }
   }
+  return info
+}
+
+/**
+ * Server info for the app's own pages, which don't wait for it: undefined
+ * while it loads, null when it couldn't be.
+ */
+export function useLoadedInstance(): InstanceInfo | null | undefined {
+  const [info, setInfo] = useState<InstanceInfo | null>()
+  useEffect(() => {
+    let live = true
+    loadInstance().then(
+      (loaded) => {
+        if (live) setInfo(loaded)
+      },
+      () => {
+        if (live) setInfo(null)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [])
   return info
 }
 

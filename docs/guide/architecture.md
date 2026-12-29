@@ -76,7 +76,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 
 | Module | Folder | Owns | Routes (`/api/v1`) |
 | --- | --- | --- | --- |
-| `InstanceModule` | `src/instance` | `InstanceUrls`: the only place that builds canonical addresses; the rules for local names | none |
+| `InstanceModule` | `src/instance` | `instance_settings`: the server's rules, which administrators write on the Moderation page's Rules tab (`ServerRules`). What the app needs to know before anyone signs in, those rules among it. `InstanceUrls`: the only place that builds canonical addresses; the rules for local names | `/instance`, `/admin/rules` |
 | `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people, groups and personas, local and remote, and their key pairs | none |
 | `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
 | `StickersModule` | `src/stickers` | Personal and group sticker packs, collections, access and takedowns | `/sticker-packs/*`, `/stickers/*` |

@@ -1,0 +1,50 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.counter {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-like);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.status {
+  flex: 1 1 auto;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.save[aria-disabled='true'],
+.save[aria-disabled='true']:hover {
+  background: var(--color-primary);
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The state on a line of its own, above the buttons. */
+@media (max-width: 599px) {
+  .status {
+    flex-basis: 100%;
+  }
+
+  /* Empty, it takes no room, but stays there: what comes in it is read out. */
+  .status:empty {
+    margin-bottom: calc(-1 * var(--space-2));
+  }
+}

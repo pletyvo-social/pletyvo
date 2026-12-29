@@ -38,6 +38,8 @@ const PAGES = [
   '/search',
   '/settings',
   '/moderation',
+  '/moderation/federations',
+  '/moderation/rules',
 ]
 
 /** Whether `pathname` is a page the app's router shows. */

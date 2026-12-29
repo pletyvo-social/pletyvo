@@ -26,6 +26,7 @@ import { useMyProfile } from '../lib/myProfile'
 import { usePaged } from '../lib/usePaged'
 import { actorName, actorPath, serverOf } from '../lib/views'
 import { ModerationFederations } from './ModerationFederations'
+import { ModerationRules } from './ModerationRules'
 import page from './Page.module.css'
 import styles from './ModerationPage.module.css'
 
@@ -53,19 +54,20 @@ function matches(user: ModeratedUser, filter: ModerationFilter): boolean {
   }
 }
 
-export type ModerationTab = 'people' | 'federations'
+export type ModerationTab = 'people' | 'federations' | 'rules'
 
 /**
  * The Moderation page, for this server's administrators: its people
- * (`/moderation`) and the servers it blocks (`/moderation/federations`), a
- * tab each. `RequireAdmin` lets only administrators in; the server checks
- * too.
+ * (`/moderation`), the servers it blocks (`/moderation/federations`) and its
+ * rules (`/moderation/rules`), a tab each. `RequireAdmin` lets only
+ * administrators in; the server checks too.
  */
 export function ModerationPage({ tab = 'people' }: { tab?: ModerationTab }) {
   const { t } = useTranslation()
   const tabs: { value: ModerationTab; to: string }[] = [
     { value: 'people', to: '/moderation' },
     { value: 'federations', to: '/moderation/federations' },
+    { value: 'rules', to: '/moderation/rules' },
   ]
   return (
     <main className={page.stack}>
@@ -77,7 +79,9 @@ export function ModerationPage({ tab = 'people' }: { tab?: ModerationTab }) {
           </Link>
         ))}
       </nav>
-      {tab === 'people' ? <ModerationPeople /> : <ModerationFederations />}
+      {tab === 'people' && <ModerationPeople />}
+      {tab === 'federations' && <ModerationFederations />}
+      {tab === 'rules' && <ModerationRules />}
     </main>
   )
 }

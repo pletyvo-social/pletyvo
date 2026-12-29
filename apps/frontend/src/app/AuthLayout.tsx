@@ -1,13 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Link, Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
+import { RulesLink } from '../components/RulesLink'
 import { ApiError } from '../lib/api'
 import { InstanceContext, loadInstance, RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
+import { OfferAcceptContext } from '../lib/rulesAcceptance'
 import pageStyles from '../pages/AuthPage.module.css'
 import styles from './AuthLayout.module.css'
 
@@ -47,12 +49,19 @@ const POINTS: { icon: IconName; key: 'chrono' | 'federated' | 'private' }[] = [
 function AuthBody() {
   const { t } = useTranslation()
   const server = useInstance()
-  const hasMeta = server.userCount !== undefined || server.rules.length > 0
+  // The sign-up form's way to accept the rules, while it asks to.
+  const [accept, setAccept] = useState<(() => void) | null>(null)
+  const offerAccept = useCallback((next: (() => void) | null) => setAccept(() => next), [])
+  // Not beside the rules themselves.
+  const linksRules = useLocation().pathname !== RULES_PATH && server.rules.length > 0
+  const hasMeta = server.userCount !== undefined || linksRules
 
   return (
     <div className={styles.body}>
       <div className={styles.form}>
-        <Outlet />
+        <OfferAcceptContext value={offerAccept}>
+          <Outlet />
+        </OfferAcceptContext>
       </div>
 
       <aside className={styles.intro} aria-labelledby="auth-intro-title">
@@ -82,8 +91,12 @@ function AuthBody() {
               {server.userCount !== undefined && (
                 <Trans i18nKey="auth.intro.people" count={server.userCount} components={{ b: <b /> }} />
               )}
-              {server.userCount !== undefined && server.rules.length > 0 && ' · '}
-              {server.rules.length > 0 && <Link to={RULES_PATH}>{t('auth.serverRules')}</Link>}
+              {server.userCount !== undefined && linksRules && ' · '}
+              {linksRules && (
+                <RulesLink server={server} onAccept={accept ?? undefined}>
+                  {t('auth.serverRules')}
+                </RulesLink>
+              )}
             </p>
           )}
         </div>

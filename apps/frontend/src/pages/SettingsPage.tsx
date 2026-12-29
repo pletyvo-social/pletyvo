@@ -4,6 +4,7 @@ import { Card, CardTitle } from '../components/Card'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { MessagesSettingsCard } from '../components/MessagesSettingsCard'
 import { NotificationSettingsCard } from '../components/NotificationSettingsCard'
+import { ServerRulesCard } from '../components/ServerRulesCard'
 import { requestInstall, useAvailableInstall } from '../lib/installPrompt'
 import { usePickColorScheme } from '../theme/accountColorScheme'
 import { themes, themeTypes } from '../theme/themes'
@@ -22,6 +23,7 @@ export function SettingsPage() {
       <NotificationSettingsCard />
       <MessagesSettingsCard />
       <InstallCard />
+      <ServerRulesCard />
       <Card>
         <CardTitle>
           {t('settings.moveProfile')} <span className={styles.badge}>{t('settings.inProgress')}</span>

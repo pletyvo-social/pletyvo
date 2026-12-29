@@ -50,7 +50,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, and the key for push notifications."
+      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, the key for push notifications, and the rules of the server."
       operationId: instanceGet
       tags:
         - Instance
@@ -62,6 +62,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/admin/rules:
+    put:
+      summary: Write the server's rules
+      description: Published at once in `GET /instance`, where people read them before signing up. Whoever has signed up already is not asked to accept them again.
+      operationId: serverRulesReplace
+      tags:
+        - ServerRules
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rules:
+                  maxItems: 30
+                  type: array
+                  items:
+                    minLength: 1
+                    maxLength: 500
+                    type: string
+                  description: Every rule, in order, each on one line and without its number. They replace the ones before; an empty list takes the rules down.
+              required:
+                - rules
+              additionalProperties: false
+      responses:
+        "200":
+          description: The rules as stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerRules"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `ADMIN_ONLY`: The user isn't one of this server's administrators."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
           content:
@@ -15916,6 +15982,11 @@ components:
           required:
             - publicKey
           additionalProperties: false
+        rules:
+          type: array
+          items:
+            type: string
+          description: "The server's rules, one an entry, in order, as its administrators wrote them (not translated). Empty when none are published: there is nothing to accept then."
       required:
         - name
         - domain
@@ -15923,6 +15994,18 @@ components:
         - captcha
         - video
         - push
+        - rules
+      additionalProperties: false
+    ServerRules:
+      type: object
+      properties:
+        rules:
+          type: array
+          items:
+            type: string
+          description: "The server's rules, one an entry, in order, as its administrators wrote them (not translated). Empty when none are published: there is nothing to accept then."
+      required:
+        - rules
       additionalProperties: false
     Media:
       type: object

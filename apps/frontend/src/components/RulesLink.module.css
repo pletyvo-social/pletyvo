@@ -1,0 +1,87 @@
+/* In the middle of a sentence: told from it by more than its colour. */
+.link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  /* A finger's height, without moving the lines: beside it, a tap ticks the checkbox instead. */
+  padding-block: 10px;
+}
+
+@media (max-width: 899px) {
+  .link {
+    padding-block: 14px;
+  }
+}
+
+.dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: min(520px, calc(100vw - 32px));
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-shadow) 22%, transparent);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--color-shadow) 35%, transparent);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  /* As tall as the modal <dialog> may be, so long rules scroll and the buttons stay. */
+  max-height: calc(100dvh - 2em - 8px);
+}
+
+.heading {
+  flex: none;
+  padding: var(--space-5) var(--space-6) var(--space-3);
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.host {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-6) var(--space-5);
+}
+
+.body:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.buttons {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+@media (max-width: 599px) {
+  .heading {
+    padding: var(--space-5) var(--space-5) var(--space-3);
+  }
+
+  .body {
+    padding: var(--space-2) var(--space-5) var(--space-5);
+  }
+
+  .buttons {
+    flex-direction: column-reverse;
+    padding: var(--space-4) var(--space-5);
+  }
+}

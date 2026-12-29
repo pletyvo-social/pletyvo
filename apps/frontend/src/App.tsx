@@ -98,6 +98,14 @@ export default function App() {
                 </RequireAdmin>
               }
             />
+            <Route
+              path="moderation/rules"
+              element={
+                <RequireAdmin>
+                  <ModerationPage tab="rules" />
+                </RequireAdmin>
+              }
+            />
             <Route path="search" element={<SearchPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/feed" replace />} />

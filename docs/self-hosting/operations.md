@@ -88,6 +88,12 @@ Administrators of your server have a Moderation page in the app (under a line in
 
 Administrators can't act on other administrators, or on themselves. Nothing here reaches other servers: a banned person's posts that other servers already have stay there.
 
+### Server rules
+
+On the Moderation page's **Rules** tab, administrators write the server's rules, one per line: at most 30, of up to 500 characters each. Saving publishes them at once. People read them on the sign-up page, where they have to accept them, and at `/rules`, which anyone can open. Once signed up, people find them in the feed's "Your server" card and in Settings. Until there are any, signing up doesn't ask to accept rules.
+
+The rules are shown as written and aren't translated, so write them in the languages your people read. Changing them doesn't notify people who already have an account, or ask them to accept the rules again.
+
 ### Blocking servers
 
 On the Moderation page's **Federations** tab, administrators block other servers by domain. A rule covers the domain and every address under it: `ru` blocks every server in `.ru`, `someserver.ru` blocks it and `a.someserver.ru`. A rule may also be an IP address, which blocks that address alone. Unicode domains work as typed (`рф`).

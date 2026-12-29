@@ -107,6 +107,10 @@ erDiagram
     text domain UK "ru, someserver.ru, xn--p1ai, ::1"
     timestamptz created_at
   }
+  instance_settings {
+    boolean singleton PK "always true: one row"
+    text_array rules
+  }
 ```
 
 ### Profiles
@@ -583,6 +587,10 @@ A log of what administrators did: one row per block, unblock, ban, unban, verifi
 ### `blocked_domains`
 
 The servers this one doesn't talk to: nothing they sign is taken, nothing is sent to them or fetched from them (`FederationBlocks`). A row is a rule in canonical form: a domain, lower case, Unicode names as punycode, covering itself and every name under it (`ru` covers `ru` and every `*.ru`), or an IP address, covering that address alone. Administrators add and remove rules on the Moderation page; the migration that creates the table adds `ru`. Nothing else points at it: what is stored from a blocked server stays.
+
+### `instance_settings`
+
+What administrators set for the whole server in the app, in one row at most: its key, `singleton`, can only be `true`. `rules` are the server's rules, one an entry, in order, without numbers; people accept them when they sign up. No row, or an empty list, means that none are published, and signing up asks to accept none. Who accepted which rules isn't recorded.
 
 ### `profiles`, `profile_appearance`, `profile_settings`
 
