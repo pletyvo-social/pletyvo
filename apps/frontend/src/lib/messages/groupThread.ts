@@ -2,7 +2,7 @@ import type { AccountRecord, GroupProfile } from '@pletyvo/e2ee'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
 import { KeysChangedError, OwnKeysReplacedError, type Readout, type ShownReaction } from '../e2ee/device'
-import { ForgedRosterError, type GroupDevice, type GroupKeys } from '../e2ee/groupDevice'
+import { ForgedRosterError, type GroupDevice, type GroupKeys, MembershipChangedError } from '../e2ee/groupDevice'
 import type { ActorSummary } from '../views'
 import { type ChatState, ChatThread, type Outgoing, type Shown, threadFor } from './chatThread'
 import type { SealedFile } from './files'
@@ -38,6 +38,12 @@ type Group = {
   profile: GroupProfile | null
   /** Whose keys changed: nothing is sent until the person accepts them. */
   changed: AccountRecord[]
+  /**
+   * Keys the person hasn't accepted either, that only messages or reactions
+   * are signed with: of someone who has newer ones, or is out. Those stay
+   * hidden; what is sent has nothing to do with them.
+   */
+  otherKeys: AccountRecord[]
   /** In the list without the owner's word: nothing is sent. */
   forged: ActorSummary[]
 }
@@ -53,7 +59,7 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
   private again = false
 
   constructor(id: string, device: GroupDevice) {
-    super(id, { members: [], people: new Map(), profile: null, changed: [], forged: [] })
+    super(id, { members: [], people: new Map(), profile: null, changed: [], otherKeys: [], forged: [] })
     this.device = device
   }
 
@@ -70,7 +76,8 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
     const { chat, members } = details
     const inIt = chat.state === 'member'
     const { changed, forged } = inIt ? await this.device.check(details) : { changed: [], forged: [] }
-    this.set({ conversation: chat, members, changed, forged, people: this.met(members.map((member) => member.actor)) })
+    const otherKeys = this.state.otherKeys.filter((record) => !changed.some(sameKeys(record)))
+    this.set({ conversation: chat, members, changed, otherKeys, forged, people: this.met(members.map((member) => member.actor)) })
     void this.readName(chat)
     return inIt
   }
@@ -94,9 +101,19 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
 
   protected async readKeys(rows: GroupMessageRow[]): Promise<GroupKeys> {
     const keys = await this.device.keysFor(this.conversation, rows)
-    const more = keys.changed.filter((record) => !this.state.changed.some(sameKeys(record)))
-    if (more.length > 0) this.set({ changed: [...this.state.changed, ...more] })
+    const { changed, otherKeys } = this.state
+    const more = keys.changed.filter((record) => ![...changed, ...otherKeys].some(sameKeys(record)))
+    // Another device of theirs may have accepted some.
+    const left = otherKeys.filter((record) => !this.device.goesBy(record))
+    if (more.length > 0 || left.length < otherKeys.length) this.set({ otherKeys: [...left, ...more] })
     return keys
+  }
+
+  /** Someone in the group again sees it from when they joined on: what this device showed before that is not theirs any more. */
+  protected override came(): void {
+    const joined = [...this.rows.values()].filter((row) => row.event?.kind === 'joined' && row.senderUri === this.device.device.actor).map((row) => row.id)
+    const last = joined.sort().at(-1)
+    if (last) this.startFrom(last)
   }
 
   protected override lacksAuthors(rows: GroupMessageRow[]): boolean {
@@ -173,7 +190,7 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
   protected override gone(error: unknown): boolean {
     if (error instanceof OwnKeysReplacedError) ownKeysReplaced()
     if (!(error instanceof ApiError && error.code === 'GROUP_CHAT_UNAVAILABLE')) return false
-    this.set({ conversation: null, members: [], profile: null, changed: [], forged: [] })
+    this.set({ conversation: null, members: [], profile: null, changed: [], otherKeys: [], forged: [] })
     return true
   }
 
@@ -189,10 +206,11 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
     })
   }
 
-  /** The person accepts these keys as the ones these people have now, and what waited for that goes on. */
+  /** The person accepts these keys, and only these, as those people's; what waited for that goes on. */
   async acceptChangedKeys(records: AccountRecord[]): Promise<void> {
     await this.device.accept(this.conversation, records)
-    this.set({ changed: this.state.changed.filter((record) => !records.some(sameKeys(record))) })
+    const left = (some: AccountRecord[]) => some.filter((record) => !records.some(sameKeys(record)))
+    this.set({ changed: left(this.state.changed), otherKeys: left(this.state.otherKeys) })
     await this.keysCame()
     if (this.state.changed.length > 0) return
     for (const outgoing of this.outgoing.values()) if (outgoing.error instanceof KeysChangedError) this.retry(outgoing.clientId)
@@ -208,21 +226,35 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
     void refreshUnreadMessages()
   }
 
-  /** Leaves the group, or declines its invitation. */
+  /** Leaves the group, or declines its invitation: whichever is shown. */
   async leave(): Promise<void> {
-    await this.device.leave(this.conversation)
-    this.dropOutgoing()
+    await this.asShown(this.device.leave(this.conversation))
+    this.forget()
+  }
+
+  /** Reads the group again when someone turns out not to be in it as shown, before the person is told. */
+  private async asShown(work: Promise<void>): Promise<void> {
+    try {
+      await work
+    } catch (error) {
+      if (error instanceof MembershipChangedError) {
+        // Begun before, it may still show them as they were.
+        if (this.reading) await this.open()
+        await this.open()
+      }
+      throw error
+    }
   }
 
   /** The owner deletes the group for everyone. */
   async deleteAll(): Promise<void> {
     await deleteGroupChat(this.id)
-    this.dropOutgoing()
+    this.forget()
   }
 
-  /** The owner takes someone out, or their invitation back. */
-  async removeMember(actor: string): Promise<void> {
-    await this.device.remove(this.conversation, actor)
+  /** The owner takes someone out, or their invitation back: whichever they are shown as. */
+  async removeMember({ actor, state }: GroupMember): Promise<void> {
+    await this.asShown(this.device.remove(this.conversation, actor.url, state))
     await this.open()
   }
 

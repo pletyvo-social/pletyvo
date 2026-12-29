@@ -192,6 +192,7 @@ export class GroupWorld {
           this.people = this.people.filter((one) => one !== target)
           return
         }
+        if (!proof) throw stale()
         this.drop(target.actor)
         if (target.actor === actor) this.line('left', actor, { proof })
         else this.line('removed', actor, { subjectUri: target.actor, proof })

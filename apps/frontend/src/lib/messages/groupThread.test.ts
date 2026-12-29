@@ -215,6 +215,23 @@ describe('GroupThread', () => {
     expect(thread.snapshot().changed).toEqual([])
   })
 
+  it('asks about each of someone’s changed keys on its own, and sends once those of now are accepted', async () => {
+    const texts = () => shown().filter((one) => !one.startsWith('('))
+    const second = await world.join('olena')
+    await say(second, 'Під другими')
+    await (await world.join('olena')).roster(world.chatId)
+    await thread.open()
+    expect(thread.snapshot()).toMatchObject({ changed: [{ keyVersion: 3 }], otherKeys: [{ keyVersion: 2 }] })
+    await thread.acceptChangedKeys(thread.snapshot().changed)
+    expect(thread.snapshot()).toMatchObject({ changed: [], otherKeys: [{ keyVersion: 2 }] })
+    expect(texts()).toEqual(['unverified'])
+    thread.send('Нове', [])
+    await vi.waitFor(() => expect(texts()).toEqual(['unverified', 'Нове']))
+    await thread.acceptChangedKeys(thread.snapshot().otherKeys)
+    expect(thread.snapshot().otherKeys).toEqual([])
+    expect(texts()).toEqual(['Під другими', 'Нове'])
+  })
+
   it('names whom the owner did not sign in', async () => {
     await world.join('mallory')
     world.people.push({ actor: uriOf('mallory'), state: 'member', keyVersion: 1, invite: null, inviteProfile: null, from: 0 })
@@ -226,10 +243,35 @@ describe('GroupThread', () => {
   it('shows nothing of a group the person was taken out of', async () => {
     await say(olena, 'Привіт')
     await thread.open()
-    await olena.remove(chatOf(olena), uriOf('taras'))
+    await olena.remove(chatOf(olena), uriOf('taras'), 'member')
     changed()
     await vi.waitFor(() => expect(thread.snapshot().status).toBe('failed'))
     expect(thread.snapshot()).toMatchObject({ messages: [], conversation: null, error: { code: 'GROUP_CHAT_UNAVAILABLE' } })
+  })
+
+  it('shows nothing from before once the person left and joined again', async () => {
+    await say(olena, 'Давнє')
+    await thread.open()
+    await thread.leave()
+    expect(shown()).toEqual([])
+    expect(previewsNow().has(world.chatId)).toBe(false)
+    await say(olena, 'Без Тараса')
+    await invite(taras)
+    await thread.open()
+    await thread.join()
+    expect(shown()).toEqual(['(joined)'])
+  })
+
+  it('shows nothing from before once the person left and joined again on another device', async () => {
+    await say(olena, 'Давнє')
+    await thread.open()
+    const phone = world.again(taras)
+    await phone.leave(chatOf(phone))
+    await invite(taras)
+    await phone.join(chatOf(phone))
+    await say(olena, 'Нове')
+    await thread.open()
+    expect(shown()).toEqual(['(joined)', 'Нове'])
   })
 
   it('reads older messages of someone who is out since, under a key it has already', async () => {
@@ -240,7 +282,7 @@ describe('GroupThread', () => {
     await say(olena, 'Привіт')
     await say(iryna, 'Від Ірини')
     for (let i = 0; i < 31; i++) await say(olena, `${i}`)
-    await olena.remove(chatOf(olena), uriOf('iryna'))
+    await olena.remove(chatOf(olena), uriOf('iryna'), 'member')
     await thread.open()
     expect(shown()).toHaveLength(30)
     await thread.loadOlder()
@@ -259,7 +301,7 @@ describe('GroupThread', () => {
     })
 
     it('lets it go once the person is taken out', async () => {
-      await olena.remove(chatOf(olena), uriOf('taras'))
+      await olena.remove(chatOf(olena), uriOf('taras'), 'member')
       changed()
       await vi.waitFor(() => expect(thread.snapshot().status).toBe('failed'))
       expect(thread.hasUndelivered()).toBe(false)

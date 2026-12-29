@@ -11,7 +11,7 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import type { GroupChat } from '../messages/groupApi'
 import { KeysChangedError, OwnKeysReplacedError } from './device'
-import { ForgedRosterError, type GroupDevice } from './groupDevice'
+import { ForgedRosterError, type GroupDevice, MembershipChangedError } from './groupDevice'
 import { GroupWorld, summaryOf, uriOf } from './groupWorld'
 
 const NAME = { name: 'Плетиво', avatar: null }
@@ -225,7 +225,7 @@ describe('GroupDevice', () => {
     const [olena, taras, iryna] = devices
     await send(world, taras, 'троє')
     const before = world.person(iryna.device.actor)!
-    await olena.remove(chatOf(world, olena), iryna.device.actor)
+    await olena.remove(chatOf(world, olena), iryna.device.actor, 'member')
     await send(world, taras, 'без Ірини')
     world.people.push(before)
     world.roster++
@@ -349,6 +349,52 @@ describe('GroupDevice', () => {
     expect((await olena.profile(chatOf(world, olena)))?.name).toBe('З телефона')
   })
 
+  it('keeps the newer name when an older answer comes after it', async () => {
+    const { world, devices } = await groupOf('olena', 'taras')
+    const [olena, taras] = devices
+    await send(world, olena, 'раз')
+    await vi.waitFor(() => expect(chatOf(world, taras).profile).not.toBeNull())
+    const before = chatOf(world, taras)
+    const server = taras['server']
+    const old = await server.groupProfileOf(world.chatId)
+    let answer!: (view: typeof old) => void
+    vi.spyOn(server, 'groupProfileOf').mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const late = taras.profile(before)
+    await olena.rename(chatOf(world, olena), { name: 'Нова назва', avatar: null })
+    expect((await taras.profile(chatOf(world, taras)))?.name).toBe('Нова назва')
+    answer(old)
+    expect((await late)?.name).toBe('Нова назва')
+    expect((await taras.profile(chatOf(world, taras)))?.name).toBe('Нова назва')
+  })
+
+  it('takes nobody out who has joined since their invitation was to be taken back', async () => {
+    const { world, devices } = await groupOf('olena')
+    const [olena] = devices
+    const taras = await world.join('taras')
+    await olena.invite(chatOf(world, olena), summaryOf(uriOf('taras')))
+    const server = olena['server']
+    const depart = server.departFromGroup
+    vi.spyOn(server, 'departFromGroup').mockImplementationOnce(async (...asked) => {
+      await taras.join(chatOf(world, taras))
+      return depart(...asked)
+    })
+    await expect(olena.remove(chatOf(world, olena), uriOf('taras'), 'invited')).rejects.toBeInstanceOf(MembershipChangedError)
+    expect(world.person(uriOf('taras'))?.state).toBe('member')
+    await olena.remove(chatOf(world, olena), uriOf('taras'), 'member')
+    expect(world.person(uriOf('taras'))).toBeUndefined()
+  })
+
+  it('declines nothing once the person has joined on another device', async () => {
+    const { world, devices } = await groupOf('olena')
+    const taras = await world.join('taras')
+    await devices[0].invite(chatOf(world, devices[0]), summaryOf(uriOf('taras')))
+    const invitation = chatOf(world, taras)
+    const phone = world.again(taras)
+    await phone.join(chatOf(world, phone))
+    await expect(taras.leave(invitation)).rejects.toBeInstanceOf(MembershipChangedError)
+    expect(world.person(uriOf('taras'))?.state).toBe('member')
+  })
+
   it('gives a key without a name the name, when a member opens the group', async () => {
     const { world, devices } = await groupOf('olena', 'taras')
     const [olena, taras] = devices
@@ -391,7 +437,7 @@ describe('GroupDevice', () => {
     const [olena, taras, iryna] = devices
     await taras.roster(world.chatId)
     await iryna.leave(chatOf(world, iryna))
-    await olena.remove(chatOf(world, olena), uriOf('danylo'))
+    await olena.remove(chatOf(world, olena), uriOf('danylo'), 'member')
     const chat = chatOf(world, taras)
     const lines = () => world.rowsFor(taras.device.actor).slice(-2)
     for (const line of lines()) expect(await taras.proven(chat, line)).toBe(true)

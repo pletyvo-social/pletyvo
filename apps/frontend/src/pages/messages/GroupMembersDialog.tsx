@@ -20,7 +20,7 @@ type Props = {
   device: Device
   state: Pick<GroupThreadState, 'members' | 'changed' | 'forged'>
   owner: boolean
-  onRemove: (actorUrl: string) => Promise<void>
+  onRemove: (member: GroupMember) => Promise<void>
   onInvite: () => void
   onClose: () => void
 }
@@ -48,7 +48,7 @@ function People({ device, state, owner, onRemove, onInvite, onClose }: Props) {
     setRemoving(null)
     setBusy(true)
     setError(null)
-    onRemove(member.actor.url)
+    onRemove(member)
       .catch(setError)
       .finally(() => setBusy(false))
   }
@@ -117,7 +117,9 @@ function People({ device, state, owner, onRemove, onInvite, onClose }: Props) {
         open={comparing !== null}
         device={device}
         record={
-          comparing && (state.changed.find((record) => record.actor === comparing.actor.url) ?? device.acceptedRecordOf(comparing.actor.url) ?? null)
+          comparing &&
+          (state.changed.find((record) => record.actor === comparing.actor.url && record.keyVersion === comparing.keyVersion) ??
+            device.acceptedRecordOf(comparing.actor.url) ?? null)
         }
         name={comparing ? actorName(comparing.actor) : ''}
         onClose={() => setComparing(null)}

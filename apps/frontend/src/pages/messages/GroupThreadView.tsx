@@ -1,3 +1,4 @@
+import type { AccountRecord } from '@pletyvo/e2ee'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -78,6 +79,11 @@ export function GroupThreadView({ device, id, reloadList }: { device: GroupDevic
   }
 
   const name = profile?.name ?? t('groupChats.unnamed')
+  const failure = actionError !== null && (
+    <p className={styles.sendError} role="alert">
+      {messagingErrorText(actionError)}
+    </p>
+  )
   if (!inIt)
     return (
       <section className={styles.thread} aria-label={t('groupChats.label', { name })}>
@@ -85,7 +91,8 @@ export function GroupThreadView({ device, id, reloadList }: { device: GroupDevic
           {back}
           <span className={styles.threadName}>{name}</span>
         </header>
-        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} onBlocked={blocked} />
+        {failure}
+        <GroupInvitation thread={thread} chat={chat} profile={profile} onGone={toList} onBlocked={blocked} onChanged={setActionError} />
       </section>
     )
 
@@ -174,11 +181,7 @@ export function GroupThreadView({ device, id, reloadList }: { device: GroupDevic
       {/* What needs an answer stays in view above the thread. */}
       <div className={styles.notices}>
         <Warnings thread={thread} state={state} device={device} listed={listed} nameOf={nameOf} onAct={act} />
-        {actionError !== null && (
-          <p className={styles.sendError} role="alert">
-            {messagingErrorText(actionError)}
-          </p>
-        )}
+        {failure}
       </div>
       <MessageScroller
         messages={state.messages}
@@ -236,7 +239,7 @@ export function GroupThreadView({ device, id, reloadList }: { device: GroupDevic
         device={device.device}
         state={state}
         owner={owner}
-        onRemove={(actor) => thread.removeMember(actor)}
+        onRemove={(member) => thread.removeMember(member)}
         onInvite={() => setDialog('invite')}
         onClose={() => setDialog(null)}
       />
@@ -275,7 +278,16 @@ function Warnings({
   onAct: (work: () => Promise<void>) => void
 }) {
   const { t } = useTranslation()
-  const changed = [...new Set(state.changed.map((record) => record.actor))]
+  const [accepting, setAccepting] = useState(false)
+  // Each version of someone's keys is a question of its own, the newest
+  // first: accepting what is shown accepts nothing that isn't.
+  const newest = new Map<string, AccountRecord>()
+  for (const record of [...state.changed, ...state.otherKeys])
+    if (record.keyVersion > (newest.get(record.actor)?.keyVersion ?? 0)) newest.set(record.actor, record)
+  const accept = (record: AccountRecord) => {
+    setAccepting(true)
+    return thread.acceptChangedKeys([record]).finally(() => setAccepting(false))
+  }
   return (
     <>
       {state.forged.length > 0 && (
@@ -284,15 +296,18 @@ function Warnings({
           <span>{t('groupChats.thread.forgedBody', { names: listed(state.forged.map(actorName)) })}</span>
         </div>
       )}
-      {changed.map((actor) => {
-        const records = state.changed.filter((record) => record.actor === actor)
+      {[...newest.values()].map((record) => {
+        const now = state.members.find((member) => member.actor.url === record.actor)?.keyVersion
         return (
           <ChangedKeys
-            key={actor}
+            key={`${record.keyVersion} ${record.actor}`}
             device={device.device}
-            record={records.at(-1)!}
-            name={nameOf(actor)}
-            onAccept={() => onAct(() => thread.acceptChangedKeys(records))}
+            record={record}
+            name={nameOf(record.actor)}
+            other={record.keyVersion !== now}
+            comparable={now === undefined || now <= record.keyVersion}
+            disabled={accepting}
+            onAccept={() => onAct(() => accept(record))}
           />
         )
       })}

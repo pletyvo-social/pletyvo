@@ -1349,7 +1349,16 @@
       "memberExists": "This person is already in the group or invited.",
       "forbidden": "Only the group's owner can do this.",
       "forged": "The list of members doesn't check out. Nothing was sent.",
-      "noName": "This device can't read the group's name. Give it a name again first."
+      "noName": "This device can't read the group's name. Give it a name again first.",
+      "joined": "They have joined in the meantime, so the invitation can't be taken back. You can still remove them from the group.",
+      "joinedOwn": "You've already joined this group on another device. If you don't want to be in it, leave it from the group menu.",
+      "invitedAgain": "They already left and were invited again. You can take the invitation back.",
+      "invitedAgainOwn": "You already left this group and were invited again."
+    },
+    "otherKeys": {
+      "title": "Other keys of {{name}}",
+      "body": "Something here is signed with keys of {{name}} that you haven't accepted, such as a message or an invitation to this group. Someone could be pretending to be them, so ask {{name}} in person or on a call whether these keys were theirs. Until you accept them, what they signed doesn't count here.",
+      "accept": "Accept these keys"
     }
   },
   "messages": {

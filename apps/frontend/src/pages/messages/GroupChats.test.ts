@@ -256,7 +256,7 @@ describe('an invitation', () => {
   it('goes from the screen when it is taken back', async () => {
     await show(taras, thread())
     await until(() => expect(button('Join')).toBeDefined())
-    await olena.remove(chatOf(olena), uriOf('taras'))
+    await olena.remove(chatOf(olena), uriOf('taras'), 'invited')
     await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
     await until(() => expect(button('Join')).toBeUndefined())
     // Sent anew, it is there again.
@@ -285,6 +285,17 @@ describe('an invitation', () => {
     details.mockRestore()
     await press('Try again', section())
     await until(() => expect(lines().join()).toContain('You joined'))
+  })
+
+  it('is not declined once the person has joined on another device, and says so', async () => {
+    await show(taras, thread())
+    await until(() => expect(button('Decline')).toBeDefined())
+    const phone = world.again(taras)
+    await phone.join(chatOf(phone))
+    await press('Decline')
+    await until(() => expect(text()).toContain("You've already joined this group on another device"))
+    expect(lines().join()).toContain('You joined')
+    expect(world.person(uriOf('taras'))?.state).toBe('member')
   })
 
   it('goes back to the list when declined', async () => {
@@ -368,7 +379,7 @@ describe('a group chat', () => {
     // This person's device met them while they were in: it knows their signatures.
     await taras.roster(world.chatId)
     await iryna.leave(chatOf(iryna))
-    await olena.remove(chatOf(olena), uriOf('bohdan'))
+    await olena.remove(chatOf(olena), uriOf('bohdan'), 'member')
     // The server takes someone out by itself, and says that they left.
     world.drop(uriOf('marta'))
     world.line('left', uriOf('marta'))
@@ -386,6 +397,43 @@ describe('a group chat', () => {
     await press('Accept new keys')
     await until(() => expect(field().disabled).toBe(false))
     expect(text()).not.toContain('keys changed')
+  })
+
+  it('accepts only the keys it shows, and takes no message while others of the owner vouch for people', async () => {
+    await taras.roster(world.chatId)
+    await (await world.join('olena')).roster(world.chatId)
+    // Not online since: the invitations are still signed with the second keys.
+    await world.join('olena')
+    await show(taras, thread())
+    await until(() => expect(text()).toContain("olena's keys changed"))
+    await press('Accept new keys')
+    await until(() => expect(text()).toContain('Other keys of olena'))
+    expect((world.marks.get(`${uriOf('taras')}|${uriOf('olena')}`) ?? []).map((mark) => mark.keyVersion).sort()).toEqual([1, 3])
+    expect(field().disabled).toBe(true)
+    // Their device has no code for keys it no longer has.
+    expect(button('Compare safety codes')).toBeUndefined()
+    await press('Accept these keys')
+    await until(() => expect(field().disabled).toBe(false))
+  })
+
+  it('asks about older keys of the same person apart from the new ones, and takes messages without that', async () => {
+    await taras.roster(world.chatId)
+    const second = await world.join('olena')
+    await say(second, 'Under the second')
+    await (await world.join('olena')).roster(world.chatId)
+    await show(taras, thread())
+    await until(() => expect(text()).toContain("olena's keys changed"))
+    expect(text()).not.toContain('Other keys of olena')
+    await press('Accept new keys')
+    await until(() => expect(text()).toContain('Other keys of olena'))
+    expect(field().disabled).toBe(false)
+    const accepted = () => (world.marks.get(`${uriOf('taras')}|${uriOf('olena')}`) ?? []).map((mark) => mark.keyVersion).sort()
+    expect(accepted()).toEqual([1, 3])
+    expect(text()).not.toContain('Under the second')
+    await press('Accept these keys')
+    await until(() => expect(text()).toContain('Under the second'))
+    expect(accepted()).toEqual([1, 2, 3])
+    expect(text()).not.toContain('Other keys of olena')
   })
 
   it('names whom the owner did not let in, and sends nothing', async () => {
@@ -423,7 +471,7 @@ describe('a group chat', () => {
   it('says so when the group is gone, with a way back', async () => {
     await show(taras, thread())
     await until(() => expect(field()).not.toBeNull())
-    await olena.remove(chatOf(olena), uriOf('taras'))
+    await olena.remove(chatOf(olena), uriOf('taras'), 'member')
     await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
     await until(() => expect(text()).toContain('This group is no longer here'))
     expect(button('Back to groups')).toBeDefined()
@@ -523,6 +571,21 @@ describe('a group chat', () => {
       await press('Remove')
       await until(() => expect(world.person(uriOf('taras'))).toBeUndefined())
       await until(() => expect(button('Actions: taras')).toBeUndefined())
+    })
+
+    it('takes no invitation back from someone who joined meanwhile, and says so', async () => {
+      const iryna = await world.join('iryna')
+      await olena.invite(chatOf(olena), summaryOf(uriOf('iryna')))
+      await act(async () => emitMessageEvent({ event: 'group_chat', conversationId: world.chatId }))
+      await fromMenu('Members')
+      await until(() => expect(button('Actions: iryna')).toBeDefined())
+      await iryna.join(chatOf(iryna))
+      await press('Actions: iryna', dialog())
+      await press('Take the invitation back', dialog())
+      await until(() => expect(dialog().textContent).toContain('They have joined in the meantime'))
+      expect(world.person(uriOf('iryna'))?.state).toBe('member')
+      await press('Actions: iryna', dialog())
+      expect(button('Remove from the group', dialog())).toBeDefined()
     })
 
     it('renames it', async () => {

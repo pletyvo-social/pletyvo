@@ -5,11 +5,13 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import {
   DataSource,
   type EntityManager,
+  In,
   type SelectQueryBuilder,
 } from 'typeorm';
 import { Clock } from '../common/clock.js';
 import { newIdAfter } from '../common/ids.js';
 import type { Env } from '../config/env.schema.js';
+import { Block } from '../conversations/block.entity.js';
 import {
   E2EE_KEYS_REPLACED,
   E2eeAccounts,
@@ -162,6 +164,30 @@ export class GroupRoster {
     return id;
   }
 
+  /**
+   * Whom of the chat's people to tell what changes in it: not those
+   * invited who blocked the owner, who never learn that there is a chat.
+   */
+  async toTell(
+    tx: EntityManager,
+    chat: GroupChat,
+    people: readonly GroupChatMember[],
+  ): Promise<string[]> {
+    const invited = people
+      .filter((one) => one.state === 'invited')
+      .map((one) => one.actorId);
+    const blocks = invited.length
+      ? await tx.findBy(Block, {
+          blockerActorId: In(invited),
+          blockedActorId: chat.ownerId,
+        })
+      : [];
+    const unaware = new Set(blocks.map((block) => block.blockerActorId));
+    return people
+      .map((one) => one.actorId)
+      .filter((actorId) => !unaware.has(actorId));
+  }
+
   /** Once the change is committed. */
   tell(notice: GroupChatNotice): void {
     this.events.emit(GROUP_CHAT_TOLD, notice);
@@ -211,7 +237,7 @@ export class GroupRoster {
         left = true;
       }
       if (left) await this.changed(tx, chat);
-      return people.map((one) => one.actorId);
+      return this.toTell(tx, chat, people);
     });
     this.tell({ chatId, actorIds, what: 'changed' });
   }

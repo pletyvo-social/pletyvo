@@ -177,7 +177,7 @@ export class GroupChatsService {
       );
       if (me.actorId !== chat.ownerId) throw groupForbidden();
       await tx.delete(GroupChat, { id: chatId });
-      return people.map((one) => one.actorId);
+      return this.roster.toTell(tx, chat, people);
     });
     await this.files.sweep();
     this.told(user, chatId, 'group_chat.deleted', actorIds);
@@ -228,7 +228,7 @@ export class GroupChatsService {
         inviteProfile: profile,
       });
       return {
-        others: people.map((one) => one.actorId),
+        others: await this.roster.toTell(tx, chat, people),
         invited: unseen
           ? null
           : await tx.findOneByOrFail(GroupChatMember, {
@@ -320,7 +320,7 @@ export class GroupChatsService {
         { state: 'member', joinedAfter, lastReadMessageId: line },
       );
       await this.roster.changed(tx, chat);
-      return people.map((one) => one.actorId);
+      return this.roster.toTell(tx, chat, people);
     });
     if (joined) this.told(user, chatId, 'group_chat.joined', joined);
     return this.one(user, chatId);
@@ -351,7 +351,7 @@ export class GroupChatsService {
         const target = people.find((one) => one.actorId === memberId);
         if (!target) throw groupUnavailable();
         const gone = { chatId, actorId: memberId };
-        const actorIds = people.map((one) => one.actorId);
+        const actorIds = await this.roster.toTell(tx, chat, people);
         if (target.state === 'invited') {
           await tx.delete(GroupChatMember, gone);
           return {
