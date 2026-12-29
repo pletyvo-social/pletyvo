@@ -72,7 +72,8 @@ export default defineConfig({
         // App shell: precache the built JS/CSS/fonts/icons. Routing lives in src/sw.ts.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // The HEIC decoder (src/lib/heicDecoder.ts): megabytes, and few need it.
-        globIgnores: ['**/heic-to*.js'],
+        // The video converter (src/lib/messages/videoConvert.ts): only for who sends a video.
+        globIgnores: ['**/heic-to*.js', '**/videoConvert*.js'],
       },
     }),
   ],

@@ -1498,7 +1498,6 @@
       "notSent": "Not sent.",
       "discard": "Discard",
       "sending": "Sending…",
-      "uploading": "Uploading files: {{percent}}%",
       "actions": "Message actions",
       "delete": "Delete",
       "deleteTitle": "Delete this message?",
@@ -1506,7 +1505,8 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Couldn't copy the message.",
-      "reactFailed": "Couldn't send your reaction."
+      "reactFailed": "Couldn't send your reaction.",
+      "progress": "Sending: {{percent}}%"
     },
     "link": {
       "title": "Open this link?",
@@ -1526,11 +1526,12 @@
       "label": "Message",
       "placeholder": "Write a message",
       "send": "Send",
-      "attach": "Attach files",
+      "attach": "Attach photos, videos or files",
       "picked": "Files to send",
       "remove": "Remove {{name}}",
       "tooMany_one": "Up to {{count}} file in one message.",
-      "tooMany_other": "Up to {{count}} files in one message."
+      "tooMany_other": "Up to {{count}} files in one message.",
+      "preparing": "Getting your files ready…"
     },
     "request": {
       "title": "{{name}} isn't among your friends",
@@ -1615,7 +1616,55 @@
       "keysChanged": "Their keys changed: accept the new keys first.",
       "forged": "The server answered keys that don't check out. Nothing was sent.",
       "ownKeysReplaced": "Your keys were replaced on another device. Open your messages again with the new recovery key.",
-      "encryption": "This couldn't be encrypted or decrypted on this device."
+      "encryption": "This couldn't be encrypted or decrypted on this device.",
+      "videoTooLong": "This video is too long for a message, even at the lowest quality. Trim it, then try again.",
+      "videoTooLarge": "This browser can't make the video smaller, and a file can be up to 25 MB."
+    },
+    "video": {
+      "one": "Video",
+      "open": "Play the video {{name}}, {{duration}}",
+      "unplayable": "This browser can't play this video. Save it to watch it in another app."
+    },
+    "round": {
+      "title": "Video message",
+      "record": "Record a video message",
+      "opening": "Opening the camera…",
+      "hint_one": "Up to {{count}} second. Only the people in this chat can watch it.",
+      "hint_other": "Up to {{count}} seconds. Only the people in this chat can watch it.",
+      "holdHint": "Or hold the camera button in the chat, and let go to send.",
+      "letGoSend": "Let go to send",
+      "slide": "Slide left to cancel",
+      "letGoCancel": "Let go to cancel",
+      "reviewHint": "{{duration}}, not sent yet.",
+      "start": "Record",
+      "stop": "Stop",
+      "again": "Record again",
+      "switch": "Switch camera",
+      "recording": "Recording",
+      "discard": "Discard",
+      "discardTitle": "Discard this video message?",
+      "discardBody": "It hasn't been sent, and it isn't saved anywhere.",
+      "watch": "Play the recording with sound",
+      "play": "Play the video message with sound, {{duration}}",
+      "playNew": "Play the new video message with sound, {{duration}}",
+      "pause": "Pause the video message",
+      "resume": "Continue the video message",
+      "close": "Stop the video message",
+      "retry": "Load the video message again",
+      "name": "Video message: {{name}}",
+      "you": "You",
+      "show": "Go to the message: {{name}}",
+      "ready": "The camera is ready.",
+      "tooShort": "That was too short. Hold the button a little longer, or press Record.",
+      "reviewFull": "{{duration}}, the longest it can be. Not sent yet.",
+      "reviewLost": "The recording was interrupted at {{duration}}. Not sent yet.",
+      "keep": "Keep it",
+      "problems": {
+        "denied": "The camera and the microphone are blocked for this site. Allow both in the browser's settings, then try again.",
+        "missing": "No camera with a microphone was found on this device.",
+        "busy": "Another app is using the camera or the microphone. Close it, then try again.",
+        "failed": "The camera stopped working. Try again."
+      }
     }
   },
   "moderation": {

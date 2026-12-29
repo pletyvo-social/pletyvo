@@ -1,6 +1,6 @@
 import type { MessagePayload, RetentionPayload } from '@pletyvo/e2ee'
 import type { TFunction } from 'i18next'
-import { previewOf } from '../../lib/messages/files'
+import { previewOf, videoInfo } from '../../lib/messages/files'
 import { messagePlainText } from '../../lib/messages/markdown'
 import type { Preview } from '../../lib/messages/previews'
 
@@ -11,6 +11,10 @@ export const unreadLine = (t: TFunction, status: Preview['readout']['status']): 
 /** What a message says, without its Markdown, or what it brings instead: for the list, and for screen readers. */
 export function payloadLine(t: TFunction, payload: Exclude<MessagePayload, RetentionPayload>): string {
   if (payload.type === 'sticker') return t('stickers.one')
-  const files = payload.attachments.filter((file) => previewOf(file) === null).length
-  return messagePlainText(payload.text) || t('messages.list.files', { count: files })
+  const text = messagePlainText(payload.text)
+  if (text) return text
+  const files = payload.attachments.filter((file) => previewOf(file) === null)
+  const video = files.length === 1 && videoInfo(files[0])
+  if (video) return t(video.round ? 'messages.round.title' : 'messages.video.one')
+  return t('messages.list.files', { count: files.length })
 }

@@ -4,6 +4,7 @@ import { ApiError, errorText } from '../../lib/api'
 import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
 import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
 import type { ConversationState } from '../../lib/messages/api'
+import { VideoError } from '../../lib/messages/video'
 
 /*
  * What to tell people when something about messages fails: the error codes
@@ -42,6 +43,7 @@ export function messagingErrorText(error: unknown, { remote = false, typedServer
     return t(`groupChats.errors.${error.state === 'member' ? 'joined' : 'invitedAgain'}${error.own ? 'Own' : ''}`)
   if (error instanceof NoGroupNameError) return t('groupChats.errors.noName')
   if (error instanceof OwnKeysReplacedError) return t('messages.errors.ownKeysReplaced')
+  if (error instanceof VideoError) return t(`messages.errors.${error.problem}`)
   if (error instanceof E2eeError) return t(error.code === 'file_too_large' ? 'messages.errors.tooLarge' : 'messages.errors.encryption')
   if (error instanceof ApiError) {
     if (error.code === 'E2EE_NOT_AVAILABLE') return t(remote ? 'messages.errors.notAvailableRemote' : 'messages.errors.notAvailable')

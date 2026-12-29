@@ -1,7 +1,21 @@
 import { type AttachmentRef, decryptFile, MAX_FILE_BYTES, toBase64Url } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachmentLink } from './api'
-import { baseType, downloadAttachment, encryptBlob, isInlineImage, pickProblem, previewed, previewOf, previewType } from './files'
+import {
+  baseType,
+  downloadAttachment,
+  encryptBlob,
+  isInlineImage,
+  isRound,
+  pickProblem,
+  previewed,
+  previewOf,
+  previewType,
+  roundType,
+  shownType,
+  videoInfo,
+  videoType,
+} from './files'
 
 vi.mock('./api', () => ({ attachmentLink: vi.fn() }))
 
@@ -61,5 +75,30 @@ describe('previews', () => {
   it('reads a media type without its parameters', () => {
     expect(baseType(' Image/PNG ; x=1')).toBe('image/png')
     expect(isInlineImage(ref('image/svg+xml'))).toBe(false)
+  })
+})
+
+describe('videos', () => {
+  const ref = (type: string): AttachmentRef => ({ id: 'x', key: 'k', name: 'video.mp4', type, size: 1 })
+  const info = { width: 1280, height: 720, seconds: 8.4, round: false }
+
+  it('names its size and length, and that it is round, in its media type', () => {
+    expect(videoInfo(ref(videoType('video/mp4', info)))).toEqual({ ...info, seconds: 8 })
+    expect(videoInfo(ref(videoType('video/mp4', { ...info, round: true })))).toEqual({ ...info, seconds: 8, round: true })
+    expect(isRound(roundType('video/webm'))).toBe(true)
+    expect(baseType(videoType('video/mp4', info))).toBe('video/mp4')
+  })
+
+  it('is a file to download without them, or with what makes no sense', () => {
+    for (const type of ['video/mp4', 'video/mp4; pletyvo-size=0x720; pletyvo-seconds=3', 'video/mp4; pletyvo-size=1280x720', 'video/x-matroska; pletyvo-size=1x1; pletyvo-seconds=1', 'text/html; pletyvo-size=1x1; pletyvo-seconds=1']) {
+      expect(videoInfo(ref(type))).toBeNull()
+      expect(shownType(ref(type))).toBe('application/octet-stream')
+    }
+  })
+
+  it('has a preview, as pictures do, and is shown as a video', () => {
+    const type = videoType('video/mp4', info)
+    expect(previewed([{ type }, { type: 'video/mp4' }])).toEqual([true, false])
+    expect(shownType(ref(type))).toBe('video/mp4')
   })
 })

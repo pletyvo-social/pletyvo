@@ -3,8 +3,10 @@ import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
 import type { ChatRow, Shown } from '../../lib/messages/chatThread'
+import { isSoundComing, setCorner } from '../../lib/messages/playback'
 import { formatDaySeparator } from '../../lib/time'
 import styles from './Messages.module.css'
+import { focusThread } from './threadFocus'
 
 /** Close enough to the end to follow new messages down. */
 const NEAR_END_PX = 120
@@ -55,6 +57,8 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const nearEnd = useRef(true)
+  // Not while it is a video that grows because it's watched: that one is to be in view.
+  const followsEnd = () => nearEnd.current && !isSoundComing()
   // The same, for what shows by it: the way back to the end, and what counts as read.
   const [atEnd, setAtEnd] = useState(true)
   // The newest message when the person scrolled up: they haven't seen what came after it.
@@ -139,7 +143,7 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
         putBack(box)
       } else if (nearEnd.current && box.scrollHeight > place.current.height) {
         // A message got taller by itself (it couldn't be copied, and says so): the end stays in view.
-        box.scrollTop = box.scrollHeight
+        if (!isSoundComing()) box.scrollTop = box.scrollHeight
         place.current = { top: box.scrollTop, height: box.scrollHeight }
       }
       // More room, or messages that expired, can bring the end into view with nothing scrolled to tell of it.
@@ -160,12 +164,8 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
     const box = scroller.current
     if (!box) return
     hand.current = performance.now()
-    // The button goes once there. Focus it had from the keyboard goes to the thread, not to the top of the page.
-    if (document.activeElement === button) {
-      box.tabIndex = -1
-      box.addEventListener('blur', () => box.removeAttribute('tabindex'), { once: true })
-      box.focus({ preventScroll: true })
-    }
+    // The button goes once there.
+    if (document.activeElement === button) focusThread(box)
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     box.scrollTo({ top: box.scrollHeight, behavior: still ? 'auto' : 'smooth' })
   }
@@ -174,11 +174,18 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
     <div className={styles.scrollArea}>
       <div
         className={styles.scroller}
+        data-scroller=""
         ref={scroller}
         onScroll={(e) => {
           const box = e.currentTarget
           // Taller or shorter since: the observer above sees to the place.
           if (box.clientHeight !== view.current.height) return
+          // A picture made the thread taller before the news of the last scroll came: nobody left the end.
+          if (followsEnd() && box.scrollHeight > place.current.height && box.scrollTop >= place.current.top - 1) {
+            box.scrollTop = box.scrollHeight
+            place.current = { top: box.scrollTop, height: box.scrollHeight }
+            return
+          }
           const near = isNearEnd(box)
           // iPhones may move the thread by themselves as the keyboard opens or closes. That is not the person scrolling.
           const { since } = view.current
@@ -198,7 +205,7 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
         onKeyDown={byHand}
         // A picture that loads makes the thread taller: stay at the end if there.
         onLoadCapture={(e) => {
-          if (nearEnd.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight
+          if (followsEnd()) e.currentTarget.scrollTop = e.currentTarget.scrollHeight
         }}
       >
         {before}
@@ -234,6 +241,8 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
           )}
         </button>
       )}
+      {/* A round video that plays with sound, scrolled away from (RoundVideo.tsx). */}
+      <div ref={setCorner} />
       {/* Stays in the page, empty, so screen readers hear it when it fills. */}
       <p role="status" className="visually-hidden">
         {/* An element of its own per message: the same words twice are still news. */}
