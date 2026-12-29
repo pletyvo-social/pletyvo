@@ -57,6 +57,8 @@ export function useAttachment(chatPath: string, file: MessageAttachment | undefi
   const [error, setError] = useState<unknown>(null)
   const [progress, setProgress] = useState(0)
   const [attempt, setAttempt] = useState(0)
+  // Let go of, so that the cache can be, too.
+  if (!wanted && blob) setBlob(null)
 
   useEffect(() => {
     if (!wanted || !file || !ref) return
@@ -115,8 +117,15 @@ export function useInView(ref: RefObject<HTMLElement | null>): { near: boolean; 
     const element = ref.current
     if (!element || typeof IntersectionObserver === 'undefined') return
     const root = element.closest('[data-scroller]')
-    const watch = (set: (is: boolean) => void, options: IntersectionObserverInit) => {
-      const observer = new IntersectionObserver((entries) => set(entries.at(-1)!.isIntersecting), { root, ...options })
+    const watch = (set: (is: boolean) => void, options: { rootMargin?: string; threshold?: number }) => {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const { isIntersecting, intersectionRatio } = entries.at(-1)!
+          // Some browsers call one intersecting with less of it in view than the threshold.
+          set(isIntersecting && intersectionRatio >= (options.threshold ?? 0))
+        },
+        { root, ...options },
+      )
       observer.observe(element)
       return observer
     }

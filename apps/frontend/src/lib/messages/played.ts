@@ -76,10 +76,13 @@ if (typeof window !== 'undefined')
 
 /** The round video of message `id` was played with sound. */
 export function markPlayed(id: string): void {
-  // As stored now: another tab may have added to it.
-  const { account, since, ids } = stored() ?? played()
-  if (id <= since || ids.includes(id)) return
-  const next = [...ids, id].sort()
+  const { account, since: ours, ids } = played()
+  // Another tab may have added to what is stored, and storage may have refused what this one knows.
+  const theirs = stored()
+  const since = theirs && theirs.since > ours ? theirs.since : ours
+  const all = new Set([...ids, ...(theirs?.ids ?? [])])
+  if (id <= since || all.has(id)) return
+  const next = [...all.add(id)].filter((one) => one > since).sort()
   const dropped = next.splice(0, Math.max(0, next.length - LIMIT))
   keep({ account, since: dropped.at(-1) ?? since, ids: next })
   changed()

@@ -221,6 +221,9 @@ async function run(
     if (!conversion.isValid || conversion.utilizedTracks.length < (audio ? 2 : 1)) return null
     conversion.onProgress = (fraction) => onProgress?.(fraction)
     stop = () => void conversion.cancel()
+    // Stopped while that was looked into: nobody listened yet.
+    if (signal?.aborted) stop()
+    signal?.throwIfAborted()
     signal?.addEventListener('abort', stop, { once: true })
     await conversion.execute()
     signal?.throwIfAborted()

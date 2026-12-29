@@ -91,23 +91,29 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
     // What is picked while a HEIC photo is prepared goes in after it.
     inTurn(conversationId, async () => {
       const ready: File[] = []
+      // What counts of each: a video that is made smaller is as large as it may be.
+      const sizes: { size: number }[] = []
+      const take = (file: File, sized: { size: number } = file) => {
+        ready.push(file)
+        sizes.push(sized)
+      }
       let refused: typeof problem = null
       for (const file of picked) {
         // One that can't be read still goes, as the file it is.
-        if (isHeic(file)) ready.push((await readHeic(file)) ?? file)
+        if (isHeic(file)) take((await readHeic(file)) ?? file)
         else if (isVideo(file)) {
           const facts = await readVideo(file)
           const round = facts !== null && recordedSince(facts, since)
           const plan = facts && planVideo(facts, round)
           if (plan?.how === 'refuse') refused = plan.problem
-          else ready.push(round ? new File([file], file.name, { type: roundType(baseType(typeOfFile(file))) }) : file)
-        } else ready.push(file)
+          else take(round ? new File([file], file.name, { type: roundType(baseType(typeOfFile(file))) }) : file, facts ? { size: 0 } : file)
+        } else take(file)
       }
       // Signed out meanwhile: the draft went with that.
       if (sessionGeneration() !== session) return
-      change({ preparing: now().preparing - 1 })
-      if (ready.length > 0 && fits(await Promise.all(ready.map(async (file) => (isVideo(file) && (await readVideo(file)) ? { size: 0 } : file))))) add(ready)
+      if (ready.length > 0 && fits(sizes)) add(ready)
       if (refused) change({ problem: refused })
+      change({ preparing: now().preparing - 1 })
     })
   }
 
@@ -115,7 +121,8 @@ export function MessageComposer({ conversationId, onSend, disabledReason, noFile
 
   /** Whether `more` can go in too; if not, says why. */
   const fits = (more: { size: number }[]): boolean => {
-    const found = pickProblem([...now().files, ...more])
+    // Those in the draft were looked at as they went in.
+    const found = pickProblem([...now().files.map(() => ({ size: 0 })), ...more])
     if (found) change({ problem: found })
     return !found
   }

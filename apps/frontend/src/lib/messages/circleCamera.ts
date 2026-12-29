@@ -72,7 +72,7 @@ export class CircleCamera {
   facing: Facing = 'user'
   /** The phone has another camera to switch to. */
   canSwitch = false
-  /** The camera went away by itself: another app took it, or it was unplugged. */
+  /** The recording can't go on: another app took the camera, it was unplugged, or the recorder gave up. */
   onLost: () => void = () => undefined
 
   /** `view` shows what the camera sees. */
@@ -142,6 +142,10 @@ export class CircleCamera {
       audioBitsPerSecond: AUDIO_BITS,
     })
     this.recorder.ondataavailable = ({ data }) => this.parts.push(data)
+    // Not asked to (see `stop` and `close`): after an error, say. The last of the data came before.
+    this.recorder.onstop = () => {
+      if (!this.closed) this.onLost()
+    }
     this.recorder.start(1000)
   }
 
@@ -167,6 +171,10 @@ export class CircleCamera {
     cancelAnimationFrame(this.frame)
     stopAll(this.camera)
     stopAll(this.sound)
+    if (this.recorder) {
+      if (this.recorder.state !== 'inactive') this.recorder.stop()
+      stopAll(this.recorder.stream)
+    }
     this.view.srcObject = null
   }
 }

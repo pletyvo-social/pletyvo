@@ -39,6 +39,17 @@ describe('played round videos', () => {
     expect([0, 1, 2].map((n) => isPlayed(id(HOUR, n)))).toEqual([true, true, true])
   })
 
+  it('knows all that was played while storage takes nothing more', () => {
+    markPlayed(id(HOUR))
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    markPlayed(id(HOUR, 1))
+    markPlayed(id(HOUR, 2))
+    full.mockRestore()
+    expect([0, 1, 2].map((n) => isPlayed(id(HOUR, n)))).toEqual([true, true, true])
+  })
+
   it('leaves nothing behind on sign-out, and survives broken storage', () => {
     markPlayed(id(HOUR))
     clearSession()

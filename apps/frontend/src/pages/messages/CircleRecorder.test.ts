@@ -5,14 +5,16 @@ import '../../i18n'
 import { MessageComposer } from './MessageComposer'
 
 /** What the camera was asked to do; `open` waits for `opens`. */
-const camera = vi.hoisted(() => ({ calls: [] as string[], opens: Promise.resolve() }))
+const camera = vi.hoisted(() => ({ calls: [] as string[], opens: Promise.resolve(), canSwitch: false, switched: Promise.resolve() }))
 vi.mock('../../lib/messages/circleCamera', () => ({
   MAX_CIRCLE_SECONDS: 60,
   canRecordCircles: () => true,
   cameraProblem: () => 'failed',
   CircleCamera: class {
     facing = 'user'
-    canSwitch = false
+    canSwitch = camera.canSwitch
+    onLost = () => undefined
+    switch = () => camera.switched
     open = () => camera.opens
     start = () => void camera.calls.push('start')
     stop = async () => {
@@ -36,6 +38,7 @@ describe('CircleRecorder', () => {
   beforeEach(async () => {
     camera.calls = []
     camera.opens = Promise.resolve()
+    camera.canSwitch = false
     onSend.mockReset()
     vi.useFakeTimers()
     HTMLDialogElement.prototype.showModal = function () {
@@ -180,6 +183,25 @@ describe('CircleRecorder', () => {
       })
       expect(recorder()!.open).toBe(true)
       expect(recorder()!.querySelector('dialog')!.open).toBe(true)
+    })
+
+    it('keeps the recording when the other camera can not be had', async () => {
+      camera.canSwitch = true
+      for (const stopped of [true, false]) {
+        let fail = () => {}
+        camera.switched = new Promise((_, reject) => (fail = () => reject(new Error('gone'))))
+        await act(async () => (button() as HTMLElement).click())
+        await act(async () => main().click())
+        await wait(5000)
+        await act(async () => recorder()!.querySelector<HTMLElement>('[aria-label="Switch camera"]')!.click())
+        if (stopped) await act(async () => main().click())
+        await act(async () => fail())
+        expect(words()).toContain(stopped ? '0:05, not sent yet' : 'interrupted at 0:05')
+        expect(recorder()!.querySelector('[role="alert"]')).toBeNull()
+        await wait(1000)
+        await click('Send')
+      }
+      expect(onSend).toHaveBeenCalledTimes(2)
     })
 
     it('says that it ended by itself', async () => {

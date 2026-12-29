@@ -13,7 +13,8 @@ import { downloadAttachment, shownType } from './files'
 
 const MAX_BYTES = 100 * 1024 * 1024
 
-type Entry = { blob: Promise<Blob>; bytes: number; watchers: Set<(fraction: number) => void> }
+/** `watchers`: null once all of it came. */
+type Entry = { blob: Promise<Blob>; bytes: number; watchers: Set<(fraction: number) => void> | null }
 
 /** The most recently shown last. */
 let cache = new Map<string, Entry>()
@@ -38,7 +39,7 @@ export function attachmentBlob(
   if (known) {
     cache.delete(key)
     cache.set(key, known)
-    if (onProgress) known.watchers.add(onProgress)
+    if (onProgress) known.watchers?.add(onProgress)
     return known.blob
   }
   const watchers = new Set(onProgress ? [onProgress] : [])
@@ -48,7 +49,7 @@ export function attachmentBlob(
 
 /** Keeps what the person sent from here: their own message shows it without downloading it again. */
 export function keepAttachment(chatPath: string, attachmentId: string, file: Blob, ref: AttachmentRef): void {
-  void hold(keyOf(chatPath, attachmentId), Promise.resolve(file.slice(0, file.size, shownType(ref))), new Set())
+  void hold(keyOf(chatPath, attachmentId), Promise.resolve(file.slice(0, file.size, shownType(ref))), null)
 }
 
 function hold(key: string, blob: Promise<Blob>, watchers: Entry['watchers']): Promise<Blob> {
@@ -57,7 +58,8 @@ function hold(key: string, blob: Promise<Blob>, watchers: Entry['watchers']): Pr
   cache.set(key, entry)
   blob.then(
     ({ size }) => {
-      watchers.clear()
+      watchers?.clear()
+      entry.watchers = null
       // Let go of meanwhile, or of a sign-in that ended.
       if (cache !== mine || cache.get(key) !== entry) return
       entry.bytes = size

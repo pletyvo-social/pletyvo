@@ -301,6 +301,29 @@ describe('MessageComposer paste', () => {
       expect(chips()).toEqual(['trip.mov'])
     })
 
+    it('takes a photo after a large video, too', async () => {
+      vi.mocked(readVideo).mockResolvedValue(facts)
+      render()
+      await choose(video())
+      await choose(new File(['x'], 'beach.jpg', { type: 'image/jpeg' }))
+      expect(chips()).toEqual(['trip.mov', 'beach.jpg'])
+    })
+
+    it('waits with Send until a recorded one is in the draft, which a sign-out ends', async () => {
+      const recorded = { ...facts, recordedAt: Date.now() }
+      let second = () => {}
+      // Read again as the round one it became: that takes its time.
+      vi.mocked(readVideo).mockReset().mockResolvedValueOnce(recorded).mockReturnValue(new Promise((resolve) => (second = () => resolve(recorded))))
+      render()
+      type('Look')
+      await choose(video())
+      const shown = chips()
+      expect(shown.length === 1 || host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+      act(() => clearSession())
+      await act(async () => second())
+      expect(chips()).toEqual([])
+    })
+
     it('makes one recorded in the picker round, and leaves one from the gallery as it is', async () => {
       render()
       vi.mocked(readVideo).mockImplementation(async () => ({ ...facts, recordedAt: Date.now() }))

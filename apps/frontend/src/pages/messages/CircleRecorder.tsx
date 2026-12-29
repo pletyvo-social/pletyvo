@@ -67,10 +67,11 @@ export function CircleRecorder({ hold, onSend, onClose }: { hold?: Hold; onSend:
   const slide = useRef<HTMLParagraphElement>(null)
   useCover(true)
 
-  const fail = useCallback((error: unknown) => {
-    camera.current?.close()
-    setPhase({ at: 'problem', problem: cameraProblem(error) })
-  }, [])
+  const fail = useCallback((error: unknown) => setPhase({ at: 'problem', problem: cameraProblem(error) }), [])
+  const failed = phase.at === 'problem'
+  useEffect(() => {
+    if (failed) camera.current?.close()
+  }, [failed])
 
   useEffect(() => dialog.current?.showModal(), [])
   // Not to the first button, which closes it. Another try takes away the button that asked for it.
@@ -143,8 +144,10 @@ export function CircleRecorder({ hold, onSend, onClose }: { hold?: Hold; onSend:
     const timer = setInterval(tick, 100)
     const hidden = () => document.visibilityState === 'hidden' && finish(false, 'lost')
     document.addEventListener('visibilitychange', hidden)
-    if (camera.current) camera.current.onLost = () => finish(false, 'lost')
+    const mine = camera.current
+    if (mine) mine.onLost = () => finish(false, 'lost')
     return () => {
+      if (mine) mine.onLost = () => undefined
       clearInterval(timer)
       document.removeEventListener('visibilitychange', hidden)
     }
@@ -176,7 +179,15 @@ export function CircleRecorder({ hold, onSend, onClose }: { hold?: Hold; onSend:
     setSwitching(true)
     mine
       .switch()
-      .then(() => setFacing(mine.facing), fail)
+      .then(
+        () => camera.current === mine && setFacing(mine.facing),
+        (error: unknown) => {
+          if (camera.current !== mine) return
+          // What was recorded up to here is kept, and what ended meanwhile stays as it is.
+          mine.onLost()
+          setPhase((now) => (now.at === 'ready' ? { at: 'problem', problem: cameraProblem(error) } : now))
+        },
+      )
       .finally(() => setSwitching(false))
   }
 

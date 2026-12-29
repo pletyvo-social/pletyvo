@@ -71,6 +71,7 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
   const lastCount = useRef(0)
   const lastOne = useRef<string | undefined>(undefined)
   const lastFirst = useRef<string | undefined>(undefined)
+  const lastNewest = useRef('')
   // Where the thread was scrolled to last, and how tall all of it was then.
   const place = useRef({ top: 0, height: 0 })
   // How tall the part of it in view is, since when, and when a person last scrolled with their hand.
@@ -84,7 +85,7 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
   useEffect(() => {
     if (!ready || !atEnd) return
     const read = () => {
-      if (document.visibilityState === 'visible') seen()
+      if (document.visibilityState === 'visible' && nearEnd.current) seen()
     }
     read()
     document.addEventListener('visibilitychange', read)
@@ -105,7 +106,14 @@ export function MessageScroller<R extends ChatRow>({ messages, ready, onRead, sa
     const last = messages.at(-1)
     const ownNew = last?.kind === 'outgoing' && last.id !== lastOne.current
     if (olderCame && !ownNew) box.scrollTop = place.current.top + box.scrollHeight - place.current.height
-    else if ((nearEnd.current && (grew || taller)) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
+    else if ((followsEnd() && (grew || taller)) || ownNew || lastCount.current === 0) box.scrollTop = box.scrollHeight
+    else if (isSoundComing() && nearEnd.current && !isNearEnd(box)) {
+      // A video that was just pressed keeps its place. What came is out of view then, with nothing scrolled to tell of it.
+      nearEnd.current = false
+      setAtEnd(false)
+      setSeenUpTo(lastNewest.current)
+    }
+    lastNewest.current = newestRow(messages)
     lastCount.current = messages.length
     lastOne.current = last?.id
     lastFirst.current = messages[0]?.id

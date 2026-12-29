@@ -114,6 +114,8 @@ export function RoundVideo({
   const [asked, setAsked] = useState(false)
   // The browser plays nothing by itself (an iPhone saving power).
   const [refused, setRefused] = useState(false)
+  // The browser can't decode it: one its sender's device could not convert.
+  const [unplayable, setUnplayable] = useState(false)
   const wanted = sounding || (near && (itself || asked))
   const { blob, error, retry } = useAttachment(chatPath, file, fileRef, wanted)
   const url = useObjectUrl(blob)
@@ -138,7 +140,7 @@ export function RoundVideo({
 
   useSource(quiet, near ? url : null)
 
-  const playsQuietly = pageVisible && !covered && !sounding && itself && seen && !refused
+  const playsQuietly = pageVisible && !covered && !sounding && itself && seen && !refused && !unplayable
   useEffect(() => {
     const element = quiet.current
     if (!element || !url) return
@@ -162,6 +164,10 @@ export function RoundVideo({
     if (focused) focusFollowsSound(ringed, scrollerOf(box))
   })
   const heard = useEffectEvent(() => mine || markPlayed(messageId))
+  const broken = useCallback(() => {
+    setUnplayable(true)
+    leaveSound(id)
+  }, [id])
 
   // Before the page is painted: one that follows another never shows the other's last picture.
   useLayoutEffect(() => {
@@ -173,6 +179,7 @@ export function RoundVideo({
     on('playing', () => heard())
     on('timeupdate', () => setLeft(Math.max(0, (element.duration || info.seconds) - element.currentTime)))
     on('ended', () => ended())
+    on('error', broken)
     element.className = styles.moving
     element.src = url
     return () => {
@@ -182,7 +189,7 @@ export function RoundVideo({
       element.removeAttribute('src')
       element.load()
     }
-  }, [sounding, url, info.seconds])
+  }, [sounding, url, info.seconds, broken])
 
   // Moved within one step, it plays on.
   useLayoutEffect(() => {
@@ -240,6 +247,7 @@ export function RoundVideo({
   }, [sounding, mode, url, aside])
 
   function press() {
+    if (unplayable) return setAsked(true)
     // Now, while the press counts (see `speaker`), though there may be nothing to play yet.
     if (mode !== 'loud' || error !== null) speaker().play().catch(() => undefined)
     setAsked(true)
@@ -252,24 +260,25 @@ export function RoundVideo({
 
   const waiting = wanted && !url && error === null
   const fresh = !mine && !played
-  const label =
-    error !== null
+  const label = unplayable
+    ? t('messages.video.unplayable')
+    : error !== null
       ? t('messages.round.retry')
       : mode === 'loud'
         ? t('messages.round.pause')
         : mode === 'held'
           ? t('messages.round.resume')
           : t(fresh ? 'messages.round.playNew' : 'messages.round.play', { duration: formatDuration(info.seconds) })
-  const sign = (error !== null || mode === 'held' || (mode === 'quiet' && (!itself || refused))) && (
+  const sign = (unplayable || error !== null || mode === 'held' || (mode === 'quiet' && (!itself || refused))) && (
     <span className={styles.sign}>
-      <Icon name={error !== null ? 'again' : 'play'} size={26} filled={error === null} />
+      <Icon name={unplayable ? 'alert' : error !== null ? 'again' : 'play'} size={26} filled={!unplayable && error === null} />
     </span>
   )
   return (
     <div ref={box} className={styles.round} data-large={large ? '' : undefined}>
       <button ref={disc} type="button" className={styles.disc} aria-label={label} aria-busy={waiting || undefined} onClick={press}>
         {still && <img src={still} alt="" />}
-        {near && <video ref={setQuiet} className={styles.moving} data-ready={url ? '' : undefined} muted loop playsInline disablePictureInPicture />}
+        {near && <video ref={setQuiet} className={styles.moving} data-ready={url ? '' : undefined} muted loop playsInline disablePictureInPicture onError={broken} />}
         <span ref={stage} />
         {!aside && sign}
         {sounding && !aside ? <Ring ref={ring} busy={waiting} /> : !aside && waiting && <Ring busy late />}
@@ -280,9 +289,9 @@ export function RoundVideo({
         )}
       </button>
       {/* For the one that was pressed: of the others, their sign tells enough. */}
-      {error !== null && (asked || sounding) && (
+      {(unplayable || error !== null) && (asked || sounding) && (
         <p className={styles.problem} role="alert">
-          {messagingErrorText(error, { remote })}
+          {unplayable ? t('messages.video.unplayable') : messagingErrorText(error, { remote })}
         </p>
       )}
       <span className={styles.time} aria-hidden="true">

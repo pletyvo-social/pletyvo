@@ -171,15 +171,19 @@ export function MessageBubble({
   const roundAlone = isRoundAlone(text, own)
   const items: MenuItem[] = []
   if (said && text.trim()) items.push({ id: 'copy', label: t('messages.bubble.copy'), icon: 'copy', onSelect: () => void copy() })
-  const roundFile = roundAlone ? row.attachments.find((attachment) => attachment.ref === own[0].id) : undefined
-  if (roundFile)
+  // A round video has no other way to be saved, whatever is said with it.
+  const rounds = own.flatMap((ref) => {
+    const file = videoInfo(ref)?.round && row.attachments.find((attachment) => attachment.ref === ref.id)
+    return file ? [{ ref, file }] : []
+  })
+  if (rounds.length > 0)
     items.push({
       id: 'save',
       label: t('messages.file.save'),
       icon: 'download',
       onSelect: () => {
         setError(null)
-        attachmentBlob(chatPath, roundFile, own[0]).then((blob) => saveFile(blob, own[0].name), setError)
+        for (const { ref, file } of rounds) attachmentBlob(chatPath, file, ref).then((blob) => saveFile(blob, ref.name), setError)
       },
     })
   const reactors: Reactor[] = group ? shown.reactions.map(({ emoji, actorUri = '', mine }) => ({ actor: group.people.get(actorUri) ?? null, emoji, mine })) : []

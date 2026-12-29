@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { Device } from '../../lib/e2ee/device'
 import type { Conversation } from '../../lib/messages/api'
+import { leaveSound, takeSound } from '../../lib/messages/playback'
 import { type Shown, type Thread, threadOf, type ThreadState, useThread } from '../../lib/messages/thread'
 import { MyProfileContext, type MyProfileStore } from '../../lib/myProfile'
 import type { ActorSummary } from '../../lib/views'
@@ -191,6 +192,27 @@ describe('ThreadView: what a screen reader hears', () => {
   })
 })
 
+describe('ThreadView: a round video', () => {
+  it('can be saved whatever is said with it', async () => {
+    const type = 'video/mp4; pletyvo-size=480x480; pletyvo-seconds=3; pletyvo-round=1'
+    for (const text of ['', 'Look at this']) {
+      await open(person('olena', 'pletyvo.example', 'Olena'), {
+        messages: [
+          {
+            kind: 'row',
+            id: '1',
+            row: { id: '1', mine: false, conversationId: 'c1', createdAt: '2026-12-01T10:00:00.000Z', attachments: [{ id: 'f', ref: 'f', size: 1 }] },
+            readout: { status: 'ok', payload: { type: 'text', text, attachments: [{ id: 'f', key: 'k', name: 'v.mp4', type, size: 1 }] } },
+            reactions: [],
+          } as unknown as Shown,
+        ],
+      })
+      if (!container.querySelector('[role="menu"]')) await act(async () => container.querySelector<HTMLElement>('button[aria-label="Message actions"]')!.click())
+      expect([...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toContain('Save')
+    }
+  })
+})
+
 describe('ThreadView: the place in the thread', () => {
   // jsdom lays nothing out: the heights are set here.
   let content = 0
@@ -320,6 +342,18 @@ describe('ThreadView: the place in the thread', () => {
     vi.spyOn(performance, 'now').mockReturnValue(later)
     await scrolled(100)
     expect(scroller().scrollTop).toBe(100)
+  })
+
+  it('leaves a round video in view that was just pressed, and offers the way to what came meanwhile', async () => {
+    ;[content, visible] = [2000, 600]
+    await open(olena, { messages: [said('1')] })
+    await scrolled(1400)
+    takeSound('round')
+    content = 2300
+    await open(olena, { messages: [said('1'), said('2')] })
+    expect(scroller().scrollTop).toBe(1400)
+    expect(jump()?.getAttribute('aria-label')).toContain('1')
+    leaveSound('round')
   })
 
   it('shows all of the last message when it gets taller, as one does that was not sent', async () => {

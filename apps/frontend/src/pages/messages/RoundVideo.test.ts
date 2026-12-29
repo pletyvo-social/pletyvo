@@ -153,13 +153,14 @@ describe('RoundVideo', () => {
         'IntersectionObserver',
         class {
           private readonly half: boolean
-          private readonly then: (entries: { isIntersecting: boolean }[]) => void
-          constructor(then: (entries: { isIntersecting: boolean }[]) => void, options: { threshold?: number }) {
+          private readonly then: (entries: { isIntersecting: boolean; intersectionRatio: number }[]) => void
+          constructor(then: (entries: { isIntersecting: boolean; intersectionRatio: number }[]) => void, options: { threshold?: number }) {
             this.then = then
             this.half = options.threshold === 0.5
           }
           observe(element: Element) {
-            const tell = (isIntersecting: boolean) => this.then([{ isIntersecting }])
+            // Of one mostly out of view a part still shows, as Safari and Firefox tell it.
+            const tell = (is: boolean) => this.then([{ isIntersecting: is || this.half, intersectionRatio: is ? 0.75 : 0.25 }])
             watched.set(element, [...(watched.get(element) ?? []), { half: this.half, tell }])
             tell(true)
           }
@@ -214,6 +215,18 @@ describe('RoundVideo', () => {
       expect(document.activeElement).toBe(host.firstElementChild)
     })
 
+    it('lets go of a file far out of view, and asks for it again near it', async () => {
+      await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+      const near = (is: boolean) =>
+        act(async () => {
+          for (const { half, tell } of watched.get(host.firstElementChild!.children[0])!) if (!half) tell(is)
+        })
+      await near(false)
+      vi.mocked(attachmentBlob).mockReturnValue(new Promise(() => {}))
+      await near(true)
+      expect(videos()[0].hasAttribute('data-ready')).toBe(false)
+    })
+
     it('says whose it is there, and leads back to its message', async () => {
       await see(0, false)
       expect(corner.querySelector('[role="group"]')!.getAttribute('aria-label')).toBe('Video message: Olena')
@@ -238,6 +251,24 @@ describe('RoundVideo', () => {
       await see(1, true)
       expect(document.activeElement).toBe(buttons()[1])
     })
+  })
+
+  it('says that the browser can not play one, and that it can be saved', async () => {
+    await show('a')
+    await act(async () => void videos()[0].dispatchEvent(new Event('error')))
+    expect(labels()).toEqual(["This browser can't play this video. Save it to watch it in another app."])
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+    await press(0)
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain('Save it')
+    expect(hasSound()).toBe(-1)
+  })
+
+  it('gives the sound back when what it plays can not be decoded', async () => {
+    await show('a')
+    await press(0)
+    await act(async () => void speaker().dispatchEvent(new Event('error')))
+    expect(hasSound()).toBe(-1)
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("can't play")
   })
 
   it('stops as the page goes', async () => {
