@@ -4,11 +4,11 @@ import { DataSource, type EntityManager, In } from 'typeorm';
 import { Actor } from '../actors/actor.entity.js';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
+import type { Viewer } from '../common/viewer.js';
 import { chatKeyInvalid } from '../conversations/conversation.errors.js';
 import { E2eeAccounts } from '../e2ee/e2ee-accounts.service.js';
 import { notAvailable } from '../e2ee/e2ee.errors.js';
 import { KEM_CIPHERTEXT_BYTES } from '../e2ee/e2ee-sizes.js';
-import type { User } from '../users/user.entity.js';
 import {
   GroupChat,
   GroupChatKey,
@@ -71,7 +71,7 @@ export class GroupChatKeys {
 
   /** Keys the user has a wrap of: those of `ids`, or for the members now. */
   async list(
-    user: User,
+    user: Viewer,
     chatId: string,
     ids?: string[],
   ): Promise<GroupKeyList> {
@@ -93,7 +93,7 @@ export class GroupChatKeys {
   }
 
   /** Stores a new chat key for exactly the members there are now. */
-  async add(user: User, chatId: string, input: GroupKeyInput): Promise<void> {
+  async add(user: Viewer, chatId: string, input: GroupKeyInput): Promise<void> {
     await this.roster.settle(chatId);
     const actorIds = await this.db.transaction(async (tx) => {
       const { chat, members, me } = await this.roster.lock(
@@ -102,10 +102,15 @@ export class GroupChatKeys {
         user.actorId,
       );
       await this.store(tx, chat, members, me, input);
-      return members.map((one) => one.actorId);
+      const actorIds = members.map((one) => one.actorId);
+      await this.roster.pass(tx, chat, actorIds, {
+        what: 'key',
+        keyId: input.envelope.keyId,
+      });
+      return actorIds;
     });
     this.activity.record('group_chat.key_added', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       conversationId: chatId,
     });
     const { keyId } = input.envelope;
@@ -181,7 +186,7 @@ export class GroupChatKeys {
   }
 
   /** The latest name and picture the user can open, with what checks it. */
-  async profile(user: User, chatId: string): Promise<GroupProfileView> {
+  async profile(user: Viewer, chatId: string): Promise<GroupProfileView> {
     const me = await this.member(user, chatId);
     const [row] = await this.db.query<
       (KeyRow & {
@@ -233,7 +238,7 @@ export class GroupChatKeys {
    * devices check the owner's signature inside.
    */
   async putProfile(
-    user: User,
+    user: Viewer,
     chatId: string,
     { keyId, number, renames, ciphertext }: PutGroupProfileInput,
   ): Promise<void> {
@@ -280,12 +285,14 @@ export class GroupChatKeys {
           senderId: me.actorId,
         });
       }
-      return { actorIds: members.map((one) => one.actorId), renames };
+      const actorIds = members.map((one) => one.actorId);
+      await this.roster.pass(tx, chat, actorIds, { what: 'changed' });
+      return { actorIds, renames };
     });
     if (!told) return;
     if (told.renames)
       this.activity.record('group_chat.renamed', {
-        userId: user.id,
+        userId: user.id ?? undefined,
         conversationId: chatId,
       });
     this.roster.tell({ chatId, actorIds: told.actorIds, what: 'changed' });
@@ -293,7 +300,7 @@ export class GroupChatKeys {
 
   /** Key records of people of the chat, with the user's marks about them. */
   async records(
-    user: User,
+    user: Viewer,
     chatId: string,
     { of }: GroupRecordsInput,
   ): Promise<GroupRecordList> {
@@ -311,7 +318,7 @@ export class GroupChatKeys {
 
   /** Keeps the user's marks that they accept these keys of these people. */
   async trust(
-    user: User,
+    user: Viewer,
     chatId: string,
     { items }: GroupTrustInput,
   ): Promise<void> {
@@ -340,7 +347,7 @@ export class GroupChatKeys {
    * who is only invited meets the owner.
    */
   private async peopleOf(
-    user: User,
+    user: Viewer,
     chatId: string,
     of: readonly { actor: string }[],
   ): Promise<Map<string, Actor>> {
@@ -363,7 +370,7 @@ export class GroupChatKeys {
   }
 
   private async member(
-    user: User,
+    user: Viewer,
     chatId: string,
     { invited = false } = {},
   ): Promise<GroupChatMember> {

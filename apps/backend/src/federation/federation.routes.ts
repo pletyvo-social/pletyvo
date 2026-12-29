@@ -33,6 +33,7 @@ import { FederationService } from './federation.service.js';
 import { InboxHandlers } from './inbox.handlers.js';
 import { RemoteGroupNotices } from './remote-group-notices.js';
 import { RemoteGroupMemberships } from './remote-group-memberships.js';
+import { RemoteGroupChatNotices } from './remote-group-chat-notices.js';
 import { RemoteMessages } from './remote-messages.js';
 import { RemoteActorUpdates } from './remote-actor-updates.js';
 import { RemotePosts } from './remote-posts.js';
@@ -60,6 +61,7 @@ export class FederationRoutes implements OnModuleInit {
     private readonly remotePosts: RemotePosts,
     private readonly remoteActorUpdates: RemoteActorUpdates,
     private readonly remoteMessages: RemoteMessages,
+    private readonly groupChatNotices: RemoteGroupChatNotices,
     private readonly remoteGroups: RemoteGroupMemberships,
     private readonly notices: RemoteGroupNotices,
     @InjectRepository(User) private readonly users: Repository<User>,
@@ -204,6 +206,7 @@ export class FederationRoutes implements OnModuleInit {
       .on(
         Update,
         unlessBlocked(async (ctx, update) => {
+          if (await this.groupChatNotices.told(ctx, update)) return;
           if (await this.remoteGroups.roleChanged(ctx, update)) return;
           if (!(await this.remoteActorUpdates.updated(ctx, update)))
             await this.remotePosts.updated(ctx, update);
@@ -254,8 +257,9 @@ export class FederationRoutes implements OnModuleInit {
         nodeName: this.config.get('INSTANCE_NAME', { infer: true }),
         // People of other Pletyvo servers may be members of groups here,
         // and people here of groups there; this server answers for its
-        // people's profiles (GroupPeers reads it).
-        pletyvo: { groupMembers: 3, profiles: 1 },
+        // people's profiles, and its people take part in encrypted group
+        // chats of other servers (GroupPeers reads it).
+        pletyvo: { groupMembers: 3, profiles: 1, groupChats: 1 },
       },
     };
   }

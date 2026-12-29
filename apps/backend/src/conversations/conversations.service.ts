@@ -27,9 +27,12 @@ import {
   messageDeleted,
   messageSent,
 } from '../federation/federation-outbox.js';
+import { FederationBlocks } from '../federation-blocks/federation-blocks.service.js';
 import { FollowsService } from '../follows/follows.service.js';
 import {
+  INVITED_ELSEWHERE,
   INVITED_TO_GROUP,
+  UNREAD_ELSEWHERE,
   UNREAD_IN_GROUP,
 } from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -248,6 +251,7 @@ export class ConversationsService {
     private readonly outbox: Outbox<EntityManager>,
     private readonly files: OpaqueFiles,
     private readonly config: ConfigService<Env, true>,
+    private readonly blockedServers: FederationBlocks,
   ) {}
 
   /**
@@ -1602,6 +1606,8 @@ export class ConversationsService {
         requests: string;
         groups: number;
         invitations: number;
+        /** In groups of other servers, by whose they are. */
+        elsewhere: { owner: string; groups: number; invitations: number }[];
       }[]
     >(
       `SELECT
@@ -1621,14 +1627,29 @@ export class ConversationsService {
           WHERE m.actor_id = $1 AND NOT m.muted) AS groups,
          (SELECT count(*)::int FROM group_chat_members m
             JOIN group_chats c ON ${INVITED_TO_GROUP}
-          WHERE m.actor_id = $1) AS invitations`,
+          WHERE m.actor_id = $1) AS invitations,
+         (SELECT COALESCE(json_agg(e), '[]') FROM (
+            SELECT o.uri AS owner,
+                COALESCE(sum((r.standing->>'unreadCount')::int)
+                  FILTER (WHERE ${UNREAD_ELSEWHERE}), 0) AS groups,
+                (count(*) FILTER (WHERE ${INVITED_ELSEWHERE}))::int AS invitations
+              FROM remote_group_chats r JOIN actors o ON o.id = r.owner_id
+             WHERE r.actor_id = $1 GROUP BY o.uri) e) AS elsewhere`,
       [viewerActorId, new Date(this.clock.now())],
     );
+    let { groups, invitations } = counts;
+    for (const there of counts.elsewhere) {
+      if (!there.groups && !there.invitations) continue;
+      // Not shown either (GroupChatsElsewhere): nobody could read them.
+      if (await this.blockedServers.isBlockedUrl(there.owner)) continue;
+      groups += there.groups;
+      invitations += there.invitations;
+    }
     return {
-      messages: Number(counts.messages) + counts.groups,
-      ...(counts.groups ? { groups: counts.groups } : {}),
+      messages: Number(counts.messages) + groups,
+      ...(groups ? { groups } : {}),
       requests: Number(counts.requests),
-      ...(counts.invitations ? { invitations: counts.invitations } : {}),
+      ...(invitations ? { invitations } : {}),
     };
   }
 

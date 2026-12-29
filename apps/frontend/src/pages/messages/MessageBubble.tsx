@@ -17,7 +17,7 @@ import { groupPath } from '../../lib/messages/groupApi'
 import { countReactions } from '../../lib/reactions'
 import type { ChatRow, Shown } from '../../lib/messages/chatThread'
 import { formatClock } from '../../lib/time'
-import { type ActorSummary, actorName } from '../../lib/views'
+import { type ActorSummary, actorName, serverOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { MessageText } from './MessageText'
 import styles from './Messages.module.css'
@@ -101,22 +101,24 @@ export function MessageBubble({
         {failed ? (
           <p className={styles.sendError} role="alert">
             {t('messages.bubble.notSent')} {messagingErrorText(outgoing.error, { remote })}{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.retry(outgoing.clientId)}
-            >
-              {t('app.retry')}
-            </button>{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onMouseDown={keepKeyboard}
-              onClick={() => thread.discard(outgoing.clientId)}
-            >
-              {t('messages.bubble.discard')}
-            </button>
+            <span className={styles.sendActions}>
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.retry(outgoing.clientId)}
+              >
+                {t('app.retry')}
+              </button>{' '}
+              <button
+                type="button"
+                className={styles.linkButton}
+                onMouseDown={keepKeyboard}
+                onClick={() => thread.discard(outgoing.clientId)}
+              >
+                {t('messages.bubble.discard')}
+              </button>
+            </span>
           </p>
         ) : (
           <p className={styles.sending} role="status">
@@ -223,6 +225,7 @@ export function MessageBubble({
         {named ? (
           <ActorLink actor={named} className={styles.senderName}>
             {otherName}
+            {remote && <small> {serverOf(named.handle)}</small>}
           </ActorLink>
         ) : (
           <Sender mine={mine} name={otherName} />

@@ -112,6 +112,9 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
    */
   private pagedFrom: string | null = null
   private opening: Promise<void> | null = null
+  /** Reads of the newest messages may overlap: the number of the last begun, and of the last begun that worked. */
+  private refreshes = 0
+  private worked = 0
   /** Wakes the thread when the next shown message's time is up. */
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
   /** The sign-in it is of: what it reads after a sign-out is shown nowhere. */
@@ -290,6 +293,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   }
 
   private async load(): Promise<void> {
+    const refresh = ++this.refreshes
     this.set({ refreshing: true, error: null } as Partial<ChatState<C, R> & X>)
     try {
       if (!(await this.readChat())) {
@@ -332,10 +336,11 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       this.came(news)
       // After the messages: a page may bring keys that weren't here a moment ago.
       await this.readAll(true)
+      this.worked = Math.max(this.worked, refresh)
       this.publish({ status: 'ready', refreshing: false })
     } catch (error) {
       if (this.gone(error)) this.forget()
-      this.set({ refreshing: false, ...(this.loaded ? {} : { status: 'failed', error }) } as Partial<ChatState<C, R> & X>)
+      this.set({ refreshing: false, error, ...(!this.loaded && { status: 'failed' }) } as Partial<ChatState<C, R> & X>)
     }
   }
 
@@ -400,6 +405,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     if (!this.loaded) return this.open()
     let after = this.pagedUpTo ?? [...this.rows.keys()].sort().at(-1)
     if (!after) return this.open()
+    const refresh = ++this.refreshes
     try {
       const news: R[] = []
       for (;;) {
@@ -412,9 +418,13 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       }
       this.came(news)
       await this.readAll(false)
-      this.publish()
-    } catch {
+      this.worked = Math.max(this.worked, refresh)
+      this.publish({ error: null })
+    } catch (error) {
+      // One begun later has worked: this says nothing of now.
+      if (refresh < this.worked) return
       // The next event or poll tries again.
+      this.set({ error } as Partial<ChatState<C, R> & X>)
     }
   }
 

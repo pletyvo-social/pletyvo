@@ -13,7 +13,9 @@ import { isUniqueViolation } from '../common/database-errors.js';
 import { newId } from '../common/ids.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import {
+  INVITED_ELSEWHERE,
   INVITED_TO_GROUP,
+  UNREAD_ELSEWHERE,
   UNREAD_IN_GROUP,
 } from '../group-chats/group-unread.js';
 import { InstanceUrls } from '../instance/instance-urls.js';
@@ -47,8 +49,8 @@ export interface GroupPushSource {
   chatId: string;
   /** Null: an invitation to the chat. */
   messageId: string | null;
-  /** Who wrote, or invites. */
-  senderActorId: string;
+  /** Who wrote, or invites; null for someone who can't be read here. */
+  senderActorId: string | null;
 }
 
 /**
@@ -306,6 +308,14 @@ export class PushSubscriptionsService {
           AND CASE WHEN $4::uuid IS NULL
                 THEN EXISTS (SELECT 1 FROM group_chats c WHERE ${INVITED_TO_GROUP} AND $2::timestamptz IS NOT NULL)
                 ELSE EXISTS (SELECT 1 FROM group_chat_messages g WHERE g.id = $4 AND ${UNREAD_IN_GROUP}) END
+          AND NOT ('message' = ANY(COALESCE(s.muted_types, '{}'::text[])))
+       UNION ALL
+       SELECT 1 FROM users u
+         JOIN remote_group_chats r ON r.actor_id = u.actor_id AND r.chat_id = $3
+         LEFT JOIN notification_settings s ON s.user_id = u.id
+        WHERE u.id = $1 AND r.preference_id = $5
+          -- Which of a chat's messages are read is known to its server alone.
+          AND CASE WHEN $4::uuid IS NULL THEN ${INVITED_ELSEWHERE} ELSE ${UNREAD_ELSEWHERE} END
           AND NOT ('message' = ANY(COALESCE(s.muted_types, '{}'::text[])))`,
       [
         userId,
@@ -507,11 +517,11 @@ export class PushSubscriptionsService {
     user: User,
     { chatId, messageId, senderActorId }: GroupPushSource,
   ): Promise<PushMessage> {
-    const senders = await this.profiles.summaries([senderActorId]);
+    const senders = await this.profiles.summaries([senderActorId ?? []].flat());
     return messagePush({
       conversationId: chatId,
       group: true,
-      sender: senders.get(senderActorId),
+      sender: senderActorId ? senders.get(senderActorId) : undefined,
       body: String(
         this.i18n.translate(
           messageId === null

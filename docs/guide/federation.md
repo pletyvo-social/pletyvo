@@ -156,6 +156,44 @@ What is not healed:
 - **What was sent during a block or a declined request.** After Bob unblocks Alice, or writes to her after declining, server B first moves past everything she sent meanwhile without storing it. Those messages never arrive. A message she sends right after the unblock is lost with them if its delivery fails before that first pass.
 - **Order.** Messages of one chat leave in the order they were sent. If a delivery is retried, a later one may arrive first, and the receiving server orders by arrival. The real time is inside the encrypted message.
 
+### Group chats
+
+An [encrypted group chat](./encrypted-messages#group-chats) can have people on several Pletyvo servers. Say Alice on server A made the group, and Olena is on server B. Server A is the group's only authority: it has its messages, its list of people and the order of both. Server B passes on what Olena does, and has no copy of the group.
+
+- **Can they?** A server says it takes part in its NodeInfo (`metadata.pletyvo.groupChats: 1`). A invites people of such servers only, and an owner who hides their profile from other servers can invite friends alone. When B doesn't answer, Alice reads that, not a "no".
+- **What Olena does** (joining, leaving, reading, writing, reacting, a new chat key, muting) goes from B to A as a request signed with her key, over a small API between servers ([URLs](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md#encrypted-group-chats-with-people-of-other-servers)). A applies the same rules as for its own people, and B hands on the answer. Her device checks every signature in it, so neither server can add a person or write in someone's name.
+- **What happens in the group** A tells B with one activity for all of B's people in it: an `Update` by the group's owner, holding a `ChatMessage`. It says what happened, by ids, and where each person now stands. Never a name, a text or a key:
+
+```json
+{
+  "type": "Update",
+  "id": "https://a.example/users/alice#group-chats/019b3a11-…",
+  "actor": "https://a.example/users/alice",
+  "to": ["https://b.example/users/olena"],
+  "object": {
+    "type": "ChatMessage",
+    "id": "https://a.example/users/alice#group-chats/019b3a11-…/notice",
+    "attributedTo": "https://a.example/users/alice",
+    "to": ["https://b.example/users/olena"],
+    "mediaType": "application/vnd.pletyvo.group-chat+json",
+    "content": "{\"v\":1,\"chatId\":\"…\",\"groupId\":\"…\",\"what\":\"message\",\"messageId\":\"…\",\"at\":\"2026-12-29T10:00:00Z\",\"sender\":\"https://a.example/users/alice\",\"people\":[{\"member\":\"https://b.example/users/olena\",\"now\":{…}}]}"
+  }
+}
+```
+
+- **Late news.** Everything A says of where Olena stands carries the time by A's clock (`at`). B keeps the latest, in whatever order they arrive.
+- **Files.** Olena's file waits on B until A has fetched it, with a signed request to `/e2ee/files/{id}`. A file of someone else comes to her through B, which asks A each time whether she may have it and keeps a copy for a day. A browser never contacts another server for a file. Stickers are the exception, as in [any chat](./encrypted-messages#stickers).
+- **New keys.** When Olena starts over with new keys, B sends A her new key record, and she drops out of the groups there.
+
+When something is lost or down:
+
+- **A notice that never arrived** is made up for when Olena opens Messages: B asks A for all her groups there, at most once a minute. It asks only servers where she has a group already: if her first invitation from A is lost, the owner has to take it back and invite her again. An open group is read from A directly.
+- **While A is down,** the list still shows the group. Its name is there if B has read it for her before; otherwise “Group chat” stands in its place until A answers. The chat says which server isn't answering, and a message that couldn't be sent waits on Olena's device with "Try again".
+- **Leaving while A is down** works at once: the group goes from Olena's list, and B tells A when it can, for about two hours. If A never hears it, the others still see her in the group, and B shows her nothing of it.
+- **When one server blocks the other,** nothing goes between them. If B blocks A, the groups kept on A are in no list on B. If A blocks B, people on B see those groups as when A isn't answering.
+
+Not yet: moving a group to another server, or an owner who is on another server than the group.
+
 ## Reactions
 
 A reaction is one emoji, given to a comment or to a private message. Each person has at most one on each; another emoji replaces it.

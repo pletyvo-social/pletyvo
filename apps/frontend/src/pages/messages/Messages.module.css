@@ -399,6 +399,32 @@
   border-color: var(--color-like);
 }
 
+/* Under what couldn't be loaded: the way out of a group whose server is gone. */
+.stuck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--space-4);
+  text-align: center;
+}
+
+.stuck .linkButton {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+}
+
+/* One line about the group's server, with its button beside it. */
+.silentServer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.silentServer span {
+  flex: 1 1 200px;
+}
+
 .bannerButtons {
   display: flex;
   flex-wrap: wrap;
@@ -484,6 +510,12 @@
   /* Said, not shown: a copied text doesn't bring it along. */
   -webkit-user-select: none;
   user-select: none;
+}
+
+.senderName small {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .bubble {
@@ -693,6 +725,17 @@
 
 .sendError {
   color: var(--color-like);
+}
+
+/* Apart: one of the two throws the message away. */
+.sendActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.sendActions .linkButton {
+  min-height: 24px;
 }
 
 .linkButton {
@@ -1213,6 +1256,18 @@
   text-overflow: ellipsis;
 }
 
+/* An address is read whole: its end is the server, which tells two people of one name apart. */
+.groupPerson .personText span {
+  overflow-wrap: anywhere;
+}
+
+.groupLookup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
 .reactorEmoji {
   flex: none;
   font-size: 22px;
@@ -1261,6 +1316,10 @@
 
   .invitationHead {
     display: flex;
+  }
+
+  .sendActions .linkButton {
+    min-height: 44px;
   }
 
   .bubble {

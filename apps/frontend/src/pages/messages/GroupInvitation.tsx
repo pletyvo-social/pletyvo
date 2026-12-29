@@ -7,7 +7,7 @@ import { MembershipChangedError } from '../../lib/e2ee/groupDevice'
 import { block } from '../../lib/messages/api'
 import type { GroupChat } from '../../lib/messages/groupApi'
 import type { GroupThread, GroupThreadState } from '../../lib/messages/groupThread'
-import { actorName } from '../../lib/views'
+import { actorName, otherServerOf } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { ChangedKeys } from './ChangedKeys'
 import { GroupAvatar } from './GroupAvatar'
@@ -50,6 +50,7 @@ export function GroupInvitation({
   const owner = actorName(chat.owner)
   const { handle } = chat.owner
   const stranger = !chat.invite?.fromFriend
+  const server = otherServerOf(chat.owner.url, thread.device.device.actor)
   const join = () => answer('join', () => thread.join())
 
   return (
@@ -63,6 +64,7 @@ export function GroupInvitation({
       </p>
       {stranger && <p className={styles.dialogText}>{t('groupChats.invitation.stranger', { name: owner })}</p>}
       <p className={styles.dialogText}>{t('groupChats.invitation.about')}</p>
+      {server && <p className={styles.dialogText}>{t('groupChats.invitation.keptOn', { server })}</p>}
       {error instanceof KeysChangedError ? (
         <ChangedKeys
           device={thread.device.device}

@@ -240,6 +240,37 @@ describe('GroupThread', () => {
     expect(thread.snapshot().forged.map((actor) => actor.username)).toEqual(['mallory'])
   })
 
+  describe('when a refresh fails late', () => {
+    const down = () => new ApiError(502, 'GROUP_SERVER_UNREACHABLE', 'down')
+    let fail: (error: Error) => void
+    let late: Promise<void>
+    beforeEach(async () => {
+      await thread.open()
+      vi.mocked(http.groupMessagesOf).mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      late = thread.loadNewer()
+    })
+
+    it('shows no error once a later refresh has worked', async () => {
+      await thread.loadNewer()
+      fail(down())
+      await late
+      expect(thread.snapshot().error).toBeNull()
+    })
+
+    it('shows no error once the thread was read again', async () => {
+      await thread.open()
+      fail(down())
+      await late
+      expect(thread.snapshot().error).toBeNull()
+    })
+
+    it('shows the error when nothing has worked since', async () => {
+      fail(down())
+      await late
+      expect(thread.snapshot().error).toMatchObject({ code: 'GROUP_SERVER_UNREACHABLE' })
+    })
+  })
+
   it('shows nothing of a group the person was taken out of', async () => {
     await say(olena, 'Привіт')
     await thread.open()

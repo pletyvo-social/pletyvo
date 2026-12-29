@@ -637,7 +637,7 @@ export class GroupDevice {
 
   /** The owner invites someone, with the keys they have now. */
   async invite(chat: GroupChat, who: ActorSummary): Promise<void> {
-    if (!who.username || !who.handle) throw new Error('Only people of this server can be invited')
+    if (!who.handle) throw new Error('Someone without an address cannot be invited')
     const { record, standing } = await this.device.lookup(who.handle, who.url)
     if (standing === 'changed') throw new KeysChangedError(record)
     const { groupId } = chat
@@ -653,7 +653,7 @@ export class GroupDevice {
       const invite = signGroupInvite({ groupId, owner, member: record, roster: roster.number })
       const profile = toBase64Url(await sealInviteProfile({ groupId, member: record, signed }))
       try {
-        return await this.server.inviteToGroup(chat.id, { username: who.username, invite: groupInviteToJson(invite), profile })
+        return await this.server.inviteToGroup(chat.id, { username: who.handle, invite: groupInviteToJson(invite), profile })
       } catch (error) {
         if (!isStale(error) || tries === TRIES) throw error
       }
@@ -673,13 +673,26 @@ export class GroupDevice {
   }
 
   /** Leaves the group, or declines its invitation: whichever `chat` says. */
-  leave(chat: GroupChat): Promise<void> {
-    return this.depart(chat, this.actor, chat.state)
+  async leave(chat: GroupChat): Promise<void> {
+    try {
+      // From what this device knows: a group's server that is silent can't
+      // be asked who is in it, and leaving doesn't wait for it.
+      const proof = chat.state === 'invited' ? null : this.departure(chat, this.actor, this.device.keyVersion)
+      await this.server.departFromGroup(chat.id, { memberId: null, proof })
+      this.rosters.delete(chat.id)
+    } catch (error) {
+      if (!isStale(error)) throw error
+      await this.depart(chat, this.actor, chat.state)
+    }
   }
 
   /** The owner takes someone out, or takes their invitation back: `seen` is how they were shown when the owner chose that. */
   remove(chat: GroupChat, actor: string, seen: GroupMember['state']): Promise<void> {
     return this.depart(chat, actor, seen)
+  }
+
+  private departure(chat: GroupChat, member: string, memberKeyVersion: number) {
+    return groupDepartureToJson(signGroupDeparture({ groupId: chat.groupId, by: this.device.holder, member, memberKeyVersion }))
   }
 
   /** Throws `MembershipChangedError` rather than do the one when the other was asked for. */
@@ -690,12 +703,7 @@ export class GroupDevice {
       // Gone already.
       if (!member) return
       if (member.state !== seen) throw new MembershipChangedError(actor === this.actor, member.state)
-      const proof =
-        member.state === 'invited'
-          ? null
-          : groupDepartureToJson(
-              signGroupDeparture({ groupId: chat.groupId, by: this.device.holder, member: actor, memberKeyVersion: member.keyVersion }),
-            )
+      const proof = member.state === 'invited' ? null : this.departure(chat, actor, member.keyVersion)
       try {
         await this.server.departFromGroup(chat.id, { memberId: member.actor.id, proof })
         this.rosters.delete(chat.id)

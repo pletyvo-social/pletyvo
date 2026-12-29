@@ -30,6 +30,7 @@ export function GroupChats({ device, id }: { device: Device; id?: string }) {
   const previews = usePreviews()
   const [creating, setCreating] = useState(false)
   const locale = i18n.resolvedLanguage ?? 'en'
+  const open = list.items.find((chat) => chat.id === id)
 
   useEffect(() => {
     for (const chat of list.items) if (chat.state === 'member') wantGroupPreview(chat, groups)
@@ -69,7 +70,14 @@ export function GroupChats({ device, id }: { device: Device; id?: string }) {
         </div>
       </ListFrame>
       {id ? (
-        <GroupThreadView key={id} device={groups} id={id} reloadList={list.reload} />
+        <GroupThreadView
+          key={id}
+          device={groups}
+          id={id}
+          inList={open}
+          known={open ? shownProfile(open, list.profiles.get(open.id) ?? null) : null}
+          reloadList={list.reload}
+        />
       ) : (
         <div className={styles.pick}>
           <p>{t('groupChats.pick')}</p>

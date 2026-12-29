@@ -49,6 +49,7 @@ It exists so that people can keep in touch without ads, an algorithmic feed, AI-
 - Friends, including on other servers, through friend requests.
 - Groups: post as yourself, as a group profile (persona) or as the group.
 - Encrypted one-to-one messages with files, stickers and reactions. Messages are deleted after a set time (90 days by default) that either person can change.
+- Encrypted group chats of up to 100 people, also from other servers, with a name and a picture. The person who made one invites and removes people; anyone can mute one.
 - Search, notifications (with optional push), a light and a dark colour scheme.
 
 **Constraints that design must keep**

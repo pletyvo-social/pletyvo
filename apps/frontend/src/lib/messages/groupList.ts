@@ -34,15 +34,18 @@ export function useGroupList(device: GroupDevice): GroupList {
       const { items } = await listGroupChats()
       if (mine !== asked.current) return
       setState((now) => ({ ...now, status: 'ready', error: null, items }))
-      for (const chat of items) {
-        const profile = await device.profile(chat).catch(() => undefined)
-        if (mine !== asked.current) return
-        // One that couldn't be asked for keeps the name shown before.
-        setState((now) => {
-          if (now.profiles.has(chat.id) && (profile === undefined || now.profiles.get(chat.id) === profile)) return now
-          return { ...now, profiles: new Map(now.profiles).set(chat.id, profile ?? null) }
-        })
-      }
+      // Side by side: a server that is silent holds up the names of its own groups only.
+      await Promise.all(
+        items.map(async (chat) => {
+          const profile = await device.profile(chat).catch(() => undefined)
+          if (mine !== asked.current) return
+          // One that couldn't be asked for keeps the name shown before.
+          setState((now) => {
+            if (now.profiles.has(chat.id) && (profile === undefined || now.profiles.get(chat.id) === profile)) return now
+            return { ...now, profiles: new Map(now.profiles).set(chat.id, profile ?? null) }
+          })
+        }),
+      )
     } catch (error) {
       if (mine === asked.current) setState((now) => (now.status === 'ready' ? now : { ...now, status: 'failed', error }))
     }

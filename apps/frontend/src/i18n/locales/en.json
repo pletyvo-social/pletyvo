@@ -1253,6 +1253,7 @@
       "waiting_other": "{{count}} invitations wait for an answer",
       "from": "{{name}} invites you to this group.",
       "about": "You'll see what is written from the moment you join. The people in the group will see that you're in it.",
+      "keptOn": "The group is kept on {{server}}. That server will see that you're in it and when you write, but not what.",
       "join": "Join",
       "joining": "Joining…",
       "decline": "Decline",
@@ -1261,6 +1262,7 @@
     },
     "thread": {
       "e2ee": "End-to-end encrypted: only the people in this group can read its messages, name and picture. The server sees who is in it and who writes when, not what.",
+      "e2eeServers": "End-to-end encrypted: only the people in this group can read its messages, name and picture. Their servers see who is in it and who writes when, not what.",
       "keeps": "New messages here are deleted for everyone after {{time}}.",
       "alone": "Nobody else is here yet.",
       "menu": "Group menu",
@@ -1313,17 +1315,17 @@
     "invite": {
       "title": "Invite people",
       "search": "Name or address",
-      "hint": "Anyone on this server who has turned messages on, not only friends. They'll see what is written after they join.",
+      "about": "The people you invite will see what is written after they join.",
+      "hint": "Anyone who has turned messages on, not only friends. On another Pletyvo server? Type their full address: @name@server.",
       "invite": "Invite",
       "inviteName": "Invite {{name}}",
       "inviting": "Inviting…",
       "invited": "Invited",
-      "none": "Type a name to find people on this server.",
-      "noneFound": "Nobody by that name on this server.",
+      "noneFound": "Nobody here by that name. If they're on another server, type their full address.",
       "done": "Done",
       "failed": "{{name}}: {{reason}}",
       "unavailable": "This person can't be invited right now.",
-      "otherServer": "{{server}} is another server. For now, only people on this server can be invited.",
+      "notFederated": "Your profile is hidden from other servers, so of the people there you can invite only your friends.",
       "found": "People"
     },
     "people": {
@@ -1452,6 +1454,7 @@
       "files_other": "{{count}} files",
       "encrypted": "Encrypted message",
       "unreadable": "Can't be read on this device",
+      "unverified": "Can't be checked yet: new keys",
       "waitingAnswer": "Waiting for an answer",
       "blocked": "Blocked"
     },

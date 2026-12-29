@@ -98,8 +98,8 @@ export const renewGroupInvites = (id: string, items: GroupInviteJson[]) =>
 
 export const joinGroupChat = (id: string) => api<GroupChat>(at(id, '/join'), { method: 'POST' })
 
-/** Someone goes: a member by a signed word, an invited person by none. */
-export const departFromGroup = (id: string, body: { memberId: string; proof: GroupDepartureJson | null }) =>
+/** Someone goes, or with no `memberId` this person: a member by a signed word, an invited one by none. */
+export const departFromGroup = (id: string, body: { memberId: string | null; proof: GroupDepartureJson | null }) =>
   api<void>(at(id, '/departures'), { method: 'POST', body })
 
 export const setGroupMuted = (id: string, muted: boolean) =>

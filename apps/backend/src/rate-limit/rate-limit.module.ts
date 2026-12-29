@@ -159,6 +159,16 @@ export const GROUP_MEMBERS_API_THROTTLE = {
 };
 
 /**
+ * The API between Pletyvo servers for group chats, as
+ * GROUP_MEMBERS_API_THROTTLE: every open chat of a server's people asks
+ * for each new message there. 6000 a minute per server; each person's own
+ * messages and files are counted apart (SignerLimits).
+ */
+export const GROUP_CHATS_API_THROTTLE = {
+  default: { ttl: 60_000, limit: 6000 },
+};
+
+/**
  * The API between Pletyvo servers for people here, which other servers
  * ask in the name of theirs, as GROUP_MEMBERS_API_THROTTLE: 1200 a minute
  * per server, `@Throttle(PEOPLE_API_THROTTLE)`.

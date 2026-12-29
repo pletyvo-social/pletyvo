@@ -38,6 +38,7 @@ import {
   type GroupChatView,
   groupChatViewSchema,
 } from './group-chat.views.js';
+import { GroupChatsElsewhere } from './group-chats-elsewhere.service.js';
 import { GroupChatsService } from './group-chats.service.js';
 
 export const NOT_IN_GROUP = {
@@ -48,16 +49,27 @@ export const GROUP_STALE = {
   GROUP_CHAT_STALE:
     'The members, their keys or the name changed since the device read them: read the chat again, and repeat with what is there now.',
 };
+/** 502 of a route that is asked of the chat's server, when that is another one. */
+export const CHAT_SERVER_SILENT = {
+  REMOTE_SERVER_UNREACHABLE:
+    'The chat is on another server, which didn’t answer.',
+};
 export const GROUP_KEY_INVALID = {
   CHAT_KEY_INVALID:
     'The chat key names another group, or another creator than the user.',
 };
 const OWNER_ONLY = { FORBIDDEN: 'Only the owner of the group does this.' };
 
-/** Encrypted group chats, and who is in them. */
+/**
+ * Encrypted group chats, and who is in them. What concerns a chat of
+ * another Pletyvo server is asked of that one (GroupChatsElsewhere).
+ */
 @Controller('group-chats')
 export class GroupChatsController {
-  constructor(private readonly chats: GroupChatsService) {}
+  constructor(
+    private readonly chats: GroupChatsService,
+    private readonly elsewhere: GroupChatsElsewhere,
+  ) {}
 
   @ApiRoute({
     summary: 'The user’s group chats and invitations',
@@ -68,8 +80,16 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Get()
-  list(@CurrentUser() user: User): Promise<GroupChatList> {
-    return this.chats.list(user);
+  async list(@CurrentUser() user: User): Promise<GroupChatList> {
+    const [{ items }, others] = await Promise.all([
+      this.chats.list(user),
+      this.elsewhere.list(user),
+    ]);
+    return {
+      items: [...items, ...others].sort(
+        (a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime(),
+      ),
+    };
   }
 
   @ApiRoute({
@@ -101,15 +121,21 @@ export class GroupChatsController {
       description: 'The chat and its people.',
       schema: groupChatDetailsSchema,
     },
-    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Get(':id')
-  details(
+  async details(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
   ): Promise<GroupChatDetails> {
-    return this.chats.details(user, id);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.details(user, chat)
+      : this.chats.details(user, id);
   }
 
   @ApiRoute({
@@ -132,22 +158,29 @@ export class GroupChatsController {
   @ApiRoute({
     summary: 'Invite someone',
     description:
-      'Anyone on this server with messages on, with the owner’s signed word for exactly the keys the person has now, and the name and picture sealed to them. They join by themselves. The owner is not told that someone declined, or never sees it because they blocked the owner.',
+      'Anyone with messages on, here or on another Pletyvo server that takes part in group chats, with the owner’s signed word for exactly the keys the person has now, and the name and picture sealed to them. They join by themselves. The owner is not told that someone declined, or never sees it because they blocked the owner.',
     response: { status: HttpStatus.NO_CONTENT, description: 'Invited.' },
     errors: {
       [HttpStatus.NOT_FOUND]: {
         GROUP_CHAT_UNAVAILABLE:
-          'No such group chat, or nobody of that name on this server.',
+          'No such group chat, or nobody of that name or address.',
         E2EE_NOT_AVAILABLE: 'The person has not turned messages on.',
       },
       [HttpStatus.FORBIDDEN]: {
         ...OWNER_ONLY,
         MESSAGES_BLOCKED_BY_YOU: 'The owner blocked this person.',
+        MESSAGES_PROFILE_NOT_FEDERATED:
+          'The person is on another server, isn’t a friend, and the owner’s profile is hidden from other servers.',
       },
       [HttpStatus.CONFLICT]: {
         ...GROUP_STALE,
         GROUP_CHAT_FULL: 'The group has 100 people, invited ones included.',
         GROUP_CHAT_MEMBER_EXISTS: 'The person is in it or invited already.',
+        GROUP_CHAT_SERVER_UNSUPPORTED:
+          'The person’s server doesn’t take part in group chats.',
+      },
+      [HttpStatus.BAD_GATEWAY]: {
+        SERVER_UNREACHABLE: 'The person’s server didn’t answer.',
       },
     },
   })
@@ -193,21 +226,23 @@ export class GroupChatsController {
         GROUP_CHAT_UNAVAILABLE:
           'No invitation, or one of the two blocked the other.',
       },
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
     },
   })
   @Can.Anyone()
   @Post(':id/join')
-  join(
+  async join(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
   ): Promise<GroupChatView> {
-    return this.chats.join(user, id);
+    const chat = await this.elsewhere.find(user, id);
+    return chat ? this.elsewhere.join(user, chat) : this.chats.join(user, id);
   }
 
   @ApiRoute({
     summary: 'Leave, remove a member, decline or take back an invitation',
     description:
-      'At once. A member leaves by their own signed word; the owner removes one by theirs. The next message goes under a new chat key.',
+      'At once, also from a chat of another server that is silent: it is told later. A member leaves by their own signed word; the owner removes one by theirs. The next message goes under a new chat key.',
     response: { status: HttpStatus.NO_CONTENT, description: 'Gone.' },
     errors: {
       [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
@@ -223,26 +258,36 @@ export class GroupChatsController {
   })
   @Can.Anyone()
   @Post(':id/departures')
-  depart(
+  async depart(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: departFromGroupSchema }) input: DepartFromGroupInput,
   ): Promise<void> {
-    return this.chats.depart(user, id, input);
+    const memberId = input.memberId ?? user.actorId;
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.depart(user, chat, { ...input, memberId })
+      : this.chats.depart(user, id, { ...input, memberId });
   }
 
   @ApiRoute({
     summary: 'Mute or unmute a group chat, for the user alone',
     response: { status: HttpStatus.NO_CONTENT, description: 'Saved.' },
-    errors: { [HttpStatus.NOT_FOUND]: NOT_IN_GROUP },
+    errors: {
+      [HttpStatus.NOT_FOUND]: NOT_IN_GROUP,
+      [HttpStatus.BAD_GATEWAY]: CHAT_SERVER_SILENT,
+    },
   })
   @Can.Anyone()
   @Put(':id/notifications')
-  notifications(
+  async notifications(
     @CurrentUser() user: User,
     @Param('id', { schema: chatIdParamSchema }) id: string,
     @Body({ schema: groupNotificationsSchema }) input: GroupNotificationsInput,
   ): Promise<void> {
-    return this.chats.notifications(user, id, input);
+    const chat = await this.elsewhere.find(user, id);
+    return chat
+      ? this.elsewhere.notifications(user, chat, input)
+      : this.chats.notifications(user, id, input);
   }
 }

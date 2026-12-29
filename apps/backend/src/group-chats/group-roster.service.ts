@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import { Outbox } from '@nestjs/outbox';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -17,6 +18,10 @@ import {
   E2eeAccounts,
   type KeysReplacedEvent,
 } from '../e2ee/e2ee-accounts.service.js';
+import {
+  type GroupChatPassed,
+  groupChatPassed,
+} from '../federation/federation-outbox.js';
 import {
   GroupChat,
   GroupChatMember,
@@ -50,6 +55,7 @@ export class GroupRoster {
     private readonly config: ConfigService<Env, true>,
     private readonly clock: Clock,
     private readonly events: EventEmitter2,
+    private readonly outbox: Outbox<EntityManager>,
   ) {}
 
   /** How long messages are kept, in minutes; 0: for good. */
@@ -165,6 +171,37 @@ export class GroupRoster {
   }
 
   /**
+   * In the change's transaction: what tells the servers of those people
+   * who are of another one (GroupChatNotices). `tell()` is for this
+   * server's.
+   */
+  async pass(
+    tx: EntityManager,
+    { id: chatId, groupId, ownerId }: GroupChat,
+    actorIds: readonly string[],
+    what: Omit<GroupChatPassed, 'chatId' | 'groupId' | 'ownerId' | 'actorIds'>,
+  ): Promise<void> {
+    const rows = await tx.query<{ domain: string; ids: string[] }[]>(
+      `SELECT domain, array_agg(id) AS ids FROM actors
+        WHERE id = ANY($1) AND domain IS NOT NULL GROUP BY domain`,
+      [actorIds],
+    );
+    if (rows.length > 0)
+      await this.outbox.add(
+        tx,
+        rows.map(({ domain, ids }) =>
+          groupChatPassed(domain, {
+            chatId,
+            groupId,
+            ownerId,
+            actorIds: ids,
+            ...what,
+          }),
+        ),
+      );
+  }
+
+  /**
    * Whom of the chat's people to tell what changes in it: not those
    * invited who blocked the owner, who never learn that there is a chat.
    */
@@ -190,6 +227,8 @@ export class GroupRoster {
 
   /** Once the change is committed. */
   tell(notice: GroupChatNotice): void {
+    // Another server may be waiting for what `pass()` recorded.
+    this.outbox.notify();
     this.events.emit(GROUP_CHAT_TOLD, notice);
   }
 
@@ -237,19 +276,30 @@ export class GroupRoster {
         left = true;
       }
       if (left) await this.changed(tx, chat);
+      await this.pass(
+        tx,
+        chat,
+        people.map((one) => one.actorId),
+        { what: 'changed' },
+      );
       return this.toTell(tx, chat, people);
     });
     this.tell({ chatId, actorIds, what: 'changed' });
   }
 
+  /** `settle()` for every chat someone is in or invited to. */
+  async settleAll(actorId: string): Promise<void> {
+    const rows = await this.db.getRepository(GroupChatMember).find({
+      select: { chatId: true },
+      where: { actorId },
+    });
+    for (const { chatId } of rows) await this.settle(chatId);
+  }
+
   @OnEvent(E2EE_KEYS_REPLACED)
   async keysReplaced({ actorId }: KeysReplacedEvent): Promise<void> {
     try {
-      const rows = await this.db.getRepository(GroupChatMember).find({
-        select: { chatId: true },
-        where: { actorId },
-      });
-      for (const { chatId } of rows) await this.settle(chatId);
+      await this.settleAll(actorId);
     } catch (error) {
       this.logger.error(
         'Taking a person with new keys out of their group chats failed',

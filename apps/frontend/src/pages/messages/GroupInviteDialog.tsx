@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
@@ -9,15 +10,16 @@ import { api, ApiError } from '../../lib/api'
 import { type Device, KeysChangedError } from '../../lib/e2ee/device'
 import type { GroupMember } from '../../lib/messages/groupApi'
 import { useMyProfile } from '../../lib/myProfile'
-import { addressOf, type PersonResult, searchPaths } from '../../lib/search'
+import { addressErrorText, addressOf, mayFindLater, type PersonResult, searchPaths } from '../../lib/search'
 import { type ActorSummary, actorName, type FriendView, type Page, serverOf } from '../../lib/views'
 import { ChangedKeys } from './ChangedKeys'
 import { ChatDialog } from './ChatDialog'
-import { messagingErrorText } from './errors'
+import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 
-/** Wait this long after the last keystroke before looking people up. */
+/** Wait this long after the last keystroke before looking people up; longer before asking another server. */
 const SEARCH_DELAY = 300
+const ADDRESS_DELAY = 600
 const PAGE = 50
 /** As many friends to choose from are enough; the rest are found by name. */
 const ENOUGH = 20
@@ -29,7 +31,10 @@ type Props = {
   onClose: () => void
 }
 
-/** People of this server who are not in the group yet, to invite one by one: friends to begin with, anyone by name. */
+/**
+ * People who are not in the group yet, to invite one by one: friends to begin
+ * with, anyone of this server by name, and of another one by address.
+ */
 export function GroupInviteDialog({ open, ...rest }: Props & { open: boolean }) {
   const { t } = useTranslation()
   return (
@@ -43,57 +48,65 @@ function People({ device, members, onInvite, onClose }: Props) {
   const { t } = useTranslation()
   const { profile } = useMyProfile()
   const [typed, setTyped] = useState('')
-  const [people, setPeople] = useState<ActorSummary[] | null>(null)
+  const [found, setFound] = useState<{ asked: string; people: ActorSummary[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [invited, setInvited] = useState<ReadonlySet<string>>(new Set())
   const [failure, setFailure] = useState<{ who: ActorSummary; error: unknown } | null>(null)
-  const [loadError, setLoadError] = useState<unknown>(null)
+  const [loadError, setLoadError] = useState<{ asked: string; error: unknown } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   // Those in the group when this opened; whom the person invites here stays, marked.
   const [inIt] = useState(() => new Set(members.map((member) => member.actor.url)))
   const here = serverOf(profile.handle)
   const address = addressOf(typed)
-  // Someone of another server: nobody here has that address.
-  const elsewhere = address && address.host !== here ? address.host : null
-  const query = address ? address.name : typed.trim().replace(/^@/, '')
+  // Someone of another server: that one is asked.
+  const elsewhere = address && address.host !== here ? address : null
+  const query = elsewhere ? `@${elsewhere.name}@${elsewhere.host}` : address ? address.name : typed.trim().replace(/^@/, '')
+  // While a name is typed those found before stay; at an address there is one person or none.
+  const people = elsewhere && found?.asked !== query ? null : (found?.people.filter((actor) => !inIt.has(actor.url)) ?? null)
+  const failed = loadError?.asked === query ? loadError.error : null
+  const alreadyIn = elsewhere && people?.length === 0
 
   useEffect(() => {
-    if (elsewhere) return
     let live = true
+    const byAddress = query.lastIndexOf('@') > 0
     const timer = setTimeout(
       () => {
         const findFriends = async () => {
-          const found: ActorSummary[] = []
+          const friends: ActorSummary[] = []
           let cursor: string | null = null
           do {
             const params = new URLSearchParams({ limit: String(PAGE), ...(cursor && { cursor }) })
             const page: Page<FriendView> = await api<Page<FriendView>>(`/friends?${params}`)
-            found.push(...page.items.map((friend) => friend.actor).filter((actor) => serverOf(actor.handle) === here && !inIt.has(actor.url)))
+            friends.push(...page.items.map((friend) => friend.actor).filter((actor) => !inIt.has(actor.url)))
             cursor = page.nextCursor
-          } while (cursor && found.length < ENOUGH)
-          return found
+          } while (cursor && friends.length < ENOUGH)
+          return friends
         }
         const findAnyone = async () => {
           const { items } = await api<Page<PersonResult>>(`${searchPaths.people(query)}&limit=${PAGE}`)
-          const invitable = items.filter(({ actor, local, self }) => local && !self && !inIt.has(actor.url))
           const isFriend = ({ friendship }: PersonResult) => Number(friendship === 'friends')
-          return invitable.sort((a, b) => isFriend(b) - isFriend(a)).map(({ actor }) => actor)
+          return items
+            .filter(({ self }) => !self)
+            .sort((a, b) => isFriend(b) - isFriend(a))
+            .map(({ actor }) => actor)
         }
-        ;(query ? findAnyone() : findFriends()).then(
-          (found) => {
+        const findThere = async () => [(await api<PersonResult>(searchPaths.address(query))).actor]
+        ;(byAddress ? findThere() : query ? findAnyone() : findFriends()).then(
+          (now) => {
             if (!live) return
-            setPeople(found)
+            setFound({ asked: query, people: now })
             setLoadError(null)
           },
-          (error: unknown) => live && setLoadError(error),
+          (error: unknown) => live && setLoadError({ asked: query, error }),
         )
       },
-      query ? SEARCH_DELAY : 0,
+      byAddress ? ADDRESS_DELAY : query ? SEARCH_DELAY : 0,
     )
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [query, elsewhere, inIt, here])
+  }, [query, inIt, attempt])
 
   /** `first`: what has to happen before. */
   const invite = (who: ActorSummary, first?: () => Promise<void>) => {
@@ -110,14 +123,16 @@ function People({ device, members, onInvite, onClose }: Props) {
 
   return (
     <>
-      <p className={styles.dialogText}>{t('groupChats.invite.hint')}</p>
+      <p className={styles.dialogText}>{t('groupChats.invite.about')}</p>
       <TextField
         label={t('groupChats.invite.search')}
+        hint={t('groupChats.invite.hint')}
         type="search"
         data-focus-first=""
         value={typed}
         autoComplete="off"
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         maxLength={200}
         onChange={(e) => {
@@ -136,18 +151,43 @@ function People({ device, members, onInvite, onClose }: Props) {
       ) : (
         failure && (
           <p className={styles.error} role="alert">
-            {t('groupChats.invite.failed', { name: actorName(failure.who), reason: reasonOf(failure.error, t) })}
+            {t('groupChats.invite.failed', { name: actorName(failure.who), reason: reasonOf(failure.error, t, serverOf(failure.who.handle) !== here) })}
+            {isNotFederated(failure.error) && (
+              <>
+                {' '}
+                <Link to="/me/edit">{t('messages.errors.privacyLink')}</Link>
+              </>
+            )}
           </p>
         )
       )}
-      {loadError !== null && (
-        <p className={styles.error} role="alert">
-          {messagingErrorText(loadError)}
-        </p>
+      {failed !== null ? (
+        <div className={styles.groupLookup} role="alert">
+          <p className={styles.error}>{elsewhere ? addressErrorText(failed, elsewhere) : messagingErrorText(failed)}</p>
+          {mayFindLater(failed) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setLoadError(null)
+                setAttempt((now) => now + 1)
+              }}
+            >
+              {t('app.retry')}
+            </Button>
+          )}
+        </div>
+      ) : (
+        elsewhere &&
+        people === null && (
+          <p className={styles.dialogText} role="status">
+            {t('search.address.looking', { server: elsewhere.host })}
+          </p>
+        )
       )}
-      {elsewhere && <p className={styles.dialogText}>{t('groupChats.invite.otherServer', { server: elsewhere })}</p>}
-      {!elsewhere && people?.length === 0 && <p className={styles.dialogText}>{t(query ? 'groupChats.invite.noneFound' : 'groupChats.invite.none')}</p>}
-      {!elsewhere && people && people.length > 0 && (
+      {alreadyIn && <p className={styles.dialogText}>{t('groupChats.errors.memberExists')}</p>}
+      {query && !elsewhere && failed === null && people?.length === 0 && <p className={styles.dialogText}>{t('groupChats.invite.noneFound')}</p>}
+      {people && people.length > 0 && (
         <ul className={styles.groupPeople} aria-label={t(query ? 'groupChats.invite.found' : 'messages.new.friends')}>
           {people.map((who) => {
             const name = actorName(who)
@@ -179,8 +219,9 @@ function People({ device, members, onInvite, onClose }: Props) {
   )
 }
 
-/** Why someone wasn't invited, said of them and not of the group. */
-function reasonOf(error: unknown, t: TFunction): string {
+/** Why someone wasn't invited, said of them and not of the group. `remote`: they are on another server. */
+function reasonOf(error: unknown, t: TFunction, remote: boolean): string {
   if (error instanceof ApiError && error.code === 'GROUP_CHAT_UNAVAILABLE') return t('groupChats.invite.unavailable')
-  return messagingErrorText(error)
+  if (isNotFederated(error)) return t('groupChats.invite.notFederated')
+  return messagingErrorText(error, { remote })
 }

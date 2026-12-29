@@ -1,3 +1,5 @@
+import i18n from '../i18n'
+import { ApiError, errorText } from './api'
 import type { ActorSummary, Friendship } from './views'
 
 /*
@@ -37,3 +39,15 @@ export const searchPaths = {
   groups: (text: string) => `/groups?query=${q(text)}`,
   address: (text: string) => `/search/address?address=${q(text)}`,
 }
+
+/** Why `searchPaths.address` found nobody. */
+export function addressErrorText(error: unknown, { name, host }: { name: string; host: string }): string {
+  const code = error instanceof ApiError ? error.code : null
+  if (code === 'ACTOR_NOT_FOUND') return i18n.t('search.address.notFound', { server: host, name: `@${name}` })
+  if (code === 'SERVER_UNREACHABLE') return i18n.t('search.address.unreachable', { server: host })
+  return errorText(error)
+}
+
+/** Whether asking for that address again could end otherwise. */
+export const mayFindLater = (error: unknown) =>
+  !(error instanceof ApiError && (error.code === 'ACTOR_NOT_FOUND' || error.code === 'VALIDATION_FAILED'))

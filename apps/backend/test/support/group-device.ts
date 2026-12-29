@@ -37,6 +37,7 @@ import type {
   GroupMessageView,
   GroupReactionList,
 } from '../../src/group-chats/group-chat.views.js';
+import type { Response } from 'supertest';
 import type { TestApp } from './app.js';
 import type { Device } from './e2ee-device.js';
 
@@ -56,19 +57,32 @@ export type ReactionsJson = Json<GroupReactionList>;
 
 export const GROUPS = '/api/v1/group-chats';
 
+/** A request under way: awaited, or first checked for its status. */
+export interface Asked extends PromiseLike<Response> {
+  expect(status: number): Asked;
+}
+
+/** Whose device it is: what `Device` has of its person, wherever they live. */
+export type Holder = Pick<
+  Device,
+  'actor' | 'keyVersion' | 'keys' | 'record'
+> & {
+  person: { account: { username: string }; auth: Record<string, string> };
+};
+
 /**
  * A person's device in group chats: the reference client of
  * `/group-chats`, over HTTP only. It takes other people's records as the
  * server hands them: what the app checks first is the app's to test.
  */
-export class GroupDevice {
+export class GroupDevice<Whose extends Holder = Device> {
   /** What this device keeps to itself: the chat keys it made or opened. */
   readonly chatKeys = new Map<string, Uint8Array>();
   signedProfile: SignedGroupProfile | null = null;
 
   constructor(
-    private readonly t: TestApp,
-    readonly device: Device,
+    protected readonly t: TestApp,
+    readonly device: Whose,
   ) {}
 
   get holder(): KeyHolder {
@@ -76,27 +90,27 @@ export class GroupDevice {
     return { actor, keyVersion, keys };
   }
 
-  get(path: string) {
+  get(path: string): Asked {
     return this.t
       .http()
       .get(GROUPS + path)
       .set(this.device.person.auth);
   }
-  post(path: string, body: object = {}) {
+  post(path: string, body: object = {}): Asked {
     return this.t
       .http()
       .post(GROUPS + path)
       .set(this.device.person.auth)
       .send(body);
   }
-  put(path: string, body: object) {
+  put(path: string, body: object): Asked {
     return this.t
       .http()
       .put(GROUPS + path)
       .set(this.device.person.auth)
       .send(body);
   }
-  delete(path: string) {
+  delete(path: string): Asked {
     return this.t
       .http()
       .delete(GROUPS + path)
@@ -147,7 +161,7 @@ export class GroupDevice {
   }
 
   /** The body that invites `other`, as this device signs it. */
-  async invitation(chat: ChatJson, other: Device) {
+  async invitation(chat: ChatJson, other: Holder) {
     const { chat: now } = await this.details(chat.id);
     return {
       username: other.person.account.username,
@@ -169,7 +183,7 @@ export class GroupDevice {
     };
   }
 
-  async invite(chat: ChatJson, other: Device): Promise<void> {
+  async invite(chat: ChatJson, other: Holder): Promise<void> {
     await this.post(
       `/${chat.id}/invitations`,
       await this.invitation(chat, other),
@@ -456,7 +470,7 @@ export class GroupDevice {
   }
 
   /** Someone out of the group: themselves, or anyone by its owner. */
-  async departure(chat: ChatJson, who: Device) {
+  async departure(chat: ChatJson, who: Holder) {
     const { members } = await this.details(chat.id);
     const member = members.find((item) => item.actor.url === who.actor)!;
     return {

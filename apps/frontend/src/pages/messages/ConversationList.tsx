@@ -14,7 +14,7 @@ import { actorName } from '../../lib/views'
 import { messagingErrorText } from './errors'
 import { ListFrame } from './ListFrame'
 import { NewConversationDialog } from './NewConversationDialog'
-import { payloadLine } from './payloadLine'
+import { payloadLine, unreadLine } from './payloadLine'
 import { retentionSentence } from './retentionText'
 import styles from './Messages.module.css'
 
@@ -87,8 +87,7 @@ function previewText(preview: Preview | undefined, conversation: Conversation, t
     text = payloadLine(t, payload)
   }
   else if (readout.status === 'deleted') text = t('messages.bubble.deleted')
-  else if (readout.status === 'waiting') text = t('messages.list.encrypted')
-  else text = t('messages.list.unreadable')
+  else text = unreadLine(t, readout.status)
   return preview.mine ? String(t('messages.list.mine', { text })) : text
 }
 

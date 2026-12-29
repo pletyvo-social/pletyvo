@@ -11,10 +11,10 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { PostList } from '../components/PostList'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { ApiError, errorText } from '../lib/api'
+import { errorText } from '../lib/api'
 import { initialOf, useMyProfile } from '../lib/myProfile'
 import { deletePost, type Post } from '../lib/posts'
-import { addressOf, type PersonResult, SEARCH_TABS, type SearchTab, searchPaths } from '../lib/search'
+import { addressErrorText, addressOf, mayFindLater, type PersonResult, SEARCH_TABS, type SearchTab, searchPaths } from '../lib/search'
 import { usePaged } from '../lib/usePaged'
 import { useResource } from '../lib/useResource'
 import { actorName, actorPath, avatarColorOf, type GroupSummary, serverOf } from '../lib/views'
@@ -419,17 +419,10 @@ function AddressResult({ text, host }: { text: string; host: string }) {
     )
   }
   if (loaded.status === 'failed') {
-    const code = loaded.error instanceof ApiError ? loaded.error.code : null
-    const message =
-      code === 'ACTOR_NOT_FOUND'
-        ? t('search.address.notFound', { server: host, name: `@${text.replace(/^@/, '').split('@')[0]}` })
-        : code === 'SERVER_UNREACHABLE'
-          ? t('search.address.unreachable', { server: host })
-          : errorText(loaded.error)
     return (
       <Card className={styles.state} role="alert">
-        <p>{message}</p>
-        {code !== 'ACTOR_NOT_FOUND' && code !== 'VALIDATION_FAILED' && (
+        <p>{addressErrorText(loaded.error, { name: text.replace(/^@/, '').split('@')[0], host })}</p>
+        {mayFindLater(loaded.error) && (
           <Button variant="secondary" size="sm" onClick={found.retry}>
             {t('app.retry')}
           </Button>

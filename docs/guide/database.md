@@ -437,6 +437,121 @@ erDiagram
   }
 ```
 
+### Group chats
+
+[Encrypted group chats](./encrypted-messages#group-chats) are kept on their owner's server, in the `group_chat*` tables. The two `remote_group_*` tables are for people here in groups kept on other servers.
+
+```mermaid
+erDiagram
+  actors ||--o{ group_chats : "owner_id"
+  actors ||--o{ group_chat_members : "actor_id"
+  actors ||--o{ group_chat_keys : "creator_id"
+  actors ||--o{ group_chat_key_wraps : "actor_id"
+  actors ||--o{ group_chat_messages : "sender_id, subject_id"
+  actors ||--o{ group_chat_reactions : "actor_id"
+  actors |o--o{ group_chat_attachments : "uploader_id"
+  actors ||--o{ remote_group_chats : "actor_id, owner_id"
+  group_chats ||--o{ group_chat_members : "chat_id"
+  group_chats ||--o{ group_chat_keys : "chat_id"
+  group_chats ||--o{ group_chat_messages : "chat_id"
+  group_chats |o--o{ group_chat_attachments : "chat_id"
+  group_chat_keys ||--o{ group_chat_key_wraps : "key_id"
+  group_chat_keys ||--o| group_chat_profiles : "key_id"
+  group_chat_messages ||--o{ group_chat_reactions : "message_id"
+  group_chat_messages |o--o{ group_chat_attachments : "message_id"
+  group_chats {
+    uuid id PK
+    uuid group_id UK
+    uuid owner_id FK
+    integer roster
+    integer profile_number
+    integer profile_key_version
+    timestamptz created_at
+  }
+  group_chat_members {
+    uuid chat_id PK, FK
+    uuid actor_id PK, FK
+    text state "invited, member"
+    integer key_version
+    jsonb invite
+    bytea invite_profile
+    timestamptz created_at
+    uuid joined_after
+    uuid last_read_message_id
+    boolean muted
+    uuid preference_id
+  }
+  group_chat_keys {
+    uuid id PK
+    uuid chat_id FK
+    uuid creator_id FK
+    integer roster
+    jsonb envelope
+    timestamptz created_at
+  }
+  group_chat_key_wraps {
+    uuid key_id PK, FK
+    uuid actor_id PK, FK
+    integer key_version
+    bytea wrap "1180 bytes"
+  }
+  group_chat_profiles {
+    uuid key_id PK, FK
+    integer number
+    bytea ciphertext
+  }
+  group_chat_messages {
+    uuid id PK
+    uuid chat_id FK
+    uuid sender_id FK
+    text kind
+    uuid client_id
+    uuid key_id
+    bytea ciphertext "NULL once deleted"
+    uuid subject_id FK
+    jsonb proof
+    timestamptz created_at
+    timestamptz deleted_at
+    timestamptz expires_at
+  }
+  group_chat_reactions {
+    uuid message_id PK, FK
+    uuid actor_id PK, FK
+    uuid key_id
+    bytea ciphertext "3657 bytes"
+    timestamptz reacted_at
+  }
+  group_chat_attachments {
+    uuid id PK
+    uuid chat_id FK
+    uuid uploader_id FK
+    uuid message_id FK
+    text storage_key UK
+    integer byte_size
+    timestamptz created_at
+  }
+  remote_group_chats {
+    uuid actor_id PK, FK
+    uuid chat_id PK
+    uuid owner_id FK
+    uuid group_id
+    jsonb standing
+    jsonb invite
+    jsonb profile
+    uuid preference_id
+    timestamptz said_at
+    timestamptz asked_at
+  }
+  remote_group_files {
+    uuid owner_id PK
+    uuid id PK
+    uuid uploader_id
+    text storage_key UK
+    integer byte_size
+    timestamptz used_at
+  }
+```
+
 ## Tables
 
 ### `actors` and `actor_keys`
@@ -559,6 +674,28 @@ A conversation is two actors, stored in a fixed order (`actor_low_id < actor_hig
 
 `message_attachments` has one row per encrypted file: uploaded here, or announced by a message from another server. `message_id` is empty until a message takes the upload, and uploads that none took within a day are deleted every hour. `storage_key` is where this server keeps the ciphertext (`e2ee/` and 64 random hex characters); it is empty for a file still on its sender's server only, which is fetched when someone first opens it (`remote_id` is its id there). `byte_size` is the encrypted size.
 
+### `group_chats` and `group_chat_members`
+
+`group_chats` has one row per encrypted group chat of someone here (`owner_id`). `group_id` is the owner's device's own id for it, which everything signed in the group names. `roster` is the number of its list of people and goes up with each change of it. `profile_number` counts the changes of the name and picture, and `profile_key_version` is the owner's key version they are signed under. The name itself is nowhere in this table.
+
+`group_chat_members` has one row per person, `invited` or `member`. `key_version` is the version of their keys they are in with. `invite` is the owner's signed invitation, and `invite_profile` the name and picture sealed to the person, until they join. `joined_after` is the newest message when they last joined: they are given only what came later. A muted group (`muted`) sends no pushes. `preference_id` names the row in a push that waits: it is a new one each time `muted` changes, so a push from before is dropped.
+
+### `group_chat_keys`, `group_chat_key_wraps` and `group_chat_profiles`
+
+`group_chat_keys` keeps the signed envelopes of chat keys: `envelope` names each person and their key version, and `roster` is the number of the list it was made for. The key itself, sealed for each person, is in `group_chat_key_wraps`, a row a person, so a device loads only its own. `group_chat_profiles` holds the name and picture under a chat key, padded: whoever makes a new key puts them under it, as the owner signed them. Keys of an older list that no message, reaction or name uses are deleted once they are over a day old.
+
+### `group_chat_messages`, `group_chat_reactions` and `group_chat_attachments`
+
+`group_chat_messages` has the messages and the lines between them, told apart by `kind`: `message`, or `created`, `joined`, `left`, `removed`, `renamed` and `new_keys`. A line has no ciphertext. `subject_id` is whom it is about, and `proof` the signature that shows it, where there is one. The rest is as in `messages`: a deleted message keeps its row without ciphertext, and expired rows are deleted every minute. `expires_at` comes from `DEFAULT_MESSAGE_RETENTION`.
+
+`group_chat_reactions` has one row per person and message. `group_chat_attachments` has one per encrypted file. Its links to the chat, the message and the uploader become empty when those go, and the job then deletes the file and the row. So no file is left in the storage without a row that names it, also when a person or a group is deleted.
+
+### `remote_group_chats` and `remote_group_files`
+
+`remote_group_chats` has one row per person here and group chat elsewhere: what the group's server last said of where they stand (`standing`: invited or in, muted, unread, the newest message), when it said so by its own clock (`said_at`; anything older is ignored), and when it was last asked (`asked_at`). `invite` and `profile` are the invitation and the sealed name, for the list. No message and no key of such a group is kept here.
+
+`remote_group_files` names the encrypted files of those groups that this server has for the moment: one somebody here is sending, until the group's server has fetched it, or a copy of one somebody here opened. They are deleted a day after they were last asked for.
+
 ### `blocks`
 
 Who blocked whom, and when. In this version a block stops messages only.
@@ -590,6 +727,9 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `CommentReplies` | `reply_to_comment_id` of `posts` |
 | `OriginRole` | `origin_role` of `group_members` |
 | `ForgottenWords` | `forgotten_source` of `posts` |
+| `GroupChats` | `group_chats`, `group_chat_members`, `group_chat_keys`, `group_chat_key_wraps`, `group_chat_profiles`, `group_chat_messages` |
+| `GroupChatExtras` | `group_chat_reactions`, `group_chat_attachments` |
+| `RemoteGroupChats` | `remote_group_chats`, `remote_group_files` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

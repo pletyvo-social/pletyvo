@@ -69,6 +69,20 @@ describe('Updates of people on other servers (e2e)', () => {
     expect((await row(remote.actorId)).summary).toBe('Нова біографія');
   });
 
+  it('an Update that names the actor by id alone is read anew, not from the cache', async () => {
+    for (const name of ['Перше ім’я', 'Друге ім’я']) {
+      remote.actorFields = { name, summary: '<p>Нова біографія</p>' };
+      await deliver(t, remote, '/inbox', {
+        ...remoteActivity(remote, 'Update', self({})),
+        object: remote.actorId,
+      });
+      await until(
+        async () => (await row(remote.actorId)).display_name === name,
+      );
+    }
+    remote.actorFields = {};
+  });
+
   it('an Update without summary clears the bio', async () => {
     await deliver(
       t,

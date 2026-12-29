@@ -4,6 +4,7 @@ import { DataSource, type EntityManager, In } from 'typeorm';
 import { ActivityLog } from '../common/activity-log.js';
 import { Clock } from '../common/clock.js';
 import { newId } from '../common/ids.js';
+import type { Viewer } from '../common/viewer.js';
 import {
   attachmentInvalid,
   attachmentNotFound,
@@ -22,13 +23,25 @@ import type {
   AttachmentLink,
   MessageAttachmentView,
 } from '../messages/message.views.js';
-import type { User } from '../users/user.entity.js';
 import { GroupChatAttachment } from './group-chat-attachment.entity.js';
 import { GroupRoster } from './group-roster.service.js';
 
 const FILE_MAGIC = Buffer.from(FILE_MAGIC_HEX, 'hex');
 /** Files deleted at once. */
 const BATCH = 100;
+
+/** The bytes of an upload, if they are an encrypted file's: refused otherwise. */
+export function encryptedBytes(file: { buffer: Buffer } | undefined): Buffer {
+  if (!file) throw uploadRequired();
+  const bytes = file.buffer;
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw attachmentTooLarge();
+  if (
+    bytes.length < MIN_ATTACHMENT_BYTES ||
+    !bytes.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
+  )
+    throw uploadInvalid();
+  return bytes;
+}
 
 /** The encrypted files of group chats. */
 @Injectable()
@@ -49,19 +62,12 @@ export class GroupFiles {
    * that it starts as an encrypted file does, nothing more.
    */
   async upload(
-    user: User,
+    user: Viewer,
     chatId: string,
     file: { buffer: Buffer } | undefined,
   ): Promise<MessageAttachmentView> {
     await this.roster.member(user.actorId, chatId);
-    if (!file) throw uploadRequired();
-    const bytes = file.buffer;
-    if (bytes.length > MAX_ATTACHMENT_BYTES) throw attachmentTooLarge();
-    if (
-      bytes.length < MIN_ATTACHMENT_BYTES ||
-      !bytes.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC)
-    )
-      throw uploadInvalid();
+    const bytes = encryptedBytes(file);
     const id = newId();
     const storageKey = await this.files.put(bytes);
     try {
@@ -79,7 +85,7 @@ export class GroupFiles {
       throw error;
     }
     this.activity.record('attachment.uploaded', {
-      userId: user.id,
+      userId: user.id ?? undefined,
       conversationId: chatId,
       attachmentId: id,
     });
@@ -91,10 +97,20 @@ export class GroupFiles {
    * a message they see.
    */
   async link(
-    user: User,
+    user: Viewer,
     chatId: string,
     attachmentId: string,
   ): Promise<AttachmentLink> {
+    const file = await this.find(user, chatId, attachmentId);
+    return { url: this.files.link(file.storageKey), size: file.byteSize };
+  }
+
+  /** The file, when it is their own upload or in a message they see. */
+  async find(
+    user: Viewer,
+    chatId: string,
+    attachmentId: string,
+  ): Promise<GroupChatAttachment> {
     const visible = await this.roster.visible(user.actorId, chatId);
     const file = await this.db.getRepository(GroupChatAttachment).findOneBy({
       id: attachmentId,
@@ -108,7 +124,7 @@ export class GroupFiles {
             .andWhere('g.id = :id', { id: file.messageId })
             .getExists());
     if (!file || !theirs) throw attachmentNotFound();
-    return { url: this.files.link(file.storageKey), size: file.byteSize };
+    return file;
   }
 
   /** Puts the sender's own uploads for this chat into a message, each once. */
