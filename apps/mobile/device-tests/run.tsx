@@ -22,7 +22,8 @@ async function runAll(show: (text: string) => void) {
     try {
       await run()
     } catch (thrown) {
-      error = String(thrown)
+      const cause = thrown instanceof Error ? thrown.cause : undefined
+      error = cause ? `${String(thrown)} (${String(cause)})` : String(thrown)
     }
     await say({ test: name, error })
   }

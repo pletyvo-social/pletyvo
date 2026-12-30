@@ -5,6 +5,7 @@ module.exports = {
   // Tests that run inside the app on a phone (scripts/device-tests.mjs), and what Expo makes.
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/device-tests/', '<rootDir>/ios/', '<rootDir>/android/', '<rootDir>/build/'],
   resolver: '<rootDir>/jest-resolver.js',
+  setupFiles: ['<rootDir>/src/test/phone.ts'],
   // What comes as ES modules or with Flow types is compiled for the tests.
   transformIgnorePatterns: [
     '/node_modules/(?!(\\.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo|expo-.*|@formatjs|@noble|standard-navigation|@shopify/flash-list))',

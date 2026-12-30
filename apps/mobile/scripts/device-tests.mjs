@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { known } from '../device-tests/known.ts'
+import { answerAsServer } from './device-backend.mjs'
 
 const APP = 'social.pletyvo.app'
 const PORT = 4777
@@ -85,6 +86,7 @@ function results(start) {
     const failed = new Map()
     let last = 'its start'
     const server = createServer(async (request, response) => {
+      if (request.url !== '/') return void (await answerAsServer(request, response))
       let body = ''
       for await (const part of request) body += part
       response.end()
