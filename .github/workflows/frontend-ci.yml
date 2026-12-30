@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'apps/frontend/**'
-      - 'packages/e2ee/**'
+      - 'packages/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -14,7 +14,7 @@ on:
   pull_request:
     paths:
       - 'apps/frontend/**'
-      - 'packages/e2ee/**'
+      - 'packages/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -62,6 +62,39 @@ jobs:
 
       - name: Build
         run: pnpm exec vite build
+
+  # The workspace packages the app is made of. The encryption's checks are in
+  # backend-ci.yml.
+  packages:
+    name: shared packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+    env:
+      PACKAGES: --filter frontend^... --filter !@pletyvo/e2ee
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter frontend^...
+
+      - name: Lint
+        run: pnpm $PACKAGES lint
+
+      - name: Typecheck
+        run: pnpm $PACKAGES typecheck
+
+      - name: Tests
+        run: pnpm $PACKAGES test
 
   # The image release-images.yml pushes at a release: it builds, and serves
   # the app with the file system read-only, as deploy/compose.yaml runs it.
