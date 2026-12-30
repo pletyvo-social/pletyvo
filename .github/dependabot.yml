@@ -31,6 +31,12 @@ updates:
     schedule:
       interval: weekly
 
+  # Base images of the push relay's Dockerfile (node).
+  - package-ecosystem: docker
+    directory: /apps/push-relay
+    schedule:
+      interval: weekly
+
   # Base images of the Caddy image (caddy/Dockerfile).
   - package-ecosystem: docker
     directory: /apps/backend/deploy/caddy

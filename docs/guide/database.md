@@ -80,6 +80,7 @@ erDiagram
   refresh_tokens {
     bigint id PK
     text token_hash UK "SHA-256"
+    text client "web, app"
     text family_id
     uuid user_id FK
     timestamptz created_at
@@ -584,6 +585,8 @@ A log of what administrators did: one row per block, unblock, ban, unban, verifi
 
 `refresh_tokens` stores only a hash of each refresh token. Tokens of one sign-in share a `family_id`; each refresh marks the old token `used_at` and issues a new one. A token used twice means it leaked, so the whole family is revoked (`refresh_token_family_revocations`). `expires_at` limits one token (7 days by default), `family_expires_at` the whole sign-in (30 days). A scheduled job deletes expired rows.
 
+`client` says whose sign-in it is: the web app's (`web`) or the phone app's (`app`). A phone app's ends after 90 days without use (`APP_SIGN_IN_TTL`) and has no other end, so its `family_expires_at` moves with each refresh. And a phone that never got the answer to a refresh can repeat it, while the new token is unused.
+
 ### `blocked_domains`
 
 The servers this one doesn't talk to: nothing they sign is taken, nothing is sent to them or fetched from them (`FederationBlocks`). A row is a rule in canonical form: a domain, lower case, Unicode names as punycode, covering itself and every name under it (`ru` covers `ru` and every `*.ru`), or an IP address, covering that address alone. Administrators add and remove rules on the Moderation page; the migration that creates the table adds `ru`. Nothing else points at it: what is stored from a blocked server stays.
@@ -738,6 +741,7 @@ Every actor column of these tables is `ON DELETE CASCADE`, but the rows only poi
 | `GroupChats` | `group_chats`, `group_chat_members`, `group_chat_keys`, `group_chat_key_wraps`, `group_chat_profiles`, `group_chat_messages` |
 | `GroupChatExtras` | `group_chat_reactions`, `group_chat_attachments` |
 | `RemoteGroupChats` | `remote_group_chats`, `remote_group_files` |
+| `AppSignIns` | `client` of `refresh_tokens` |
 
 To change the schema, write a new migration by hand in `src/database/migrations/` (SQL with explicit constraint names), update the entities, then check:
 

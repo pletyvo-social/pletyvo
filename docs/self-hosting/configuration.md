@@ -20,6 +20,24 @@ It needs a mail server, which the backend reaches over SMTP:
 
 The emails are sent by the background jobs, so a [worker](./docker.md#a-worker-beside-the-backend) needs the `SMTP_*` settings too. Sign-up never tells whether an address already has an account: that address's owner gets a note instead of a code. To limit abuse, one address gets at most 10 of these emails a day, and a new code can be asked for once a minute, behind hCaptcha when it is on.
 
+## Push notifications
+
+With `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` set (made once, as the table below says), people can get notifications while their app is closed: in browsers and in the phone app. There is nothing else to run and no account to open.
+
+The backend, or the worker beside it, sends them over HTTPS to the services that reach people's devices. If your firewall limits outgoing connections, let port 443 of these hosts through:
+
+| Host | For |
+| --- | --- |
+| `fcm.googleapis.com` | Chrome and the browsers built on it, the Android app |
+| `*.push.services.mozilla.com` | Firefox |
+| `*.push.apple.com` | Safari |
+| `*.notify.windows.com` | Edge |
+| `push.pletyvo.social` | The iPhone app |
+
+The last one is the *push relay*. Apple takes an app's notifications only from the app's publisher, so servers send them to the relay, which the publisher runs. It can't read them and keeps nothing: [what it sees](../guide/encrypted-messages.md#notifications).
+
+`PUSH_RELAY_URL` names another relay. Set it only if you publish an iPhone app of your own, with [a relay of its own](https://github.com/pletyvo-social/pletyvo/blob/main/apps/push-relay/README.md). The app from the App Store gets its addresses from its publisher's relay, and a server set to another one refuses them.
+
 ## All settings
 
 <!--@include: ../../apps/backend/README.md#config-->

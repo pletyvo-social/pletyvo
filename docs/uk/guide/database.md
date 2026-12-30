@@ -80,6 +80,7 @@ erDiagram
   refresh_tokens {
     bigint id PK
     text token_hash UK "SHA-256"
+    text client "web, app"
     text family_id
     uuid user_id FK
     timestamptz created_at
@@ -584,6 +585,8 @@ erDiagram
 
 `refresh_tokens` зберігає лише хеш кожного refresh-токена. Токени одного входу мають спільний `family_id`; кожне оновлення позначає старий токен `used_at` і видає новий. Токен, використаний двічі, означає витік, тож відкликається вся родина (`refresh_token_family_revocations`). `expires_at` обмежує один токен (типово 7 днів), `family_expires_at` — увесь вхід (30 днів). Прострочені рядки видаляє запланована задача.
 
+`client` каже, чий це вхід: вебзастосунку (`web`) чи застосунку для телефона (`app`). Вхід із телефона закінчується після 90 днів без використання (`APP_SIGN_IN_TTL`), а іншого кінця не має, тож його `family_expires_at` пересувається з кожним оновленням. А телефон, до якого не дійшла відповідь на оновлення, може його повторити, доки новий токен не використано.
+
 ### `blocked_domains`
 
 Сервери, з якими цей не спілкується: нічого, що вони підписали, не приймається, нічого їм не надсилається й нічого з них не завантажується (`FederationBlocks`). Рядок — правило в канонічній формі: домен малими літерами, Unicode-назви як punycode, що охоплює себе й усі імена під собою (`ru` охоплює `ru` і всі `*.ru`), або IP-адреса, що охоплює лише себе. Адміністратори додають і знімають правила на сторінці модерації; міграція, що створює таблицю, додає `ru`. Ніщо інше на неї не посилається: те, що збережено із заблокованого сервера, лишається.
@@ -738,6 +741,7 @@ erDiagram
 | `GroupChats` | `group_chats`, `group_chat_members`, `group_chat_keys`, `group_chat_key_wraps`, `group_chat_profiles`, `group_chat_messages` |
 | `GroupChatExtras` | `group_chat_reactions`, `group_chat_attachments` |
 | `RemoteGroupChats` | `remote_group_chats`, `remote_group_files` |
+| `AppSignIns` | `client` у `refresh_tokens` |
 
 Щоб змінити схему, напишіть нову міграцію вручну в `src/database/migrations/` (SQL з явними іменами обмежень), оновіть сутності й перевірте:
 

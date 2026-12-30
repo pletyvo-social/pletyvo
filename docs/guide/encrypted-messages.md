@@ -49,7 +49,7 @@ Nine things, said plainly.
 2. **The server delivers the app.** The web app's code comes from the server. An operator who changes that code can steal keys. The encryption protects you from an operator who reads data, not from one who alters the app.
 3. **First contact is trusted.** The first time your devices see someone's signing key they have nothing to compare it with, so a server could hand over a fake one. The *safety code* lets the two of you compare keys over another channel. A later change of key is noticed and you are warned.
 4. **A server that hides what you accepted.** A new device learns which keys your earlier devices accepted from *trust marks* stored on your server. The server cannot forge a mark, but it can hide them. Then every person you know looks like a first contact on that device, and the server could hand over fake keys. Old chat keys signed by the real person would then fail to verify, so the attack shows, but nothing stops it outright. Comparing safety codes on the new device does.
-5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, who reacted to which message and when (not with what), and who blocked whom. The servers of the people in a group chat see who is in it, but not its name or picture. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size.
+5. **Metadata.** Servers see who talks to whom and when, the padded size of each message, how many files it has and how big they are, who reacted to which message and when (not with what), and who blocked whom. The servers of the people in a group chat see who is in it, but not its name or picture. Where files are served from a public media address, the storage or CDN behind it sees who downloads which ciphertext, and anyone who gets hold of a link can download that ciphertext and see its size. The services that bring notifications to your devices see [when one comes](#notifications).
 6. **Nothing can be scanned.** The server cannot check a message or a file for spam, malware or illegal content. Requests from strangers are held back by limits, not by reading them. Reporting a message to moderators is not built yet.
 7. **Withholding.** A server can drop, delay or reorder messages.
 8. **The libraries.** The post-quantum code (`@noble/post-quantum`) has had no independent audit. Because both the key agreement and the signatures are hybrids, a flaw in the post-quantum half leaves the classical half standing.
@@ -65,6 +65,18 @@ Your device encrypts the root secret under the recovery key and stores the resul
 - **Changing the recovery key** seals the same root secret under a new key. Your keys stay the same, and nobody you talk to notices. If the old recovery key may have leaked, start over with new keys instead: someone who kept a copy of the old sealed secret could still open it.
 - **Losing it while a device is still signed in** costs nothing: make a new one there.
 - **Losing it with no device left** leaves one way on: **starting over** with new keys. Messages sent to you before that stay unreadable to you for good. The people you talk to still have their copies, and their devices warn them that your keys changed.
+
+## Notifications
+
+With notifications turned on, your server also writes to those of your devices where the app is closed. A notification says who wrote, never what. It passes through others on its way, so the server encrypts it for that one device:
+
+- **In a browser,** it comes through the push service of the browser's maker: Google, Mozilla, Apple or Microsoft.
+- **In the Android app,** it comes through Google.
+- **In the iPhone app,** it comes through a small *push relay*, run by the people who publish the app, and then through Apple. Apple takes an app's notifications only from its publisher.
+
+None of them can read who a notification is from or what it says. They do see that your server sent something to your device, when, how large it was, whether it is urgent (a message or a friend request is), and which ones belong together, such as those of one chat. They aren't told which chat that is, or that someone else got a notification of the same one. The relay keeps none of this, not even a list of phones.
+
+While notifications are off, nothing goes through them.
 
 ## For people who run a server
 

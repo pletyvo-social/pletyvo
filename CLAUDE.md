@@ -8,6 +8,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 
 - `apps/backend`: NestJS + TypeORM (PostgreSQL) + Redis/BullMQ. Its rules and commands are in `apps/backend/AGENTS.md`, which you must read and follow for backend work.
 - `apps/frontend`: React + Vite PWA (`src/sw.ts`), i18next. Conventions (themes as CSS variables, i18n, PWA) are in `apps/frontend/README.md`.
+- `apps/push-relay`: a small Node service (no framework, no database, no build) that passes servers' encrypted pushes on to Apple for the iPhone app. Only the app's publisher runs it; `apps/push-relay/README.md` describes it.
 - `packages/core`: `@pletyvo/core`, the apps' logic without their screens: the server's data as hooks (TanStack Query), the app's own state (Zustand), encrypted messages, limits and wording.
 - `packages/api-client`: `@pletyvo/api-client`, the API's client: requests, session, uploads, live stream, and the `platform` object an app hands in.
 - `packages/types`, `packages/i18n`: what the client API sends and takes (types only); the interface's words in `src/locales/{uk,en}.json`.
@@ -40,6 +41,7 @@ pnpm --filter backend typecheck               # also checks spec files
 pnpm --filter backend openapi                 # regenerate openapi.yaml after route changes
 
 pnpm --filter @pletyvo/core test              # also typecheck, lint; the same in the other packages
+pnpm --filter push-relay test                 # also typecheck, lint; an Apple of its own on localhost
 
 # single test file
 pnpm --filter backend exec vitest run src/common/activity-log.spec.ts

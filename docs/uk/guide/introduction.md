@@ -24,6 +24,7 @@
 | --- | --- |
 | `apps/frontend` | Вебзастосунок: React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa |
 | `apps/backend` | API та ActivityPub-сервер: NestJS, TypeORM, PostgreSQL, Redis, BullMQ, Fedify |
+| `apps/push-relay` | Невеликий сервіс на Node, який передає сповіщення застосунку на iPhone; його тримає лише видавець застосунку ([Push-сповіщення](./architecture#push-сповіщення)) |
 | `packages/core` | `@pletyvo/core`, логіка вебзастосунку без його сторінок: дані сервера, власний стан застосунку, зашифровані повідомлення на пристрої |
 | `packages/api-client` | `@pletyvo/api-client`, клієнт API: запити, сесія, надсилання файлів, потік подій |
 | `packages/types` | `@pletyvo/types`, те, що надсилає й приймає API |

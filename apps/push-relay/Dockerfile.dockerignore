@@ -1,0 +1,10 @@
+# The build context is the repository root (see Dockerfile). Only what the
+# relay runs on goes in: never .env files, node_modules or tests.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/push-relay/package.json
+!apps/push-relay/src
+apps/push-relay/src/**/*.test.ts
+apps/push-relay/src/test

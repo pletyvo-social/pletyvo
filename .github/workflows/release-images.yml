@@ -1,11 +1,12 @@
 name: release-images
 
-# When a release is published, builds the backend's, the web app's and Caddy's
-# images from the release's tag, side by side, for amd64 and arm64, and pushes
-# them to the GitHub Container Registry under the same tag:
-# ghcr.io/<owner>/pletyvo-backend:v0.2.0, ghcr.io/<owner>/pletyvo-frontend:v0.2.0
-# and ghcr.io/<owner>/pletyvo-caddy:v0.2.0 (Caddy with CrowdSec's bouncer, for
-# apps/backend/deploy).
+# When a release is published, builds the backend's, the web app's, Caddy's and
+# the push relay's images from the release's tag, side by side, for amd64 and
+# arm64, and pushes them to the GitHub Container Registry under the same tag:
+# ghcr.io/<owner>/pletyvo-backend:v0.2.0, ghcr.io/<owner>/pletyvo-frontend:v0.2.0,
+# ghcr.io/<owner>/pletyvo-caddy:v0.2.0 (Caddy with CrowdSec's bouncer, for
+# apps/backend/deploy) and ghcr.io/<owner>/pletyvo-push-relay:v0.2.0 (for the
+# publisher of the phone app: apps/push-relay/README.md).
 #
 # :latest follows the repository's latest release, for all images at once,
 # and only once all are pushed: the latest tags are always the same release.
@@ -45,6 +46,10 @@ jobs:
             context: apps/backend/deploy/caddy
             file: apps/backend/deploy/caddy/Dockerfile
             description: "Caddy with CrowdSec's bouncer, in front of a Pletyvo instance"
+          - app: push-relay
+            context: .
+            file: apps/push-relay/Dockerfile
+            description: "Pletyvo's push relay, for the publisher of the phone app, on port 8080"
     steps:
       # Images are tagged with the release's version. Any other tag, latest
       # above all, would write a tag that only the latest job may move.
@@ -68,11 +73,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # The backend installs sharp's native binaries for each platform, so its
-      # arm64 build runs under QEMU. The web app's and Caddy's builds don't
-      # need it.
+      # The backend installs sharp's native binaries for each platform, and the
+      # push relay tini, so their arm64 builds run under QEMU. The web app's and
+      # Caddy's builds don't need it.
       - uses: docker/setup-qemu-action@v4
-        if: matrix.app == 'backend'
+        if: matrix.app == 'backend' || matrix.app == 'push-relay'
         with:
           platforms: arm64
 
@@ -131,7 +136,7 @@ jobs:
             echo "\`latest\` stays: the latest release is $latest." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          for app in backend frontend caddy; do
+          for app in backend frontend caddy push-relay; do
             image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pletyvo-$app"
             docker buildx imagetools create --tag "$image:latest" "$image:$TAG"
           done

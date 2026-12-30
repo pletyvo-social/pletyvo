@@ -1,0 +1,29 @@
+# The push relay in production, for whoever publishes the phone app: a
+# Pletyvo server doesn't need one of its own (README.md).
+#
+#   cp .env.example .env   # then fill it in
+#   docker compose up -d
+#
+# Put a reverse proxy with TLS in front of port 8090. Upgrading:
+#
+#   docker compose pull && docker compose up -d
+
+name: pletyvo-push-relay
+
+services:
+  relay:
+    image: ghcr.io/pletyvo-social/pletyvo-push-relay:${PUSH_RELAY_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The container listens here whatever .env says; RELAY_PORT is the host's side.
+      PORT: '8080'
+    # For the reverse proxy on this machine.
+    ports:
+      - '127.0.0.1:${RELAY_PORT:-8090}:8080'
+    # Hardening: it writes nothing, and needs no Linux capabilities.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

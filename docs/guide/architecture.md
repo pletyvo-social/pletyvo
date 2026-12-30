@@ -8,13 +8,13 @@ The same process answers two kinds of clients:
 
 | | Client API | Federation |
 | --- | --- | --- |
-| Who calls it | Pletyvo's web app | Other servers (Pletyvo, Mastodon, ...) |
+| Who calls it | Pletyvo's web app and phone app | Other servers (Pletyvo, Mastodon, ...) |
 | Where | `/api/v1/...` (URI versioning) | The root: `/users/:name`, `/groups/:slug`, `/posts/:id`, `/inbox`, `/.well-known/*`, `/nodeinfo/2.1`, `/e2ee/*`, `/group-members-api/*`, `/people-api/*`, `/group-chats-api/*` |
 | Handled by | Nest controllers | [Fedify](https://fedify.dev), mounted as middleware ahead of Nest's body parsers |
-| Auth | Bearer access token, refresh token in an HttpOnly cookie | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
+| Auth | Bearer access token. The web app's refresh token is in an HttpOnly cookie, the phone app's in the JSON bodies of `/auth/app/*` | HTTP Signatures and Object Integrity Proofs, checked by Fedify |
 | Format | JSON, described in `docs/openapi.yaml` | ActivityStreams JSON-LD |
 
-So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is the same post for the web app. Controllers outside the API (federation pages, media files, and the `/e2ee/*` addresses one Pletyvo server asks another for [encrypted messages](#encrypted-messages), where Nest checks the request's signature with Fedify) are marked `VERSION_NEUTRAL` to stay at the root. The full list of federated addresses is in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
+So `/posts/:id` is a post's permanent federated id, and `/api/v1/posts/:id` is the same post for Pletyvo's apps. Controllers outside the API (federation pages, media files, and the `/e2ee/*` addresses one Pletyvo server asks another for [encrypted messages](#encrypted-messages), where Nest checks the request's signature with Fedify) are marked `VERSION_NEUTRAL` to stay at the root. The full list of federated addresses is in [`docs/urls.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/docs/urls.md).
 
 ## Background work
 
@@ -80,7 +80,7 @@ Shared pieces that aren't modules live in `src/common`: `AppException` and the e
 | `ActorsModule` | `src/actors` | `actors`, `actor_keys`: people, groups and personas, local and remote, and their key pairs | none |
 | `UsersModule` | `src/users` | `users`: local accounts, each tied to one person actor | none |
 | `StickersModule` | `src/stickers` | Personal and group sticker packs, collections, access and takedowns | `/sticker-packs/*`, `/stickers/*` |
-| `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions | `/auth/*` |
+| `AuthModule` | `src/auth` | `refresh_tokens`: registration, sign-in, token refresh with rotation and reuse detection, sessions; the phone app's sign-ins (`AppSignIns`), which last until 90 days go by without use and survive an answer lost on the way | `/auth/*` |
 | `ProfilesModule` | `src/profiles` | `profiles`, `profile_appearance`, `profile_settings`, with `ProfilePolicy` | `/profiles/*`, through `ProfilesController` in `RemotePeopleModule` ([below](#people-across-pletyvo-servers)) |
 | `GroupsModule` | `src/groups` | `groups`, `group_members`: creating groups, joining, roles, invitations, kicks and bans, a member list only moderators see (`members_hidden`), the pinned post, with `GroupPolicy` | `/groups/*` |
 | `PersonasModule` | `src/personas` | `personas`: profiles people make for one group each, with `PersonaPolicy`; `PostAs`, who a post is written as | `/groups/{slug}/personas*`, `/personas/*` |
@@ -237,6 +237,34 @@ Encrypted files are stored by `OpaqueFiles` (`src/media`) under `e2ee/`, at a ra
 - **Cleanup.** A job deletes expired messages every minute, with their files and the old chat keys nothing needs any more.
 
 What goes between the servers is in [How two servers talk](./federation#group-chats).
+
+## Push notifications
+
+With VAPID keys set, people get notifications and new messages while their app is closed. `PushSubscriptionsService` (`src/notifications`) keeps one subscription for each sign-in, and queues a push for each device. `PushProcessor` sends them where the [background work](#background-work) runs. `WebPushService` encrypts a push for its one device and signs it with the server's key. A subscription ends with its sign-in, or when the push service answers that the device is gone.
+
+Where a push goes depends on the device. A browser has the push service of its maker (Google, Mozilla, Apple or Microsoft), the Android app has Google's, and these take pushes from any server. Apple takes an app's pushes only from the app's publisher. So the iPhone app's go through the **push relay** (`apps/push-relay`), a small Node service without a database that the publisher runs at `push.pletyvo.social`. A server doesn't need one of its own.
+
+```mermaid
+sequenceDiagram
+  participant App as iPhone app
+  participant Relay as Push relay
+  participant Server as Pletyvo server
+  participant Apple
+  App->>Relay: Apple's token for this phone, the server's public push key
+  Relay->>App: an address with both sealed in it
+  App->>Server: the address, and the keys to encrypt with
+  Note over Server: later: a notification
+  Server->>Relay: POST to the address, encrypted and signed
+  Relay->>Apple: the same bytes, with the publisher's key
+  Apple->>App: the app decrypts and shows them
+```
+
+- **Nothing is stored in the relay.** What it needs to know of a phone is in the address, sealed with the relay's own key.
+- **One server per address.** The relay takes a push only when the server the address was made for signed it, and at most 60 a minute for one phone.
+- **Its answers** mean what other push services' do: `410` ends the subscription, and after `503` the server tries again.
+- **`PUSH_RELAY_URL`** says whose addresses the server takes, besides those of the browsers' push services.
+
+How to run one is in [its README](https://github.com/pletyvo-social/pletyvo/blob/main/apps/push-relay/README.md). What everyone on the way can see is in [Encrypted messages](./encrypted-messages#notifications).
 
 ## What the apps share
 
