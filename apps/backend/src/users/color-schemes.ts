@@ -1,5 +1,5 @@
 /**
- * The web app's colour schemes, by id (`apps/frontend/src/theme/themes.ts`).
+ * The web app's colour schemes, by id (`packages/core/src/themes.ts`).
  * A person's choice is kept on their account, so every device they sign in
  * on shows the same one. A new scheme needs its id here and in the
  * `users_color_scheme_check` constraint (a migration). New accounts start

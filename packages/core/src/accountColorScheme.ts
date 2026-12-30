@@ -1,8 +1,8 @@
 import { api, errorText } from '@pletyvo/api-client/api'
+import { platform, whenPlatform } from '@pletyvo/api-client/platform'
 import { sessionAccount, sessionGeneration } from '@pletyvo/api-client/session'
 import { useEffect, useState } from 'react'
-import { useTheme } from './ThemeProvider'
-import { themeById, type Theme } from './themes'
+import { type Theme, themeById } from './themes'
 
 /*
  * The colour scheme on the person's account (`colorScheme` of
@@ -10,7 +10,7 @@ import { themeById, type Theme } from './themes'
  * sign in on. A device shows the account's scheme when the app starts and
  * when the person comes back to it; a pick here is shown at once and saved,
  * and the app's other tabs on the same account show it once it is saved.
- * What the device keeps for its next start (themes.ts) is only a cache.
+ * What the device keeps for its next start is only a cache.
  */
 
 type Settings = { colorScheme: string }
@@ -128,11 +128,16 @@ export function colorSchemeAccount({ read, save, show, session, saved }: Deps): 
 /** Not more often than this when the person keeps switching back to the app. */
 const READ_EVERY_MS = 60_000
 
-/** `ThemeProvider`'s, once a component here has rendered. */
-let show: (theme: Theme) => void = () => undefined
+/** The scheme on the screen, and what changes it: the app's own. */
+export type ShownTheme = { theme: Theme; setTheme: (theme: Theme) => void }
+
+/** The app's, once a component here has rendered. */
+let show: ShownTheme['setTheme'] = () => undefined
+
+type Saved = { account: string | null; scheme: string }
 
 /** The app's other tabs: a scheme saved in one shows in those of the same account. */
-const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pletyvo:color-scheme')
+let tellTabs: (message: Saved) => void = () => undefined
 
 /** One per app: picks and reads share what they know. */
 const account = colorSchemeAccount({
@@ -141,17 +146,19 @@ const account = colorSchemeAccount({
     api<Settings>('/profiles/me/settings', { method: 'PATCH', body: { colorScheme: id } }).then((s) => s.colorScheme),
   show: (theme) => show(theme),
   session: sessionGeneration,
-  saved: (theme) => tabs?.postMessage({ account: sessionAccount(), scheme: theme.id }),
+  saved: (theme) => tellTabs({ account: sessionAccount(), scheme: theme.id }),
 })
 
-tabs?.addEventListener('message', (e: MessageEvent<{ account?: unknown; scheme?: unknown }>) => {
-  const theme = typeof e.data.scheme === 'string' ? themeById(e.data.scheme) : undefined
-  const mine = sessionAccount()
-  if (theme && mine !== null && e.data.account === mine) account.heard(theme)
+whenPlatform(({ tabs }) => {
+  tellTabs = tabs('pletyvo:color-scheme', (message) => {
+    const said = message as Partial<Saved>
+    const theme = themeById(said.scheme)
+    const mine = sessionAccount()
+    if (theme && mine !== null && said.account === mine) account.heard(theme)
+  })
 })
 
-function useAccount(): ColorSchemeAccount {
-  const { setTheme } = useTheme()
+function useAccount(setTheme: ShownTheme['setTheme']): ColorSchemeAccount {
   useEffect(() => {
     show = setTheme
   }, [setTheme])
@@ -159,30 +166,28 @@ function useAccount(): ColorSchemeAccount {
 }
 
 /** Signed in: shows the account's scheme on start and when the person comes back to the app. */
-export function useAccountColorScheme(): void {
-  const scheme = useAccount()
+export function useAccountColorScheme({ setTheme }: Pick<ShownTheme, 'setTheme'>): void {
+  const scheme = useAccount(setTheme)
   useEffect(() => {
     let last = -Infinity
     const sync = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < READ_EVERY_MS) return
+      if (!platform().visible.now() || Date.now() - last < READ_EVERY_MS) return
       last = Date.now()
       // Offline or signed out meanwhile: this device keeps what it shows.
       scheme.read().catch(() => undefined)
     }
     sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => document.removeEventListener('visibilitychange', sync)
+    return platform().visible.onChange(sync)
   }, [scheme])
 }
 
 /** For Settings: picks a scheme for the account; `error` says why the last pick wasn't saved. */
-export function usePickColorScheme(): { theme: Theme; pick: (theme: Theme) => void; error: string | null } {
-  const { theme } = useTheme()
-  const scheme = useAccount()
+export function usePickColorScheme({ theme, setTheme }: ShownTheme): { pick: (theme: Theme) => void; error: string | null } {
+  const scheme = useAccount(setTheme)
   const [error, setError] = useState<string | null>(null)
   const pick = (next: Theme) => {
     setError(null)
     scheme.pick(next, theme).catch((e: unknown) => setError(errorText(e)))
   }
-  return { theme, pick, error }
+  return { pick, error }
 }

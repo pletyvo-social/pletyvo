@@ -39,7 +39,8 @@ are gone after the build, so they can't follow the chosen scheme.
 
 All colours are CSS custom properties (`--color-*`, see `src/theme/tokens.css`).
 Components never use raw hex values. A colour scheme is a set of values for
-those properties (`src/theme/themes.ts`); `applyTheme()` sets them on `<html>`.
+those properties (`packages/core/src/themes.ts`, shared with the phone app);
+`applyTheme()` sets them on `<html>`.
 Each scheme has a type: `light`, `dark` or `universal` (fits both). The type
 sets the browser's `color-scheme` (a universal one follows the device) and
 groups the schemes in Settings. Schemes: «Затишок» (light, the default) and
@@ -48,9 +49,9 @@ groups the schemes in Settings. Schemes: «Затишок» (light, the default)
 The choice is kept on the account (`colorScheme` in
 `/api/v1/profiles/me/settings`), so every device shows the same one: the app
 reads it on start and when the person comes back to the tab
-(`src/theme/accountColorScheme.ts`). The device also keeps the last scheme
+(`packages/core/src/accountColorScheme.ts`). The device also keeps the last scheme
 shown, and an inline script in `index.html` paints it before the app loads.
-A new scheme needs a `Theme` object here and its id in the backend's
+A new scheme needs a `Theme` object there and its id in the backend's
 `COLOR_SCHEMES` and `users_color_scheme_check`, through a migration.
 
 ## i18n

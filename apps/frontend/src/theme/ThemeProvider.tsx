@@ -1,10 +1,11 @@
+import type { Theme } from '@pletyvo/core/themes'
 import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useState } from 'react'
-import { applyTheme, loadTheme, saveTheme, type Theme } from './themes'
+import { applyTheme, loadTheme, saveTheme } from './themes'
 
 /**
  * The scheme shown, and kept on this device for its next start. The
  * account's choice, and other tabs' picks, reach it through
- * accountColorScheme.ts, signed in.
+ * @pletyvo/core/accountColorScheme, signed in.
  */
 type ThemeContextValue = { theme: Theme; setTheme: (theme: Theme) => void }
 

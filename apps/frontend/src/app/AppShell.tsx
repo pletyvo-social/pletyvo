@@ -1,4 +1,5 @@
 import { errorText, signOut } from '@pletyvo/api-client/api'
+import { useAccountColorScheme } from '@pletyvo/core/accountColorScheme'
 import { isAppPath } from '@pletyvo/core/appPath'
 import { useE2eeNow } from '@pletyvo/core/e2ee/account'
 import { useFriendSummary } from '@pletyvo/core/friends'
@@ -25,7 +26,7 @@ import { NotificationPrompt } from '../components/NotificationPrompt'
 import { showAppBadge } from '../lib/appBadge'
 import { useKeyboardOpen } from '../lib/fitAboveKeyboard'
 import { disablePush, syncPush } from '../lib/push'
-import { useAccountColorScheme } from '../theme/accountColorScheme'
+import { useTheme } from '../theme/ThemeProvider'
 import styles from './AppShell.module.css'
 
 /** Group pages (/g/…) belong to the "Groups" section. */
@@ -42,7 +43,7 @@ export function AppShell() {
   const [signOutError, setSignOutError] = useState('')
   const requests = useFriendSummary()?.incoming ?? 0
   useLiveNotifications()
-  useAccountColorScheme()
+  useAccountColorScheme(useTheme())
   const { count: unreadNotifications } = useNotifications()
   const { messages: unreadMessages = 0, requests: messageRequests = 0, invitations: groupInvitations = 0 } = useUnreadMessages() ?? {}
   const typing = useKeyboardOpen()

@@ -1,3 +1,5 @@
+import { usePickColorScheme } from '@pletyvo/core/accountColorScheme'
+import { themes, themeTypes } from '@pletyvo/core/themes'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
 import { Card, CardTitle } from '../components/Card'
@@ -6,8 +8,7 @@ import { MessagesSettingsCard } from '../components/MessagesSettingsCard'
 import { NotificationSettingsCard } from '../components/NotificationSettingsCard'
 import { ServerRulesCard } from '../components/ServerRulesCard'
 import { requestInstall, useAvailableInstall } from '../lib/installPrompt'
-import { usePickColorScheme } from '../theme/accountColorScheme'
-import { themes, themeTypes } from '../theme/themes'
+import { useTheme } from '../theme/ThemeProvider'
 import page from './Page.module.css'
 import styles from './SettingsPage.module.css'
 
@@ -37,7 +38,9 @@ export function SettingsPage() {
 /** The colour scheme, by type; kept on the account, so every device shows the same. */
 function ColorSchemeCard() {
   const { t } = useTranslation()
-  const { theme, pick, error } = usePickColorScheme()
+  const shown = useTheme()
+  const { theme } = shown
+  const { pick, error } = usePickColorScheme(shown)
   return (
     <Card>
       <CardTitle>{t('settings.colorScheme')}</CardTitle>
