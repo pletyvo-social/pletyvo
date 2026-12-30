@@ -391,6 +391,27 @@ describe('Live events and push for messages (e2e)', () => {
       expect(text).not.toContain(secret);
   });
 
+  it('gives push services nothing that ties the people of a conversation together', async () => {
+    const { alice, bob, id } = await friends();
+    const hers = await browser(alice);
+    const his = await browser(bob);
+    await alice.send(id, 'один');
+    await alice.send(id, 'два');
+    await bob.send(id, 'три');
+    await pushes(his, 2);
+    await pushes(hers, 1);
+    const topics = (of: FakeBrowser) =>
+      service
+        .to(new URL(of.endpoint).pathname)
+        .map(({ headers }) => headers.topic);
+
+    // On one device the newer push replaces the older one.
+    const [first, second] = topics(his);
+    expect(second).toBe(first);
+    // The same topic on two would say that their people write to each other.
+    expect(topics(hers)).not.toContain(first);
+  });
+
   it('pushes a message only to a browser of the person it is for', async () => {
     const { alice, bob, id } = await friends();
     const carol = await device();

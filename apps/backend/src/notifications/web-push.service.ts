@@ -82,8 +82,8 @@ export function pushOutcome(status: number): PushOutcome {
 }
 
 /**
- * The `Topic` header for a group of notifications: a newer one replaces
- * one the browser hasn't received yet. At most 32 URL-safe characters.
+ * The `Topic` header for a group of one device's notifications: a newer one
+ * replaces one the device hasn't received yet. At most 32 URL-safe characters.
  */
 export function topicOf(groupKey: string): string {
   return createHash('sha256').update(groupKey).digest('base64url').slice(0, 32);

@@ -407,9 +407,11 @@ export class PushSubscriptionsService {
       message = await this.message(user, line.view, line.groupKey);
       urgent = URGENT.has(line.view.type);
     }
-    // One topic per tag: a newer push replaces one not yet received.
+    // One topic per tag: a newer push replaces one not yet received. Each
+    // device has its own: the push service reads it, and the same one on two
+    // devices would tell it whose people are in a chat together.
     const outcome = await this.webPush.send(target, JSON.stringify(message), {
-      topic: topicOf(message.tag),
+      topic: topicOf(`${target.id}:${message.tag}`),
       urgent,
     });
     if (outcome === 'sent') {
