@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { changeRecoveryKey, loadE2ee, useE2ee } from '../lib/e2ee/account'
 import { type Blocked, listBlocks, unblock } from '../lib/messages/api'
+import { useList } from '../lib/query/useList'
 import { actorName } from '../lib/views'
 import { messagingErrorText } from '../pages/messages/errors'
 import { RecoveryKeyCard, StartOverDialog } from '../pages/messages/Setup'
@@ -75,45 +76,36 @@ export function MessagesSettingsCard() {
   )
 }
 
+/** How many people are read at a time. */
+const PAGE = 20
+
 /** The people the person blocked, newest first, each with Unblock. */
 function BlockedPeople() {
   const { t } = useTranslation()
-  const [items, setItems] = useState<Blocked[] | null>(null)
-  const [cursor, setCursor] = useState<string | null>(null)
-  const [failed, setFailed] = useState<unknown>(null)
+  const { loaded, restart, loadMore, edit } = useList<Blocked>(['blocked people'], {
+    first: () => listBlocks(PAGE),
+    next: (cursor) => listBlocks(PAGE, cursor),
+    idOf: ({ actor }) => actor.id,
+  })
+  const list = loaded.status === 'ready' ? loaded.data : null
   const [error, setError] = useState<unknown>(null)
-
-  const load = useCallback((after?: string) => {
-    listBlocks(20, after).then(
-      (page) => {
-        setItems((now) => (after && now ? [...now, ...page.items] : page.items))
-        setCursor(page.nextCursor)
-      },
-      (cause: unknown) => setFailed(cause),
-    )
-  }, [])
-
-  useEffect(() => load(), [load])
 
   return (
     <section className={styles.blocked} aria-labelledby="blocked-title">
       <h3 id="blocked-title" className={styles.subtitle}>
         {t('messages.settings.blocked')}
       </h3>
-      {items === null ? (
+      {!list ? (
         <LoadState
-          failed={failed !== null}
-          message={failed ? messagingErrorText(failed) : undefined}
-          onRetry={() => {
-            setFailed(null)
-            load()
-          }}
+          failed={loaded.status === 'failed'}
+          message={loaded.status === 'failed' ? messagingErrorText(loaded.error) : undefined}
+          onRetry={restart}
         />
-      ) : items.length === 0 ? (
+      ) : list.items.length === 0 ? (
         <p className={styles.hint}>{t('messages.settings.noBlocked')}</p>
       ) : (
         <ul className={styles.people}>
-          {items.map(({ actor }) => {
+          {list.items.map(({ actor }) => {
             const name = actorName(actor)
             return (
               <li key={actor.id} className={styles.person}>
@@ -129,7 +121,7 @@ function BlockedPeople() {
                     if (!actor.handle) return
                     setError(null)
                     unblock(actor.handle).then(
-                      () => setItems((now) => now?.filter((item) => item.actor.id !== actor.id) ?? null),
+                      () => edit((all) => all.filter((item) => item.actor.id !== actor.id)),
                       (cause: unknown) => setError(cause),
                     )
                   }}
@@ -141,9 +133,9 @@ function BlockedPeople() {
           })}
         </ul>
       )}
-      {cursor && (
-        <Button variant="secondary" size="sm" onClick={() => load(cursor)}>
-          {t('messages.list.more')}
+      {list && list.more !== 'done' && (
+        <Button variant="secondary" size="sm" disabled={list.more === 'loading'} onClick={loadMore}>
+          {t(list.more === 'failed' ? 'app.retry' : 'messages.list.more')}
         </Button>
       )}
       {error !== null && (
