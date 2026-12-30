@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { createStore, useStore } from 'zustand'
-import { holdUpdates } from './appUpdate'
 import { saveRules } from './serverRules'
 import { onSignedOut, sessionGeneration } from './session'
+import { keepUnsaved } from './unsaved'
 
 /*
  * The server's rules as an administrator typed them and hasn't saved, and
@@ -33,17 +33,9 @@ const NOTHING: RulesEdit = { draft: null, saving: false, error: null, stored: nu
 
 const edit = createStore<RulesEdit>()(() => NOTHING)
 
-const unsaved = () => edit.getState().draft?.changed ?? false
-const askFirst = (event: BeforeUnloadEvent) => event.preventDefault()
-
-// Listens only while there is something to lose: browsers keep a page with such a listener out of their back cache.
-edit.subscribe(() => {
-  if (unsaved()) window.addEventListener('beforeunload', askFirst)
-  else window.removeEventListener('beforeunload', askFirst)
-})
+edit.subscribe(keepUnsaved(() => edit.getState().draft?.changed ?? false, { ask: true }))
 
 onSignedOut(() => edit.setState(NOTHING))
-holdUpdates(unsaved)
 
 /** Keeps what is typed; null once it is given up. */
 export function setRulesDraft(draft: RulesDraft | null): void {

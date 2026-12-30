@@ -13,6 +13,7 @@ import {
   startAppUpdates,
   updateReady,
 } from './appUpdate'
+import { keepUnsaved } from './unsaved'
 
 /** navigator.serviceWorker, as far as the module uses it. */
 class FakeWorker extends EventTarget {
@@ -129,6 +130,19 @@ describe('startAppUpdates', () => {
     setVisibility('hidden')
     expect(reload).not.toHaveBeenCalled()
     reloadForUpdate()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a page while something it does not show would be lost, hidden or on the way to another', async () => {
+    let kept = true
+    keepUnsaved(() => kept)
+    await open()
+    worker.takeOver()
+    setVisibility('hidden')
+    reloadAfterNavigation()
+    expect(reload).not.toHaveBeenCalled()
+    kept = false
+    reloadAfterNavigation()
     expect(reload).toHaveBeenCalledTimes(1)
   })
 

@@ -2,13 +2,13 @@ import type { AccountRecord } from '@pletyvo/e2ee'
 import type { Conversation, MessageReactionView, MessageRow } from '@pletyvo/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
-import { reloadAfterNavigation, startAppUpdates } from '../appUpdate'
 import { type Device, KeysChangedError, type Readout } from '../e2ee/device'
 import { conversationById, deleteMessage, markRead, messageReactions, messagesOf, unreactToMessage } from './api'
 import { emitMessageEvent } from './events'
 import { type SealedFile, sealAndUpload } from './files'
 import { previewsNow } from './previews'
 import { clearSession } from '../session'
+import { somethingUnsaved, watchLeaving } from '../unsaved'
 import { setShownConversation, threadOf } from './thread'
 import { prepareVideo } from './video'
 
@@ -706,8 +706,13 @@ describe('Thread: reactions', () => {
 })
 
 describe('a message of the person\'s own that only this page has', () => {
-  /** Whether closing or reloading the page now asks first. */
-  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  /** Whether closing or reloading the app now asks first. It doesn't reload by itself then either. */
+  const asks = () => {
+    let ask = false
+    watchLeaving((now) => (ask = now))()
+    expect(somethingUnsaved()).toBe(ask)
+    return ask
+  }
 
   async function opened(id: string) {
     const device = fakeDevice(calls)
@@ -750,31 +755,5 @@ describe('a message of the person\'s own that only this page has', () => {
     expect(asks()).toBe(true)
     clearSession('signedOut')
     expect(asks()).toBe(false)
-  })
-
-  it('holds off the app\'s own reload for a new version', async () => {
-    const reload = vi.fn<() => void>()
-    sessionStorage.clear()
-    const worker = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) })
-    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker })
-    const stop = startAppUpdates({ register: true, reload })
-    try {
-      const { device, thread } = await opened('leaving-update')
-      device.send.mockRejectedValue(new Error('offline'))
-      thread.send('hello', [])
-      await vi.waitFor(() => expect(texts(thread.snapshot())).toContain('outgoing:failed'))
-      worker.dispatchEvent(new Event('controllerchange'))
-
-      reloadAfterNavigation()
-      expect(reload).not.toHaveBeenCalled()
-
-      const failed = thread.snapshot().messages.at(-1)!
-      if (failed.kind === 'outgoing') thread.discard(failed.outgoing.clientId)
-      reloadAfterNavigation()
-      expect(reload).toHaveBeenCalledOnce()
-    } finally {
-      stop()
-      Reflect.deleteProperty(navigator, 'serviceWorker')
-    }
   })
 })

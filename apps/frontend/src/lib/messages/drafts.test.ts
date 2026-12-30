@@ -1,8 +1,8 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reloadAfterNavigation, startAppUpdates } from '../appUpdate'
+import { afterEach, describe, expect, it } from 'vitest'
 import { clearSession } from '../session'
+import { somethingUnsaved } from '../unsaved'
 import { changeDraft, draftOf, useDraft } from './drafts'
 
 describe('drafts', () => {
@@ -39,49 +39,19 @@ describe('drafts', () => {
     expect(draftOf('a').text).toBe('')
   })
 
-  describe('while a new version of the app is ready', () => {
-    const reload = vi.fn<() => void>()
-    let stop: () => void
-    let visibility: DocumentVisibilityState
+  it.each([
+    ['text', { text: 'Hello' }],
+    ['a file', { files: [new File(['x'], 'notes.pdf')] }],
+    ['a photo still being prepared', { preparing: 1 }],
+  ])('would be lost with the app: %s not yet sent', (_, draft) => {
+    changeDraft('a', draft)
+    expect(somethingUnsaved()).toBe(true)
+    changeDraft('a', { text: '', files: [], preparing: 0 })
+    expect(somethingUnsaved()).toBe(false)
+  })
 
-    beforeEach(async () => {
-      reload.mockClear()
-      sessionStorage.clear()
-      visibility = 'visible'
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
-      const worker = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) })
-      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker })
-      stop = startAppUpdates({ register: true, reload })
-      worker.dispatchEvent(new Event('controllerchange'))
-    })
-    afterEach(() => {
-      stop()
-      Reflect.deleteProperty(navigator, 'serviceWorker')
-      Reflect.deleteProperty(document, 'visibilityState')
-    })
-    const hide = () => {
-      visibility = 'hidden'
-      document.dispatchEvent(new Event('visibilitychange'))
-    }
-
-    it.each([
-      ['text', { text: 'Hello' }],
-      ['a file', { files: [new File(['x'], 'notes.pdf')] }],
-      ['a photo still being prepared', { preparing: 1 }],
-    ])('holds off its reload for %s not yet sent, in a chat no longer open', (_, draft) => {
-      changeDraft('a', draft)
-      reloadAfterNavigation()
-      hide()
-      expect(reload).not.toHaveBeenCalled()
-      changeDraft('a', { text: '', files: [], preparing: 0 })
-      reloadAfterNavigation()
-      expect(reload).toHaveBeenCalledOnce()
-    })
-
-    it('does not hold it off for spaces alone', () => {
-      changeDraft('a', { text: '  ' })
-      reloadAfterNavigation()
-      expect(reload).toHaveBeenCalledOnce()
-    })
+  it('is nothing to lose with spaces alone', () => {
+    changeDraft('a', { text: '  ' })
+    expect(somethingUnsaved()).toBe(false)
   })
 })

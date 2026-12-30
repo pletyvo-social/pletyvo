@@ -9,12 +9,14 @@ import './i18n'
 import './index.css'
 import App from './App.tsx'
 import { startAppUpdates } from './lib/appUpdate'
+import { askBeforeLeaving } from './lib/askBeforeLeaving'
 import { listenForInstall } from './lib/installPrompt'
 import { lockZoomWhenInstalled } from './lib/standaloneZoom'
 
 lockZoomWhenInstalled()
 listenForInstall()
 startAppUpdates()
+askBeforeLeaving()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

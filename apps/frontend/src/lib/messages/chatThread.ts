@@ -3,12 +3,12 @@ import type { MessageReactionList, MessageReactionView, MessageRow } from '@plet
 import { useEffect } from 'react'
 import { createStore, type StoreApi, useStore } from 'zustand'
 import { ApiError } from '../api'
-import { holdUpdates } from '../appUpdate'
 import type { Readout, ShownReaction } from '../e2ee/device'
 import { takenAsWritten } from '../e2ee/device'
 import { platform } from '../platform'
 import { onSignedOut, sessionGeneration } from '../session'
 import type { StickerRef } from '../stickers'
+import { keepUnsaved } from '../unsaved'
 import { onMessageEvent } from './events'
 import { keepAttachment } from './attachmentCache'
 import { makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
@@ -248,7 +248,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     for (const outgoing of [...this.outgoing.values()].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)))
       messages.push({ kind: 'outgoing', id: `outgoing:${outgoing.clientId}`, outgoing })
     this.set({ ...change, messages } as Partial<ChatState<C, R> & X>)
-    askWhileUndelivered()
+    undeliveredChanged()
     const newest = rows.at(-1)
     if (newest) {
       const readout = this.readouts.get(newest.id)
@@ -745,32 +745,14 @@ type AnyThread = ChatThread<Chat, ChatRow, { keys: ReadonlyMap<string, unknown> 
 
 let threads = new Map<string, AnyThread>()
 
+/** A message not delivered yet is in this app's memory only: to call when there may be one, or no longer. */
+const undeliveredChanged = keepUnsaved(() => [...threads.values()].some((thread) => thread.hasUndelivered()), { ask: true })
+
 onSignedOut(() => {
   for (const thread of threads.values()) thread.dispose()
   threads = new Map()
-  askWhileUndelivered()
+  undeliveredChanged()
 })
-
-/*
- * A message not delivered yet is in this page's memory only, never stored
- * (a copy on the disk wouldn't be encrypted). So closing or reloading the
- * page asks first while there is one, and the app doesn't reload by itself
- * for a new version. The browser shows the question, in its own words.
- */
-const undelivered = () => [...threads.values()].some((thread) => thread.hasUndelivered())
-const askFirst = (event: BeforeUnloadEvent) => event.preventDefault()
-let asking = false
-
-/** Listens only while there is something to lose: browsers keep a page with such a listener out of their back cache. */
-function askWhileUndelivered(): void {
-  const ask = undelivered()
-  if (ask === asking) return
-  asking = ask
-  if (ask) window.addEventListener('beforeunload', askFirst)
-  else window.removeEventListener('beforeunload', askFirst)
-}
-
-holdUpdates(undelivered)
 
 /** The thread of chat `id`: the one there is while it `fits` (is of the same device), or else what `make` gives. */
 export function threadFor<T extends object>(id: string, fits: (known: object) => known is T, make: () => T): T {
@@ -779,7 +761,7 @@ export function threadFor<T extends object>(id: string, fits: (known: object) =>
   known?.dispose()
   const thread = make()
   threads.set(id, thread as unknown as AnyThread)
-  askWhileUndelivered()
+  undeliveredChanged()
   return thread
 }
 

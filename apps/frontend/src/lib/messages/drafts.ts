@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand'
-import { holdUpdates } from '../appUpdate'
 import { onSignedOut } from '../session'
+import { keepUnsaved } from '../unsaved'
 import type { PickProblem } from './files'
 
 /*
@@ -31,7 +31,7 @@ onSignedOut(() => {
   store.setState({ drafts: new Map() })
 })
 
-holdUpdates(() => [...store.getState().drafts.values()].some((draft) => draft.text.trim() !== '' || draft.files.length > 0 || draft.preparing > 0))
+keepUnsaved(() => [...store.getState().drafts.values()].some((draft) => draft.text.trim() !== '' || draft.files.length > 0 || draft.preparing > 0))
 
 /** The draft of conversation `id`: the same object until it changes. */
 export function draftOf(id: string): Draft {
