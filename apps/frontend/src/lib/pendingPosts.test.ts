@@ -84,6 +84,38 @@ describe('usePendingPosts', () => {
     const before = asks()
     await later(20_000)
     expect(asks()).toBe(before)
+
+    // One sent from a page without the list: read once, for the next place.
+    await act(async () => pendingPostAdded(post('2', 'olena')))
+    await later(20_000)
+    expect(asks()).toBe(before + 1)
+  })
+
+  it('shows one just sent at once, and waits for a slow answer before asking again', async () => {
+    let arrive!: (page: { items: PendingPost[] }) => void
+    vi.mocked(api).mockImplementation(() => new Promise((resolve) => (arrive = resolve)))
+    await act(async () => root.render(createElement(Wall)))
+    await act(async () => pendingPostAdded(post('1', 'olena')))
+    await act(async () => pendingPostAdded(post('1', 'olena')))
+    expect(shown).toEqual(['1'])
+    expect(asks()).toBe(3)
+    await later(20_000)
+    expect(asks()).toBe(3)
+
+    await act(async () => arrive({ items: [post('1', 'olena')] }))
+    await later(1500)
+    expect(asks()).toBe(4)
+  })
+
+  it('asks often again once another is sent', async () => {
+    answer(post('1', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    await later(20 * 1500)
+    answer(post('2', 'olena'), post('1', 'olena'))
+    await act(async () => pendingPostAdded(post('2', 'olena')))
+    const before = asks()
+    await later(1500)
+    expect(asks()).toBe(before + 1)
   })
 
   it('keeps those shown when a read fails, and goes on asking', async () => {

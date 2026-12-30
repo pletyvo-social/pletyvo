@@ -1,6 +1,7 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import { api } from './api'
 import type { PostVisibility } from './posts'
+import { type Shared, sharedRead } from './query/sharedRead'
 import { onSignedOut } from './session'
 import type { ActorSummary } from './views'
 
@@ -28,45 +29,34 @@ export function pollDelay(reads: number): number {
   return reads < 10 ? 1500 : 5000
 }
 
-let items: PendingPost[] = []
+const pending = sharedRead('pending posts', async () => (await api<{ items: PendingPost[] }>('/pending-posts')).items)
+const NONE: PendingPost[] = []
+const known = (read: Shared<PendingPost[]>) => (read.status === 'ready' ? read.data : NONE)
+
+/** How many places show them now. */
+let places = 0
 let reads = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-/** An answer to an older question, or for the last account, is dropped. */
+/** Only the newest question goes on to the next one, once it is answered. */
 let asked = 0
-const listeners = new Set<() => void>()
-
-function show(next: PendingPost[]) {
-  if (next.length === 0 && items.length === 0) return
-  items = next
-  for (const listener of listeners) listener()
-}
 
 /** Reads the list, and goes on while there is anything in it and somewhere shows it. */
 async function read(): Promise<void> {
   clearTimeout(timer)
   const question = ++asked
-  try {
-    const page = await api<{ items: PendingPost[] }>('/pending-posts')
-    if (question !== asked) return
-    show(page.items)
-  } catch {
-    // Offline: the ones shown stay, and the next read tries again.
-    if (question !== asked) return
-  }
+  // Offline, the ones shown stay, and the next read tries again.
+  await pending.ask()
+  if (question !== asked) return
   reads += 1
-  if (items.length > 0 && listeners.size > 0) timer = setTimeout(() => void read(), pollDelay(reads))
+  if (known(pending.now()).length > 0 && places > 0) timer = setTimeout(() => void read(), pollDelay(reads))
 }
 
-onSignedOut(() => {
-  clearTimeout(timer)
-  asked += 1
-  show([])
-})
+onSignedOut(() => clearTimeout(timer))
 
 /** A post was just sent to be processed. */
 export function pendingPostAdded(post: PendingPost): void {
   reads = 0
-  show([post, ...items.filter((item) => item.id !== post.id)])
+  pending.edit((items = []) => [post, ...items.filter((item) => item.id !== post.id)])
   void read()
 }
 
@@ -81,18 +71,6 @@ export function refreshPendingPosts(): Promise<void> {
   return read()
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  if (listeners.size === 1) {
-    reads = 0
-    void read()
-  }
-  return () => {
-    listeners.delete(listener)
-    if (listeners.size === 0) clearTimeout(timer)
-  }
-}
-
 /** Whether `post` is for one of these walls; without any, every post is. */
 const isFor = (post: PendingPost, walls?: readonly string[]) =>
   !walls || walls.some((wall) => wall.toLowerCase() === post.wall.toLowerCase())
@@ -103,7 +81,18 @@ const isFor = (post: PendingPost, walls?: readonly string[]) =>
  * the posts shown are read again.
  */
 export function usePendingPosts(walls: readonly string[] | undefined, onGone: () => void): PendingPost[] {
-  const all = useSyncExternalStore(subscribe, () => items)
+  const all = known(pending.use())
+  useEffect(() => {
+    places += 1
+    if (places === 1) {
+      reads = 0
+      void read()
+    }
+    return () => {
+      places -= 1
+      if (places === 0) clearTimeout(timer)
+    }
+  }, [])
   const mine = all.filter((post) => isFor(post, walls))
   const ids = mine.map((post) => post.id).join(' ')
   const before = useRef(ids)
