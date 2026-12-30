@@ -1,4 +1,5 @@
 import { isReactionEmoji } from '@pletyvo/e2ee'
+import { platform } from './platform'
 
 /** The reactions offered first, in this order, before the whole list. */
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
@@ -66,7 +67,7 @@ const RECENT_LIMIT = 24
 /** The emoji picked last under `key`, the newest first: emoji only, whatever storage holds. */
 export function readRecentEmoji(key: string): string[] {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const list: unknown = JSON.parse(platform().settings.get(key) ?? '[]')
     return Array.isArray(list) ? list.filter(isReactionEmoji).slice(0, RECENT_LIMIT) : []
   } catch {
     return []
@@ -74,31 +75,19 @@ export function readRecentEmoji(key: string): string[] {
 }
 
 export function rememberEmoji(key: string, emoji: string): void {
-  try {
-    localStorage.setItem(key, JSON.stringify([emoji, ...readRecentEmoji(key).filter((old) => old !== emoji)].slice(0, RECENT_LIMIT)))
-  } catch {
-    /* Storage may be disabled. */
-  }
+  platform().settings.set(key, JSON.stringify([emoji, ...readRecentEmoji(key).filter((old) => old !== emoji)].slice(0, RECENT_LIMIT)))
 }
 
 const TONE_KEY = 'emoji-tone'
 
 /** The skin tone picked on this device: 0 for none (yellow), 1–5 lightest to darkest. */
 export function readTone(): number {
-  try {
-    const tone = Number(localStorage.getItem(TONE_KEY))
-    return Number.isInteger(tone) && tone >= 0 && tone <= 5 ? tone : 0
-  } catch {
-    return 0
-  }
+  const tone = Number(platform().settings.get(TONE_KEY))
+  return Number.isInteger(tone) && tone >= 0 && tone <= 5 ? tone : 0
 }
 
 export function saveTone(tone: number): void {
-  try {
-    localStorage.setItem(TONE_KEY, String(tone))
-  } catch {
-    /* Storage may be disabled. */
-  }
+  platform().settings.set(TONE_KEY, String(tone))
 }
 
 /** The emoji in skin tone `tone`, when it has one. */

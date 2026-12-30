@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { tokenFor } from '../../test/session'
+import { platform } from '../platform'
 import { clearSession, signedIn } from '../session'
 import { publicClient, scoped, sessionClient } from './client'
 
@@ -40,6 +41,6 @@ describe('sessionClient', () => {
 
 describe('scoped', () => {
   it('starts a key with the server it is from', () => {
-    expect(scoped(['one', '/feed'])).toEqual([location.origin, 'one', '/feed'])
+    expect(scoped(['one', '/feed'])).toEqual([platform().server(), 'one', '/feed'])
   })
 })

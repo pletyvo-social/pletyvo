@@ -1,5 +1,6 @@
 import type { ActorSummary, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
 import { api } from './api'
+import { platform } from './platform'
 import { useRead } from './query/useRead'
 
 /*
@@ -100,12 +101,7 @@ const storageKey = (slug: string) => `pletyvo.postAs.${slug}`
 
 /** The key of the identity last written as in this group, on this device; null for none. */
 export function rememberedKey(slug: string): string | null {
-  try {
-    return localStorage.getItem(storageKey(slug))
-  } catch {
-    // Storage may be off; the user it is.
-    return null
-  }
+  return platform().settings.get(storageKey(slug))
 }
 
 /** The identity last written as in this group, on this device; the user when it's gone. */
@@ -115,9 +111,5 @@ export function rememberedIdentity(slug: string, identities: Identity[]): Identi
 }
 
 export function rememberIdentity(slug: string, key: string): void {
-  try {
-    localStorage.setItem(storageKey(slug), key)
-  } catch {
-    // Not remembered, then.
-  }
+  platform().settings.set(storageKey(slug), key)
 }

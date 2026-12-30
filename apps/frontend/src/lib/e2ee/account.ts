@@ -4,19 +4,19 @@ import { useEffect } from 'react'
 import { createStore, useStore } from 'zustand'
 import { ApiError } from '../api'
 import { ownAccount, putAccount, putRecovery } from '../messages/api'
+import { platform, whenPlatform } from '../platform'
 import { onSignedOut } from '../session'
 import { Device, newAccount, sealUnderNewRecoveryKey, secretsFor } from './device'
-import { confirmRecovery, readRoot, removeAllRoots, removeOtherRoots, removeRoot, writeRoot } from './rootStore'
 
 /*
  * Whether encrypted messages are on for the person, on this device, and
  * the steps that turn them on: setup, a new device (the recovery key),
  * a new recovery key, and starting over. One state for the whole app.
  *
- * One tab at a time writes the root (a Web Lock); the others hear of it
- * (a BroadcastChannel) and read it again. A recovery key is shown once and
- * must be typed back in part before messages can be used: while one tab
- * shows it, it holds a second lock, and the others wait for it.
+ * One tab at a time writes the root (`alone`); the others hear of it
+ * (`tabs`) and read it again. A recovery key is shown once and must be
+ * typed back in part before messages can be used: while one tab shows it,
+ * it holds a second lock, and the others wait for it.
  */
 
 export type ConfirmReason = 'setup' | 'change' | 'reset' | 'unconfirmed'
@@ -49,7 +49,6 @@ let releaseConfirm: (() => void) | null = null
 
 const ROOT_LOCK = 'pletyvo:e2ee-root'
 const CONFIRM_LOCK = 'pletyvo:e2ee-confirm'
-const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pletyvo:e2ee')
 
 /** Where messages stand now (`useE2ee()` keeps a component up to date). */
 export const e2eeNow = (): E2eeState => store.getState()
@@ -57,24 +56,17 @@ export const e2eeNow = (): E2eeState => store.getState()
 /** Whole, not merged: nothing of the state before stays, a recovery key above all. */
 const set = (next: E2eeState) => store.setState(next, true)
 
-/** The other tabs read the state again: the root, or the record, changed. */
-function tell() {
-  tabs?.postMessage('changed')
-}
-
-tabs?.addEventListener('message', () => {
-  if (started && e2eeNow().status !== 'confirm') void loadE2ee()
+let tellTabs: (message: 'changed') => void = () => undefined
+whenPlatform(({ tabs }) => {
+  tellTabs = tabs('pletyvo:e2ee', () => {
+    if (started && e2eeNow().status !== 'confirm') void loadE2ee()
+  })
 })
 
-/** Without Web Locks (an older browser, tests): one at a time in this tab. */
-let rootQueue: Promise<unknown> = Promise.resolve()
+/** The other tabs read the state again: the root, or the record, changed. */
+const tell = () => tellTabs('changed')
 
-function withRootLock<T>(work: () => Promise<T>): Promise<T> {
-  if (navigator.locks) return navigator.locks.request(ROOT_LOCK, work)
-  const run = rootQueue.then(work)
-  rootQueue = run.catch(() => undefined)
-  return run
-}
+const withRootLock = <T>(work: () => Promise<T>): Promise<T> => platform().alone(ROOT_LOCK, work)
 
 /** Thrown where a step finds the person signed out since it began. */
 class SignedOutMeanwhile extends Error {}
@@ -89,29 +81,15 @@ function stillSignedIn(asked: number) {
  */
 async function holdConfirmLock(): Promise<boolean> {
   if (releaseConfirm) return true
-  if (!navigator.locks) {
-    releaseConfirm = () => undefined
-    return true
-  }
-  return new Promise<boolean>((resolve) => {
-    void navigator.locks.request(CONFIRM_LOCK, { ifAvailable: true }, (lock) => {
-      if (!lock) {
-        resolve(false)
-        return undefined
-      }
-      return new Promise<void>((release) => {
-        releaseConfirm = () => {
-          releaseConfirm = null
-          release()
-        }
-        resolve(true)
-      })
-    })
-  })
+  const release = await platform().hold(CONFIRM_LOCK)
+  // Not written over with null: this tab may have taken it meanwhile.
+  if (release) releaseConfirm = release
+  return release !== null
 }
 
 function letGoOfConfirm() {
   releaseConfirm?.()
+  releaseConfirm = null
 }
 
 // Signed out (here, in another tab, or the sign-in ended): nothing of the
@@ -123,7 +101,7 @@ onSignedOut(() => {
   set({ status: 'loading' })
   started = false
   // Under the lock: after a write still under way, which then stays not.
-  void withRootLock(() => removeAllRoots()).catch(() => undefined)
+  void withRootLock(() => platform().roots.removeAll()).catch(() => undefined)
 })
 
 /**
@@ -134,17 +112,18 @@ export async function loadE2ee(): Promise<void> {
   started = true
   const asked = ++generation
   const current = () => asked === generation
+  const { roots } = platform()
   try {
     const account = await ownAccount()
     if (!current()) return
-    await removeOtherRoots(account.actor)
+    await roots.removeOthers(account.actor)
     if (!account.record || !account.recovery) {
-      await removeRoot(account.actor)
+      await roots.remove(account.actor)
       if (current()) set({ status: 'off', actor: account.actor })
       return
     }
     const withRecord = account as OwnAccount & { record: NonNullable<OwnAccount['record']> }
-    const kept = await readRoot(account.actor)
+    const kept = await roots.read(account.actor)
     if (!current()) return
     if (!kept) {
       set({ status: 'locked', account: withRecord, replaced: false, tookOver: false })
@@ -153,7 +132,7 @@ export async function loadE2ee(): Promise<void> {
     const record = accountRecordFromJson(account.record)
     const secrets = kept.keyVersion === record.keyVersion ? secretsFor(kept.root, record, account.actor) : null
     if (!secrets) {
-      await removeRoot(account.actor)
+      await roots.remove(account.actor)
       if (current()) set({ status: 'locked', account: withRecord, replaced: true, tookOver: false })
       return
     }
@@ -180,7 +159,7 @@ async function newRecoveryKey(device: Device, reason: ConfirmReason, asked = ses
     stillSignedIn(asked)
     const sealed = await sealUnderNewRecoveryKey(device.root, device.actor, device.keyVersion)
     // Not confirmed until typed back: a reload before that makes another.
-    await confirmRecovery(device.actor, device.keyVersion, false)
+    await platform().roots.confirm(device.actor, device.keyVersion, false)
     await putRecovery({ keyVersion: device.keyVersion, ...sealed.recovery })
     return sealed
   })
@@ -217,7 +196,7 @@ export async function setUpMessages(): Promise<void> {
       // Kept first: if the server takes the record, the root is already
       // here. It stays when the answer fails, which may have been lost
       // after the server took it: loading again keeps it or drops it.
-      await writeRoot({ actor, keyVersion: 1, root: secrets.root, recoveryConfirmed: false })
+      await platform().roots.write({ actor, keyVersion: 1, root: secrets.root, recoveryConfirmed: false })
       await putAccount(body)
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
@@ -246,7 +225,7 @@ export async function recoveryKeySaved(): Promise<void> {
   if (state.status !== 'confirm') return
   const { device } = state
   const asked = session
-  await confirmRecovery(device.actor, device.keyVersion, true)
+  await platform().roots.confirm(device.actor, device.keyVersion, true)
   if (asked !== session) return
   letGoOfConfirm()
   tell()
@@ -276,7 +255,7 @@ export async function recoverWith(text: string): Promise<void> {
   if (!secrets) throw new Error('The server answered a record of other keys.')
   const wrote = await withRootLock(async () => {
     if (asked !== session) return false
-    await writeRoot({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true })
+    await platform().roots.write({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true })
     return true
   })
   if (!wrote || asked !== session) return
@@ -331,7 +310,7 @@ export async function startOver(): Promise<void> {
       stillSignedIn(asked)
       // The server first: until it takes the new record, the old root stays.
       await putAccount(body)
-      await writeRoot({ actor, keyVersion: current + 1, root: secrets.root, recoveryConfirmed: false })
+      await platform().roots.write({ actor, keyVersion: current + 1, root: secrets.root, recoveryConfirmed: false })
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
     stillSignedIn(asked)

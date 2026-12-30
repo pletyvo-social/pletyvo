@@ -1,6 +1,7 @@
 import type { AccessToken, AccountBlock, FieldIssue, PendingSignupAnswer } from '@pletyvo/types'
 import i18n from '../i18n'
 import { received, type PendingSignup } from './pendingSignup'
+import { platform } from './platform'
 import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount } from './session'
 
 /**
@@ -54,8 +55,9 @@ type Options = {
 }
 
 /**
- * Calls the backend at `/api/v1{path}`: same origin, so the refresh cookie
- * goes along to `/api/v1/auth/*`. Asks for messages in the app's language.
+ * Calls the backend at `/api/v1{path}`: in a browser the same origin, so the
+ * refresh cookie goes along to `/api/v1/auth/*`. Asks for messages in the
+ * app's language.
  * Resolves with the JSON body, or undefined for 204; rejects with an `ApiError`.
  */
 export async function api<T>(path: string, { method = 'GET', body, form, auth = true }: Options = {}): Promise<T> {
@@ -90,30 +92,28 @@ export async function api<T>(path: string, { method = 'GET', body, form, auth = 
 
 /**
  * Posts `form` (a file) to `/api/v1{path}` like `api()` does, telling
- * `onProgress` how many bytes went so far (fetch can't tell; this is
- * XMLHttpRequest). `signal` stops it, rejecting with an `AbortError`.
+ * `onProgress` how many bytes went so far. `signal` stops it, rejecting
+ * with an `AbortError`.
  */
 export async function upload<T>(
   path: string,
   form: FormData,
   { onProgress, signal }: { onProgress?: (sent: number, total: number | undefined) => void; signal?: AbortSignal } = {},
 ): Promise<T> {
-  const send = (token: string) =>
-    new Promise<Response>((resolve, reject) => {
-      const xhr = new XMLHttpRequest()
-      xhr.open('POST', `/api/v1${path}`)
-      xhr.withCredentials = true
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-      xhr.setRequestHeader('Accept', 'application/json')
-      xhr.setRequestHeader('Accept-Language', i18n.resolvedLanguage ?? 'en')
-      xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.lengthComputable ? e.total : undefined)
-      xhr.onload = () => resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status }))
-      xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network')))
-      xhr.onabort = () => reject(new DOMException('The upload was stopped', 'AbortError'))
-      if (signal?.aborted) return reject(new DOMException('The upload was stopped', 'AbortError'))
-      signal?.addEventListener('abort', () => xhr.abort(), { once: true })
-      xhr.send(form)
-    })
+  const send = async (token: string) => {
+    try {
+      return await platform().upload({
+        method: 'POST',
+        url: addressOf(path),
+        headers: { ...commonHeaders(), Authorization: `Bearer ${token}` },
+        body: form,
+        onProgress,
+        signal,
+      })
+    } catch (error) {
+      throw signal?.aborted ? error : unreachable()
+    }
+  }
 
   const started = sessionGeneration()
   const over = () => sessionGeneration() !== started
@@ -127,6 +127,9 @@ export async function upload<T>(
   return read<T>(await send(fresh))
 }
 
+/** What spends or changes the refresh cookie runs alone under this name, across tabs too: the refresh lock. */
+const REFRESH = 'pletyvo:refresh'
+
 /** The refresh in flight in this tab, and the sign-in it's for. */
 let refreshing: { generation: number; token: Promise<string | null> } | null = null
 
@@ -136,8 +139,8 @@ let refreshing: { generation: number; token: Promise<string | null> } | null = n
  *
  * The server takes a refresh token used twice for a stolen one and ends the
  * sign-in everywhere, so refreshes never overlap: callers in this tab share
- * one request, and tabs take turns through a Web Lock, each sending the
- * cookie the previous one left.
+ * one request, and tabs take turns (`alone`), each sending the cookie the
+ * previous one left.
  *
  * The cookie is the same in every tab, so once someone signs in as another
  * account in another tab, it brings that account's token. This tab keeps
@@ -156,11 +159,12 @@ export function refreshSession(): Promise<string | null> {
   if (switchedAccount()) return Promise.reject(accountChanged())
   const generation = sessionGeneration()
   if (refreshing?.generation === generation) return refreshing.token
-  // Checked again once the lock is granted: a refresh that waited behind a
+  // Checked again once its turn comes: a refresh that waited behind a
   // sign-out or a sign-in isn't sent, so it doesn't spend the next one's cookie.
   const spend = () =>
     sessionGeneration() === generation ? api<AccessToken>('/auth/refresh', { method: 'POST', auth: false }) : Promise.reject(signedOut())
-  const token: Promise<string | null> = (navigator.locks ? navigator.locks.request('pletyvo:refresh', spend) : spend())
+  const token: Promise<string | null> = platform()
+    .alone(REFRESH, spend)
     .then(
       (access) => {
         if (sessionGeneration() !== generation) throw signedOut()
@@ -191,7 +195,7 @@ export function refreshSession(): Promise<string | null> {
  */
 export async function signIn(path: '/auth/login' | '/auth/register' | '/auth/register/verify', body: unknown): Promise<void> {
   const send = async () => signedIn(await api<AccessToken>(path, { method: 'POST', auth: false, body }))
-  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send())
+  await platform().alone(REFRESH, send)
 }
 
 /**
@@ -207,7 +211,7 @@ export async function register(body: unknown): Promise<PendingSignup | null> {
     signedIn(answer)
     return null
   }
-  return navigator.locks ? navigator.locks.request('pletyvo:refresh', send) : send()
+  return platform().alone(REFRESH, send)
 }
 
 /** A new code for a pending sign-up; the last one stops working. */
@@ -223,7 +227,7 @@ export async function resendSignupCode(body: { signupId: string; captchaToken?: 
  */
 export async function signOut(): Promise<void> {
   const logout = () => api<void>('/auth/logout', { method: 'POST', auth: false })
-  await (navigator.locks ? navigator.locks.request('pletyvo:refresh', logout) : logout())
+  await platform().alone(REFRESH, logout)
   clearSession('signedOut')
 }
 
@@ -235,15 +239,19 @@ function accountChanged() {
   return new ApiError(0, 'ACCOUNT_CHANGED', i18n.t('app.errors.accountChanged'))
 }
 
+function unreachable() {
+  return new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network'))
+}
+
+const addressOf = (path: string) => `${platform().server()}/api/v1${path}`
+
+const commonHeaders = () => ({ Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en' })
+
 async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
   try {
-    return await fetch(`/api/v1${path}`, {
-      ...init,
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en', ...init.headers },
-    })
+    return await fetch(addressOf(path), { ...init, credentials: 'same-origin', headers: { ...commonHeaders(), ...init.headers } })
   } catch {
-    throw new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network'))
+    throw unreachable()
   }
 }
 

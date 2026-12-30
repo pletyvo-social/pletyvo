@@ -1,4 +1,5 @@
 import type { AccessToken } from '@pletyvo/types'
+import { whenPlatform } from './platform'
 
 /** Refreshed this long before it expires, so a request in flight doesn't outlive it. */
 const EARLY_MS = 30_000
@@ -30,10 +31,12 @@ let generation = 0
 let over = false
 const signedOutListeners = new Set<(reason: SignOutReason) => void>()
 
-/** The app's other tabs: signing out in one signs them all out. */
-const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pletyvo:session')
-tabs?.addEventListener('message', (e: MessageEvent) => {
-  if (e.data === 'signedOut') end('signedOut')
+/** Tells the app's other tabs: signing out in one signs them all out. */
+let tellTabs: (message: 'signedOut') => void = () => undefined
+whenPlatform(({ tabs }) => {
+  tellTabs = tabs('pletyvo:session', (message) => {
+    if (message === 'signedOut') end('signedOut')
+  })
 })
 
 function end(reason: SignOutReason) {
@@ -127,7 +130,7 @@ function accountOf(token: string): string | null {
  */
 export function clearSession(reason: SignOutReason = 'ended'): void {
   end(reason)
-  if (reason === 'signedOut') tabs?.postMessage('signedOut')
+  if (reason === 'signedOut') tellTabs('signedOut')
 }
 
 export function onSignedOut(listener: (reason: SignOutReason) => void): () => void {

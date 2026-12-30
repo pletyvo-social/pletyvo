@@ -1,4 +1,5 @@
 import type { PendingSignupAnswer } from '@pletyvo/types'
+import { platform } from './platform'
 
 /**
  * The answer, plus when a resend opens by this device's clock (epoch ms):
@@ -34,9 +35,7 @@ function isStored(value: unknown): value is Stored {
 
 function read(): Stored | null {
   try {
-    const raw = sessionStorage.getItem(PENDING_SIGNUP_KEY)
-    if (raw === null) return null
-    const value: unknown = JSON.parse(raw)
+    const value: unknown = JSON.parse(platform().visit.get(PENDING_SIGNUP_KEY) ?? 'null')
     return isStored(value) ? value : null
   } catch {
     return null
@@ -58,19 +57,12 @@ export function loadPendingSignup(): PendingSignup | null {
 export function savePendingSignup(pending: PendingSignup): void {
   const previous = read()
   const startedAt = previous?.signupId === pending.signupId ? previous.startedAt : Date.now()
-  try {
-    sessionStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify({ ...pending, startedAt } satisfies Stored))
-  } catch {
-    // Storage is off (a private window): the step lasts until a reload.
-  }
+  // Where storage is off (a private window), the step lasts until a reload.
+  platform().visit.set(PENDING_SIGNUP_KEY, JSON.stringify({ ...pending, startedAt } satisfies Stored))
 }
 
 export function clearPendingSignup(): void {
-  try {
-    sessionStorage.removeItem(PENDING_SIGNUP_KEY)
-  } catch {
-    // Storage is off: nothing was kept.
-  }
+  platform().visit.remove(PENDING_SIGNUP_KEY)
 }
 
 /** What the code typed or pasted holds: its digits, at most 6. */

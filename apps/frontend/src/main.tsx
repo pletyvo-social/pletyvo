@@ -1,3 +1,5 @@
+// First: what the shared code needs of the browser.
+import './platform'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // Fonts are bundled from npm (self-hosted), never loaded from Google Fonts.

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { askedServer, type AskedServer } from '../../test/askedServer'
 import { tokenFor } from '../../test/session'
 import { clearSession, signedIn } from '../session'
-import { sessionClient } from './client'
+import { scoped, sessionClient } from './client'
 import { type Shared, sharedRead } from './sharedRead'
 
 const lost = new Error('lost')
@@ -43,7 +43,7 @@ describe('sharedRead', () => {
     expect(things.now()).toEqual(ready('a'))
     expect(server.asked).toHaveLength(1)
     // Kept apart from another server's.
-    expect(sessionClient().getQueryData([location.origin, 'shared', 'things'])).toEqual(['a'])
+    expect(sessionClient().getQueryData(scoped(['shared', 'things']))).toEqual(['a'])
   })
 
   it('drops an answer to an older question', async () => {

@@ -1,4 +1,5 @@
 import { createStore, useStore } from 'zustand'
+import { platform, whenPlatform } from '../platform'
 import { onSignedOut, sessionAccount } from '../session'
 
 /*
@@ -27,7 +28,7 @@ function idAt(time: number): string {
 
 function stored(): Played | null {
   try {
-    const { account, since, ids } = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Played
+    const { account, since, ids } = JSON.parse(platform().settings.get(KEY) ?? 'null') as Played
     if (account !== sessionAccount() || typeof since !== 'string' || !Array.isArray(ids)) return null
     return { account, since, ids: ids.filter((id) => typeof id === 'string') }
   } catch {
@@ -36,12 +37,9 @@ function stored(): Played | null {
 }
 
 function keep(played: Played) {
+  // Where storage is off, it's known until the app is closed.
   store.setState({ played })
-  try {
-    localStorage.setItem(KEY, JSON.stringify(played))
-  } catch {
-    /* Storage may be disabled: known until the app is closed. */
-  }
+  platform().settings.set(KEY, JSON.stringify(played))
 }
 
 /** Of the account signed in: read from storage the first time. */
@@ -55,18 +53,11 @@ function playedNow(): Played {
 
 onSignedOut(() => {
   store.setState({ played: null })
-  try {
-    localStorage.removeItem(KEY)
-  } catch {
-    /* Storage may be disabled. */
-  }
+  platform().settings.remove(KEY)
 })
 
 // Played in another tab.
-if (typeof window !== 'undefined')
-  window.addEventListener('storage', (event) => {
-    if (event.key === KEY) store.setState({ played: stored() })
-  })
+whenPlatform(({ settings }) => void settings.onElsewhere(KEY, () => store.setState({ played: stored() })))
 
 /** The round video of message `id` was played with sound. */
 export function markPlayed(id: string): void {

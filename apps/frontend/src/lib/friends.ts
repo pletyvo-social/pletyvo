@@ -1,6 +1,7 @@
 import type { FriendLookup, Friendship, FriendSummary, FriendView } from '@pletyvo/types'
 import { useEffect, useRef } from 'react'
 import { api } from './api'
+import { platform } from './platform'
 import { sharedRead } from './query/sharedRead'
 import { useListAt } from './query/useList'
 import { moment } from './query/useRead'
@@ -68,12 +69,11 @@ export function useFriendList(path: string) {
   })
 
   useEffect(() => {
-    const onVisible = () => {
+    const { visible } = platform()
+    return visible.onChange(() => {
       // Still loading: that answer is on its way.
-      if (document.visibilityState === 'visible' && shown.current.loaded.status !== 'loading') void shown.current.refresh()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+      if (visible.now() && shown.current.loaded.status !== 'loading') void shown.current.refresh()
+    })
   }, [])
 
   return {
@@ -124,12 +124,11 @@ export function useFriendSummary(): FriendSummary | null {
   const counts = summary.use()
   useEffect(() => {
     void summary.join()
-    // Requests come in while the tab is in the background: count again on return.
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void summary.join()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    // Requests come in while the app is in the background: count again on return.
+    const { visible } = platform()
+    return visible.onChange(() => {
+      if (visible.now()) void summary.join()
+    })
   }, [])
   // The counts are an extra: the menus go on without them.
   return counts.status === 'ready' ? counts.data : null

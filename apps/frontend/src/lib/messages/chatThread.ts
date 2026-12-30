@@ -6,6 +6,7 @@ import { ApiError } from '../api'
 import { holdUpdates } from '../appUpdate'
 import type { Readout, ShownReaction } from '../e2ee/device'
 import { takenAsWritten } from '../e2ee/device'
+import { platform } from '../platform'
 import { onSignedOut, sessionGeneration } from '../session'
 import type { StickerRef } from '../stickers'
 import { onMessageEvent } from './events'
@@ -817,21 +818,20 @@ export function useThread<S extends ChatState<unknown, ChatRow>>(
   const state = useStore(thread.store, (now) => now)
   useEffect(() => {
     const leave = thread.show()
-    const visible = () => document.visibilityState === 'visible'
+    const { visible } = platform()
     // Their server holds what it couldn't deliver for a while: asking is what brings it.
-    const poll = remote ? setInterval(() => visible() && void thread.loadNewer(), REMOTE_POLL_MS) : undefined
+    const poll = remote ? setInterval(() => visible.now() && void thread.loadNewer(), REMOTE_POLL_MS) : undefined
     const keys = setInterval(() => {
-      if (visible() && thread.store.getState().messages.some((m) => m.kind === 'row' && m.readout.status === 'waiting')) void thread.keysCame()
+      if (visible.now() && thread.store.getState().messages.some((m) => m.kind === 'row' && m.readout.status === 'waiting')) void thread.keysCame()
     }, KEY_RETRY_MS)
-    const onVisible = () => {
-      if (visible()) void thread.loadNewer()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    const unwatch = visible.onChange(() => {
+      if (visible.now()) void thread.loadNewer()
+    })
     return () => {
       leave()
       clearInterval(poll)
       clearInterval(keys)
-      document.removeEventListener('visibilitychange', onVisible)
+      unwatch()
     }
   }, [thread, remote])
   return state
@@ -846,5 +846,5 @@ export function setShownConversation(id: string | null): void {
 
 /** Whether conversation `id` is open in this tab, and the tab is in view. */
 export function isConversationShown(id: string): boolean {
-  return shownConversation === id && document.visibilityState === 'visible'
+  return shownConversation === id && platform().visible.now()
 }

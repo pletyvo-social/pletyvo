@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { platform } from '../platform'
 import { onSignedOut, sessionGeneration } from '../session'
 
 /*
@@ -52,10 +53,7 @@ export function publicClient(): QueryClient {
   return everyone
 }
 
-/** The server that everything is read from. */
-const server = () => location.origin
-
 /** `key` as the clients have it: with the server first, so two servers' copies stay apart. */
 export function scoped(key: readonly string[]): readonly string[] {
-  return [server(), ...key]
+  return [platform().server(), ...key]
 }

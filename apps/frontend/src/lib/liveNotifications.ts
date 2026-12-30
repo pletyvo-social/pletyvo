@@ -3,6 +3,7 @@ import { refreshSession } from './api'
 import { emitMessageEvent, parseMessageEvent } from './messages/events'
 import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
+import { platform } from './platform'
 import { accessToken } from './session'
 
 /*
@@ -66,11 +67,11 @@ export function startLiveNotifications(): () => void {
   let abort: AbortController | null = null
   let retry: ReturnType<typeof setTimeout> | undefined
 
-  const visible = () => document.visibilityState === 'visible'
+  const { server, visible } = platform()
 
   async function connect() {
     clearTimeout(retry)
-    if (stopped || abort || !visible()) return
+    if (stopped || abort || !visible.now()) return
     const controller = new AbortController()
     abort = controller
     let failed = false
@@ -78,7 +79,7 @@ export function startLiveNotifications(): () => void {
     try {
       const token = accessToken() ?? (await refreshSession())
       if (!token) return // Signed out: RequireSession takes over.
-      const res = await fetch('/api/v1/notifications/stream', {
+      const res = await fetch(`${server()}/api/v1/notifications/stream`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
         credentials: 'same-origin',
         signal: controller.signal,
@@ -102,7 +103,7 @@ export function startLiveNotifications(): () => void {
     }
     // Ended by the server (the token expired) or failed: again, after a while if it failed.
     attempt = nextAttempt(attempt, { failed, livedMs: opened ? Date.now() - opened : 0 })
-    if (!stopped && visible()) retry = setTimeout(() => void connect(), attempt === 0 ? 0 : retryDelay(attempt - 1))
+    if (!stopped && visible.now()) retry = setTimeout(() => void connect(), attempt === 0 ? 0 : retryDelay(attempt - 1))
   }
 
   async function read(body: ReadableStream<Uint8Array>) {
@@ -134,7 +135,7 @@ export function startLiveNotifications(): () => void {
   }
 
   function onVisibility() {
-    if (visible()) {
+    if (visible.now()) {
       void refreshCount()
       void refreshUnreadMessages()
       void connect()
@@ -145,14 +146,14 @@ export function startLiveNotifications(): () => void {
 
   // The lines too, not only the count: a bell left open would keep old ones as the count grows.
   const poll = setInterval(() => {
-    if (visible() && !connected) {
+    if (visible.now() && !connected) {
       void notificationsChanged()
       // The conversations and the chat on screen are read again, the
       // message badges with them: nothing else says what came.
       emitMessageEvent({ event: 'resync' })
     }
   }, POLL_MS)
-  document.addEventListener('visibilitychange', onVisibility)
+  const unwatch = visible.onChange(onVisibility)
   void refreshCount()
   void refreshUnreadMessages()
   void connect()
@@ -160,7 +161,7 @@ export function startLiveNotifications(): () => void {
   return () => {
     stopped = true
     clearInterval(poll)
-    document.removeEventListener('visibilitychange', onVisibility)
+    unwatch()
     disconnect()
   }
 }

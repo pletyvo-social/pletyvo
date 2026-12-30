@@ -1,5 +1,6 @@
 import i18n from '../i18n'
 import { api, ApiError } from './api'
+import { platform } from './platform'
 
 /*
  * Photos and videos of new posts go straight to the server's storage (S3,
@@ -22,12 +23,12 @@ export function typeOfFile(file: File): string {
 /** `UploadLink`, as the backend serves it. */
 type UploadLink = { path: string; url: string; headers: Record<string, string> }
 
-/** A server that keeps files itself takes them here: on this origin, as the rest of the API. */
+/** A server that keeps files itself takes them here: with the rest of the API. */
 const OWN_PATH = '/api/v1/uploads/file'
 
 function addressOf(url: string): string {
   const { pathname, search } = new URL(url)
-  return pathname === OWN_PATH ? pathname + search : url
+  return pathname === OWN_PATH ? platform().server() + pathname + search : url
 }
 
 /**
@@ -40,19 +41,19 @@ export async function uploadToStorage(
   { onProgress, signal }: { onProgress: (part: number) => void; signal: AbortSignal },
 ): Promise<string> {
   const link = await api<UploadLink>('/uploads', { method: 'POST', body: { type: typeOfFile(file), size: file.size } })
-  await new Promise<void>((resolve, reject) => {
-    const stopped = () => reject(new DOMException('The upload was stopped', 'AbortError'))
-    if (signal.aborted) return stopped()
-    const xhr = new XMLHttpRequest()
-    xhr.open('PUT', addressOf(link.url))
-    for (const [name, value] of Object.entries(link.headers)) xhr.setRequestHeader(name, value)
-    xhr.upload.onprogress = (e) => onProgress(e.total ? e.loaded / e.total : 0)
-    const failed = () => reject(new ApiError(xhr.status, 'UPLOAD_FAILED', i18n.t('composer.errors.upload', { name: file.name })))
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : failed())
-    xhr.onerror = failed
-    xhr.onabort = stopped
-    signal.addEventListener('abort', () => xhr.abort(), { once: true })
-    xhr.send(file)
-  })
+  const failed = (status: number) => new ApiError(status, 'UPLOAD_FAILED', i18n.t('composer.errors.upload', { name: file.name }))
+  const answer = await platform()
+    .upload({
+      method: 'PUT',
+      url: addressOf(link.url),
+      headers: link.headers,
+      body: file,
+      onProgress: (sent, total) => onProgress(total ? sent / total : 0),
+      signal,
+    })
+    .catch((error: unknown) => {
+      throw signal.aborted ? error : failed(0)
+    })
+  if (!answer.ok) throw failed(answer.status)
   return link.path
 }

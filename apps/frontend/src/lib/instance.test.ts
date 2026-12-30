@@ -17,6 +17,7 @@ afterEach(() => vi.unstubAllGlobals())
 /** The app as a page load starts it: nothing is known yet. */
 async function pageLoad() {
   vi.resetModules()
+  await import('../platform')
   return { ...(await import('./instance')), ...(await import('./session')) }
 }
 const answering = (body: object) => {

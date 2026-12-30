@@ -1,4 +1,5 @@
 import type { Pack } from '@pletyvo/types'
+import { platform } from './platform'
 
 export type StickerRef = { id: string; caption: string }
 export function recentStickers(packs: Pack[], ids: string[]) {
@@ -7,24 +8,20 @@ export function recentStickers(packs: Pack[], ids: string[]) {
 }
 export function readRecent(key: string): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const ids: unknown = JSON.parse(platform().settings.get(key) ?? '[]')
     return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(0, 24) : []
   } catch {
     return []
   }
 }
 export function rememberSticker(key: string, id: string) {
-  try {
-    localStorage.setItem(key, JSON.stringify([id, ...readRecent(key).filter((old) => old !== id)].slice(0, 24)))
-  } catch {
-    /* Storage may be disabled. */
-  }
+  platform().settings.set(key, JSON.stringify([id, ...readRecent(key).filter((old) => old !== id)].slice(0, 24)))
 }
 // Only the authenticated sender URI can select a remote origin.
 export function stickerImage(id: string, sender?: string) {
   if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return null
   const path = '/api/v1/stickers/' + id + '/image'
-  if (!sender) return path
+  if (!sender) return platform().server() + path
   if (!URL.canParse(sender)) return null
   const url = new URL(sender)
   return url.protocol === 'https:' ? url.origin + path : null
