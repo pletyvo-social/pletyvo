@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { fetchComments, postComment } from '../lib/comments'
+import { type Comment, deleteComment, fetchComments, postComment } from '../lib/comments'
 import { fetchReactors, setReaction } from '../lib/reactions'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { jpeg, pick, stubPictures } from '../test/pictures'
@@ -23,6 +23,7 @@ vi.mock('../lib/comments', async (original) => ({
   ...(await original<typeof import('../lib/comments')>()),
   fetchComments: vi.fn(),
   postComment: vi.fn(),
+  deleteComment: vi.fn(),
 }))
 vi.mock('../lib/reactions', async (original) => ({
   ...(await original<typeof import('../lib/reactions')>()),
@@ -438,6 +439,129 @@ describe('Comments: under a post of a group of another server', () => {
     await render({ permissions: { ...post.permissions, comment: false } })
     const join = [...host.querySelectorAll('a')].find((a) => a.getAttribute('href')?.startsWith('/g/'))
     expect(join?.getAttribute('href')).toBe('/g/@g1@b.example')
+  })
+})
+
+describe('Comments: the list', () => {
+  let host: HTMLDivElement
+  let root: Root
+  let counted: number
+  /** Requests for comments, each answered when a test says so. */
+  let asked: { limit: number; cursor?: string | null; answer: (items: Comment[], nextCursor?: string) => Promise<void>; fail: () => Promise<void> }[]
+
+  const comment = (n: number, over: Partial<Comment> = {}) =>
+    ({
+      id: `c-${String(n).padStart(2, '0')}`,
+      postId: 'post-1',
+      author: actor('lesia', 'person', 'Lesia'),
+      writtenBy: null,
+      content: `<p>Comment ${n}</p>`,
+      media: [],
+      createdAt: '2026-12-15T10:00:00.000Z',
+      editedAt: null,
+      likes: { count: 0, liked: false },
+      reactions: { items: [] },
+      permissions: { edit: false, delete: true },
+      ...over,
+    }) as Comment
+  const shown = () => [...host.querySelectorAll('li')].map((item) => String(Number(item.id.match(/\d+$/)![0])))
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label)
+  const press = (label: string) => act(async () => (button(label) ?? expect.fail(`no button "${label}"`)).click())
+
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    counted = 0
+    asked = []
+    vi.mocked(fetchComments).mockImplementation(
+      (_post, limit, cursor) =>
+        new Promise((resolve, reject) =>
+          asked.push({
+            limit,
+            cursor,
+            answer: (items, nextCursor) => act(async () => resolve({ items, nextCursor: nextCursor ?? null })),
+            fail: () => act(async () => reject(new Error('lost'))),
+          }),
+        ),
+    )
+    await act(async () =>
+      root.render(
+        createElement(
+          MyProfileContext,
+          { value: store },
+          createElement(MemoryRouter, null, createElement(Comments, { post, id: 'c', count: 9, onCountChange: (by) => (counted += by) })),
+        ),
+      ),
+    )
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+    vi.mocked(fetchComments).mockReset()
+  })
+
+  it('shows the latest few, oldest first, and earlier ones on request, once however often it is pressed', async () => {
+    expect(host.textContent).toContain('Loading comments')
+    await asked[0].answer([comment(9), comment(8), comment(7)], 'c-07')
+    expect(shown()).toEqual(['7', '8', '9'])
+    await press('Show earlier comments (6)')
+    act(() => button('Show earlier comments (6)')!.click())
+    expect(asked.map(({ limit, cursor }) => [limit, cursor ?? null])).toEqual([
+      [3, null],
+      [20, 'c-07'],
+    ])
+    await asked[1].answer([comment(7), comment(6), comment(5)])
+    expect(shown()).toEqual(['5', '6', '7', '8', '9'])
+    expect(host.textContent).not.toContain('earlier')
+  })
+
+  it('offers to try again, for the list and for earlier ones', async () => {
+    await asked[0].fail()
+    expect(host.textContent).toContain('load the comments')
+    await press('Try again')
+    await asked[1].answer([comment(9)], 'c-09')
+    expect(shown()).toEqual(['9'])
+    await press('Show earlier comments (8)')
+    await asked[2].fail()
+    await press("Couldn't load earlier ones. Try again")
+    await asked[3].answer([comment(8)])
+    expect(shown()).toEqual(['8', '9'])
+  })
+
+  it('keeps a comment sent while the list was loading, and shows it once', async () => {
+    vi.mocked(postComment).mockResolvedValueOnce(comment(10))
+    const field = host.querySelector('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Comment 10')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => host.querySelector('form')!.requestSubmit())
+    expect(counted).toBe(1)
+    await asked[0].answer([comment(10), comment(9)])
+    expect(shown()).toEqual(['9', '10'])
+  })
+
+  it('takes a deleted one out, for good, and an answer to it names it no more', async () => {
+    const answer = comment(9, { replyTo: { id: 'c-08', author: actor('taras', 'person', 'Taras') } })
+    await asked[0].answer([answer, comment(8, { author: actor('taras', 'person', 'Taras') })], 'c-08')
+    expect(host.textContent).toContain('to Taras')
+    await press('Show earlier comments (7)')
+    vi.mocked(deleteComment).mockResolvedValueOnce(undefined)
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Delete comment by Taras"]')!.click())
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'Delete')!.click())
+    expect(shown()).toEqual(['9'])
+    expect(host.textContent).not.toContain('to Taras')
+    expect(counted).toBe(-1)
+    await asked[1].answer([comment(7)])
+    expect(shown()).toEqual(['7', '9'])
   })
 })
 
