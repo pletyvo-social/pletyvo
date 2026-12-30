@@ -268,7 +268,7 @@ How to run one is in [its README](https://github.com/pletyvo-social/pletyvo/blob
 
 ## What the apps share
 
-What the web app does beside showing its pages is in packages, so that a phone app can use the same code. An app takes them as TypeScript source and builds them itself. Why it was done this way is in [decision 1](../adr/0001-shared-data-layer.md).
+What the web app does beside showing its pages is in packages, so that a phone app can use the same code. An app takes them as TypeScript source and builds them itself. Why it was done this way is in [a decision record](https://github.com/pletyvo-social/pletyvo/blob/main/docs/adr/0001-shared-data-layer.md).
 
 | Package | What it holds |
 | --- | --- |

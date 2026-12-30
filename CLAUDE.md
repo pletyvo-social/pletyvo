@@ -13,7 +13,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 - `packages/api-client`: `@pletyvo/api-client`, the API's client: requests, session, uploads, live stream, and the `platform` object an app hands in.
 - `packages/types`, `packages/i18n`: what the client API sends and takes (types only); the interface's words in `src/locales/{uk,en}.json`.
 - `packages/e2ee`: `@pletyvo/e2ee`, the encryption of private messages as plain functions over bytes (post-quantum hybrids on noble). For devices: the backend uses it in tests only and never runs it. Its byte formats are pinned by `src/vectors.json`.
-- `docs`: VitePress site. `docs/guide/architecture.md` maps the backend modules; `docs/self-hosting/` is the operator guide.
+- `docs`: VitePress site. `docs/guide/architecture.md` maps the backend modules; `docs/self-hosting/` is the operator guide. `docs/adr/` holds the decision records: in English only, and not part of the site.
 
 ## Architecture
 
