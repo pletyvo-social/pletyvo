@@ -1,4 +1,4 @@
-import type { DeviceRoot, RootStore } from '../platform'
+import type { DeviceRoot, RootStore } from '../messages/platform'
 
 /*
  * The root secret of a person's encrypted messages, kept on this device:

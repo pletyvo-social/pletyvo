@@ -10,8 +10,8 @@ import { onSignedOut, sessionGeneration } from '../session'
 import type { StickerRef } from '../stickers'
 import { keepUnsaved } from '../unsaved'
 import { onMessageEvent } from './events'
-import { keepAttachment } from './attachmentCache'
-import { makePreview, previewed, previewType, type SealedFile, sealAndUpload } from './files'
+import { previewed, previewType, type SealedFile, sealAndUpload } from './files'
+import { messagePlatform } from './platform'
 import { dropPreview, type Preview, setPreview } from './previews'
 import { refreshUnreadMessages } from './unread'
 import { isVideo, prepareVideo } from './video'
@@ -674,7 +674,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
     const sealed: SealedFile[] = []
     const send = async (file: Blob, meta: { name: string; type: string }, onProgress?: (fraction: number) => void) => {
       const sent = await sealAndUpload(this.path, file, meta, { onProgress, signal })
-      keepAttachment(this.path, sent.id, file, sent.ref)
+      messagePlatform().files.keep(this.path, sent.id, file, sent.ref)
       sealed.push(sent)
       return sent
     }
@@ -682,7 +682,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
       const main = await send(file, { name, type }, (fraction) => uploaded(done + fraction * file.size))
       done += file.size
       if (withPreview[i]) {
-        const preview = poster === undefined ? await makePreview(file) : poster
+        const preview = poster === undefined ? await messagePlatform().files.preview(file) : poster
         if (preview) await send(preview, { name, type: previewType(main.ref.id) })
       }
       uploaded(done)

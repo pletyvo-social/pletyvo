@@ -1,12 +1,13 @@
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { typeOfFile } from '../uploads'
 import type { VideoInfo } from './files'
+import { messagePlatform } from './platform'
 
 /*
  * Videos of messages. The server can't make them smaller, as it does for
- * posts: it never sees them. So the device does (./videoConvert.ts, loaded
- * with the first video): phones record several times more than a message
- * takes, and in formats not every browser plays.
+ * posts: it never sees them. So the device does (`convertVideo` of its
+ * platform): phones record several times more than a message takes, and in
+ * formats not every browser plays.
  */
 
 /** Above this many bits a second, a video is made smaller even when it fits. */
@@ -28,7 +29,7 @@ export const COPIED_AUDIO_BITS = 200_000
 /** An encoder doesn't keep to its bits exactly. */
 const MOST_BYTES = MAX_FILE_BYTES * 0.94
 
-/** What is in a video file, and what this browser can do with it. */
+/** What is in a video file, and what this device can do with it. */
 export type VideoFacts = {
   bytes: number
   width: number
@@ -37,7 +38,7 @@ export type VideoFacts = {
   fps: number
   /** H.264: every browser plays it. */
   playsEverywhere: boolean
-  /** This browser can make it smaller. */
+  /** This device can make it smaller. */
   encodes: boolean
   /** Bits a second of its sound once sent; 0 with none. */
   audioBits: number
@@ -49,7 +50,7 @@ export type VideoFacts = {
 export type VideoPlan =
   | { how: 'copy' }
   | { how: 'encode'; width: number; height: number; bits: number; fps: number | null }
-  /** Sent as the file it is: this browser can't do better. */
+  /** Sent as the file it is: this device can't do better. */
   | { how: 'asIs' }
   | { how: 'refuse'; problem: VideoProblem }
 
@@ -91,11 +92,11 @@ export const isVideo = (file: File) => typeOfFile(file).startsWith('video/')
 
 const facts = new WeakMap<File, Promise<VideoFacts | null>>()
 
-/** What is in the video `file`, read once; null for one this browser makes nothing of. */
+/** What is in the video `file`, read once; null for one this device makes nothing of. */
 export function readVideo(file: File): Promise<VideoFacts | null> {
   const known = facts.get(file)
   if (known) return known
-  const reading = import('./videoConvert').then(({ readFacts }) => readFacts(file)).catch(() => null)
+  const reading = messagePlatform().files.readVideo(file).catch(() => null)
   facts.set(file, reading)
   return reading
 }
@@ -112,8 +113,7 @@ export async function prepareVideo(
 ): Promise<ReadyVideo> {
   const known = ready.get(file)
   if (known) return known
-  const { convertVideo } = await import('./videoConvert')
-  const made = await convertVideo(file, await readVideo(file), options)
+  const made = await messagePlatform().files.convertVideo(file, await readVideo(file), options)
   ready.set(file, made)
   return made
 }

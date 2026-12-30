@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { createStore, useStore } from 'zustand'
 import { ApiError } from '../api'
 import { ownAccount, putAccount, putRecovery } from '../messages/api'
+import { messagePlatform } from '../messages/platform'
 import { platform, whenPlatform } from '../platform'
 import { onSignedOut } from '../session'
 import { Device, newAccount, sealUnderNewRecoveryKey, secretsFor } from './device'
@@ -101,7 +102,7 @@ onSignedOut(() => {
   set({ status: 'loading' })
   started = false
   // Under the lock: after a write still under way, which then stays not.
-  void withRootLock(() => platform().roots.removeAll()).catch(() => undefined)
+  void withRootLock(() => messagePlatform().roots.removeAll()).catch(() => undefined)
 })
 
 /**
@@ -112,7 +113,7 @@ export async function loadE2ee(): Promise<void> {
   started = true
   const asked = ++generation
   const current = () => asked === generation
-  const { roots } = platform()
+  const { roots } = messagePlatform()
   try {
     const account = await ownAccount()
     if (!current()) return
@@ -159,7 +160,7 @@ async function newRecoveryKey(device: Device, reason: ConfirmReason, asked = ses
     stillSignedIn(asked)
     const sealed = await sealUnderNewRecoveryKey(device.root, device.actor, device.keyVersion)
     // Not confirmed until typed back: a reload before that makes another.
-    await platform().roots.confirm(device.actor, device.keyVersion, false)
+    await messagePlatform().roots.confirm(device.actor, device.keyVersion, false)
     await putRecovery({ keyVersion: device.keyVersion, ...sealed.recovery })
     return sealed
   })
@@ -196,7 +197,7 @@ export async function setUpMessages(): Promise<void> {
       // Kept first: if the server takes the record, the root is already
       // here. It stays when the answer fails, which may have been lost
       // after the server took it: loading again keeps it or drops it.
-      await platform().roots.write({ actor, keyVersion: 1, root: secrets.root, recoveryConfirmed: false })
+      await messagePlatform().roots.write({ actor, keyVersion: 1, root: secrets.root, recoveryConfirmed: false })
       await putAccount(body)
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
@@ -225,7 +226,7 @@ export async function recoveryKeySaved(): Promise<void> {
   if (state.status !== 'confirm') return
   const { device } = state
   const asked = session
-  await platform().roots.confirm(device.actor, device.keyVersion, true)
+  await messagePlatform().roots.confirm(device.actor, device.keyVersion, true)
   if (asked !== session) return
   letGoOfConfirm()
   tell()
@@ -255,7 +256,7 @@ export async function recoverWith(text: string): Promise<void> {
   if (!secrets) throw new Error('The server answered a record of other keys.')
   const wrote = await withRootLock(async () => {
     if (asked !== session) return false
-    await platform().roots.write({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true })
+    await messagePlatform().roots.write({ actor: account.actor, keyVersion: record.keyVersion, root, recoveryConfirmed: true })
     return true
   })
   if (!wrote || asked !== session) return
@@ -310,7 +311,7 @@ export async function startOver(): Promise<void> {
       stillSignedIn(asked)
       // The server first: until it takes the new record, the old root stays.
       await putAccount(body)
-      await platform().roots.write({ actor, keyVersion: current + 1, root: secrets.root, recoveryConfirmed: false })
+      await messagePlatform().roots.write({ actor, keyVersion: current + 1, root: secrets.root, recoveryConfirmed: false })
       return { device: new Device(actor, secrets), recoveryKeyText }
     })
     stillSignedIn(asked)

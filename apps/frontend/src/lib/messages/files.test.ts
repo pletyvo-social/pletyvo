@@ -1,10 +1,10 @@
-import { type AttachmentRef, decryptFile, MAX_FILE_BYTES, toBase64Url } from '@pletyvo/e2ee'
+import { type AttachmentRef, decryptFile, fromBase64Url, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attachmentLink } from './api'
+import { tokenFor } from '../../test/session'
+import { sentFiles } from '../../test/upload'
+import { clearSession, signedIn } from '../session'
 import {
   baseType,
-  downloadAttachment,
-  encryptBlob,
   isInlineImage,
   isRound,
   pickProblem,
@@ -12,12 +12,11 @@ import {
   previewOf,
   previewType,
   roundType,
+  sealAndUpload,
   shownType,
   videoInfo,
   videoType,
 } from './files'
-
-vi.mock('./api', () => ({ attachmentLink: vi.fn() }))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -40,24 +39,38 @@ describe('previewed', () => {
   })
 })
 
-describe('files', () => {
-  it('encrypts on the device, and decrypts what the link serves with the key from the message', async () => {
-    const plain = new TextEncoder().encode('слайди з конференції')
-    const { key, sealed } = await encryptBlob(new Blob([plain]))
-    const bytes = new Uint8Array(await sealed.arrayBuffer())
-    expect(bytes.length).toBeGreaterThan(plain.length)
-    expect(new TextDecoder().decode(bytes)).not.toContain('слайди')
-    expect([...(await decryptFile(key, bytes))]).toEqual([...plain])
+describe('sealAndUpload', () => {
+  const plain = new TextEncoder().encode('слайди з конференції')
+  const start = (options: Parameters<typeof sealAndUpload>[3] = {}) => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    return { files: sentFiles(), answered: sealAndUpload('/conversations/c1', new Blob([plain]), { name: 'slides.pdf', type: 'application/pdf' }, options) }
+  }
+  afterEach(() => clearSession())
 
-    vi.mocked(attachmentLink).mockResolvedValue({ url: 'https://media.example/e2ee/x', size: bytes.length })
-    const fetch = vi.fn(async () => new Response(bytes))
-    vi.stubGlobal('fetch', fetch)
-    const ref = { id: 'r1', key: toBase64Url(key), name: 'a.html', type: 'text/html', size: plain.length }
-    const blob = await downloadAttachment('c1', { id: 'a1', ref: 'r1', size: bytes.length }, ref)
-    expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([...plain])
-    // Never served as a type the browser would run.
-    expect(blob.type).toBe('application/octet-stream')
-    expect(fetch).toHaveBeenCalledWith('https://media.example/e2ee/x', expect.objectContaining({ credentials: 'omit' }))
+  it('uploads only what the key in the ref opens, and says how much went', async () => {
+    const onProgress = vi.fn()
+    const { files, answered } = start({ onProgress })
+    await vi.waitFor(() => expect(files).toHaveLength(1))
+    expect(files[0].url).toBe('/api/v1/conversations/c1/attachments')
+    const sealed = (files[0].body as FormData).get('file') as File
+    files[0].went(10, 40)
+    files[0].went(sealed.size / 2)
+    // With what the form adds around the file, more goes than the file has.
+    files[0].went(sealed.size + 200)
+    expect(onProgress.mock.calls).toEqual([[0.25], [0.5], [1]])
+    files[0].answer(201, { id: 'a1', ref: 'r1', size: sealed.size })
+
+    const { id, ref } = await answered
+    expect([id, { ...ref, key: '' }]).toEqual(['a1', { id: 'r1', key: '', name: 'slides.pdf', type: 'application/pdf', size: plain.length }])
+    expect([...(await decryptFile(fromBase64Url(ref.key), new Uint8Array(await sealed.arrayBuffer())))]).toEqual([...plain])
+  })
+
+  it('stops when told to', async () => {
+    const stop = new AbortController()
+    const { files, answered } = start({ signal: stop.signal })
+    await vi.waitFor(() => expect(files).toHaveLength(1))
+    stop.abort()
+    await expect(answered).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
 

@@ -1,0 +1,25 @@
+import { browser } from '../browser'
+import { rootStore } from '../lib/e2ee/rootStore'
+import { setMessagePlatform } from '../lib/messages/platform'
+import { setPlatform } from '../lib/platform'
+
+/*
+ * What ../platform.ts hands in, for tests: runs before each file of them
+ * (vitest.config.ts). What reads files is loaded only once it is used, so
+ * that a test can still mock it, and what it is made of.
+ */
+
+const files = () => import('../lib/messages/browserFiles')
+const videos = () => import('../lib/messages/videoConvert')
+
+setPlatform(browser)
+setMessagePlatform({
+  roots: rootStore,
+  files: {
+    seal: async (file) => (await files()).encryptBlob(file),
+    preview: async (picture) => (await files()).makePreview(picture),
+    readVideo: async (file) => (await videos()).readFacts(file),
+    convertVideo: async (...args) => (await videos()).convertVideo(...args),
+    keep: (...args) => void import('../lib/messages/attachmentCache').then(({ keepAttachment }) => keepAttachment(...args)),
+  },
+})

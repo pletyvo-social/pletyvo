@@ -10,8 +10,8 @@ export default defineConfig({
   plugins: [emojiData()],
   test: {
     environment: 'jsdom',
-    // The browser, as main.tsx hands it in first.
-    setupFiles: ['src/platform.ts'],
+    // What the shared code needs of the browser, as main.tsx hands it in.
+    setupFiles: ['src/test/platform.ts'],
     include: ['src/**/*.test.ts'],
   },
 })

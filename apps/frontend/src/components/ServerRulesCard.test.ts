@@ -23,7 +23,7 @@ let root: Root
 async function render(answer: () => Promise<Response>) {
   vi.stubGlobal('fetch', vi.fn(answer))
   vi.resetModules()
-  await import('../platform')
+  await import('../test/platform')
   const { ServerRulesCard } = await import('./ServerRulesCard')
   await act(async () => root.render(createElement(ServerRulesCard)))
 }

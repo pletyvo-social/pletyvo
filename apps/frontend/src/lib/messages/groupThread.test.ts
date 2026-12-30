@@ -21,7 +21,7 @@ vi.mock('./groupApi', async (original) => ({
   deleteGroupMessage: vi.fn(),
   deleteGroupChat: vi.fn(async () => undefined),
 }))
-vi.mock('./files', async (original) => ({ ...(await original<typeof import('./files')>()), sealAndUpload: vi.fn(), makePreview: vi.fn(async () => null) }))
+vi.mock('./files', async (original) => ({ ...(await original<typeof import('./files')>()), sealAndUpload: vi.fn() }))
 vi.mock('./api', () => ({ unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
 vi.mock('../e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
 

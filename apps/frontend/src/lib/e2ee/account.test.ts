@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { platform } from '../platform'
+import { messagePlatform } from '../messages/platform'
 import { clearSession } from '../session'
 
 const ACTOR = 'https://a.example/users/olena'
@@ -51,7 +51,7 @@ vi.mock('../messages/api', () => ({
 // A fresh module (its state) for each test, as after a page load.
 async function pageLoad() {
   vi.resetModules()
-  await import('../../platform')
+  await import('../../test/platform')
   return import('./account')
 }
 
@@ -90,12 +90,12 @@ describe('e2ee account', () => {
     if (shown.status !== 'confirm') return
     expect(shown.recoveryKey).toMatch(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/)
     expect(server.record?.keyVersion).toBe(1)
-    expect((await platform().roots.read(ACTOR))?.recoveryConfirmed).toBe(false)
+    expect((await messagePlatform().roots.read(ACTOR))?.recoveryConfirmed).toBe(false)
     // Nothing the server got holds the root or the recovery key.
     expect(JSON.stringify(server)).not.toContain(shown.recoveryKey)
     await account.recoveryKeySaved()
     expect(account.e2eeNow().status).toBe('ready')
-    expect((await platform().roots.read(ACTOR))?.recoveryConfirmed).toBe(true)
+    expect((await messagePlatform().roots.read(ACTOR))?.recoveryConfirmed).toBe(true)
   })
 
   it('makes a new recovery key when the page was left before the last one was typed back', async () => {
@@ -133,16 +133,16 @@ describe('e2ee account', () => {
     let account = await load()
     await account.setUpMessages()
     await account.recoveryKeySaved()
-    const oldRoot = (await platform().roots.read(ACTOR))!
+    const oldRoot = (await messagePlatform().roots.read(ACTOR))!
     await account.startOver()
     expect(server.record?.keyVersion).toBe(2)
     expect(calls).toContain('putAccount 1')
     await account.recoveryKeySaved()
     // Another device still holds version 1.
-    await platform().roots.write(oldRoot)
+    await messagePlatform().roots.write(oldRoot)
     account = await load()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', replaced: true })
-    expect(await platform().roots.read(ACTOR)).toBeNull()
+    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
   })
 
   it('changes the recovery key, keeping the keys', async () => {
@@ -162,7 +162,7 @@ describe('e2ee account', () => {
     lostAnswer = true
     await expect(account.setUpMessages()).rejects.toThrow('Failed to fetch')
     expect(server.record?.keyVersion).toBe(1)
-    expect(await platform().roots.read(ACTOR)).not.toBeNull()
+    expect(await messagePlatform().roots.read(ACTOR)).not.toBeNull()
     account = await load()
     expect(account.e2eeNow()).toMatchObject({ status: 'confirm', reason: 'unconfirmed' })
   })
@@ -175,7 +175,7 @@ describe('e2ee account', () => {
     server = { actor: ACTOR, record: other.body.record, recovery: other.body.recovery }
     await account.setUpMessages()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
-    expect(await platform().roots.read(ACTOR)).toBeNull()
+    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
   })
 
   it('leads to the recovery key when another device turned messages on while this one did', async () => {
@@ -183,7 +183,7 @@ describe('e2ee account', () => {
     meanwhile = await otherDevice(1)
     await account.setUpMessages()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
-    expect(await platform().roots.read(ACTOR)).toBeNull()
+    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
   })
 
   it.each([
@@ -226,7 +226,7 @@ describe('e2ee account', () => {
     await running
 
     expect(account.e2eeNow()).toEqual({ status: 'loading' })
-    await vi.waitFor(async () => expect(await platform().roots.read(ACTOR)).toBeNull())
+    await vi.waitFor(async () => expect(await messagePlatform().roots.read(ACTOR)).toBeNull())
   })
 
   it('is read again when another tab changes it, but not while this one shows a recovery key', async () => {
@@ -283,6 +283,6 @@ describe('e2ee account', () => {
     await account.setUpMessages()
     await account.recoveryKeySaved()
     clearSession('signedOut')
-    await vi.waitFor(async () => expect(await platform().roots.read(ACTOR)).toBeNull())
+    await vi.waitFor(async () => expect(await messagePlatform().roots.read(ACTOR)).toBeNull())
   })
 })

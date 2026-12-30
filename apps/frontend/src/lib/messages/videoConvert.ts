@@ -25,8 +25,8 @@ import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, 
 
 /*
  * Reads videos and makes them smaller on the device, with the browser's own
- * encoders (WebCodecs), through Mediabunny: a chunk of its own, loaded by
- * ./video.ts with the first video.
+ * encoders (WebCodecs), through Mediabunny: a chunk of its own, loaded with
+ * the first video (../../platform.ts).
  */
 
 const open = (file: Blob) => new Input({ formats: [MP4, QTFF, WEBM, MATROSKA], source: new BlobSource(file) })

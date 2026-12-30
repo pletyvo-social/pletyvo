@@ -21,31 +21,6 @@ export type UploadRequest = {
   signal?: AbortSignal
 }
 
-/** What this device holds of one account's encrypted messages. */
-export type DeviceRoot = {
-  actor: string
-  keyVersion: number
-  root: Uint8Array
-  /**
-   * The person typed part of the recovery key back. Until then the key may
-   * be lost: the app makes a new one and shows it again.
-   */
-  recoveryConfirmed: boolean
-}
-
-/** The roots kept on this device, one for each account (by actor URI), out of reach of anything but this app. */
-export type RootStore = {
-  /** Null when there is none, or it no longer opens. */
-  read: (actor: string) => Promise<DeviceRoot | null>
-  write: (root: DeviceRoot) => Promise<void>
-  /** Notes whether the recovery key of `keyVersion` was typed back. */
-  confirm: (actor: string, keyVersion: number, confirmed: boolean) => Promise<void>
-  remove: (actor: string) => Promise<void>
-  /** Every account's but `actor`'s: this device is someone else's now. */
-  removeOthers: (actor: string) => Promise<void>
-  removeAll: () => Promise<void>
-}
-
 export type Platform = {
   /**
    * The server the app talks to, as what comes before `/api/v1` in an
@@ -74,7 +49,6 @@ export type Platform = {
    * `AbortError` once `signal` stops it.
    */
   upload: (request: UploadRequest) => Promise<Response>
-  roots: RootStore
 }
 
 let current: Platform | null = null
