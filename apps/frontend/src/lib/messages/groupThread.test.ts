@@ -1,8 +1,10 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import type { GroupDevice } from '../e2ee/groupDevice'
 import { GroupWorld, summaryOf, uriOf } from '../e2ee/groupWorld'
-import { setShownConversation } from './chatThread'
+import { setShownConversation, useThread } from './chatThread'
 import { emitMessageEvent } from './events'
 import { sealAndUpload } from './files'
 import * as http from './groupApi'
@@ -191,6 +193,27 @@ describe('GroupThread', () => {
     await iryna.join(chatOf(iryna))
     changed()
     await vi.waitFor(() => expect(shown()).toEqual(['(joined)', 'Привіт', '(joined)']))
+  })
+
+  it('reads a group that changes only while something shows it: an invitation is not the chat on screen', async () => {
+    setShownConversation(null)
+    const details = vi.spyOn(taras, 'details')
+    changed()
+    expect(details).not.toHaveBeenCalled()
+
+    const root = createRoot(document.createElement('div'))
+    const View = () => String(useThread(thread, false).members.length)
+    await act(async () => root.render(createElement(View)))
+    await vi.waitFor(() => expect(thread.snapshot().status).toBe('ready'))
+    details.mockClear()
+    await act(async () => changed())
+    expect(details).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(thread.snapshot().refreshing).toBe(false))
+
+    act(() => root.unmount())
+    details.mockClear()
+    changed()
+    expect(details).not.toHaveBeenCalled()
   })
 
   it('reads the group once more when it changes while it is being read', async () => {

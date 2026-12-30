@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OwnAccount } from '../messages/api'
 import { clearSession } from '../session'
@@ -220,6 +222,34 @@ describe('e2ee account', () => {
 
     expect(account.e2eeNow()).toEqual({ status: 'loading' })
     await vi.waitFor(async () => expect(await readRoot(ACTOR)).toBeNull())
+  })
+
+  it('is read once for all that show it, the first time one does', async () => {
+    vi.resetModules()
+    const { useE2ee, useE2eeNow } = await import('./account')
+    const { ownAccount } = await import('../messages/api')
+    vi.mocked(ownAccount).mockClear()
+    const { clearSession: signOut } = await import('../session')
+    let shown: string[] = []
+    const Menu = () => {
+      shown[0] = useE2eeNow().status
+      return null
+    }
+    const Page = ({ at }: { at: number }) => {
+      shown[at] = useE2ee().status
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(createElement(Menu)))
+    expect([shown, vi.mocked(ownAccount).mock.calls.length]).toEqual([['loading'], 0])
+    await act(async () => root.render([createElement(Menu, { key: 0 }), createElement(Page, { key: 1, at: 1 }), createElement(Page, { key: 2, at: 2 })]))
+    await vi.waitFor(() => act(async () => expect(shown).toEqual(['off', 'off', 'off'])))
+    expect(ownAccount).toHaveBeenCalledOnce()
+
+    await act(async () => signOut('signedOut'))
+    expect(shown).toEqual(['loading', 'loading', 'loading'])
+    shown = []
+    act(() => root.unmount())
   })
 
   it('removes the root from this device on sign-out', async () => {

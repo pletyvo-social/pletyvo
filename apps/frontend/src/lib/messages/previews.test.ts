@@ -1,9 +1,11 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import type { Device, Readout } from '../e2ee/device'
 import { clearSession } from '../session'
 import { type Conversation, type MessageRow, messagesOf } from './api'
 import { emitMessageEvent } from './events'
-import { previewsNow, setPreview, wantPreview } from './previews'
+import { dropPreview, previewsNow, setPreview, usePreviews, wantPreview } from './previews'
 
 vi.mock('./api', () => ({ messagesOf: vi.fn() }))
 
@@ -33,6 +35,27 @@ async function onFakeClock(test: () => Promise<void>) {
 }
 
 describe('previews', () => {
+  it('show in the list as they come, change and go', () => {
+    const shown: string[][] = []
+    function List() {
+      shown.push([...usePreviews()].map(([id, { messageId }]) => `${id}: ${messageId}`))
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    clearSession('signedOut')
+    const line = (messageId: string) => ({ messageId, mine: false, readout: ok('hello'), files: 0, expiresAt: null })
+    act(() => root.render(createElement(List)))
+    act(() => setPreview('l1', line('01')))
+    act(() => setPreview('l2', line('02')))
+    act(() => setPreview('l1', line('03')))
+    // Older than the one shown.
+    act(() => setPreview('l1', line('02')))
+    act(() => dropPreview('l2'))
+    act(() => clearSession('signedOut'))
+    act(() => root.unmount())
+    expect(shown).toEqual([[], ['l1: 01'], ['l1: 01', 'l2: 02'], ['l1: 03', 'l2: 02'], ['l1: 03'], []])
+  })
+
   it('keeps nothing that a read begun before a sign-out brings after it', async () => {
     let finish!: (readout: Readout) => void
     const device = deviceWith(() => new Promise<Readout>((resolve) => (finish = resolve)))

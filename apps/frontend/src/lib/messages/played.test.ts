@@ -1,6 +1,9 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearSession } from '../session'
-import { isPlayed, markPlayed } from './played'
+import { tokenFor } from '../../test/session'
+import { clearSession, signedIn } from '../session'
+import { isPlayed, markPlayed, usePlayed } from './played'
 
 /** The id of a message sent `ago` ms ago. */
 const id = (ago: number, n = 0) => {
@@ -48,6 +51,38 @@ describe('played round videos', () => {
     markPlayed(id(HOUR, 2))
     full.mockRestore()
     expect([0, 1, 2].map((n) => isPlayed(id(HOUR, n)))).toEqual([true, true, true])
+  })
+
+  it('takes the dot off at once, also when it was played in another tab', () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    const [first, second] = [id(HOUR), id(HOUR, 1)]
+    let shown: boolean[] = []
+    function Dots() {
+      shown = [usePlayed(first), usePlayed(second)]
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    act(() => root.render(createElement(Dots)))
+    expect(shown).toEqual([false, false])
+    act(() => markPlayed(first))
+    expect(shown).toEqual([true, false])
+
+    const theirs = JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }
+    localStorage.setItem('pletyvo.playedRounds', JSON.stringify({ ...theirs, ids: [...theirs.ids, second] }))
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'pletyvo.theme' })))
+    expect(shown).toEqual([true, false])
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'pletyvo.playedRounds' })))
+    expect(shown).toEqual([true, true])
+    act(() => root.unmount())
+  })
+
+  it('keeps what one account played from the next one', () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    markPlayed(id(HOUR))
+    signedIn({ accessToken: tokenFor('taras'), expiresIn: 900 })
+    expect(isPlayed(id(HOUR))).toBe(false)
+    markPlayed(id(HOUR, 1))
+    expect((JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }).ids).toEqual([id(HOUR, 1)])
   })
 
   it('leaves nothing behind on sign-out, and survives broken storage', () => {
