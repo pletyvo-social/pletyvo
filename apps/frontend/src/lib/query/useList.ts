@@ -24,8 +24,10 @@ export type List<T> = {
   restart: () => void
   /** Reads what is shown again and puts it in its place. Until then, and if that fails, the list stays. */
   refresh: () => Promise<void>
-  /** Reads the next page, once however often it's called, and adds it. */
+  /** Reads the next page, once however often it's called, and adds it, if the list still ends where that page starts. */
   loadMore: () => void
+  /** As `Read.saved()`: reads the list again if a read may have missed a change that began at `began`. */
+  saved: (began: number) => void
   /** Changes the items, unless the list isn't loaded. */
   edit: (change: (items: T[], list: ListCopy<T>) => T[]) => void
   /**
@@ -80,15 +82,19 @@ export function useList<T>(key: readonly string[] | null, { first, next, idOf }:
     now: read.now,
     restart: read.restart,
     refresh: read.refresh,
+    saved: read.saved,
     merge,
     loadMore: () => {
-      const list = read.now()
-      if (!list?.cursor || list.more === 'loading') return
-      change(list.start, (now) => ({ ...now, more: 'loading', moreError: undefined }))
-      merge(next(list.cursor), (now, page) => {
-        const shown = new Set(now.items.map(idOf))
-        return { ...now, items: [...now.items, ...page.items.filter((item) => !shown.has(idOf(item)))], ...restOf(page) }
-      }).catch((error: unknown) => change(list.start, (now) => ({ ...now, more: 'failed', moreError: error })))
+      const { cursor, more, start } = read.now() ?? {}
+      if (!cursor || more === 'loading') return
+      // Read again meanwhile, the list may end elsewhere: this page isn't its next one any more.
+      const follows = (list: ListCopy<T>) => list.cursor === cursor
+      change(start, (list) => ({ ...list, more: 'loading', moreError: undefined }))
+      merge(next(cursor), (list, page) => {
+        if (!follows(list)) return list
+        const shown = new Set(list.items.map(idOf))
+        return { ...list, items: [...list.items, ...page.items.filter((item) => !shown.has(idOf(item)))], ...restOf(page) }
+      }).catch((error: unknown) => change(start, (list) => (follows(list) ? { ...list, more: 'failed', moreError: error } : list)))
     },
     edit: (to) =>
       read.edit((list) => {

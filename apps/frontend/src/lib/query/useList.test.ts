@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { askedServer, type AskedServer } from '../../test/askedServer'
 import { type List, useList } from './useList'
+import { moment } from './useRead'
 
 type Item = { id: string; liked?: boolean }
 
@@ -108,18 +109,44 @@ describe('useList', () => {
     expect(list().more).toBe('idle')
   })
 
-  it('reads as many as are shown on refresh(), and still adds a page asked for before it', async () => {
+  it('adds a page asked for before a refresh() only where the list still ends there', async () => {
     open('page')
     await server.answer('/letters?shown=0', page('ab', 'b'))
     act(() => places.page.loadMore())
     await server.answer('/letters?after=b', page('cd', 'd'))
     act(() => places.page.loadMore())
     act(() => void places.page.refresh())
+    // Reads as many as are shown: "d" is on the next page now.
     await server.answer('/letters?shown=4', page('nabc', 'c'))
     expect(shown()).toBe('nabc')
     await server.answer('/letters?after=d', page('ef'))
-    expect(shown()).toBe('nabcef')
+    expect(shown()).toBe('nabc')
+    expect(list().more).toBe('idle')
+
+    act(() => places.page.loadMore())
+    act(() => void places.page.refresh())
+    await server.answer('/letters?shown=4', page('banc', 'c'))
+    await server.answer('/letters?after=c', page('def'))
+    expect(shown()).toBe('bancdef')
     expect(list().more).toBe('done')
+  })
+
+  it('reads as many as are shown when a change may have been missed', async () => {
+    open('page')
+    const began = moment()
+    await server.answer('/letters?shown=0', page('ab', 'b'))
+    act(() => places.page.saved(began))
+    expect(server.asked.at(-1)).toBe('GET /letters?shown=2')
+  })
+
+  it('says nothing about a page that failed for a list that ends elsewhere since', async () => {
+    open('page')
+    await server.answer('/letters?shown=0', page('ab', 'b'))
+    act(() => places.page.loadMore())
+    act(() => void places.page.refresh())
+    await server.answer('/letters?shown=2', page('na', 'a'))
+    await server.fail('/letters?after=b', new Error('lost'))
+    expect(list()).toMatchObject({ more: 'idle', moreError: undefined })
   })
 
   it('gives each place that shows the list its own pages', async () => {
