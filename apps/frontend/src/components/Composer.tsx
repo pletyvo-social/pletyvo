@@ -4,22 +4,12 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
 import { insertAtCaret } from '../lib/insertAtCaret'
-import { POST_LIMITS, POST_VISIBILITIES, type PostPlace } from '../lib/posts'
+import { POST_LIMITS, POST_VISIBILITIES, type PostDraft, type PostPlace } from '../lib/posts'
 import { Button } from './Button'
-import { type DraftImage, useDraftImages } from '../lib/draftImages'
+import { useDraftImages } from '../lib/draftImages'
 import { DraftImagePreviews } from './DraftImages'
 import { Icon } from './Icon'
 import styles from './Composer.module.css'
-
-export type { DraftImage } from '../lib/draftImages'
-
-/** What the composer hands over: the fields of the backend's `POST /walls/:wall/posts`. */
-export type PostDraft = {
-  text: string
-  visibility: PostVisibility
-  stickerId?: string
-  images: DraftImage[]
-}
 
 type Props = {
   warnSticker?: boolean

@@ -1,5 +1,4 @@
 import type { ActorSummary } from '@pletyvo/types'
-import type { AvatarColor } from '../components/Avatar'
 import i18n from '../i18n'
 import { ACCENT_TOKEN } from './myProfile'
 
@@ -7,6 +6,9 @@ import { ACCENT_TOKEN } from './myProfile'
  * How people, groups and personas are shown: what they are called, how their
  * avatars look and where their pages are.
  */
+
+/** Letter avatar backgrounds are theme tokens, so they follow the palette. */
+export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
 /**
  * The name to show: the display name, else the username. A person of

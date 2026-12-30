@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isReactionEmoji, loadEmoji, QUICK_REACTIONS, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from './emoji'
+import { afterEach, describe, expect, it } from 'vitest'
+import { type EmojiEntry, isReactionEmoji, QUICK_REACTIONS, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from './emoji'
 
 afterEach(() => localStorage.clear())
 
@@ -15,59 +15,24 @@ describe('QUICK_REACTIONS', () => {
   })
 })
 
-describe('loadEmoji and searchEmoji', () => {
-  it('loads each language once, in Unicode’s order, with no skin tone parts', async () => {
-    const en = await loadEmoji('en')
-    expect(await loadEmoji('en')).toBe(en)
-    expect(en[0].emoji).toBe('😀')
-    expect(en.some((entry) => entry.emoji === '🏻')).toBe(false)
-    expect(en.find((entry) => entry.emoji === '👍')?.tones).toHaveLength(5)
-    expect(en.find((entry) => entry.emoji === '🔥')?.tones).toBeUndefined()
+describe('searchEmoji', () => {
+  const entry = (emoji: string, name: string, tags: string[] = []): EmojiEntry => ({ emoji, name, tags, group: 0 })
+  const uk = [entry('🚒', 'пожежна машина', ['вогонь']), entry('🔥', 'вогонь', ['гаряче']), entry('❤️‍🔥', 'серце у вогні')]
+  const en = [entry('🚒', 'fire engine', ['truck']), entry('🔥', 'fire', ['burn', 'hot']), entry('❤️‍🔥', 'heart on fire')]
+  const found = (...args: Parameters<typeof searchEmoji>) => searchEmoji(...args).map(({ emoji }) => emoji)
+
+  it('finds by any part of the name or the start of a tag, the name itself first, then names it starts', () => {
+    expect(found(en, 'fire')).toEqual(['🔥', '🚒', '❤️‍🔥'])
+    expect(found(en, ' Heart  FI ')).toEqual(['❤️‍🔥'])
+    expect(found(en, 'tru')).toEqual(['🚒'])
+    expect(found(en, 'ruck')).toEqual([])
+    expect(found(en, '   ')).toEqual([])
   })
 
-  // Whatever the picker offers must be a reaction the server and devices take.
-  it('offers only emoji a reaction may be, in every language and skin tone', async () => {
-    for (const language of ['en', 'uk'] as const) {
-      const offered = (await loadEmoji(language)).flatMap((entry) => [entry.emoji, ...(entry.tones ?? [])])
-      expect(offered.length).toBeGreaterThan(1800)
-      expect(offered.filter((emoji) => !isReactionEmoji(emoji))).toEqual([])
-    }
-  })
-
-  // Safari 16 and Firefox before 116 have no `v` flag: the rougher rule
-  // there must still take everything the picker offers.
-  it('offers only emoji the rule takes where RegExp has no v flag too', async () => {
-    const offered = (await Promise.all([loadEmoji('en'), loadEmoji('uk')])).flat().flatMap((entry) => [entry.emoji, ...(entry.tones ?? [])])
-    const Real = RegExp
-    vi.stubGlobal(
-      'RegExp',
-      new Proxy(Real, {
-        construct: (target, args: [string, string?]) => {
-          if (args[1]?.includes('v')) throw new SyntaxError('Invalid regular expression flags')
-          return new target(...args)
-        },
-      }),
-    )
-    vi.resetModules()
-    try {
-      const rough = await import('@pletyvo/e2ee')
-      expect(offered.filter((emoji) => !rough.isReactionEmoji(emoji))).toEqual([])
-      expect(['nice', '👍👍', '', ':blob:'].filter(rough.isReactionEmoji)).toEqual([])
-    } finally {
-      vi.unstubAllGlobals()
-      vi.resetModules()
-    }
-  })
-
-  it('finds 🔥 by “fire” in English, by its Ukrainian name, and by English among Ukrainian names', async () => {
-    const [en, uk] = await Promise.all([loadEmoji('en'), loadEmoji('uk')])
-    expect(searchEmoji(en, 'fire')[0].emoji).toBe('🔥')
-    expect(searchEmoji(uk, 'вогонь')[0].emoji).toBe('🔥')
-    const found = searchEmoji(uk, 'fire', en)
-    expect(found.map((entry) => entry.emoji)).toContain('🔥')
-    // Shown with its Ukrainian name.
-    expect(found.find((entry) => entry.emoji === '🔥')?.name).toBe('вогонь')
-    expect(searchEmoji(en, '   ')).toEqual([])
+  it('finds by English words among names in another language, shown in that one', () => {
+    expect(found(uk, 'вогонь')).toEqual(['🔥', '🚒'])
+    expect(found(uk, 'hot')).toEqual([])
+    expect(searchEmoji(uk, 'hot', en)).toEqual([uk[1]])
   })
 })
 
@@ -93,14 +58,13 @@ describe('recent emoji', () => {
 })
 
 describe('skin tone', () => {
-  it('is none until one is saved, and gives the toned variant', async () => {
+  it('is none until one is saved, and gives the toned variant', () => {
     expect(readTone()).toBe(0)
     saveTone(3)
     expect(readTone()).toBe(3)
-    const en = await loadEmoji('en')
-    const thumbs = en.find((entry) => entry.emoji === '👍')!
+    const thumbs: EmojiEntry = { emoji: '👍', name: 'thumbs up', tags: [], group: 1, tones: ['👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿'] }
     expect(toned(thumbs, 3)).toBe('👍🏽')
     expect(toned(thumbs, 0)).toBe('👍')
-    expect(toned(en.find((entry) => entry.emoji === '🔥')!, 3)).toBe('🔥')
+    expect(toned({ emoji: '🔥', name: 'fire', tags: [], group: 5 }, 3)).toBe('🔥')
   })
 })

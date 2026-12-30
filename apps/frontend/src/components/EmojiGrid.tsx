@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type EmojiEntry, loadEmoji, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '../lib/emoji'
+import { type EmojiEntry, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '../lib/emoji'
+import { loadEmoji } from '../lib/emojiLists'
 import { MyProfileContext } from '../lib/myProfile'
 import styles from './EmojiGrid.module.css'
 

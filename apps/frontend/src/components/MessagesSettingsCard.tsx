@@ -1,10 +1,9 @@
-import type { Blocked } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { changeRecoveryKey, loadE2ee, useE2ee } from '../lib/e2ee/account'
-import { listBlocks, unblock } from '../lib/messages/api'
-import { useList } from '../lib/query/useList'
+import { unblock } from '../lib/messages/api'
+import { useBlockedPeople } from '../lib/messages/useBlockedPeople'
 import { actorName } from '../lib/views'
 import { messagingErrorText } from '../pages/messages/errors'
 import { RecoveryKeyCard, StartOverDialog } from '../pages/messages/Setup'
@@ -77,17 +76,10 @@ export function MessagesSettingsCard() {
   )
 }
 
-/** How many people are read at a time. */
-const PAGE = 20
-
 /** The people the person blocked, newest first, each with Unblock. */
 function BlockedPeople() {
   const { t } = useTranslation()
-  const { loaded, restart, loadMore, edit } = useList<Blocked>(['blocked people'], {
-    first: () => listBlocks(PAGE),
-    next: (cursor) => listBlocks(PAGE, cursor),
-    idOf: ({ actor }) => actor.id,
-  })
+  const { loaded, restart, loadMore, edit } = useBlockedPeople()
   const list = loaded.status === 'ready' ? loaded.data : null
   const [error, setError] = useState<unknown>(null)
 

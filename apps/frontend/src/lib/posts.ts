@@ -1,5 +1,4 @@
 import type { Likes, PendingPost, Post, PostAs, PostVisibility, ShareDraft } from '@pletyvo/types'
-import type { DraftImage, PostDraft } from '../components/Composer'
 import { api, ApiError } from './api'
 import { uploadImage } from './media'
 import { pendingPostAdded } from './pendingPosts'
@@ -34,6 +33,18 @@ export function deleteRight(post: Post, myHandle: string): DeleteRight {
   return post.wall.type === 'person' ? 'wallOwner' : 'moderator'
 }
 
+/** A picture for a comment, before it is uploaded. */
+export type DraftPicture = { file: File; altText: string }
+
+/** What the post form hands over: the fields of the backend's `POST /walls/:wall/posts`. */
+export type PostDraft = {
+  text: string
+  visibility: PostVisibility
+  stickerId?: string
+  /** Photos and videos, uploaded by then: `path` as `uploadToStorage` gave it. */
+  images: { altText: string; upload?: { path?: string } }[]
+}
+
 /**
  * The ids of a comment's pictures already uploaded, by file: when sending fails, the
  * draft stays and a retry uploads only what isn't on the server yet. The
@@ -42,7 +53,7 @@ export function deleteRight(post: Post, myHandle: string): DeleteRight {
  */
 const uploaded = new WeakMap<File, { altText: string; id: string }>()
 
-export async function uploadOnce({ file, altText }: DraftImage): Promise<string> {
+export async function uploadOnce({ file, altText }: DraftPicture): Promise<string> {
   const done = uploaded.get(file)
   if (done?.altText === altText) return done.id
   const id = await uploadImage('post_image', file, altText)

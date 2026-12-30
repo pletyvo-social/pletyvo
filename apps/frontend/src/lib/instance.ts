@@ -53,20 +53,10 @@ export function rulesChanged(rules: string[]) {
 
 export const InstanceContext = createContext<InstanceInfo | null>(null)
 
-/**
- * Server info for the signed-out pages, under `<InstanceGate>`.
- *
- * In development `?registration=closed` (or `open`) overrides the server's
- * answer, so both states of the sign-up page can be checked without
- * restarting the backend.
- */
+/** Server info for the signed-out pages, under what provides `InstanceContext`. */
 export function useInstance(): InstanceInfo {
   const info = useContext(InstanceContext)
-  if (!info) throw new Error('useInstance must be used inside <InstanceGate>')
-  if (import.meta.env.DEV) {
-    const flag = new URLSearchParams(window.location.search).get('registration')
-    if (flag === 'closed' || flag === 'open') return { ...info, registrationOpen: flag === 'open' }
-  }
+  if (!info) throw new Error('useInstance must be used inside <InstanceContext>')
   return info
 }
 

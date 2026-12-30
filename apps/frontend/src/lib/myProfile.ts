@@ -1,6 +1,6 @@
 import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink, ProfileSection, ProfileVisibility, WallPolicy } from '@pletyvo/types'
 import { createContext, useContext } from 'react'
-import type { AvatarColor } from '../components/Avatar'
+import type { AvatarColor } from './views'
 
 /*
  * The signed-in user's profile. Field names and limits follow the backend's

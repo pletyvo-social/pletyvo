@@ -12,11 +12,11 @@ import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { useDraftImages } from '../lib/draftImages'
 import { cleanPostHtml, postPlainText, postSource } from '../lib/postHtml'
 import { editWords, POST_LIMITS } from '../lib/posts'
-import { useList } from '../lib/query/useList'
 import { useComments } from '../lib/useComments'
 import { useLike } from '../lib/useLike'
 import { useReactions } from '../lib/useReactions'
 import { fetchReactors } from '../lib/reactions'
+import { useReactors } from '../lib/useReactors'
 import { useFormatRelative } from '../lib/time'
 import { actorName, actorPath, avatarColorOf, serverOf, signedName } from '../lib/views'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
@@ -360,11 +360,7 @@ const namesOf = (page: ReactorPage) => page.items.map((each) => ({ name: actorNa
 /** Everyone who reacted to a comment, each with their emoji, the newest first. */
 function WhoReacted({ commentId, close }: { commentId: string; close: () => void }) {
   const { t } = useTranslation()
-  const { loaded, loadMore } = useList(['reactors', commentId], {
-    first: () => fetchReactors(commentId),
-    next: (cursor) => fetchReactors(commentId, cursor),
-    idOf: ({ actor }) => actor.id,
-  })
+  const { loaded, loadMore } = useReactors(commentId)
   const page = loaded.status === 'ready' ? loaded.data : null
   return (
     <Sheet title={t('reactions.who')} close={close}>

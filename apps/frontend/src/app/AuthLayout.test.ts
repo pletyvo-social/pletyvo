@@ -97,6 +97,24 @@ describe('AuthLayout: the rules beside the form', () => {
   })
 })
 
+describe('a sign-up page asked for as closed, in development', () => {
+  const closed = () => container.querySelector('main input[type="email"]') === null
+
+  it('shows so while its address says it, whatever the server answers', async () => {
+    await open('/register')
+    expect(closed()).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(container)
+    history.replaceState(null, '', '/register?registration=closed')
+    try {
+      await open('/register?registration=closed')
+      expect(closed()).toBe(true)
+    } finally {
+      history.replaceState(null, '', '/')
+    }
+  })
+})
+
 describe('RulesPage', () => {
   const back = () => [...container.querySelectorAll('main a')].map((a) => [a.textContent, a.getAttribute('href')])
 

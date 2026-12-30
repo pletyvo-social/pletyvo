@@ -27,8 +27,9 @@ import {
   type Tap,
   type Zoom,
 } from "../lib/photoGesture";
+import type { AvatarColor } from "../lib/views";
 import { ActorAvatar } from "./ActorAvatar";
-import { Avatar, type AvatarColor } from "./Avatar";
+import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import styles from "./PhotoViewer.module.css";
 

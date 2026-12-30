@@ -1,7 +1,6 @@
 import type { Comment, Page } from '@pletyvo/types'
 import { api } from './api'
-import type { DraftImage } from './draftImages'
-import { sendDraft, uploadOnce } from './posts'
+import { type DraftPicture, sendDraft, uploadOnce } from './posts'
 
 /*
  * Comments as the backend has them (apps/backend/src/posts: post.views.ts,
@@ -21,7 +20,7 @@ export function fetchComments(postId: string, limit: number, cursor?: string | n
 export type CommentDraft = {
   stickerId?: string
   text: string
-  images: DraftImage[]
+  images: DraftPicture[]
   /** The id of the comment it answers. */
   replyTo?: string
 }

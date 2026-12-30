@@ -1,9 +1,7 @@
 import type { CSSProperties } from 'react'
+import type { AvatarColor } from '../lib/views'
 import styles from './Avatar.module.css'
 import { BannedAvatar } from './BannedAvatar'
-
-/** Letter avatar backgrounds are theme tokens, so they follow the palette. */
-export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
 type Props = {
   initial: string
