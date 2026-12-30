@@ -99,6 +99,7 @@ describe('PostPage', () => {
           { initialEntries: ['/p/p1'] },
           createElement(Where),
           createElement(Link, { to: '/elsewhere' }, 'leave'),
+          createElement(Link, { to: '/p/p2' }, 'another'),
           createElement(
             Routes,
             null,
@@ -128,6 +129,18 @@ describe('PostPage', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
     expect(getPost).toHaveBeenCalledTimes(2)
     expect(host.querySelector('article')).not.toBeNull()
+  })
+
+  it('shows the other post once its address opens here, whichever answers last', async () => {
+    const answers: Record<string, (post: Post) => void> = {}
+    vi.mocked(getPost).mockImplementation((id) => new Promise((resolve) => (answers[id] = resolve)))
+    await render()
+    act(() => host.querySelector<HTMLAnchorElement>('a[href="/p/p2"]')!.click())
+    await act(async () => answers.p1({ ...post, content: '<p>One</p>' }))
+    expect(host.querySelector('article')).toBeNull()
+    await act(async () => answers.p2({ ...post, id: 'p2', content: '<p>Two</p>' }))
+    expect(host.querySelector('article')!.textContent).toContain('Two')
+    expect(vi.mocked(getPost).mock.calls).toEqual([['p1'], ['p2']])
   })
 
   it('shows the post with its comments open and without taking the focus', async () => {
