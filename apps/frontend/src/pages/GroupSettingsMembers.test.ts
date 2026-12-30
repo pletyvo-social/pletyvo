@@ -155,6 +155,91 @@ describe('GroupSettingsMembers: a request refused, then made again', () => {
   })
 })
 
+describe('GroupSettingsMembers: changes made here', () => {
+  const person = (name: string, status: 'active' | 'pending', role = 'member') => ({
+    id: `m-${name}-${status}`,
+    actor: { id: name, type: 'person', username: name, handle: `@${name}@pletyvo.test`, displayName: null, url: '', avatar: null },
+    role,
+    status,
+    joinedAt: status === 'active' ? '2026-12-01T00:00:00.000Z' : null,
+  })
+  const handles = () => [...(container.textContent ?? '').matchAll(/@\w+@pletyvo\.test/g)].map(([handle]) => handle.split('@')[1])
+  const press = (label: string, at = 0) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].filter((b) => b.textContent === label)[at].click(),
+    )
+  let more: string[]
+
+  /** `refuse`: whose change the server turns down, since someone else was first. */
+  async function open(lists: Record<string, () => unknown>, refuse?: string) {
+    more = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH' && refuse && url.includes(refuse)) {
+          return answer({ statusCode: 409, errorCode: 'MEMBERSHIP_CHANGED', message: 'Changed' }, 409)
+        }
+        if (init?.method === 'PATCH') {
+          const { role = 'member' } = JSON.parse(init.body as string) as { role?: string }
+          return answer(person(/members\/(?:%40)?([a-z]+)/.exec(url)![1], 'active', role))
+        }
+        if (url.includes('cursor=')) more.push(url)
+        const list = Object.entries(lists).find(([part]) => url.includes(part))
+        return answer(list ? await list[1]() : { items: [], nextCursor: null })
+      }),
+    )
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(GroupSettingsMembers, { group }))))
+  }
+
+  it('shows someone approved while the members load on top of them, once', async () => {
+    let load!: (page: unknown) => void
+    await open({
+      'status=pending': () => ({ items: [person('petro', 'pending')], nextCursor: null }),
+      'status=active': () => new Promise((resolve) => (load = resolve)),
+    })
+    await press('Approve')
+    // Read before the approval.
+    await act(async () => load({ items: [person('olena', 'active', 'owner'), person('taras', 'active')], nextCursor: null }))
+    expect(handles()).toEqual(['petro', 'olena', 'taras'])
+  })
+
+  it('forgets them when someone else was first, and shows the lists as they are now', async () => {
+    await open(
+      {
+        'status=pending': () => ({ items: [person('petro', 'pending'), person('ivan', 'pending')], nextCursor: null }),
+        'status=active': () => ({ items: [person('taras', 'active')], nextCursor: null }),
+      },
+      'ivan',
+    )
+    await press('Approve')
+    expect(handles()).toEqual(['ivan', 'petro', 'taras'])
+    await press('Approve')
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
+    expect(handles()).toEqual(['petro', 'ivan', 'taras'])
+  })
+
+  it('keeps a role given here when the next page comes, and asks for a failed page again', async () => {
+    let next: () => unknown = () => {
+      throw new TypeError('lost')
+    }
+    await open({
+      'cursor=c1': () => next(),
+      'status=active': () => ({ items: [person('taras', 'active')], nextCursor: 'c1' }),
+    })
+    await press('Role')
+    await press('Make a moderator')
+    expect(container.textContent).toContain(i18n.t('groupList.role.moderator'))
+    await press('Show more')
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
+    next = () => ({ items: [person('ivan', 'active')], nextCursor: null })
+    await press('Show more')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(handles()).toEqual(['taras', 'ivan'])
+    expect(container.textContent).toContain(i18n.t('groupList.role.moderator'))
+    expect(more).toHaveLength(2)
+  })
+})
+
 describe('GroupSettingsMembers: roles', () => {
   const member = (handle: string, role = 'member') => ({
     id: `m-${handle}`,

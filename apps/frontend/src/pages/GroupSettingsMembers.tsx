@@ -10,10 +10,10 @@ import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
 import { TextField } from '../components/TextField'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { api, ApiError, errorText } from '../lib/api'
+import { ApiError, errorText } from '../lib/api'
 import { approveMember, banMember, giveRole, inviteMember, outranks, removeMember, rolesToGive } from '../lib/groups'
-import { useResource } from '../lib/useResource'
-import { actorName, serverOf, type GroupRole, type GroupView, type MemberView, type Page } from '../lib/views'
+import { useListAt } from '../lib/query/useList'
+import { actorName, serverOf, type GroupRole, type GroupView, type MemberView } from '../lib/views'
 import members from './GroupMembersPage.module.css'
 import styles from './GroupSettingsPage.module.css'
 
@@ -46,53 +46,37 @@ const keyOf = (m: MemberView) => m.id ?? `${m.actor.id}|${m.status}|${m.joinedAt
  * who joins one (approved, invited, banned) is put on top.
  */
 function useMemberList(slug: string, status: MemberView['status']) {
-  const path = `/groups/${encodeURIComponent(slug)}/members?status=${status}&limit=${PAGE_SIZE}`
-  const first = useResource<Page<MemberView>>(path)
-  const [more, setMore] = useState<{ items: MemberView[]; cursor: string | null } | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [moreError, setMoreError] = useState('')
+  const { loaded, restart, loadMore } = useListAt<MemberView>(
+    `/groups/${encodeURIComponent(slug)}/members?status=${status}&limit=${PAGE_SIZE}`,
+    keyOf,
+  )
+  // What this tab changed is kept beside the list, not in it: it holds also while the list loads.
   // Memberships ended here (`keyOf`), and bans made here.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   const [added, setAdded] = useState<MemberView[]>([])
   // Members given another role here, in their place in the list.
   const [changed, setChanged] = useState<ReadonlyMap<string, MemberView>>(new Map())
 
-  const { loaded } = first
+  const list = loaded.status === 'ready' ? loaded.data : null
   const seen = new Set<string>()
-  const items = [...added, ...(loaded.status === 'ready' ? loaded.data.items : []), ...(more?.items ?? [])].filter(
+  const items = [...added, ...(list?.items ?? [])].filter(
     (m) => !gone.has(keyOf(m)) && !seen.has(m.actor.id) && !!seen.add(m.actor.id),
   ).map((m) => changed.get(keyOf(m)) ?? m)
-  const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
-
-  async function loadMore() {
-    if (!cursor || loadingMore) return
-    setLoadingMore(true)
-    setMoreError('')
-    try {
-      const next = await api<Page<MemberView>>(`${path}&cursor=${encodeURIComponent(cursor)}`)
-      setMore((m) => ({ items: [...(m?.items ?? []), ...next.items], cursor: next.nextCursor }))
-    } catch (failure) {
-      setMoreError(errorText(failure))
-    } finally {
-      setLoadingMore(false)
-    }
-  }
 
   return {
     loaded,
     /** Reads the list afresh, forgetting what this tab changed. */
     retry: () => {
-      setMore(null)
       setGone(new Set())
       setAdded([])
       setChanged(new Map())
-      first.retry()
+      restart()
     },
     items,
-    cursor,
+    cursor: list?.cursor ?? null,
     loadMore,
-    loadingMore,
-    moreError,
+    loadingMore: list?.more === 'loading',
+    moreError: list?.more === 'failed' ? errorText(list.moreError) : '',
     /** Shows `now` in the place of `was`. */
     replace: (was: MemberView, now: MemberView) => setChanged((c) => new Map(c).set(keyOf(was), now)),
     drop: (member: MemberView) => setGone((g) => new Set(g).add(keyOf(member))),
@@ -419,7 +403,7 @@ function MemberList({
         </p>
       )}
       {loaded.status === 'ready' && list.cursor && (
-        <Button variant="secondary" className={members.more} disabled={list.loadingMore} onClick={() => void list.loadMore()}>
+        <Button variant="secondary" className={members.more} disabled={list.loadingMore} onClick={list.loadMore}>
           {t('groupList.more')}
         </Button>
       )}
