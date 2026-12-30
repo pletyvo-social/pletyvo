@@ -1,0 +1,83 @@
+{
+  "app": {
+    "errors": {
+      "accountChanged": "You are signed in to another account now. Close Pletyvo and open it again to continue."
+    },
+    "update": null
+  },
+  "install": null,
+  "profileEdit": {
+    "linksHint": "A website, blog or portfolio."
+  },
+  "comments": {
+    "hint": null,
+    "hintMac": null
+  },
+  "photo": {
+    "download": "Save or share",
+    "openOriginal": null
+  },
+  "notifications": {
+    "noWorker": null,
+    "pushService": "Couldn't turn on notifications: the service that delivers them isn't answering. Try again later."
+  },
+  "settings": {
+    "install": null,
+    "notifications": {
+      "hint": "What's turned off won't show up under the bell or on your phone's screen.",
+      "device": {
+        "label": "Notifications on this phone",
+        "blocked": "Notifications from Pletyvo are off in your phone's settings. Turn them on there, then this switch works.",
+        "unsupported": "This phone has no Google services, so notifications come only while Pletyvo is open.",
+        "ios": null,
+        "loadFailed": "Couldn't check notifications on this phone."
+      }
+    }
+  },
+  "search": {
+    "pressEnter": "Tap “Search” on the keyboard to look up {{address}}.",
+    "aside": {
+      "body": "Type their full address, like @olena@example.org, and tap “Search” on the keyboard. Searching by name only finds people this server already knows."
+    }
+  },
+  "messages": {
+    "recovery": {
+      "elsewhereTitle": null,
+      "elsewhere": null,
+      "whereManager": "In a password manager, such as the one built into your phone"
+    },
+    "errors": {
+      "videoTooLarge": "This phone can't make the video smaller, and a file can be up to 25 MB."
+    },
+    "video": {
+      "unplayable": "This phone can't play this video. Save it to watch it in another app."
+    },
+    "round": {
+      "problems": {
+        "denied": "Pletyvo has no access to the camera and the microphone. Allow both in your phone's settings, then try again."
+      }
+    }
+  },
+  "phone": {
+    "server": {
+      "title": "Choose a server",
+      "change": "Change",
+      "other": "Another server",
+      "about": "Pletyvo is made of many servers, and people on all of them can be friends. Your account is on one of them.",
+      "address": "Server address",
+      "hint": "Your own address ends with it: @name@example.org.",
+      "submit": "Continue",
+      "errors": {
+        "address": "A server's address looks like example.org.",
+        "unreachable": "{{host}} isn't answering. Check the address and your connection, then try again.",
+        "notPletyvo": "There is no Pletyvo server at {{host}}.",
+        "tooOld": "{{host}} has an old version of Pletyvo that this app can't work with. The server's administrator can update it."
+      }
+    },
+    "leave": {
+      "button": "Sign out on this phone",
+      "title": "Sign out without the server?",
+      "body": "{{host}} isn't answering, so it won't know that you signed out. Your messages will open on this phone again only with your recovery key."
+    }
+  }
+}

@@ -10,11 +10,15 @@ export const resources = {
   en: { translation: en },
 } as const
 
+type WebWords = typeof uk
+/** What `t()` takes. The phone app adds words of its own (app.ts). */
+export interface Words extends WebWords {}
+
 // Keys are checked against the Ukrainian file, which has every plural form.
 declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: 'translation'
-    resources: { translation: typeof uk }
+    resources: { translation: Words }
   }
 }
 
