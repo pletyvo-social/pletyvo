@@ -2,7 +2,8 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
-import { type PendingPost, pendingPostAdded, usePendingPosts } from './pendingPosts'
+import { cancelPendingPost, type PendingPost, pendingPostAdded, refreshPendingPosts, usePendingPosts } from './pendingPosts'
+import { clearSession } from './session'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('./api', () => ({ api: vi.fn() }))
@@ -15,8 +16,13 @@ describe('usePendingPosts', () => {
   let shown: string[] = []
   const answer = (...items: PendingPost[]) => vi.mocked(api).mockResolvedValue({ items })
 
+  const asks = () => vi.mocked(api).mock.calls.length
+  const later = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+
   beforeEach(() => {
+    clearSession()
     vi.useFakeTimers()
+    vi.mocked(api).mockReset()
     onGone.mockReset()
     root = createRoot(document.createElement('div'))
   })
@@ -51,5 +57,62 @@ describe('usePendingPosts', () => {
     const asked = vi.mocked(api).mock.calls.length
     await act(async () => vi.advanceTimersByTimeAsync(20_000))
     expect(vi.mocked(api).mock.calls).toHaveLength(asked)
+  })
+
+  it('asks less often after a while, and one question at a time however many were asked for', async () => {
+    answer(post('1', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    await act(async () => {
+      void refreshPendingPosts()
+      void refreshPendingPosts()
+    })
+    const before = asks()
+    await later(1500)
+    expect(asks()).toBe(before + 1)
+    // Ten reads at 1.5 s, then every 5 s.
+    await later(6 * 1500)
+    const settled = asks()
+    await later(20_000)
+    expect(asks() - settled).toBeLessThanOrEqual(5)
+    expect(asks() - settled).toBeGreaterThanOrEqual(3)
+  })
+
+  it('asks nothing while no place shows them', async () => {
+    answer(post('1', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    act(() => root.render(null))
+    const before = asks()
+    await later(20_000)
+    expect(asks()).toBe(before)
+  })
+
+  it('keeps those shown when a read fails, and goes on asking', async () => {
+    answer(post('1', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    vi.mocked(api).mockRejectedValueOnce(new Error('offline'))
+    await later(1500)
+    expect(shown).toEqual(['1'])
+    const before = asks()
+    await later(1500)
+    expect(asks()).toBe(before + 1)
+  })
+
+  it('reads them again after one is taken back', async () => {
+    answer(post('1', 'olena'), post('2', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    answer(post('2', 'olena'))
+    await act(async () => cancelPendingPost('1'))
+    expect(api).toHaveBeenCalledWith('/pending-posts/1', { method: 'DELETE' })
+    expect(shown).toEqual(['2'])
+  })
+
+  it('shows none after a sign-out, and asks no more', async () => {
+    answer(post('1', 'olena'))
+    await act(async () => root.render(createElement(Wall)))
+    act(() => clearSession())
+    expect(shown).toEqual([])
+    const before = asks()
+    await later(20_000)
+    expect(asks()).toBe(before)
   })
 })
