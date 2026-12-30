@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { api } from '../api'
 import type { Page } from '../views'
 import { type Loaded, useRead } from './useRead'
 
@@ -104,4 +105,13 @@ export function useList<T>(key: readonly string[] | null, { first, next, idOf }:
         return { ...list, items, gone: gone.length ? new Set(gone) : NONE }
       }),
   }
+}
+
+/** The list the API has at `path`, which has a query: a next page's cursor is added to it. With `path` null, nothing is read. */
+export function useListAt<T>(path: string | null, idOf: (item: T) => string): List<T> {
+  return useList<T>(path === null ? null : ['list', path], {
+    first: () => api<Page<T>>(path!),
+    next: (cursor) => api<Page<T>>(`${path}&cursor=${encodeURIComponent(cursor)}`),
+    idOf,
+  })
 }

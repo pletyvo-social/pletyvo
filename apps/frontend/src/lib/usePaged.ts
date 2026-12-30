@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import { api } from './api'
-import { type ListCopy, useList } from './query/useList'
-import type { Page } from './views'
+import { type ListCopy, useListAt } from './query/useList'
 
 /** `path` with the page size and cursor added to whatever query it has. */
 export const pageOf = (path: string, limit: number, cursor?: string) =>
@@ -29,11 +27,7 @@ export type Paged<T> = Pick<ListCopy<T>, 'items' | 'more' | 'moreError'> & {
  * showing twice. With `path` null, nothing is read.
  */
 export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) => string): Paged<T> {
-  const { loaded, now, restart, loadMore, edit } = useList<T>(path === null ? null : ['paged', pageOf(path, limit)], {
-    first: () => api<Page<T>>(pageOf(path!, limit)),
-    next: (cursor) => api<Page<T>>(pageOf(path!, limit, cursor)),
-    idOf,
-  })
+  const { loaded, now, restart, loadMore, edit } = useListAt<T>(path === null ? null : pageOf(path, limit), idOf)
 
   // While another query loads, the last list stays (marked stale), so the page doesn't jump.
   const [last, setLast] = useState<ListCopy<T> | null>(null)

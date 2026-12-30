@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { Post } from './posts'
-import { type ListCopy, useList } from './query/useList'
+import { type ListCopy, useListAt } from './query/useList'
 import type { Page } from './views'
 
 const PAGE_SIZE = 20
@@ -59,11 +59,7 @@ export function withPinChange(posts: Post[], post: Post): Post[] {
  */
 export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: boolean } = {}): PostStream {
   const firstPage = `${path}?limit=${PAGE_SIZE}`
-  const { loaded, now, restart, loadMore, edit, merge } = useList<Post>(['posts', path], {
-    first: () => api<Page<Post>>(firstPage),
-    next: (cursor) => api<Page<Post>>(`${firstPage}&cursor=${cursor}`),
-    idOf: (post) => post.id,
-  })
+  const { loaded, now, restart, loadMore, edit, merge } = useListAt<Post>(firstPage, (post) => post.id)
 
   async function refresh(): Promise<Post[]> {
     if (!now()) return []
