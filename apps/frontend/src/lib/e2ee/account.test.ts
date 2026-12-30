@@ -224,6 +224,28 @@ describe('e2ee account', () => {
     await vi.waitFor(async () => expect(await readRoot(ACTOR)).toBeNull())
   })
 
+  it('is read again when another tab changes it, but not while this one shows a recovery key', async () => {
+    const account = await load()
+    const { ownAccount } = await import('../messages/api')
+    const otherTab = new BroadcastChannel('pletyvo:e2ee')
+    const heard = async () => {
+      vi.mocked(ownAccount).mockClear()
+      otherTab.postMessage('changed')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return vi.mocked(ownAccount).mock.calls.length
+    }
+    try {
+      expect(await heard()).toBe(1)
+      await account.setUpMessages()
+      const shown = account.e2eeNow()
+      expect(shown.status).toBe('confirm')
+      expect(await heard()).toBe(0)
+      expect(account.e2eeNow()).toBe(shown)
+    } finally {
+      otherTab.close()
+    }
+  })
+
   it('is read once for all that show it, the first time one does', async () => {
     vi.resetModules()
     const { useE2ee, useE2eeNow } = await import('./account')

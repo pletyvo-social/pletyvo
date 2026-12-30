@@ -145,6 +145,28 @@ describe('previews', () => {
     expect(text('p7')).toBe('just sent')
   })
 
+  it('lets a preview go when a read finds nothing any more, but not one an open chat showed meanwhile', async () => {
+    let answer!: (page: { items: MessageRow[]; hasMore: boolean }) => void
+    const nothing = async () => {
+      answer({ items: [], hasMore: false })
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    vi.mocked(messagesOf).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const line = (messageId: string, said: string) => ({ messageId, mine: true, readout: ok(said), files: 0, expiresAt: null })
+    setPreview('p10', line('40', 'before'))
+    wantPreview(conversation('p10', '41'), deviceWith(readout))
+    await vi.waitFor(() => expect(messagesOf).toHaveBeenCalledWith('p10', { limit: 1 }))
+    setPreview('p10', line('42', 'just sent'))
+    await nothing()
+    expect(text('p10')).toBe('just sent')
+
+    vi.mocked(messagesOf).mockClear()
+    wantPreview(conversation('p10', '43'), deviceWith(readout))
+    await vi.waitFor(() => expect(messagesOf).toHaveBeenCalledWith('p10', { limit: 1 }))
+    await nothing()
+    expect(previewsNow().has('p10')).toBe(false)
+  })
+
   const expired = (id: string) => row(id, false, '2026-12-18T11:59:00Z')
 
   it('looks further back for a message still in time when a whole lookback is past its time', () =>

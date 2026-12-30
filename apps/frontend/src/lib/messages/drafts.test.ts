@@ -1,7 +1,9 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reloadAfterNavigation, startAppUpdates } from '../appUpdate'
 import { clearSession } from '../session'
-import { changeDraft, draftOf } from './drafts'
+import { changeDraft, draftOf, useDraft } from './drafts'
 
 describe('drafts', () => {
   afterEach(() => clearSession())
@@ -13,6 +15,22 @@ describe('drafts', () => {
     expect(draftOf('a')).toEqual({ text: 'Hello', files: [], preparing: 0, problem: null })
     expect(draftOf('b')).toEqual({ text: '', files: [file], preparing: 0, problem: null })
     expect(draftOf('c').text).toBe('')
+  })
+
+  it('shows one as it changes, and is not told of another', () => {
+    const shown: string[] = []
+    function Field() {
+      shown.push(useDraft('a').text)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    act(() => root.render(createElement(Field)))
+    act(() => changeDraft('a', { text: 'Hel' }))
+    act(() => changeDraft('b', { text: 'Bye' }))
+    act(() => changeDraft('a', { text: 'Hello' }))
+    act(() => clearSession())
+    act(() => root.unmount())
+    expect(shown).toEqual(['', 'Hel', 'Hello', ''])
   })
 
   it('forgets them all when the person signs out', () => {
