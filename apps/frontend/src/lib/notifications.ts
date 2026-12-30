@@ -1,5 +1,7 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo } from 'react'
+import { createStore, useStore } from 'zustand'
 import { api } from './api'
+import { type Shared, sharedRead } from './query/sharedRead'
 import { onSignedOut } from './session'
 import { actorName, actorPath, type Friendship, type NotificationType, type NotificationView, type Page, serverOf } from './views'
 
@@ -230,79 +232,32 @@ type Snapshot = {
   changes: number
 }
 
-/** The bell's lines as the server sent them: `snapshot.recent` has the marks on. */
-let loaded: Recent = { status: 'idle' }
-let marks = NO_MARKS
-let changes = 0
-let snapshot: Snapshot = { count: null, recent: loaded, marks, changes }
-const listeners = new Set<() => void>()
+const unread = sharedRead('unread notifications', async () => (await api<{ count: number }>('/notifications/unread-count')).count)
+/** The bell's lines as the server sent them. */
+const lines = sharedRead('recent notifications', async () => (await fetchNotifications({ limit: RECENT })).items)
+/** What isn't the server's: laid over what it sent. */
+const local = createStore<Pick<Snapshot, 'marks' | 'changes'>>()(() => ({ marks: NO_MARKS, changes: 0 }))
 
-function publish({ count = snapshot.count }: { count?: number | null } = {}) {
-  const recent: Recent = loaded.status === 'ready' ? { status: 'ready', items: withMarks(loaded.items, marks) } : loaded
-  snapshot = { count, recent, marks, changes }
-  for (const listener of listeners) listener()
-}
-
-function mark(change: Partial<Marks>) {
-  marks = { ...marks, ...change }
-  publish()
-}
-
-/*
- * An answer is dropped when it comes after a newer question or a sign-out:
- * it would bring back what changed since, or show the last account's lines
- * to the next one.
- */
-let countAsked = 0
-let recentAsked = 0
+const marksNow = () => local.getState().marks
+const mark = (change: Partial<Marks>) => local.setState(({ marks }) => ({ marks: { ...marks, ...change } }))
 
 // A new sign-in starts from nothing.
-onSignedOut(() => {
-  countAsked += 1
-  recentAsked += 1
-  loaded = { status: 'idle' }
-  marks = NO_MARKS
-  publish({ count: null })
-})
+onSignedOut(() => local.setState({ marks: NO_MARKS }))
 
-/** Asks the server how many are unread. A failure keeps the last count. */
-export async function refreshCount(): Promise<void> {
-  const asked = ++countAsked
-  try {
-    const { count } = await api<{ count: number }>('/notifications/unread-count')
-    // The bell reads its lines again each time it opens.
-    if (asked === countAsked && count !== snapshot.count) publish({ count })
-  } catch {
-    // Offline or signed out: the next poll tries again.
-  }
-}
+/** Asks the server how many are unread. A failure keeps the last count: offline or signed out, the next poll tries again. */
+export const refreshCount = unread.ask
 
 /** Reads the bell's lines. Reading them again and failing keeps the ones shown (offline: old lines, not an error). */
-export async function loadRecent(): Promise<void> {
-  const asked = ++recentAsked
-  if (loaded.status !== 'ready') {
-    loaded = { status: 'loading' }
-    publish()
-  }
-  try {
-    const page = await fetchNotifications({ limit: RECENT })
-    if (asked !== recentAsked) return
-    loaded = { status: 'ready', items: page.items }
-  } catch (error) {
-    if (asked !== recentAsked || loaded.status === 'ready') return
-    loaded = { status: 'failed', error }
-  }
-  publish()
-}
+export const loadRecent = lines.ask
 
 /** Marks a line read on the server and wherever it's shown; unread again if that fails. */
 export async function readNotification(view: NotificationView): Promise<void> {
-  if (view.read || marks.read.has(view.id)) return
-  mark({ read: new Set(marks.read).add(view.id) })
+  if (view.read || marksNow().read.has(view.id)) return
+  mark({ read: new Set(marksNow().read).add(view.id) })
   try {
     await api<void>(`/notifications/${view.id}/read`, { method: 'POST' })
   } catch (error) {
-    const read = new Set(marks.read)
+    const read = new Set(marksNow().read)
     read.delete(view.id)
     mark({ read })
     throw error
@@ -312,12 +267,12 @@ export async function readNotification(view: NotificationView): Promise<void> {
 
 /** Marks read everything up to `upTo`: the newest line the person saw. */
 export async function readAllNotifications(upTo: string): Promise<void> {
-  const before = marks.readUpTo
+  const before = marksNow().readUpTo
   if (before === null || upTo > before) mark({ readUpTo: upTo })
   try {
     await api<void>('/notifications/read-all', { method: 'POST', body: { upTo } })
   } catch (error) {
-    if (marks.readUpTo === upTo) mark({ readUpTo: before })
+    if (marksNow().readUpTo === upTo) mark({ readUpTo: before })
     throw error
   }
   await refreshCount()
@@ -326,7 +281,7 @@ export async function readAllNotifications(upTo: string): Promise<void> {
 /** Takes a line off the list. */
 export async function dismissNotification(view: NotificationView): Promise<void> {
   await api<void>(`/notifications/${view.id}`, { method: 'DELETE' })
-  mark({ dismissed: new Set(marks.dismissed).add(view.id) })
+  mark({ dismissed: new Set(marksNow().dismissed).add(view.id) })
   await refreshCount()
 }
 
@@ -339,22 +294,23 @@ export async function dismissNotification(view: NotificationView): Promise<void>
  * page shows reads its lines again too.
  */
 export async function notificationsChanged(): Promise<void> {
-  changes += 1
-  publish()
-  if (loaded.status === 'ready' || loaded.status === 'loading') void loadRecent()
+  local.setState(({ changes }) => ({ changes: changes + 1 }))
+  const { status } = lines.now()
+  if (status === 'ready' || status === 'loading') void loadRecent()
   await refreshCount()
 }
 
 /** Another tab read a line (`id`, up to it) or everything up to `upTo`. */
 export async function readElsewhere({ id, upTo }: { id?: string; upTo?: string }): Promise<void> {
-  if (id) mark({ read: new Set(marks.read).add(id) })
-  if (upTo && (marks.readUpTo === null || upTo > marks.readUpTo)) mark({ readUpTo: upTo })
+  const { read, readUpTo } = marksNow()
+  if (id) mark({ read: new Set(read).add(id) })
+  if (upTo && (readUpTo === null || upTo > readUpTo)) mark({ readUpTo: upTo })
   await refreshCount()
 }
 
 /** Another tab dismissed line `id`: it goes from every copy of the list here too. */
 export async function dismissedElsewhere(id: string): Promise<void> {
-  mark({ dismissed: new Set(marks.dismissed).add(id) })
+  mark({ dismissed: new Set(marksNow().dismissed).add(id) })
   await refreshCount()
 }
 
@@ -364,21 +320,28 @@ export async function dismissedElsewhere(id: string): Promise<void> {
  * answer that come back after it.
  */
 export function requestAnswered(id: string, friendship: Friendship): void {
-  mark({ answered: new Map(marks.answered).set(id, friendship) })
+  mark({ answered: new Map(marksNow().answered).set(id, friendship) })
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
+function snapshotOf(
+  count: Shared<number>,
+  recent: Shared<NotificationView[]>,
+  { marks, changes }: Pick<Snapshot, 'marks' | 'changes'>,
+): Snapshot {
+  return {
+    count: count.status === 'ready' ? count.data : null,
+    recent: recent.status === 'ready' ? { status: 'ready', items: withMarks(recent.data, marks) } : recent,
+    marks,
+    changes,
   }
 }
 
 /** The count, the bell's lines and the marks as they are now, outside React. */
-export function notificationsNow(): Snapshot {
-  return snapshot
-}
+export const notificationsNow = () => snapshotOf(unread.now(), lines.now(), local.getState())
 
 export function useNotifications(): Snapshot {
-  return useSyncExternalStore(subscribe, notificationsNow, notificationsNow)
+  const count = unread.use()
+  const recent = lines.use()
+  const here = useStore(local)
+  return useMemo(() => snapshotOf(count, recent, here), [count, recent, here])
 }

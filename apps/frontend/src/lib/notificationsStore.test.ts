@@ -1,3 +1,5 @@
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import {
@@ -10,12 +12,14 @@ import {
   readNotification,
   refreshCount,
   requestAnswered,
+  useNotifications,
   withMarks,
   withShown,
 } from './notifications'
 import { clearSession } from './session'
 import type { NotificationView, Page } from './views'
 
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('./api', () => ({ api: vi.fn() }))
 
 const apiMock = vi.mocked(api)
@@ -90,6 +94,20 @@ describe('the notification store', () => {
       ['02', false],
       ['01', false],
     ])
+  })
+
+  it('counts anew each time, drops the older answer, and keeps the last count when that fails', async () => {
+    const older = deferred<{ count: number }>()
+    apiMock.mockReturnValueOnce(older.promise).mockResolvedValueOnce({ count: 1 })
+    const first = refreshCount()
+    await refreshCount()
+    older.resolve({ count: 2 })
+    await first
+    expect(notificationsNow().count).toBe(1)
+
+    apiMock.mockRejectedValueOnce(new Error('offline'))
+    await refreshCount()
+    expect(notificationsNow().count).toBe(1)
   })
 
   it('reads the lines again when they change during the first read, and drops that older answer', async () => {
@@ -218,6 +236,46 @@ describe('the notification store', () => {
 
     clearSession()
     expect(notificationsNow().marks.answered.size).toBe(0)
+  })
+})
+
+describe('useNotifications', () => {
+  it('shows each change: the count, the lines, what was done with one, and a sign-out', async () => {
+    let shown: ReturnType<typeof useNotifications> | undefined
+    let renders = 0
+    function Bell() {
+      shown = useNotifications()
+      renders += 1
+      return null
+    }
+    const bell = () => [shown?.count, shown?.recent.status === 'ready' ? shown.recent.items.map((item) => [item.id, item.read]) : shown?.recent.status]
+    clearSession()
+    const root = createRoot(document.createElement('div'))
+    act(() => root.render(createElement(Bell)))
+    expect(bell()).toEqual([null, 'idle'])
+
+    apiMock.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce(page(view('01')))
+    await act(async () => void refreshCount())
+    await act(async () => void loadRecent())
+    expect(bell()).toEqual([1, [['01', false]]])
+
+    const before = renders
+    apiMock.mockResolvedValueOnce({ count: 1 })
+    await act(async () => void refreshCount())
+    expect(renders).toBe(before)
+
+    apiMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ count: 0 })
+    await act(async () => void readNotification(view('01')))
+    expect(bell()).toEqual([0, [['01', true]]])
+
+    // Only a mark changes here: the count is the same.
+    apiMock.mockResolvedValueOnce({ count: 0 })
+    await act(async () => void dismissedElsewhere('01'))
+    expect(bell()).toEqual([0, []])
+
+    act(() => clearSession())
+    expect(bell()).toEqual([null, 'idle'])
+    act(() => root.unmount())
   })
 })
 
