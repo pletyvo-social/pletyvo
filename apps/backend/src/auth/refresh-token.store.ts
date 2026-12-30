@@ -6,7 +6,7 @@ import {
   type RefreshTokenStore,
 } from '@nestjs/authentication';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { RefreshToken } from './refresh-token.entity.js';
 
 interface TokenRow {
@@ -68,11 +68,16 @@ export class PostgresRefreshTokenStore implements RefreshTokenStore {
     };
   }
 
-  async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
-    await this.db.query(
+  /** `TokenService` saves the web app's; `AppSignIns` the phone app's, in its transaction. */
+  async saveRefreshToken(
+    record: RefreshTokenRecord,
+    client: RefreshToken['client'] = 'web',
+    db: Pick<EntityManager, 'query'> = this.db,
+  ): Promise<void> {
+    await db.query(
       `INSERT INTO refresh_tokens
-         (token_hash, family_id, user_id, created_at, expires_at, family_expires_at, used_at, claims)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         (token_hash, family_id, user_id, created_at, expires_at, family_expires_at, used_at, claims, client)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         record.id,
         record.familyId,
@@ -82,6 +87,7 @@ export class PostgresRefreshTokenStore implements RefreshTokenStore {
         record.familyExpiresAt,
         record.usedAt ?? null,
         record.claims ? JSON.stringify(record.claims) : null,
+        client,
       ],
     );
   }
@@ -139,7 +145,10 @@ export class PostgresRefreshTokenStore implements RefreshTokenStore {
         expires_at: Date;
       }[]
     >(
-      `SELECT t.family_id, min(t.created_at) AS created_at, max(t.created_at) AS last_rotated_at,
+      // An app's sign-in outlives its first tokens, and says when it began.
+      `SELECT t.family_id,
+              coalesce(to_timestamp(min((t.claims->>'auth_time')::float8)), min(t.created_at)) AS created_at,
+              max(t.created_at) AS last_rotated_at,
               max(t.family_expires_at) AS expires_at
        FROM refresh_tokens t
        WHERE t.user_id = $1 AND t.family_expires_at > $2
@@ -208,23 +217,30 @@ export class PostgresRefreshTokenStore implements RefreshTokenStore {
     return rows.length === 1;
   }
 
-  /** Deletes tokens and revocations of families that ended before `now`. */
+  /**
+   * Deletes tokens and revocations of families that ended before `now`. A
+   * refresh moves the end of an app's family, also one that was on its way
+   * when the family was revoked: a revocation stays while a token does.
+   */
   async deleteExpired(
     now: Date,
   ): Promise<{ tokens: number; revocations: number }> {
-    const count = async (
-      table: 'refresh_tokens' | 'refresh_token_family_revocations',
-    ) => {
+    const count = async (deletion: string) => {
       const [row] = await this.db.query<{ deleted: number }[]>(
-        `WITH deleted AS (DELETE FROM ${table} WHERE family_expires_at < $1 RETURNING 1)
+        `WITH deleted AS (${deletion} RETURNING 1)
          SELECT count(*)::int AS deleted FROM deleted`,
         [now],
       );
       return row.deleted;
     };
-    return {
-      tokens: await count('refresh_tokens'),
-      revocations: await count('refresh_token_family_revocations'),
-    };
+    const tokens = await count(
+      'DELETE FROM refresh_tokens WHERE family_expires_at < $1',
+    );
+    const revocations = await count(
+      `DELETE FROM refresh_token_family_revocations r
+       WHERE r.family_expires_at < $1
+         AND NOT EXISTS (SELECT 1 FROM refresh_tokens t WHERE t.family_id = r.family_id)`,
+    );
+    return { tokens, revocations };
   }
 }

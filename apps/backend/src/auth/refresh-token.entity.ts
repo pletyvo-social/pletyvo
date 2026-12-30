@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   Entity,
   Index,
@@ -15,6 +16,7 @@ import { User } from '../users/user.entity.js';
  * database's: no defaults here.
  */
 @Entity('refresh_tokens')
+@Check('refresh_tokens_client_check', `"client" IN ('web', 'app')`)
 @Unique('refresh_tokens_token_hash_key', ['tokenHash'])
 @Index('refresh_tokens_user_id_idx', ['userId'])
 @Index('refresh_tokens_family_expires_at_idx', ['familyExpiresAt'])
@@ -30,6 +32,10 @@ export class RefreshToken {
   /** SHA-256 of the token, base64url. */
   @Column('text', { name: 'token_hash' })
   tokenHash: string;
+
+  /** Whose sign-in it is: `TokenService` rotates the web app's, `AppSignIns` the phone app's. */
+  @Column('text', { default: 'web' })
+  client: 'web' | 'app';
 
   @Column('text', { name: 'family_id' })
   familyId: string;
@@ -50,7 +56,7 @@ export class RefreshToken {
   @Column('timestamptz', { name: 'expires_at' })
   expiresAt: Date;
 
-  /** The end of the family, however often it rotates. */
+  /** The end of the family, however often it rotates; an app's moves with every refresh. */
   @Column('timestamptz', { name: 'family_expires_at' })
   familyExpiresAt: Date;
 

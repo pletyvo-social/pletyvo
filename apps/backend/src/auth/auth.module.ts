@@ -11,6 +11,7 @@ import { InstanceModule } from '../instance/instance.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
+import { AppSignIns } from './app-sign-ins.js';
 import { RegistrationOpenGuard } from './registration-open.guard.js';
 import { AuthActivity } from './auth-activity.js';
 import { AuthController } from './auth.controller.js';
@@ -57,6 +58,7 @@ import { SignupService } from './signup.service.js';
     JwtAuthProvider,
     PostgresRefreshTokenStore,
     RefreshTokenCleanup,
+    AppSignIns,
     AuthService,
     AuthActivity,
     RefreshCookie,

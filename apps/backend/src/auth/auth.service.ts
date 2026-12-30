@@ -23,6 +23,7 @@ import {
   hashRefreshToken,
   PostgresRefreshTokenStore,
 } from './refresh-token.store.js';
+import { sessionEnded } from './session-ended.js';
 import { generationClaims, isCurrentGeneration } from './session-generation.js';
 
 export interface NewAccount {
@@ -33,13 +34,6 @@ export interface NewAccount {
   locale: Locale;
   emailVerifiedAt: Date | null;
 }
-
-const sessionEnded = () =>
-  new AppException(
-    HttpStatus.UNAUTHORIZED,
-    'SESSION_ENDED',
-    'errors.auth.sessionEnded',
-  );
 
 @Injectable()
 export class AuthService {

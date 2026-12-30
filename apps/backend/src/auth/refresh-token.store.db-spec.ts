@@ -115,6 +115,7 @@ describe('PostgresRefreshTokenStore (database)', () => {
       familyId: string,
       created: number,
       familyEnd = 30 * day,
+      claims?: Record<string, unknown>,
     ) =>
       store.saveRefreshToken({
         id: randomBytes(32).toString('base64url'),
@@ -123,6 +124,7 @@ describe('PostgresRefreshTokenStore (database)', () => {
         createdAt: at(created),
         expiresAt: at(created + 7 * day),
         familyExpiresAt: at(familyEnd),
+        ...(claims && { claims }),
       });
 
     it('lists a user’s live families with their first and latest token', async () => {
@@ -177,6 +179,38 @@ describe('PostgresRefreshTokenStore (database)', () => {
       );
       expect(left.map((row) => row.family_id)).toEqual(['alive']);
       expect(await store.isRefreshTokenFamilyRevoked('ended')).toBe(false);
+    });
+
+    it('keeps a revocation while the family has tokens', async () => {
+      const user = await createUser();
+      await save(user, 'raced', 0, 10 * day);
+      await store.revokeRefreshTokenFamily('raced');
+      // An app's refresh that read the family before it was revoked: its
+      // token moves the family's end.
+      await save(user, 'raced', day, 11 * day);
+
+      await store.deleteExpired(at(10.5 * day));
+      expect(await store.isRefreshTokenFamilyRevoked('raced')).toBe(true);
+      await store.deleteExpired(at(12 * day));
+      expect(await store.isRefreshTokenFamilyRevoked('raced')).toBe(false);
+    });
+
+    it('tells when an app’s sign-in began after its first tokens are gone', async () => {
+      const user = await createUser();
+      const claims = { gen: 0, auth_time: t0 / 1000 };
+      for (const used of [0, 50, 100])
+        await save(user, 'old phone', used * day, (used + 90) * day, claims);
+      await store.deleteExpired(at(100 * day));
+
+      const families = await store.listActiveFamilies(user, at(101 * day));
+      expect(families).toMatchObject([
+        {
+          familyId: 'old phone',
+          createdAt: at(0),
+          lastRotatedAt: at(100 * day),
+          expiresAt: at(190 * day),
+        },
+      ]);
     });
   });
 });

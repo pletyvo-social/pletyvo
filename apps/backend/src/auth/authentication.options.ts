@@ -1,7 +1,25 @@
 import { ConfigService } from '@nestjs/config';
-import type { AuthenticationModuleAsyncOptions } from '@nestjs/authentication';
+import type {
+  AuthenticationModuleAsyncOptions,
+  JwtSignerOptions,
+} from '@nestjs/authentication';
 import { Clock, ClockModule } from '../common/clock.js';
 import type { Env } from '../config/env.schema.js';
+
+/** How access tokens are signed and checked, the web app's and the phone app's alike. */
+export function accessTokenOptions(
+  config: ConfigService<Env, true>,
+  clock: Clock,
+): JwtSignerOptions {
+  const instance = config.get('INSTANCE_URL', { infer: true });
+  return {
+    key: config.get('JWT_ACCESS_KEY', { infer: true }),
+    ttl: config.get('ACCESS_TOKEN_TTL', { infer: true }),
+    issuer: instance,
+    audience: instance,
+    now: () => clock.now(),
+  };
+}
 
 /**
  * Access tokens: HS256 JWTs signed with JWT_ACCESS_KEY (used as given: never
@@ -12,22 +30,12 @@ import type { Env } from '../config/env.schema.js';
 export const authenticationOptions: AuthenticationModuleAsyncOptions = {
   imports: [ClockModule],
   inject: [ConfigService, Clock],
-  useFactory: (config: ConfigService<Env, true>, clock: Clock) => {
-    const now = () => clock.now();
-    const instance = config.get('INSTANCE_URL', { infer: true });
-    return {
-      accessToken: {
-        key: config.get('JWT_ACCESS_KEY', { infer: true }),
-        ttl: config.get('ACCESS_TOKEN_TTL', { infer: true }),
-        issuer: instance,
-        audience: instance,
-        now,
-      },
-      refreshToken: {
-        ttl: config.get('REFRESH_TOKEN_TTL', { infer: true }),
-        absoluteTtl: config.get('REFRESH_FAMILY_TTL', { infer: true }),
-        now,
-      },
-    };
-  },
+  useFactory: (config: ConfigService<Env, true>, clock: Clock) => ({
+    accessToken: accessTokenOptions(config, clock),
+    refreshToken: {
+      ttl: config.get('REFRESH_TOKEN_TTL', { infer: true }),
+      absoluteTtl: config.get('REFRESH_FAMILY_TTL', { infer: true }),
+      now: () => clock.now(),
+    },
+  }),
 };

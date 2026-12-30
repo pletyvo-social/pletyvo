@@ -60,6 +60,7 @@ describe('validateEnv', () => {
       ACCESS_TOKEN_TTL: '15m',
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
+      APP_SIGN_IN_TTL: '90d',
       DEFAULT_MESSAGE_RETENTION: 129_600,
       MEDIA_STORAGE: 'local',
       MEDIA_DIR: './var/media',
