@@ -164,6 +164,14 @@ describe('usePaged', () => {
     expect(server.asked).toEqual(['GET /a?limit=2', 'GET /a?limit=2&cursor=c2', 'GET /a?limit=2&cursor=c4'])
   })
 
+  it('asks for nothing when removing empties a list that was all there', async () => {
+    show('/a')
+    await server.answer('/a?limit=2', page(['1', '2']))
+    act(() => list.remove(() => true))
+    expect(list).toMatchObject({ status: 'ready', items: [], stale: false, more: 'done' })
+    expect(server.asked).toEqual(['GET /a?limit=2'])
+  })
+
   it('reads the list again when removing empties it but the server has more', async () => {
     show('/a')
     await server.answer('/a?limit=2', page(['1', '2'], 'c2'))

@@ -6,6 +6,8 @@ export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | {
 
 export type Read<T> = {
   loaded: Loaded<T>
+  /** The copy as it is at this moment, for code that runs later than the render; undefined while there is none here. */
+  now: () => T | undefined
   /** Forgets what is shown and reads anew, from "loading". */
   restart: () => void
   /** Reads again while the copy stays on screen, also when that fails. Never rejects. */
@@ -102,10 +104,12 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
 
   const value = since(copy)
   const failed = since(copy?.failure) ?? since(failure)
+  const now = () => since(client.getQueryData<Copy<T>>(queryKey))?.value
   return {
     loaded: value ? { status: 'ready', data: value.value } : failed ? { status: 'failed', error: failed.error } : { status: 'loading' },
+    now,
     restart: () => setStarts((n) => n + 1),
-    refresh: () => ask(since(client.getQueryData<Copy<T>>(queryKey))?.value),
+    refresh: () => ask(now()),
     edit: (change) =>
       void client.setQueryData<Copy<T>>(queryKey, (held) => {
         const shown = since(held)
