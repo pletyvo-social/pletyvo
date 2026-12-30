@@ -25,6 +25,9 @@ describe('the platform', () => {
     const late = vi.fn()
     whenPlatform(late)
     expect(late).toHaveBeenCalledExactlyOnceWith(mine)
+    // Handed in once more (tests do): what listens already does not listen twice.
+    setPlatform({ ...mine })
+    expect(early).toHaveBeenCalledTimes(1)
   })
 
   it('runs work of one name one after another within the app', async () => {
@@ -34,6 +37,25 @@ describe('the platform', () => {
     const work = (n: number, ms: number) => () => new Promise<void>((resolve) => setTimeout(() => (ran.push(n), resolve()), ms))
     await Promise.all([alone('a', work(1, 5)), alone('a', work(2, 0)), alone('b', work(3, 0))])
     expect(ran).toEqual([3, 1, 2])
+  })
+
+  it('lets nothing in between while others still wait', async () => {
+    const { aloneHere } = await fresh()
+    const alone = aloneHere()
+    let running = 0
+    let most = 0
+    const work = async () => {
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      running--
+    }
+    const first = alone('a', work)
+    const second = alone('a', work)
+    await first
+    await new Promise((resolve) => setTimeout(resolve))
+    // The second runs now: this one is after it.
+    await Promise.all([second, alone('a', work)])
+    expect(most).toBe(1)
   })
 
   it('starts work at once while no other of its name runs, also after others did', async () => {

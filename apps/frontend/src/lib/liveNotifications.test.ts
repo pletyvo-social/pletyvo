@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isAppPath } from './appPath'
-import { nextAttempt, parseSse, retryDelay, startLiveNotifications } from './liveNotifications'
+import { startLiveNotifications } from './liveNotifications'
 import { onMessageEvent, type MessageEvent } from './messages/events'
 import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
+import { platform, setPlatform } from './platform'
 
 vi.mock('./api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
 vi.mock('./session', () => ({ accessToken: () => 'token' }))
@@ -15,43 +15,18 @@ vi.mock('./notifications', () => ({
   refreshCount: vi.fn(() => Promise.resolve()),
 }))
 
-describe('parseSse', () => {
-  it('reads whole events, and keeps an unfinished one for later', () => {
-    const { events, rest } = parseSse(
-      ': connected\n\nevent: notification\ndata: {"id":"1"}\n\nevent: read\ndata: {"upTo":"2"}\n\nevent: rea',
-    )
-    expect(events).toEqual([
-      { event: 'notification', data: '{"id":"1"}' },
-      { event: 'read', data: '{"upTo":"2"}' },
-    ])
-    expect(rest).toBe('event: rea')
-  })
-
-  it('skips comments, and takes CRLF line ends', () => {
-    expect(parseSse(': ping\r\n\r\nevent: read\r\ndata: {}\r\n\r\n')).toEqual({
-      events: [{ event: 'read', data: '{}' }],
-      rest: '',
-    })
-  })
-})
-
-describe('retryDelay', () => {
-  it('doubles from a second, up to a minute', () => {
-    expect([0, 1, 2, 5, 6, 20].map(retryDelay)).toEqual([1000, 2000, 4000, 32_000, 60_000, 60_000])
-  })
-})
-
-describe('nextAttempt', () => {
-  it('reconnects at once after a stream that lasted, and counts a failure otherwise', () => {
-    expect(nextAttempt(3, { failed: false, livedMs: 15 * 60_000 })).toBe(0)
-    expect(nextAttempt(0, { failed: true, livedMs: 0 })).toBe(1)
-  })
-
-  it('counts a stream the server ended at once as a failure, so it never spins', () => {
-    expect(nextAttempt(0, { failed: false, livedMs: 200 })).toBe(1)
-    expect(nextAttempt(4, { failed: false, livedMs: 200 })).toBe(5)
-  })
-})
+/** A tab that is shown and hidden by `show`. */
+function tab() {
+  let shown = true
+  const listeners = new Set<() => void>()
+  return {
+    visible: { now: () => shown, onChange: (changed: () => void) => (listeners.add(changed), () => void listeners.delete(changed)) },
+    show: (now: boolean) => {
+      shown = now
+      for (const changed of listeners) changed()
+    },
+  }
+}
 
 describe('startLiveNotifications', () => {
   let stop = () => {}
@@ -59,7 +34,8 @@ describe('startLiveNotifications', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.mocked(notificationsChanged).mockClear()
-    vi.mocked(refreshCount).mockClear()
+    vi.mocked(refreshCount).mockReset().mockResolvedValue()
+    vi.mocked(refreshUnreadMessages).mockReset().mockResolvedValue()
   })
 
   afterEach(() => {
@@ -98,6 +74,43 @@ describe('startLiveNotifications', () => {
     expect(notificationsChanged).toHaveBeenCalledTimes(1)
   })
 
+  it('asks for the count and the badges first, then opens the stream, at the start and when the tab comes back', async () => {
+    const { visible, show } = tab()
+    const before = platform()
+    setPlatform({ ...before, visible })
+    try {
+      const order: string[] = []
+      vi.mocked(refreshCount).mockImplementation(async () => void order.push('count'))
+      vi.mocked(refreshUnreadMessages).mockImplementation(async () => void order.push('badges'))
+      const fetch = vi.fn((_url: string, { signal }: RequestInit) => {
+        order.push('stream')
+        signal!.addEventListener('abort', () => order.push('closed'))
+        return Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 503 }))
+      })
+      vi.stubGlobal('fetch', fetch)
+      stop = startLiveNotifications()
+      expect(order).toEqual(['count', 'badges', 'stream'])
+      order.length = 0
+      show(false)
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      // A hidden tab holds no stream and asks for nothing.
+      expect(order).toEqual(['closed'])
+      expect(notificationsChanged).not.toHaveBeenCalled()
+      order.length = 0
+      show(true)
+      expect(order).toEqual(['count', 'badges', 'stream'])
+      stop()
+      order.length = 0
+      show(false)
+      show(true)
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(order).toEqual([])
+      expect(notificationsChanged).not.toHaveBeenCalled()
+    } finally {
+      setPlatform(before)
+    }
+  })
+
   it('takes a line dismissed in another tab off the list, and reads one read there', async () => {
     const events = 'event: dismissed\ndata: {"id":"01"}\n\nevent: read\ndata: {"id":"02"}\n\n'
     const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(events)) })
@@ -125,16 +138,5 @@ describe('startLiveNotifications', () => {
       { event: 'chat_key', conversationId: 'c1', keyId: 'k1' },
     ])
     expect(refreshUnreadMessages).toHaveBeenCalled()
-  })
-})
-
-describe('isAppPath', () => {
-  it("takes the app's own paths only", () => {
-    expect(isAppPath('/u/olena')).toBe(true)
-    expect(isAppPath('/notifications')).toBe(true)
-    expect(isAppPath('//evil.example/x')).toBe(false)
-    expect(isAppPath('/\\evil.example')).toBe(false)
-    expect(isAppPath('https://evil.example')).toBe(false)
-    expect(isAppPath('u/olena')).toBe(false)
   })
 })

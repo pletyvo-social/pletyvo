@@ -1,5 +1,5 @@
 /*
- * What the live stream (`/notifications/stream`, see liveNotifications.ts)
+ * What the live stream (`/notifications/stream`, see stream.ts)
  * says about the person's encrypted conversations: ids only. Whoever shows
  * a conversation listens here and asks the API for what an event points at.
  */

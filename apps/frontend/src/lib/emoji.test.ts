@@ -18,7 +18,7 @@ describe('QUICK_REACTIONS', () => {
 describe('searchEmoji', () => {
   const entry = (emoji: string, name: string, tags: string[] = []): EmojiEntry => ({ emoji, name, tags, group: 0 })
   const uk = [entry('🚒', 'пожежна машина', ['вогонь']), entry('🔥', 'вогонь', ['гаряче']), entry('❤️‍🔥', 'серце у вогні')]
-  const en = [entry('🚒', 'fire engine', ['truck']), entry('🔥', 'fire', ['burn', 'hot']), entry('❤️‍🔥', 'heart on fire')]
+  const en = [entry('❤️‍🔥', 'heart on fire'), entry('🚒', 'fire engine', ['truck']), entry('🔥', 'fire', ['burn', 'hot'])]
   const found = (...args: Parameters<typeof searchEmoji>) => searchEmoji(...args).map(({ emoji }) => emoji)
 
   it('finds by any part of the name or the start of a tag, the name itself first, then names it starts', () => {
