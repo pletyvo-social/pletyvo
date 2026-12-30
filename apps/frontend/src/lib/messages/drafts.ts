@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { createStore, useStore } from 'zustand'
 import { holdUpdates } from '../appUpdate'
 import { onSignedOut } from '../session'
 import type { PickProblem } from './files'
@@ -21,33 +21,29 @@ export type Draft = {
 
 const NOTHING: Draft = { text: '', files: [], preparing: 0, problem: null }
 
-const drafts = new Map<string, Draft>()
+/** By conversation. */
+const store = createStore<{ drafts: ReadonlyMap<string, Draft> }>()(() => ({ drafts: new Map() }))
 /** The last of each conversation's pictures being prepared (`inTurn`). */
 const turns = new Map<string, Promise<void>>()
-const listeners = new Set<() => void>()
-
-function changed() {
-  for (const listener of listeners) listener()
-}
 
 onSignedOut(() => {
-  drafts.clear()
   turns.clear()
-  changed()
+  store.setState({ drafts: new Map() })
 })
 
-holdUpdates(() => [...drafts.values()].some((draft) => draft.text.trim() !== '' || draft.files.length > 0 || draft.preparing > 0))
+holdUpdates(() => [...store.getState().drafts.values()].some((draft) => draft.text.trim() !== '' || draft.files.length > 0 || draft.preparing > 0))
 
 /** The draft of conversation `id`: the same object until it changes. */
 export function draftOf(id: string): Draft {
-  return drafts.get(id) ?? NOTHING
+  return store.getState().drafts.get(id) ?? NOTHING
 }
 
 export function changeDraft(id: string, to: Partial<Draft>): void {
   const next = { ...draftOf(id), ...to }
+  const drafts = new Map(store.getState().drafts)
   if (next.text === '' && next.files.length === 0 && next.preparing === 0 && next.problem === null) drafts.delete(id)
   else drafts.set(id, next)
-  changed()
+  store.setState({ drafts })
 }
 
 /**
@@ -59,14 +55,6 @@ export function inTurn(id: string, work: () => Promise<void>): void {
   turns.set(id, (turns.get(id) ?? Promise.resolve()).then(work))
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
 export function useDraft(id: string): Draft {
-  const now = useCallback(() => draftOf(id), [id])
-  return useSyncExternalStore(subscribe, now, now)
+  return useStore(store, () => draftOf(id))
 }
