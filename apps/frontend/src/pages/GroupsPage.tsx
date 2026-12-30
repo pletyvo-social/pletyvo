@@ -8,12 +8,13 @@ import { FilterTabs } from '../components/FilterTabs'
 import { GroupCard } from '../components/GroupCard'
 import { LoadState } from '../components/LoadState'
 import { TextField } from '../components/TextField'
-import { api, errorText } from '../lib/api'
+import { errorText } from '../lib/api'
 import { topicHref, type GroupTopic } from '../lib/groups'
 import { useMyProfile } from '../lib/myProfile'
+import { useListAt } from '../lib/query/useList'
 import { addressOf } from '../lib/search'
 import { useResource } from '../lib/useResource'
-import { groupPath, type GroupSummary, type Page, serverOf } from '../lib/views'
+import { groupPath, type GroupSummary, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupsPage.module.css'
 
@@ -331,56 +332,20 @@ type Paged =
       retry: () => void
     }
 
-/**
- * The first page of `path`, and the pages after it on "Show more". What was
- * added belongs to the first page it was added to: a fresh first page (another
- * filter, or the same one again) starts over, and a late answer for an older
- * one is dropped.
- */
+/** The groups at `path`, a page at a time. */
 function usePagedGroups(path: string): Paged {
-  const first = useResource<Page<GroupSummary>>(path)
-  const [more, setMore] = useState<{
-    base: Page<GroupSummary> | null
-    items: GroupSummary[]
-    cursor: string | null
-    loading: boolean
-    error: string
-  }>({ base: null, items: [], cursor: null, loading: false, error: '' })
-  const { loaded } = first
+  const { loaded, restart, loadMore } = useListAt<GroupSummary>(path, (group) => group.handle)
   if (loaded.status !== 'ready') {
-    return { status: loaded.status, error: loaded.status === 'failed' ? loaded.error : undefined, retry: first.retry }
+    return { status: loaded.status, error: loaded.status === 'failed' ? loaded.error : undefined, retry: restart }
   }
-  const base = loaded.data
-  const own = more.base === base
-  const items = own ? [...base.items, ...more.items] : base.items
-  const cursor = own ? more.cursor : base.nextCursor
-  const loadingMore = own && more.loading
-
-  async function loadMore() {
-    if (!cursor || loadingMore) return
-    const before = own ? more.items : []
-    setMore({ base, items: before, cursor, loading: true, error: '' })
-    try {
-      const next = await api<Page<GroupSummary>>(`${path}&cursor=${encodeURIComponent(cursor)}`)
-      setMore((current) =>
-        current.base === base
-          ? { base, items: [...before, ...next.items], cursor: next.nextCursor, loading: false, error: '' }
-          : current,
-      )
-    } catch (failure) {
-      setMore((current) =>
-        current.base === base ? { base, items: before, cursor, loading: false, error: errorText(failure) } : current,
-      )
-    }
-  }
-
+  const { items, cursor, more, moreError } = loaded.data
   return {
     status: 'ready',
     items,
     hasMore: cursor !== null,
-    loadingMore,
-    moreError: own ? more.error : '',
-    loadMore: () => void loadMore(),
-    retry: first.retry,
+    loadingMore: more === 'loading',
+    moreError: more === 'failed' ? errorText(moreError) : '',
+    loadMore,
+    retry: restart,
   }
 }

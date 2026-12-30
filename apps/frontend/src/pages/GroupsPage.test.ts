@@ -189,6 +189,45 @@ describe('GroupsPage: a list that fails or has more', () => {
   })
 })
 
+describe('GroupsPage: the next page', () => {
+  const next = '/groups?limit=24&cursor=c1'
+
+  beforeEach(() => {
+    answers['/groups?limit=24'] = { items: [group('a1')], nextCursor: 'c1' }
+  })
+
+  it('is asked for once while it loads, says why it failed, and is asked for again', async () => {
+    let fail!: (error: Error) => void
+    answers[next] = new Promise((_, reject) => (fail = reject))
+    await render('/groups?tab=find')
+    await click(button('Показати ще'))
+    await click(button('Показати ще'))
+    expect(button('Показати ще').disabled).toBe(true)
+    await act(async () => fail(new ApiError(500, 'INTERNAL_SERVER_ERROR', 'Спробуйте пізніше')))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Спробуйте пізніше')
+    expect(text()).toContain('Група a1')
+
+    answers[next] = page([group('a2')])
+    await click(button('Показати ще'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(text()).toContain('Група a2')
+    expect(paths().filter((path) => path === next)).toHaveLength(2)
+  })
+
+  it('is dropped when another topic was picked meanwhile', async () => {
+    let come!: (late: unknown) => void
+    answers[next] = new Promise((resolve) => (come = resolve))
+    answers['/groups?limit=24&topic=%D0%BA%D1%96%D0%BD%D0%BE'] = { items: [group('k1')], nextCursor: 'k' }
+    await render('/groups?tab=find')
+    await click(button('Показати ще'))
+    await click(button('#кіно'))
+    await act(async () => come(page([group('a2')])))
+    expect(text()).toContain('Група k1')
+    expect(text()).not.toContain('Група a2')
+    expect(button('Показати ще').disabled).toBe(false)
+  })
+})
+
 describe('GroupsPage: a card whose membership changed', () => {
   it('reads the membership again, so a cancelled request is not offered after an approval', async () => {
     answers['/groups?limit=24'] = page([group('found', { joinPolicy: 'request' }, { role: 'member', status: 'pending' })])
