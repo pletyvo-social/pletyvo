@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
+import { createStore, useStore } from 'zustand'
 import { holdUpdates } from './appUpdate'
 import { saveRules } from './serverRules'
 import { onSignedOut, sessionGeneration } from './session'
@@ -30,32 +31,29 @@ export type RulesEdit = {
 
 const NOTHING: RulesEdit = { draft: null, saving: false, error: null, stored: null }
 
-let edit = NOTHING
-const listeners = new Set<() => void>()
+const edit = createStore<RulesEdit>()(() => NOTHING)
 
-const unsaved = () => edit.draft?.changed ?? false
+const unsaved = () => edit.getState().draft?.changed ?? false
 const askFirst = (event: BeforeUnloadEvent) => event.preventDefault()
 
-function change(to: Partial<RulesEdit>): void {
-  edit = { ...edit, ...to }
-  // Listens only while there is something to lose: browsers keep a page with such a listener out of their back cache.
+// Listens only while there is something to lose: browsers keep a page with such a listener out of their back cache.
+edit.subscribe(() => {
   if (unsaved()) window.addEventListener('beforeunload', askFirst)
   else window.removeEventListener('beforeunload', askFirst)
-  for (const listener of listeners) listener()
-}
+})
 
-onSignedOut(() => change(NOTHING))
+onSignedOut(() => edit.setState(NOTHING))
 holdUpdates(unsaved)
 
 /** Keeps what is typed; null once it is given up. */
 export function setRulesDraft(draft: RulesDraft | null): void {
-  change({ draft, error: null })
+  edit.setState({ draft, error: null })
 }
 
 /** Publishes `rules`, the ones in the draft. How it went is in the edit, for whichever page shows it by then. */
 export async function saveRulesDraft(rules: string[]): Promise<void> {
   const signIn = sessionGeneration()
-  change({ saving: true, error: null })
+  edit.setState({ saving: true, error: null })
   let outcome: Partial<RulesEdit>
   try {
     outcome = { draft: null, stored: await saveRules(rules) }
@@ -63,19 +61,14 @@ export async function saveRulesDraft(rules: string[]): Promise<void> {
     outcome = { error }
   }
   // After a sign-out the edit is someone else's.
-  if (sessionGeneration() === signIn) change({ ...outcome, saving: false })
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  if (sessionGeneration() === signIn) edit.setState({ ...outcome, saving: false })
 }
 
 /** The edit, for the Rules tab. */
 export function useRulesEdit(): RulesEdit {
   // The tab loads the rules as it opens: what was saved before that may be older.
   useEffect(() => {
-    if (edit.stored) change({ stored: null })
+    if (edit.getState().stored) edit.setState({ stored: null })
   }, [])
-  return useSyncExternalStore(subscribe, () => edit)
+  return useStore(edit)
 }
