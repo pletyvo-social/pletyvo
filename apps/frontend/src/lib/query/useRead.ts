@@ -1,0 +1,115 @@
+import { hashKey, type QueryFunctionContext, QueryObserver } from '@tanstack/react-query'
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { scoped, sessionClient } from './client'
+
+export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: unknown }
+
+export type Read<T> = {
+  loaded: Loaded<T>
+  /** Forgets what is shown and reads anew, from "loading". */
+  restart: () => void
+  /** Reads again while the copy stays on screen, also when that fails. Never rejects. */
+  refresh: () => Promise<void>
+  /** Changes the loaded copy, wherever it is shown; nothing while there is none here. */
+  edit: (change: (value: T) => T) => void
+}
+
+/** `at` numbers the answers, good or bad, in the order they came. */
+type Failure = { error: unknown; at: number }
+/**
+ * What the cache holds for a key. A change made here to the value keeps its
+ * `at`. A read that failed while there was a value leaves it, for whoever
+ * shows it, and is noted beside it, for whoever asked.
+ */
+type Copy<T> = { value: T; at: number; failure?: Failure }
+
+/** How many answers came so far. */
+let answers = 0
+
+/**
+ * What the server says to `question`, as the cache keeps it. Taking the
+ * signal also tells TanStack to drop an answer that nobody waits for.
+ */
+async function copyOf<T>({ client, queryKey, signal }: QueryFunctionContext, question: Promise<T>): Promise<Copy<T>> {
+  try {
+    const value = await question
+    return { value, at: ++answers }
+  } catch (error) {
+    const failure: Failure = { error, at: ++answers }
+    // Asked anew since: only the newer question counts.
+    if (!signal.aborted) client.setQueryData<Copy<T>>(queryKey, (held) => held && { ...held, failure })
+    throw failure
+  }
+}
+
+/**
+ * Something read from the server, and kept under `key` for as long as a page
+ * shows it. Places that show the same thing share the copy, and one request
+ * when they open together. Still, each shows only what came since it opened
+ * (or changed its key, or started over): a page that opens says "loading",
+ * then what the server says to it now, never what another page had.
+ *
+ * `read` gets the value on screen when it's read again by `refresh()`, and
+ * nothing when it starts. With `key` null, nothing is read.
+ *
+ * Not `useQuery`, which stays with the client it started with, and shows
+ * what others had: here another key, or another sign-in, is another observer.
+ */
+export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => Promise<T>): Read<T> {
+  const client = sessionClient()
+  const queryKey = scoped(key ?? [])
+  const hash = hashKey(queryKey)
+  const observer = useMemo(
+    () =>
+      new QueryObserver<Copy<T>, Failure>(client, {
+        queryKey,
+        queryFn: (context) => copyOf(context, read()),
+        enabled: key !== null,
+        notifyOnChangeProps: ['data', 'error'],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, hash],
+  )
+
+  const [starts, setStarts] = useState(0)
+  const [opened, setOpened] = useState({ observer, starts, after: answers })
+  let { after } = opened
+  if (opened.observer !== observer || opened.starts !== starts) {
+    after = answers
+    setOpened({ observer, starts, after })
+  }
+  /** The copy or the failure, unless it's from before this place opened. */
+  const since = <A extends { at: number }>(answer: A | null | undefined) => (answer && answer.at > after ? answer : undefined)
+
+  // The first to subscribe reads; others join a read under way.
+  const subscribe = useCallback((tell: () => void) => observer.subscribe(tell), [observer])
+  const { data: copy, error: failure } = useSyncExternalStore(subscribe, () => observer.getCurrentResult())
+
+  /** Asks the server. The newest question counts: the answer to an older one is dropped. */
+  const ask = async (shown?: T): Promise<void> => {
+    const question = client.defaultQueryOptions<Copy<T>>({ queryKey, queryFn: (context) => copyOf(context, read(shown)) })
+    const query = client.getQueryCache().build(client, question)
+    void query.cancel({ silent: true })
+    // Not the client's fetchQuery(), which skips the question when the device's clock was set back.
+    await query.fetch(question).catch(() => undefined)
+  }
+
+  // In the same breath as `after` moves: an answer to an older question can't come in between.
+  useLayoutEffect(() => {
+    if (starts > 0) void ask()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starts])
+
+  const value = since(copy)
+  const failed = since(copy?.failure) ?? since(failure)
+  return {
+    loaded: value ? { status: 'ready', data: value.value } : failed ? { status: 'failed', error: failed.error } : { status: 'loading' },
+    restart: () => setStarts((n) => n + 1),
+    refresh: () => ask(since(client.getQueryData<Copy<T>>(queryKey))?.value),
+    edit: (change) =>
+      void client.setQueryData<Copy<T>>(queryKey, (held) => {
+        const shown = since(held)
+        return shown && { ...shown, value: change(shown.value) }
+      }),
+  }
+}

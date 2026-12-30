@@ -219,8 +219,11 @@ describe('ModerationRules', () => {
     await render()
     await type('Before.')
     await save()
+    // Signing out closes the page (RequireSession).
     act(() => clearSession())
+    await leave()
     signedIn({ accessToken: tokenFor(ADMIN), expiresIn: 900 })
+    await render()
     await type('After.')
     await act(async () => answer(json({ rules: ['Before.'] })))
     expect(field().value).toBe('After.')
