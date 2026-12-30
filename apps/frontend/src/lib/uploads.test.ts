@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { device } from '../test/device'
 import { tokenFor } from '../test/session'
-import { sentFiles } from '../test/upload'
 import { upload } from './api'
 import { clearSession, signedIn } from './session'
 import { uploadToStorage } from './uploads'
@@ -20,8 +20,11 @@ function server(answers: Record<string, () => Response>) {
   return asked
 }
 
+const { files } = device
+
 beforeEach(() => signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 }))
 afterEach(() => {
+  device.reset()
   clearSession()
   vi.unstubAllGlobals()
 })
@@ -30,7 +33,6 @@ describe('upload', () => {
   const form = new FormData()
 
   it('posts the form as the person, in their language, and says how much went', async () => {
-    const files = sentFiles()
     const onProgress = vi.fn()
     const answered = upload<{ id: string }>('/media', form, { onProgress })
     await vi.waitFor(() => expect(files).toHaveLength(1))
@@ -45,7 +47,6 @@ describe('upload', () => {
   })
 
   it('is sent once more with a fresh token when the token is refused', async () => {
-    const files = sentFiles()
     server({ '/auth/refresh': () => json({ accessToken: tokenFor('olena'), expiresIn: 900 }) })
     const answered = upload('/media', form)
     await vi.waitFor(() => expect(files).toHaveLength(1))
@@ -56,7 +57,6 @@ describe('upload', () => {
   })
 
   it('says why it failed: refused, or the server out of reach', async () => {
-    const files = sentFiles()
     const refused = upload('/media', form)
     await vi.waitFor(() => expect(files).toHaveLength(1))
     files[0].answer(413, { errorCode: 'FILE_TOO_LARGE', message: 'Too large.' })
@@ -69,7 +69,6 @@ describe('upload', () => {
   })
 
   it('stops when told to, also before it began', async () => {
-    const files = sentFiles()
     const stop = new AbortController()
     const stopped = upload('/media', form, { signal: stop.signal })
     await vi.waitFor(() => expect(files).toHaveLength(1))
@@ -84,14 +83,13 @@ describe('uploadToStorage', () => {
   const photo = new File(['photo'], 'sea.jpg', { type: 'image/jpeg' })
   const link = { path: 'uploads/1', url: 'https://storage.example/uploads/1?signature=x', headers: { 'Content-Type': 'image/jpeg' } }
   const start = (at: object = {}, signal = new AbortController().signal) => {
-    const files = sentFiles()
     const asked = server({ '/uploads': () => json({ ...link, ...at }) })
     const onProgress = vi.fn()
-    return { files, asked, onProgress, answered: uploadToStorage(photo, { onProgress, signal }) }
+    return { asked, onProgress, answered: uploadToStorage(photo, { onProgress, signal }) }
   }
 
   it('asks for a link and puts the file there, with the headers of the link', async () => {
-    const { files, asked, onProgress, answered } = start()
+    const { asked, onProgress, answered } = start()
     await vi.waitFor(() => expect(files).toHaveLength(1))
     expect(asked).toEqual([{ path: '/api/v1/uploads', body: { type: 'image/jpeg', size: 5 } }])
     expect([files[0].method, files[0].url, files[0].body, files[0].headers]).toEqual(['PUT', link.url, photo, link.headers])
@@ -103,7 +101,7 @@ describe('uploadToStorage', () => {
   })
 
   it("sends it to this app's own address when the server keeps files itself", async () => {
-    const { files, answered } = start({ url: 'https://a.example/api/v1/uploads/file?token=t' })
+    const { answered } = start({ url: 'https://a.example/api/v1/uploads/file?token=t' })
     await vi.waitFor(() => expect(files).toHaveLength(1))
     expect(files[0].url).toBe('/api/v1/uploads/file?token=t')
     files[0].answer(204)
@@ -112,25 +110,25 @@ describe('uploadToStorage', () => {
 
   it('names the file that failed, refused or out of reach', async () => {
     const refused = start()
-    await vi.waitFor(() => expect(refused.files).toHaveLength(1))
-    refused.files[0].answer(403)
+    await vi.waitFor(() => expect(files).toHaveLength(1))
+    files[0].answer(403)
     await expect(refused.answered).rejects.toMatchObject({ status: 403, code: 'UPLOAD_FAILED', message: expect.stringContaining('sea.jpg') as string })
 
     const lost = start()
-    await vi.waitFor(() => expect(lost.files).toHaveLength(1))
-    lost.files[0].fail()
+    await vi.waitFor(() => expect(files).toHaveLength(2))
+    files[1].fail()
     await expect(lost.answered).rejects.toMatchObject({ status: 0, code: 'UPLOAD_FAILED' })
   })
 
   it('stops when told to, also while it waits for the link', async () => {
     const stop = new AbortController()
     const running = start({}, stop.signal)
-    await vi.waitFor(() => expect(running.files).toHaveLength(1))
+    await vi.waitFor(() => expect(files).toHaveLength(1))
     stop.abort()
     await expect(running.answered).rejects.toMatchObject({ name: 'AbortError' })
 
     const waiting = start({}, stop.signal)
     await expect(waiting.answered).rejects.toMatchObject({ name: 'AbortError' })
-    expect(waiting.files).toHaveLength(0)
+    expect(files).toHaveLength(1)
   })
 })

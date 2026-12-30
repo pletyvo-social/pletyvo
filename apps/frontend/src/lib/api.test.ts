@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { device } from '../test/device'
 import { tokenFor } from '../test/session'
 import { api, refreshSession, register, signIn } from './api'
+import { setPlatform } from './platform'
 import { accessToken, clearSession, onSignedOut, signedIn, switchedAccount } from './session'
 
 const OLENA = '0193a1c2-7d4e-7000-8000-000000000001'
@@ -28,17 +30,17 @@ function server(answers: Record<string, () => Response | Promise<Response>>) {
 }
 
 /**
- * Web Locks as the browser grants them: one holder at a time, in the order
- * asked. Only `navigator.locks` is added; the test's `afterEach` takes it away.
+ * Turns as a browser's Web Locks give them: one at a time, in the order
+ * asked, and never at once. The test's `afterEach` takes them away.
  */
 function webLocks() {
   let last: Promise<unknown> = Promise.resolve()
-  const request = (_name: string, task: () => Promise<unknown>) => {
-    const run = last.then(task)
+  const alone = <T>(_name: string, work: () => Promise<T>) => {
+    const run = last.then(work)
     last = run.catch(() => {})
     return run
   }
-  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+  setPlatform({ ...device.platform, alone })
 }
 
 /** Lets everything already due run: fetches, lock grants, timers set for now. */
@@ -53,7 +55,7 @@ const refused = json({ errorCode: 'UNAUTHORIZED', message: 'Sign in.' }, 401)
 afterEach(() => {
   clearSession()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(navigator, 'locks')
+  setPlatform(device.platform)
 })
 
 describe('api: the account a tab is for', () => {

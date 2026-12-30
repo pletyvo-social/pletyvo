@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { device } from '../test/device'
 import { refreshSession } from './api'
-import { platform, setPlatform } from './platform'
 import { accessToken } from './session'
 import { nextAttempt, openStream, parseSse, retryDelay, type SseEvent, type Stream } from './stream'
 
@@ -46,9 +46,6 @@ describe('nextAttempt', () => {
 })
 
 describe('openStream', () => {
-  const before = platform()
-  let shown: boolean
-  let changed: (() => void) | undefined
   let stream: Stream | undefined
   /** The streams asked for, with the token each went with, and how to answer them. */
   let asked: { token: string; signal: AbortSignal; answer: (status: number) => Body }[]
@@ -56,10 +53,6 @@ describe('openStream', () => {
 
   type Body = { send: (part: string | Uint8Array<ArrayBuffer>) => Promise<unknown>; end: () => Promise<unknown>; lose: () => Promise<unknown> }
   const settled = () => vi.advanceTimersByTimeAsync(0)
-  const show = (now: boolean) => {
-    shown = now
-    changed?.()
-  }
   const open = async () => {
     stream = openStream({ opened: () => log.push('opened'), heard: (event) => log.push(event) })
     await settled()
@@ -69,14 +62,8 @@ describe('openStream', () => {
     vi.useFakeTimers()
     vi.mocked(accessToken).mockReset().mockReturnValue('kept')
     vi.mocked(refreshSession).mockReset().mockResolvedValue('fresh')
-    shown = true
-    changed = undefined
     asked = []
     log = []
-    setPlatform({
-      ...before,
-      visible: { now: () => shown, onChange: (told) => ((changed = told), () => void (changed = undefined)) },
-    })
     vi.stubGlobal('fetch', (url: string, { headers, signal }: { headers: Record<string, string>; signal: AbortSignal }) => {
       expect(url).toBe('/api/v1/notifications/stream')
       return new Promise<Response>((resolve, reject) => {
@@ -103,7 +90,7 @@ describe('openStream', () => {
   afterEach(() => {
     stream?.close()
     stream = undefined
-    setPlatform(before)
+    device.reset()
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -186,8 +173,8 @@ describe('openStream', () => {
   it('takes no hiding of the app for a failure', async () => {
     await open()
     for (let i = 0; i < 4; i++) {
-      show(false)
-      show(true)
+      device.show(false)
+      device.show(true)
       await settled()
     }
     expect(asked).toHaveLength(5)
@@ -214,37 +201,37 @@ describe('openStream', () => {
     await open()
     asked[0].answer(200)
     await settled()
-    show(false)
+    device.show(false)
     expect(stream!.connected()).toBe(false)
     expect(asked[0].signal.aborted).toBe(true)
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(asked).toHaveLength(1)
-    show(true)
+    device.show(true)
     await settled()
     expect(asked).toHaveLength(2)
     expect(asked[1].signal.aborted).toBe(false)
   })
 
   it('is not opened by an app that starts hidden until it is shown', async () => {
-    shown = false
+    device.show(false)
     await open()
     expect(asked).toEqual([])
-    show(true)
+    device.show(true)
     await settled()
     expect(asked).toHaveLength(1)
   })
 
   it('is one at a time, however often the app is shown', async () => {
     await open()
-    show(true)
-    show(true)
+    device.show(true)
+    device.show(true)
     await settled()
     expect(asked).toHaveLength(1)
     // Also when the one before is still being closed.
-    show(false)
-    show(true)
+    device.show(false)
+    device.show(true)
     await settled()
-    show(true)
+    device.show(true)
     await settled()
     expect(asked).toHaveLength(2)
   })
@@ -253,11 +240,8 @@ describe('openStream', () => {
     await open()
     asked[0].answer(503)
     await settled()
-    const wasTold = changed
     stream!.close()
-    expect(changed).toBeUndefined()
-    shown = true
-    wasTold?.()
+    device.show(true)
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(asked).toHaveLength(1)
   })

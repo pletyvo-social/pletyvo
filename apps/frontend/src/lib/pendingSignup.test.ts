@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { device } from '../test/device'
 import {
   clearPendingSignup,
   digitsOnly,
@@ -21,16 +22,16 @@ const pending: PendingSignup = {
 }
 
 describe('pending sign-up', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ now: NOW })
-    sessionStorage.clear()
+  beforeEach(() => void vi.useFakeTimers({ now: NOW }))
+  afterEach(() => {
+    device.reset()
+    vi.useRealTimers()
   })
-  afterEach(() => vi.useRealTimers())
 
   it('comes back after a reload, without a password', () => {
     savePendingSignup(pending)
     expect(loadPendingSignup()).toEqual(pending)
-    expect(sessionStorage.getItem(PENDING_SIGNUP_KEY)).not.toMatch(/password/i)
+    expect(device.visit.get(PENDING_SIGNUP_KEY)).not.toMatch(/password/i)
   })
 
   it('keeps when it began across a resend, and is gone an hour later', () => {
@@ -39,16 +40,16 @@ describe('pending sign-up', () => {
     savePendingSignup({ ...pending, resendAvailableAt: '2026-12-18T10:51:00.000Z' })
     vi.setSystemTime(NOW + 60 * 60_000 + 1)
     expect(loadPendingSignup()).toBeNull()
-    expect(sessionStorage.getItem(PENDING_SIGNUP_KEY)).toBeNull()
+    expect(device.visit.has(PENDING_SIGNUP_KEY)).toBe(false)
   })
 
   it('is null for nothing or something malformed, which it clears', () => {
     expect(loadPendingSignup()).toBeNull()
-    sessionStorage.setItem(PENDING_SIGNUP_KEY, '{"signupId":')
+    device.visit.set(PENDING_SIGNUP_KEY, '{"signupId":')
     expect(loadPendingSignup()).toBeNull()
-    sessionStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify({ signupId: 1 }))
+    device.visit.set(PENDING_SIGNUP_KEY, JSON.stringify({ signupId: 1 }))
     expect(loadPendingSignup()).toBeNull()
-    expect(sessionStorage.getItem(PENDING_SIGNUP_KEY)).toBeNull()
+    expect(device.visit.has(PENDING_SIGNUP_KEY)).toBe(false)
   })
 
   it('is forgotten on clear', () => {
