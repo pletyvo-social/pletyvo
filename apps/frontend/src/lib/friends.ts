@@ -1,5 +1,7 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { api } from './api'
+import { useListAt } from './query/useList'
+import { moment } from './query/useRead'
 import { onSignedOut } from './session'
 import type { FriendLookup, Friendship, FriendSummary, FriendView } from './views'
 
@@ -50,6 +52,52 @@ export const FRIEND_MESSAGE_MAX = 300
 
 /** Longest search the friends list accepts (the backend's limit). */
 export const FRIEND_QUERY_MAX = 100
+
+/**
+ * The friends or requests at `path`. Requests come in while the app is in the
+ * background, so the first page is read again when it comes back; the people
+ * shown stay until then, and if that fails.
+ */
+export function useFriendList(path: string) {
+  const list = useListAt<FriendView>(path, (friend) => friend.actor.id)
+  // The list on screen by then: another one may have been opened before an answer comes.
+  const shown = useRef(list)
+  useEffect(() => {
+    shown.current = list
+  })
+
+  useEffect(() => {
+    const onVisible = () => {
+      // Still loading: that answer is on its way.
+      if (document.visibilityState === 'visible' && shown.current.loaded.status !== 'loading') void shown.current.refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+
+  return {
+    loaded: list.loaded,
+    retry: list.restart,
+    loadMore: list.loadMore,
+    /**
+     * Runs `step`, which changes on the server where the user stands with
+     * `friend`, and shows them so: `gone` from the list, or in their place as
+     * `friends`. Rejects when `step` does.
+     */
+    change: async (friend: FriendView, step: () => Promise<unknown>, after: 'gone' | 'friends') => {
+      const began = moment()
+      await step()
+      const { now, edit, saved, loadMore } = shown.current
+      const same = (one: FriendView) => one.actor.id === friend.actor.id
+      edit((people) =>
+        after === 'gone' ? people.filter((one) => !same(one)) : people.map((one) => (same(one) ? { ...one, friendship: 'friends' } : one)),
+      )
+      saved(began)
+      // None left to show, but more on the server.
+      if (now()?.items.length === 0) loadMore()
+    },
+  }
+}
 
 /*
  * The counts of friends and requests, shared by the menus and the friends
