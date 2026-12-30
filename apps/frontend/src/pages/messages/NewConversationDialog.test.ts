@@ -117,6 +117,31 @@ describe('NewConversationDialog', () => {
       expect(offered()).toEqual(['iryna'])
     })
 
+    it('aren’t offered when they come after more was typed, or after the dialog closed', async () => {
+      await pause()
+      type('i')
+      await asked[0].answer(page('taras'))
+      expect(offered()).toEqual([])
+      await pause()
+      show(false)
+      await asked[1].answer(page('iryna'))
+      expect(offered()).toEqual([])
+    })
+
+    it('are asked for once more when the same is typed again', async () => {
+      type('i')
+      await pause()
+      await asked[0].answer(page('iryna'))
+      type('ir')
+      type('i')
+      await pause(299)
+      expect(asked).toHaveLength(1)
+      await pause(1)
+      expect(asked).toHaveLength(2)
+      expect(query()).toEqual({ limit: '8', query: 'i' })
+      expect(offered()).toEqual(['iryna'])
+    })
+
     it('go when they can’t be read, and are read again when the dialog opens again', async () => {
       await pause()
       await asked[0].answer(page('taras'))

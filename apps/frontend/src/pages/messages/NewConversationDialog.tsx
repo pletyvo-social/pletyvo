@@ -34,7 +34,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
   const [typed, setTyped] = useState('')
   // Those found before stay until others are, also while the dialog is closed.
   const { items: friends } = usePaged<FriendView>(
-    useSettled(open ? friendsPath(typed) : null, SEARCH_DELAY, null),
+    useSettled(open ? friendsPath(typed) : null, SEARCH_DELAY),
     OFFERED,
     (friend) => friend.actor.id,
   )

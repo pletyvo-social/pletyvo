@@ -49,15 +49,23 @@ async function find(query: string, inIt: ReadonlySet<string>): Promise<ActorSumm
  * those found by name or address they may still be.
  */
 export function useInvitees(query: string, inIt: ReadonlySet<string>) {
-  const asked = useSettled<string | null>(query, isAddress(query) ? ADDRESS_DELAY : query ? SEARCH_DELAY : 0, null)
+  const asked = useSettled(query, isAddress(query) ? ADDRESS_DELAY : query ? SEARCH_DELAY : 0)
   const { loaded, restart } = useRead(asked === null ? null : ['invitees', asked], () => find(asked!, inIt))
   const [found, setFound] = useState<{ asked: string; people: ActorSummary[] } | null>(null)
-  if (loaded.status === 'ready' && found?.people !== loaded.data) setFound({ asked: asked!, people: loaded.data })
+  const [failed, setFailed] = useState<{ asked: string; error: unknown } | null>(null)
+  if (loaded.status === 'ready' && found?.people !== loaded.data) {
+    setFound({ asked: asked!, people: loaded.data })
+    setFailed(null)
+  }
+  if (loaded.status === 'failed' && failed?.error !== loaded.error) setFailed({ asked: asked!, error: loaded.error })
   return {
     /** Who was found last, and by which query: they stay while others are looked up. */
     found,
-    /** Why `query` found nobody; null unless it failed. */
-    error: loaded.status === 'failed' && asked === query ? loaded.error : null,
-    retry: restart,
+    /** Why `query` found nobody when it was asked last; null unless it failed. */
+    error: failed?.asked === query ? failed.error : null,
+    retry: () => {
+      setFailed(null)
+      restart()
+    },
   }
 }
